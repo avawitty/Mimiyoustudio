@@ -3237,10 +3237,59 @@
         "body": { "type": "string", "minLength": 1, "maxLength": 1200 },
         "visibility": { "type": "string", "enum": ["public"] },
         "edited": { "type": "boolean" },
+        "publicationRouteKey": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Optional /shared_publications routeKey (slug or shareToken) backing comments on published Proscenium or unlisted editions."
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "zineId", "zineTitle", "authorUid", "authorHandle", "authorDisplayName", "authorAvatarUrl", "body", "visibility", "edited", "createdAt", "updatedAt"]
+    },
+    "StickyNoteRecord": {
+      "title": "Sticky Note Record",
+      "description": "Owner-scoped durable sticky note annotation left on a zine, optionally linked to a saved Pocket item. Never stores raw base64 media blobs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zineId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zineTitle": { "type": "string", "maxLength": 180 },
+        "zineCoverImageUrl": { "type": "string", "maxLength": 2000 },
+        "zineSlug": { "type": "string", "maxLength": 120 },
+        "pocketItemId": { "type": "string", "maxLength": 128 },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["annotation", "counterpoint", "reference", "question", "appreciation"] },
+        "content": { "type": "string", "maxLength": 2000 },
+        "visibility": { "type": "string", "enum": ["private", "clique", "public"] },
+        "stickyColor": { "type": "string", "enum": ["amber", "bone", "rose", "sage", "slate"] },
+        "targetType": { "type": "string", "enum": ["text", "media", "general"] },
+        "targetQuote": { "type": "string", "maxLength": 600 },
+        "pageIndex": { "type": "integer" },
+        "mediaAnchorId": { "type": "string", "maxLength": 128 },
+        "mediaLabel": { "type": "string", "maxLength": 180 },
+        "attachedImageUrl": { "type": "string", "maxLength": 2000 },
+        "attachedImageName": { "type": "string", "maxLength": 180 },
+        "mediaSourceType": { "type": "string", "enum": ["", "upload", "archive"] },
+        "mediaOriginTitle": { "type": "string", "maxLength": 180 },
+        "voiceMemoUrl": { "type": "string", "maxLength": 2000 },
+        "voiceMemoDuration": { "type": "number" },
+        "audioUrl": { "type": "string", "maxLength": 2000 },
+        "audioTitle": { "type": "string", "maxLength": 180 },
+        "audioSourceType": { "type": "string", "enum": ["", "mic", "suno", "archive"] },
+        "timestampMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "ownerId", "zineId", "zineTitle", "zineCoverImageUrl", "zineSlug", "pocketItemId",
+        "authorHandle", "type", "content", "visibility", "stickyColor", "targetType", "targetQuote",
+        "pageIndex", "mediaAnchorId", "mediaLabel", "attachedImageUrl", "attachedImageName",
+        "mediaSourceType", "mediaOriginTitle", "voiceMemoUrl", "voiceMemoDuration",
+        "audioUrl", "audioTitle", "audioSourceType", "timestampMs", "createdAt", "updatedAt"
+      ]
     },
     "WorkspaceRecordDocument": {
       "title": "WorkspaceRecordDocument",
@@ -3578,6 +3627,10 @@
     "/shared_publications/{routeKey}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/SharedPublicationChunkRecord" },
       "description": "Versioned, SHA-256 verified manifest chunks for large published editions (>500 KB). Direct get is Master-Gated by the parent publication's live status and visibility; list is denied."
+    },
+    "/users/{userId}/sticky_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/StickyNoteRecord" },
+      "description": "Owner-scoped durable sticky notes left on zines, linked to source zines and optionally to saved Pocket editions."
     }
   }
 }

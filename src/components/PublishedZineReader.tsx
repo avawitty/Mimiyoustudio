@@ -69,6 +69,8 @@ import {
   getCuratedTreatmentRecipesForPack,
 } from '../data/editorialCollections';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
+import { AnnotationMargin } from './AnnotationMargin';
+import { ZineCommentSection } from './ZineCommentSection';
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { SonicColophonBar } from './SonicColophonBar';
@@ -191,7 +193,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isTreatmentDossierOpen, setIsTreatmentDossierOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
-  const { user } = useUser();
+  const { user, profile } = useUser();
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
 
@@ -3474,6 +3476,46 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               onTogglePlay={handleToggleTrackAudio}
               variant="monograph"
             />
+
+            {/* Durable Reader Sticky Notes Margin */}
+            <section
+              className="no-print pt-6 border-t border-[#D8D3CA]"
+              data-testid="published-zine-sticky-notes-section"
+            >
+              <AnnotationMargin
+                zineId={zine.id}
+                zineTitle={zine.title}
+                zineCoverImageUrl={
+                  typeof zine.coverImageUrl === 'string'
+                    ? zine.coverImageUrl
+                    : zine.mediaBindings?.coverPlateUrl || undefined
+                }
+                zineSlug={manifest.slug}
+                authorHandle={profile?.handle || 'reader_01'}
+              />
+            </section>
+
+            {/* Published Reader Comments */}
+            {(publication?.allowComments !== false && zine.allowComments !== false) && (
+              <div
+                className="no-print"
+                data-testid="published-zine-comments-section"
+              >
+                <ZineCommentSection
+                  zineMetadata={{
+                    ...zine,
+                    slug: manifest.slug || zine.slug,
+                    visibility: publication?.visibility || zine.visibility || 'public',
+                    isPublic:
+                      publication?.visibility === 'public' ||
+                      zine.isPublic === true ||
+                      zine.visibility === 'public',
+                  }}
+                  publicationRouteKey={slugOrToken || manifest.slug}
+                  variant="inline"
+                />
+              </div>
+            )}
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">

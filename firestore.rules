@@ -69,6 +69,16 @@ service cloud.firestore {
       return slug.matches('^[a-z0-9][a-z0-9\\-]{1,95}$');
     }
 
+    function isValidShareTokenKey(token) {
+      return token is string && token.matches('^shr_[A-Za-z0-9_\\-]{24,96}$');
+    }
+
+    function isSafeHttpOrEmptyUrl(url) {
+      return url is string
+        && url.size() <= 2000
+        && (url == '' || url.matches('^https?://.*'));
+    }
+
     function isSha256Hex(digest) {
       return digest.matches('^[a-f0-9]{64}$');
     }
@@ -2569,7 +2579,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
           'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
-          'edited', 'createdAt', 'updatedAt'
+          'edited', 'publicationRouteKey', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == commentId && isValidId(data.id)
         && data.zineId is string && isValidId(data.zineId)
@@ -2581,6 +2591,13 @@ service cloud.firestore {
         && data.body is string && data.body.size() >= 1 && data.body.size() <= 1200
         && data.visibility is string && data.visibility == 'public'
         && data.edited is bool
+        && (
+          !('publicationRouteKey' in data) ||
+          (
+            data.publicationRouteKey is string &&
+            (isValidSlug(data.publicationRouteKey) || isValidShareTokenKey(data.publicationRouteKey))
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -2599,6 +2616,8 @@ service cloud.firestore {
     function canCommentOnZine(zineId) {
       return isValidId(zineId) && (
         isCuratedPublicEditionId(zineId) ||
+        isAdmin() ||
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)/records/issues/items/$(zineId)) ||
         (
           exists(/databases/$(database)/documents/zines/$(zineId)) &&
           (
@@ -2614,11 +2633,82 @@ service cloud.firestore {
         (
           exists(/databases/$(database)/documents/publications_v2/$(zineId)) &&
           (
-            get(/databases/$(database)/documents/publications_v2/$(zineId)).data.visibility == 'public' ||
+            get(/databases/$(database)/documents/publications_v2/$(zineId)).data.visibility in ['public', 'unlisted'] ||
             get(/databases/$(database)/documents/publications_v2/$(zineId)).data.ownerId == request.auth.uid
           )
         )
       );
+    }
+
+    function canCommentOnSharedPublicationDoc(rawDoc, zineId) {
+      let pub = rawDoc;
+      return pub != null
+        && pub.data.zineId == zineId
+        && pub.data.status == 'published'
+        && pub.data.get('allowComments', true) == true
+        && (
+          pub.data.visibility in ['public', 'unlisted'] ||
+          pub.data.ownerId == request.auth.uid
+        );
+    }
+
+    function canCommentOnSharedPublication(zineId, routeKey) {
+      return isValidId(zineId)
+        && routeKey is string
+        && (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
+        && exists(/databases/$(database)/documents/shared_publications/$(routeKey))
+        && canCommentOnSharedPublicationDoc(
+          get(/databases/$(database)/documents/shared_publications/$(routeKey)),
+          zineId
+        );
+    }
+
+    function isValidStickyNote(data, userId, noteId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'ownerId', 'zineId', 'zineTitle', 'zineCoverImageUrl', 'zineSlug', 'pocketItemId',
+          'authorHandle', 'type', 'content', 'visibility', 'stickyColor', 'targetType', 'targetQuote',
+          'pageIndex', 'mediaAnchorId', 'mediaLabel', 'attachedImageUrl', 'attachedImageName',
+          'mediaSourceType', 'mediaOriginTitle', 'voiceMemoUrl', 'voiceMemoDuration',
+          'audioUrl', 'audioTitle', 'audioSourceType', 'timestampMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'zineId', 'zineTitle', 'zineCoverImageUrl', 'zineSlug', 'pocketItemId',
+          'authorHandle', 'type', 'content', 'visibility', 'stickyColor', 'targetType', 'targetQuote',
+          'pageIndex', 'mediaAnchorId', 'mediaLabel', 'attachedImageUrl', 'attachedImageName',
+          'mediaSourceType', 'mediaOriginTitle', 'voiceMemoUrl', 'voiceMemoDuration',
+          'audioUrl', 'audioTitle', 'audioSourceType', 'timestampMs', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == noteId && isValidId(data.id)
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.zineId is string && isValidId(data.zineId)
+        && data.zineTitle is string && data.zineTitle.size() <= 180
+        && isSafeHttpOrEmptyUrl(data.zineCoverImageUrl)
+        && data.zineSlug is string && data.zineSlug.size() <= 120
+        && data.pocketItemId is string && (data.pocketItemId == '' || isValidId(data.pocketItemId))
+        && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 60
+        && data.type is string && data.type in ['annotation', 'counterpoint', 'reference', 'question', 'appreciation']
+        && data.content is string && data.content.size() <= 2000
+        && data.visibility is string && data.visibility in ['private', 'clique', 'public']
+        && data.stickyColor is string && data.stickyColor in ['amber', 'bone', 'rose', 'sage', 'slate']
+        && data.targetType is string && data.targetType in ['text', 'media', 'general']
+        && data.targetQuote is string && data.targetQuote.size() <= 600
+        && data.pageIndex is int && data.pageIndex >= -1 && data.pageIndex <= 999
+        && data.mediaAnchorId is string && data.mediaAnchorId.size() <= 128
+        && data.mediaLabel is string && data.mediaLabel.size() <= 180
+        && isSafeHttpOrEmptyUrl(data.attachedImageUrl)
+        && data.attachedImageName is string && data.attachedImageName.size() <= 180
+        && data.mediaSourceType is string && data.mediaSourceType in ['', 'upload', 'archive']
+        && data.mediaOriginTitle is string && data.mediaOriginTitle.size() <= 180
+        && isSafeHttpOrEmptyUrl(data.voiceMemoUrl)
+        && (data.voiceMemoDuration is int || data.voiceMemoDuration is float)
+        && data.voiceMemoDuration >= 0 && data.voiceMemoDuration <= 3600
+        && isSafeHttpOrEmptyUrl(data.audioUrl)
+        && data.audioTitle is string && data.audioTitle.size() <= 180
+        && data.audioSourceType is string && data.audioSourceType in ['', 'mic', 'suno', 'archive']
+        && data.timestampMs is int && data.timestampMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isAcceptedRequestMatchingPair(rawReq, pairData, acceptorUid) {
@@ -2688,6 +2778,28 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerified() && isValidId(userId) && isValidId(blockedUid)
         && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/sticky_notes/{noteId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(noteId)
+        && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && isValidId(userId)
+        && (request.auth.uid == userId || isAdmin());
+      allow create: if isVerified() && isValidId(userId) && isValidId(noteId)
+        && request.auth.uid == userId
+        && isValidStickyNote(incoming(), userId, noteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidId(noteId)
+        && request.auth.uid == userId
+        && isValidStickyNote(incoming(), userId, noteId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().zineId == existing().zineId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerified() && isValidId(userId) && isValidId(noteId)
+        && (request.auth.uid == userId || isAdmin());
     }
 
     match /friend_requests_v2/{requestId} {
@@ -2853,13 +2965,17 @@ service cloud.firestore {
         && incoming().edited == false
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && canCommentOnZine(incoming().zineId);
+        && (
+          canCommentOnZine(incoming().zineId) ||
+          canCommentOnSharedPublication(incoming().zineId, incoming().get('publicationRouteKey', ''))
+        );
       allow update: if isVerified() && isValidId(commentId)
         && isValidZineComment(incoming(), commentId)
         && incoming().id == existing().id
         && incoming().zineId == existing().zineId
         && incoming().authorUid == existing().authorUid
         && incoming().visibility == existing().visibility
+        && incoming().get('publicationRouteKey', '') == existing().get('publicationRouteKey', '')
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -2873,6 +2989,7 @@ service cloud.firestore {
         && (
           existing().authorUid == request.auth.uid ||
           isAdmin() ||
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)/records/issues/items/$(existing().zineId)) ||
           (
             exists(/databases/$(database)/documents/zines/$(existing().zineId)) &&
             get(/databases/$(database)/documents/zines/$(existing().zineId)).data.userId == request.auth.uid
@@ -2880,6 +2997,12 @@ service cloud.firestore {
           (
             exists(/databases/$(database)/documents/publications_v2/$(existing().zineId)) &&
             get(/databases/$(database)/documents/publications_v2/$(existing().zineId)).data.ownerId == request.auth.uid
+          ) ||
+          (
+            existing().get('publicationRouteKey', '') != '' &&
+            (isValidSlug(existing().get('publicationRouteKey', '')) || isValidShareTokenKey(existing().get('publicationRouteKey', ''))) &&
+            exists(/databases/$(database)/documents/shared_publications/$(existing().get('publicationRouteKey', ''))) &&
+            get(/databases/$(database)/documents/shared_publications/$(existing().get('publicationRouteKey', ''))).data.ownerId == request.auth.uid
           )
         );
     }
@@ -2893,10 +3016,6 @@ service cloud.firestore {
     // ============================================================================
     function isAccountPublisher() {
       return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
-    }
-
-    function isValidShareTokenKey(token) {
-      return token is string && token.matches('^shr_[A-Za-z0-9_\\-]{24,96}$');
     }
 
     function isValidSharedRouteKey(routeKey, routeKind) {

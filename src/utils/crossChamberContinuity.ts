@@ -6,6 +6,7 @@ import type {
   ZineMetadata,
 } from '../types';
 import type { MimiIntelligenceObject } from '../types/mimiIntelligence';
+import type { AestheticObservation } from '../types/aestheticIntelligence';
 import type { EditorialBatonPacket } from './editorialBaton';
 import type { EditorialPresentation } from './editorialPresentation';
 import { derivePresentationFromTailorCalibration } from './editorialPresentation';
@@ -229,6 +230,7 @@ export function compileContinuityBuildBrief(params: {
   tailorCalibration?: TailorCalibrationInput | null;
   evidenceEntries?: EvidenceLedgerEntry[];
   mios?: MimiIntelligenceObject[];
+  aestheticObservations?: AestheticObservation[];
   pocketBaton?: EditorialBatonPacket | null;
   revokedIds?: string[];
 }): CompiledContinuityBuildBrief {
@@ -284,12 +286,42 @@ export function compileContinuityBuildBrief(params: {
     )
     .map((g) => g.sourceId);
 
+  const confirmedPersonalObservationLabels: string[] = [];
+  for (const obs of params.aestheticObservations || []) {
+    if (!obs || !obs.id) continue;
+    const isOwnerMatch = obs.ownerId === ownerId;
+    const isConfirmedPersonal =
+      (obs.status === 'confirmed' || obs.status === 'corrected') &&
+      obs.scope === 'personal' &&
+      !revokedSet.has(obs.id) &&
+      !obs.sourceMioIds.some((id) => revokedSet.has(id));
+
+    if (!isOwnerMatch || !isConfirmedPersonal) {
+      excludedEntryIds.push(obs.id);
+      continue;
+    }
+
+    const label = obs.correctedLabel || obs.label;
+    confirmedPersonalObservationLabels.push(label);
+    authoredDirectives.push({
+      id: obs.id,
+      ownerId: obs.ownerId,
+      originChamber: 'taste_graph',
+      provenanceLayer: 'authored_output',
+      title: label,
+      content: obs.correctedSummary || obs.summary,
+      decisionStatus: obs.status === 'corrected' ? 'corrected' : 'approved',
+      updatedAt: obs.updatedAt,
+    });
+  }
+
   const tasteAnchors = Array.from(
     new Set([
       ...(params.tailorCalibration?.visualVocabulary || []),
       ...(params.tailorCalibration?.culturalLineage || []),
+      ...confirmedPersonalObservationLabels,
     ])
-  ).slice(0, 10);
+  ).slice(0, 12);
 
   const negativeBoundaries = Array.from(
     new Set(params.tailorCalibration?.creativeBoundaries || [])

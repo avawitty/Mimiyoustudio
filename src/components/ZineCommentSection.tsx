@@ -18,6 +18,7 @@ import {
   deleteZineComment,
   formatCommentErrorMessage,
   formatCommentRelativeTime,
+  isValidCommentDocId,
   isZineEligibleForComments,
   MAX_ZINE_COMMENT_LENGTH,
   sortZineComments,
@@ -30,6 +31,7 @@ import {
 
 export interface ZineCommentSectionProps {
   zineMetadata: ZineMetadata;
+  publicationRouteKey?: string | null;
   variant?: 'inline' | 'modal';
   onClose?: () => void;
   onCountChange?: (count: number) => void;
@@ -38,6 +40,7 @@ export interface ZineCommentSectionProps {
 
 export const ZineCommentSection: React.FC<ZineCommentSectionProps> = ({
   zineMetadata,
+  publicationRouteKey,
   variant = 'inline',
   onClose,
   onCountChange,
@@ -64,11 +67,17 @@ export const ZineCommentSection: React.FC<ZineCommentSectionProps> = ({
   const [isAuthActionPending, setIsAuthActionPending] = useState<boolean>(false);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
 
-  const isEligible = useMemo(() => isZineEligibleForComments(zineMetadata), [zineMetadata]);
   const isSignedInAccount = Boolean(user && !user.isAnonymous);
   const isVerifiedAccount = Boolean(isSignedInAccount && user?.emailVerified !== false);
   const currentUid = user?.uid || null;
   const isZineOwner = Boolean(currentUid && zineMetadata.userId && currentUid === zineMetadata.userId);
+  const isEligible = useMemo(() => {
+    if (isZineEligibleForComments(zineMetadata)) return true;
+    if (!isValidCommentDocId(zineMetadata?.id)) return false;
+    if (zineMetadata.visibility === 'unlisted' && zineMetadata.allowComments !== false) return true;
+    if (isZineOwner) return true;
+    return false;
+  }, [zineMetadata, isZineOwner]);
 
   useEffect(() => {
     if (variant !== 'modal' || !onClose) return;
@@ -132,6 +141,12 @@ export const ZineCommentSection: React.FC<ZineCommentSectionProps> = ({
 
     setIsSubmitting(true);
     setSubmitError(null);
+    const effectiveRouteKey =
+      publicationRouteKey ||
+      zineMetadata.slug ||
+      (zineMetadata as { shareToken?: string }).shareToken ||
+      undefined;
+
     try {
       await createZineComment({
         zineId: zineMetadata.id,
@@ -140,6 +155,7 @@ export const ZineCommentSection: React.FC<ZineCommentSectionProps> = ({
         authorHandle: profile?.handle || undefined,
         authorDisplayName: profile?.displayName || profile?.handle || undefined,
         authorAvatarUrl: profile?.photoURL || profile?.avatarUrl || undefined,
+        publicationRouteKey: effectiveRouteKey,
       });
       setDraft('');
     } catch (err) {

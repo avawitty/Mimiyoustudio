@@ -93,6 +93,16 @@ import { DestinationControls } from './DestinationControls';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
 import { ScryArchetypeTracker } from './ScryArchetypeTracker';
+import { useScryInquiry } from '../hooks/useScryInquiry';
+import { ScryInquiryStarters } from './intelligence/ScryInquiryStarters';
+import { ScryDiscoveryModes } from './intelligence/ScryDiscoveryModes';
+import {
+  explainWhyScryResultAppeared,
+  filterFindingsAgainstBoundaries,
+  mapIntuitionModeToLegacyScryMode,
+  mapLegacyScryModeToIntuitionMode,
+} from '../utils/scryInquiryCompiler';
+import type { ScryInquiryContext } from '../types/aestheticIntelligence';
 import {
   ArrowUpRight,
   BarChart3,
@@ -159,27 +169,36 @@ const SCRY_MODES: {
 
 interface ScryChamberProps {
   initialQuery?: string;
+  incomingContext?: ScryInquiryContext | null;
   onOpenTasteGraph?: () => void;
   onSeedStudioPrompt?: (promptText: string) => void;
 }
 
 export const ScryChamber: React.FC<ScryChamberProps> = ({
   initialQuery = '',
+  incomingContext = null,
   onOpenTasteGraph,
   onSeedStudioPrompt,
 }) => {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
 
-  const [inputs, setInputs] = useState<string[]>([
-    initialQuery || 'Travertine shadow joints',
-    '35mm monochrome photo-roman',
-  ]);
+  const scryInquiry = useScryInquiry({
+    explicitIncomingQuery: initialQuery,
+    incomingContext,
+  });
+
+  const [inputs, setInputs] = useState<string[]>(() =>
+    scryInquiry.initializationPlan.initialInputs.length > 0
+      ? scryInquiry.initializationPlan.initialInputs
+      : ['']
+  );
   const [showColonDefinition, setShowColonDefinition] = useState(false);
   const combinedQuery = inputs.filter((i) => i.trim()).join(' :: ');
 
-  const [selectedMode, setSelectedMode] =
-    useState<ScryDiscoveryMode>('Historical Lineage');
+  const [selectedMode, setSelectedMode] = useState<ScryDiscoveryMode>(() =>
+    mapIntuitionModeToLegacyScryMode(scryInquiry.initializationPlan.recommendedMode)
+  );
   const [findings, setFindings] = useState<ResearchFinding[]>(() =>
     getLocalScryFindings(uid)
   );
@@ -331,8 +350,14 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         .map((s) => s.trim())
         .filter(Boolean);
       setInputs(parts.length > 0 ? parts : [initialQuery]);
+    } else if (scryInquiry.activeContext?.querySeed) {
+      const parts = scryInquiry.activeContext.querySeed
+        .split('::')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parts.length > 0) setInputs(parts);
     }
-  }, [initialQuery]);
+  }, [initialQuery, scryInquiry.activeContext?.id, scryInquiry.activeContext?.querySeed]);
 
   // Load unified user archive corpus (Firestore + localArchive + cross-chamber Shadow Memory sources)
   const archiveCorpus = useMemo(() => {
@@ -497,11 +522,22 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   }, [activeResults, scoredFindings]);
 
   const displayedFindings = useMemo(() => {
-    if (resultsTab === 'latest' && latestRunFindings.length > 0) {
-      return latestRunFindings;
+    const base =
+      resultsTab === 'latest' && latestRunFindings.length > 0
+        ? latestRunFindings
+        : scoredFindings;
+    if (scryInquiry.discoveryMode === 'disrupt' || selectedMode === 'Contrast Discovery') {
+      return filterFindingsAgainstBoundaries(base, scryInquiry.excludedBoundaryLabels);
     }
-    return scoredFindings;
-  }, [resultsTab, latestRunFindings, scoredFindings]);
+    return base;
+  }, [
+    resultsTab,
+    latestRunFindings,
+    scoredFindings,
+    scryInquiry.discoveryMode,
+    scryInquiry.excludedBoundaryLabels,
+    selectedMode,
+  ]);
 
   // Sync Gemini Embeddings (gemini-embedding-2) for active query, zine tombstone documents, decisions & top findings
   const handleSyncGeminiEmbeddings = async (
@@ -808,7 +844,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     );
     setInputs((prev) => {
       const clean = prev.filter((p) => p.trim().length > 0);
-      if (clean.length === 0) return ['Travertine shadow joints', suggestion.counterpoint];
+      if (clean.length === 0) return [suggestion.counterpoint];
       if (clean.includes(suggestion.counterpoint)) return clean;
       return [...clean, suggestion.counterpoint];
     });
@@ -1135,6 +1171,59 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           Embedding similarity scores rank relevance only and are never verified research. Local archive retrieval remains available even if external search fails.
         </p>
       </div>
+
+      {/* CONTEXTUAL HANDOFF & DISCOVERY ORIENTATION (Resonate / Bridge / Disrupt) */}
+      {scryInquiry.activeContext && (
+        <div
+          data-testid="scry-handoff-context-banner"
+          className="border border-current/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-1">
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300">
+              {scryInquiry.activeContext.origin === 'taste_graph'
+                ? 'Continued from Taste Graph'
+                : scryInquiry.activeContext.origin === 'project'
+                ? 'Active project context'
+                : 'Contextual inquiry'}
+              {scryInquiry.activeContext.relatedNodeLabels.length > 0
+                ? ` · Linked to ${scryInquiry.activeContext.relatedNodeLabels.slice(0, 2).join(', ')}`
+                : ''}
+            </p>
+            <p className="font-serif text-base text-nous-text">
+              {scryInquiry.activeContext.label}
+            </p>
+            {scryInquiry.activeContext.summary && (
+              <p className="text-xs text-nous-subtle">{scryInquiry.activeContext.summary}</p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => scryInquiry.clearContext()}
+            className="text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text self-start sm:self-center cursor-pointer"
+          >
+            Clear context
+          </button>
+        </div>
+      )}
+
+      <ScryDiscoveryModes
+        activeMode={scryInquiry.discoveryMode}
+        excludedBoundaryCount={scryInquiry.excludedBoundaryLabels.length}
+        onSelectMode={(nextMode) => {
+          scryInquiry.setDiscoveryMode(nextMode);
+          setSelectedMode(mapIntuitionModeToLegacyScryMode(nextMode));
+        }}
+      />
+
+      <ScryInquiryStarters
+        starters={scryInquiry.initializationPlan.starters}
+        isPersonalized={scryInquiry.initializationPlan.isPersonalized}
+        onSelectStarter={(starter) => {
+          const applied = scryInquiry.applyStarter(starter);
+          if (applied.inputs.length > 0) setInputs(applied.inputs);
+          setSelectedMode(applied.legacyMode);
+        }}
+      />
 
       {/* 1. UNIFIED DIALECTICAL CONSOLE (INPUT :: INPUT + 6 Discovery Modes) */}
       <section className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-5 border border-nous-border/80 bg-white dark:bg-[#121110] shadow-md">
@@ -2418,6 +2507,30 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           </span>
                         </div>
                       </div>
+
+                      {/* Concise "Why this appeared" Explanation distinguishing Retrieved Reference vs Generated Interpretation */}
+                      {(() => {
+                        const why = explainWhyScryResultAppeared({
+                          finding,
+                          mode: mapLegacyScryModeToIntuitionMode(selectedMode),
+                          activeContext: scryInquiry.activeContext,
+                        });
+                        return (
+                          <div
+                            data-testid="scry-why-this-appeared"
+                            className="px-3.5 py-2 border-l-2 border-[#109E6C]/50 bg-current/[0.02] text-xs space-y-0.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] opacity-65">
+                              <span>Why this appeared</span>
+                              <span>{why.epistemicLabel}</span>
+                            </div>
+                            <p className="text-nous-text/90 leading-relaxed">{why.summary}</p>
+                            {why.boundarySafeNote && (
+                              <p className="font-mono text-[10px] opacity-60">{why.boundarySafeNote}</p>
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       {/* Concise Relationship Explanation (Actual Matching Signal or Undocumented Notice) */}
                       <div className="px-3.5 py-2.5 rounded-xl bg-[#E6F7F0]/60 dark:bg-emerald-950/35 border border-[#109E6C]/25">

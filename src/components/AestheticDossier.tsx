@@ -85,6 +85,10 @@ import { DialecticEvolutionChart } from './DialecticEvolutionChart';
 import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
 import { SemioticSlipsCabinet } from './SemioticSlipsCabinet';
+import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
+import { MimiObservationCard } from './intelligence/MimiObservationCard';
+import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
+import type { ScryInquiryContext } from '../types/aestheticIntelligence';
 import {
   Sliders,
   Sparkles,
@@ -118,7 +122,7 @@ import {
 
 interface AestheticDossierProps {
   onApplyToStudio?: (directiveBlock: string) => void;
-  onExploreInScry?: (seed: string) => void;
+  onExploreInScry?: (seed: string, context?: ScryInquiryContext) => void;
   onOpenTailor?: () => void;
   onOpenPocket?: () => void;
   onOpenFoundry?: () => void;
@@ -140,6 +144,11 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
   const [dossier, setDossier] = useState<AestheticDossierRecord>(() =>
     reconcileAccountAestheticDossier(uid, profile, { userEmail: user?.email })
   );
+
+  const homeSuggestions = useMimiSuggestions({
+    surface: 'home',
+    onExploreInScry,
+  });
 
   // Snapshot ledger & live zines (local + cloud hydrated) for temporal synthesis & Idiolect corpus
   const [snapshots, setSnapshots] = useState<AestheticDossierRecord[]>(() =>
@@ -1490,6 +1499,57 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             onOpenTailor={onOpenTailor}
             onOpenFoundry={onOpenFoundry}
             onOpenLoom={onOpenLoom}
+          />
+
+          {/* Mimi Intuition — Quiet Home Observation (max 1 per session, respects silence & preferences) */}
+          {homeSuggestions.suggestions[0] && (
+            <MimiObservationCard
+              suggestion={homeSuggestions.suggestions[0]}
+              onExploreInScry={homeSuggestions.exploreSuggestionInScry}
+              onInspectEvidence={homeSuggestions.openEvidenceDrawer}
+              onFeedback={(action, details) => {
+                void homeSuggestions.submitFeedback({
+                  suggestion: homeSuggestions.suggestions[0],
+                  action,
+                  correctedText: details?.correctedText,
+                  correctedScope: details?.correctedScope,
+                  note: details?.note,
+                });
+              }}
+            />
+          )}
+
+          <SuggestionEvidenceDrawer
+            ownerId={homeSuggestions.ownerId}
+            isOpen={Boolean(homeSuggestions.inspectingTarget)}
+            observation={homeSuggestions.inspectingTarget?.observation}
+            suggestion={homeSuggestions.inspectingTarget?.suggestion}
+            mios={homeSuggestions.workspaceData.mios}
+            pocketItems={homeSuggestions.workspaceData.pocketItems}
+            zines={homeSuggestions.workspaceData.zines}
+            tasteNodes={homeSuggestions.workspaceData.tasteNodes}
+            onClose={homeSuggestions.closeEvidenceDrawer}
+            onExploreInScry={
+              homeSuggestions.inspectingTarget?.suggestion
+                ? () =>
+                    homeSuggestions.exploreSuggestionInScry(
+                      homeSuggestions.inspectingTarget!.suggestion!
+                    )
+                : undefined
+            }
+            onFeedback={
+              homeSuggestions.inspectingTarget?.suggestion
+                ? (action, details) => {
+                    void homeSuggestions.submitFeedback({
+                      suggestion: homeSuggestions.inspectingTarget!.suggestion!,
+                      action,
+                      correctedText: details?.correctedText,
+                      correctedScope: details?.correctedScope,
+                      note: details?.note,
+                    });
+                  }
+                : undefined
+            }
           />
 
           {/* 04 · 6-Dimension Compiled Aesthetic Signature (The Concordance) */}

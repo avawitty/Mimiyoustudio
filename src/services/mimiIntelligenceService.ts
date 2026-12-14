@@ -16,6 +16,14 @@ import {
   SourceInput,
   SourceRecord,
 } from '../types/mimiIntelligence';
+import {
+  extractAestheticAttributes,
+  retrieveHybridSemanticEvidence,
+} from './semanticRetrievalService';
+import {
+  emitIntelligenceInvalidated,
+  recordRevokedEvidenceIds,
+} from '../utils/intelligencePrivacy';
 
 const MIO_STORAGE_PREFIX = 'mimi_intelligence_objects_v2:';
 const MIO_AUDIT_PREFIX = 'mimi_intelligence_audit_v2:';
@@ -296,6 +304,11 @@ export class MimiIntelligenceServiceImpl implements IMimiIntelligenceService {
     };
     audits.unshift(audit);
     this.saveOwnerToStorage(targetOwner);
+    recordRevokedEvidenceIds(
+      targetOwner,
+      [mioId],
+      reasonNote || 'Creator revoked consent and deleted MIO from owner archive.'
+    );
     return audit;
   }
 
@@ -366,61 +379,137 @@ export class MimiIntelligenceServiceImpl implements IMimiIntelligenceService {
     if (!sourceMio || sourceMio.isDemoSample) {
       throw new Error(`Source MIO [${sourceId}] not found in active owner scope [${ownerId}].`);
     }
-    const sourceText = sourceMio.content.text || 'Archival specimen';
+    const sourceText = (sourceMio.content.text || '').trim() || 'Archival specimen';
+    const extracted = extractAestheticAttributes(sourceText, {
+      isVerifiedSource:
+        sourceMio.epistemicStatus === 'user_statement' || sourceMio.lifecycle === 'approved',
+    });
 
-    const proposedMotifId = `mio_mtf_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-    const proposedMotif: MimiIntelligenceObject = {
-      id: proposedMotifId,
-      ownerId,
-      type: 'motif',
-      version: 1,
-      content: {
-        text: `Proposed Motif derived from creator input: "${sourceText.slice(0, 72)}${sourceText.length > 72 ? '…' : ''}"`,
-        structured: {
-          derivedFromSourceId: sourceId,
-          epistemicNote: 'Interpretive proposal awaiting explicit creator approval.',
+    const nowIso = new Date().toISOString();
+    const proposals: InsightProposal[] = [];
+
+    if (extracted.length > 0) {
+      // Group up to 2 primary structured motifs extracted from the source
+      const topAttributes = extracted.slice(0, 2);
+      topAttributes.forEach((attr, idx) => {
+        const motifId = `mio_mtf_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+        // Evidence-grounded internal score based on text richness and attribute specificity (never a fixed placeholder 80)
+        const tokenCount = sourceText.split(/\s+/).filter((t) => t.length >= 3).length;
+        const specificityScore = attr.sourceQuote && attr.sourceQuote.includes(' ') ? 14 : 8;
+        const richnessScore = Math.min(24, tokenCount * 3);
+        const provenanceBonus = sourceMio.epistemicStatus === 'user_statement' ? 12 : 4;
+        const groundedConfidence = Math.max(
+          38,
+          Math.min(86, 28 + specificityScore + richnessScore + provenanceBonus - idx * 6)
+        );
+
+        const proposedMotif: MimiIntelligenceObject = {
+          id: motifId,
+          ownerId,
+          type: 'motif',
+          version: 1,
+          content: {
+            text: `${attr.label} (${attr.dimension.replace('_', ' ')}) — observed in "${sourceText.slice(0, 84)}${sourceText.length > 84 ? '…' : ''}"`,
+            structured: {
+              derivedFromSourceId: sourceId,
+              title: attr.label,
+              dimension: attr.dimension,
+              canonicalKey: attr.canonicalKey,
+              sourceQuote: attr.sourceQuote,
+              extractedAttributes: extracted,
+              epistemicNote: 'Interpretive proposal awaiting explicit creator approval.',
+            },
+          },
+          provenance: {
+            parentIds: [sourceId],
+            sourceIds: [sourceId],
+            operation: 'mimi_analyze_structured_extraction',
+            modelVersion: 'mimi_semantic_extractor_v2',
+            createdAt: nowIso,
+          },
+          epistemicStatus: 'interpretation',
+          confidence: groundedConfidence,
+          consent: { allowAnalysis: true, allowMemory: false, allowReuse: false, allowSharing: false },
+          lifecycle: 'pending',
+          memoryScope: 'working',
+          relationships: [{ targetId: sourceId, relation: 'derived_from' }],
+          isDemoSample: false,
+          updatedAt: nowIso,
+        };
+
+        mios.set(motifId, proposedMotif);
+        audits.unshift({
+          id: `aud_${Date.now()}_${idx}`,
+          mioId: motifId,
+          ownerId,
+          action: 'create',
+          actorId: 'mimi_engine',
+          newLifecycle: 'pending',
+          note: `Extracted structured ${attr.dimension} attribute "${attr.label}" awaiting creator review.`,
+          timestamp: nowIso,
+        });
+
+        proposals.push({
+          mio: proposedMotif,
+          rationale: `Noticed "${attr.label}" (${attr.dimension.replace('_', ' ')}) grounded directly in your source record; awaits explicit approval before entering taste memory.`,
+          proposedDestination: attr.dimension === 'lighting' || attr.dimension === 'colour' ? 'darkroom' : 'taste_graph',
+        });
+      });
+    } else {
+      // Fallback when source text contains custom vocabulary outside the curated lexicon
+      const proposedMotifId = `mio_mtf_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const tokenCount = sourceText.split(/\s+/).filter((t) => t.length >= 3).length;
+      const groundedConfidence = Math.max(32, Math.min(64, 28 + Math.min(24, tokenCount * 4)));
+      const proposedMotif: MimiIntelligenceObject = {
+        id: proposedMotifId,
+        ownerId,
+        type: 'motif',
+        version: 1,
+        content: {
+          text: `Emerging motif from "${sourceText.slice(0, 84)}${sourceText.length > 84 ? '…' : ''}"`,
+          structured: {
+            derivedFromSourceId: sourceId,
+            extractedAttributes: [],
+            epistemicNote: 'Interpretive proposal awaiting explicit creator approval.',
+          },
         },
-      },
-      provenance: {
-        parentIds: [sourceId],
-        sourceIds: [sourceId],
-        operation: 'mimi_analyze_proposal',
-        modelVersion: 'local_heuristic_v1',
-        createdAt: new Date().toISOString(),
-      },
-      epistemicStatus: 'interpretation',
-      confidence: 80,
-      consent: { allowAnalysis: true, allowMemory: false, allowReuse: false, allowSharing: false },
-      lifecycle: 'pending',
-      memoryScope: 'working',
-      relationships: [{ targetId: sourceId, relation: 'derived_from' }],
-      isDemoSample: false,
-      updatedAt: new Date().toISOString(),
-    };
-
-    mios.set(proposedMotifId, proposedMotif);
-
-    const audit: MioAuditEntry = {
-      id: `aud_${Date.now()}`,
-      mioId: proposedMotifId,
-      ownerId,
-      action: 'create',
-      actorId: 'mimi_engine',
-      newLifecycle: 'pending',
-      note: 'Generated interpretive motif proposal awaiting creator review.',
-      timestamp: new Date().toISOString(),
-    };
-    audits.unshift(audit);
-
-    this.saveOwnerToStorage(ownerId);
-
-    return [
-      {
+        provenance: {
+          parentIds: [sourceId],
+          sourceIds: [sourceId],
+          operation: 'mimi_analyze_structured_extraction',
+          modelVersion: 'mimi_semantic_extractor_v2',
+          createdAt: nowIso,
+        },
+        epistemicStatus: 'interpretation',
+        confidence: groundedConfidence,
+        consent: { allowAnalysis: true, allowMemory: false, allowReuse: false, allowSharing: false },
+        lifecycle: 'pending',
+        memoryScope: 'working',
+        relationships: [{ targetId: sourceId, relation: 'derived_from' }],
+        isDemoSample: false,
+        updatedAt: nowIso,
+      };
+      mios.set(proposedMotifId, proposedMotif);
+      audits.unshift({
+        id: `aud_${Date.now()}`,
+        mioId: proposedMotifId,
+        ownerId,
+        action: 'create',
+        actorId: 'mimi_engine',
+        newLifecycle: 'pending',
+        note: 'Generated interpretive motif proposal awaiting creator review.',
+        timestamp: nowIso,
+      });
+      proposals.push({
         mio: proposedMotif,
         rationale: 'Derived strictly from the bound creator source record; awaits explicit approval before entering taste memory.',
         proposedDestination: 'taste_graph',
-      },
-    ];
+      });
+    }
+
+    this.saveOwnerToStorage(ownerId);
+    emitIntelligenceInvalidated(ownerId, 'mio_analyzed', proposals.map((p) => p.mio.id));
+    return proposals;
   }
 
   public async research(question: string, sourceIds: string[]): Promise<EvidencePacket> {
@@ -591,6 +680,7 @@ export class MimiIntelligenceServiceImpl implements IMimiIntelligenceService {
     };
     audits.unshift(audit);
     this.saveOwnerToStorage(ownerId);
+    recordRevokedEvidenceIds(ownerId, [mio.id], reasonNote);
 
     return {
       mio,
@@ -606,23 +696,24 @@ export class MimiIntelligenceServiceImpl implements IMimiIntelligenceService {
   ): Promise<ApprovedContext[]> {
     const targetOwner = normalizeOwnerId(ownerId || this.activeOwnerId);
     const { mios } = this.ensureOwnerLoaded(targetOwner);
-    const cleanQuery = query.toLowerCase();
-    const approved = Array.from(mios.values()).filter((m) => {
+    const candidates = Array.from(mios.values()).filter((m) => {
       if (m.isDemoSample) return false;
       if (normalizeOwnerId(m.ownerId) !== targetOwner) return false;
-      if (m.lifecycle !== 'approved') return false;
-      if (!m.consent.allowMemory || m.consent.allowReuse === false) return false;
       if (scope && m.memoryScope !== scope) return false;
       return true;
     });
 
-    return approved.map((m) => {
-      const matchScore = m.content.text?.toLowerCase().includes(cleanQuery) ? 95 : 70;
-      return {
-        mio: m,
-        relevanceScore: matchScore,
-      };
+    const ranked = retrieveHybridSemanticEvidence({
+      ownerId: targetOwner,
+      query,
+      mios: candidates,
+      includeProposed: false,
     });
+
+    return ranked.map((item) => ({
+      mio: item.mio,
+      relevanceScore: item.legacyScore,
+    }));
   }
 
   public async compose(brief: CreativeBrief, contextIds: string[]): Promise<ArtifactDraft> {

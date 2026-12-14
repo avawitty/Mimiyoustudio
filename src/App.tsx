@@ -2,6 +2,8 @@ import { RecordSaveStatus } from './components/RecordSaveStatus';
 import { LiveTranslationProvider } from './contexts/LiveTranslationContext';
 import { LiveTranslationModal } from './components/LiveTranslationModal';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import type { ScryInquiryContext } from './types/aestheticIntelligence';
+import { savePendingScryInquiryContext } from './utils/intelligencePrivacy';
 import {
   AppState,
   BrandLikenessOverlayConfig,
@@ -174,6 +176,7 @@ const MainApp: React.FC = () => {
     return 'field-guide';
   });
   const [scrySeed, setScrySeed] = useState<string>('');
+  const [scryContext, setScryContext] = useState<ScryInquiryContext | null>(null);
   const [zineMetadata, setZineMetadata] = useState<ZineMetadata | null>(null);
   const [previousZineVariant, setPreviousZineVariant] = useState<ZineMetadata | null>(null);
   const [pendingLoomZineHandoff, setPendingLoomZineHandoff] = useState<ZineMetadata | null>(null);
@@ -765,11 +768,20 @@ const MainApp: React.FC = () => {
     [handleRefine]
   );
 
-  const handleLaunchScryWithSeed = useCallback((seed: string) => {
-    setScrySeed(seed);
-    setViewMode('scry');
-    setAppState(AppState.IDLE);
-  }, []);
+  const handleLaunchScryWithSeed = useCallback(
+    (seed: string, context?: ScryInquiryContext) => {
+      setScrySeed(seed);
+      if (context) {
+        savePendingScryInquiryContext(context.ownerId, context);
+        setScryContext(context);
+      } else {
+        setScryContext(null);
+      }
+      setViewMode('scry');
+      setAppState(AppState.IDLE);
+    },
+    []
+  );
 
   const navItems: { id: ViewMode; label: string; description: string; icon?: React.ReactNode }[] = [
     { id: 'dossier', label: 'DOSSIER', description: 'Living Taste Identity, Cultural Lineages, Dialectics & Provenance', icon: <BookOpen size={10} className="opacity-70" /> },
@@ -1160,6 +1172,7 @@ const MainApp: React.FC = () => {
             {viewMode === 'scry' && (
               <ScryChamber
                 initialQuery={scrySeed}
+                incomingContext={scryContext}
                 onOpenTasteGraph={() => setViewMode('graph')}
                 onSeedStudioPrompt={(promptText) => {
                   try {

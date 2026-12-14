@@ -6,7 +6,7 @@ import {
   PocketItem,
   SpecimenRecord,
 } from '../types';
-import { addZineAnnotation } from '../services/publication';
+import { saveStickyNote } from '../services/publication';
 import { getLocalPocket, getLocalSpecimens } from '../services/localArchive';
 import { globalAudioSession } from '../utils/audioSessionController';
 import {
@@ -30,6 +30,9 @@ interface InlineStickyNoteComposerProps {
   isOpen: boolean;
   onClose: () => void;
   zineId: string;
+  zineTitle?: string;
+  zineCoverImageUrl?: string;
+  zineSlug?: string;
   authorHandle?: string;
   pageIndex?: number;
   initialQuote?: string;
@@ -65,6 +68,9 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
   isOpen,
   onClose,
   zineId,
+  zineTitle,
+  zineCoverImageUrl,
+  zineSlug,
   authorHandle = 'subject_01',
   pageIndex,
   initialQuote,
@@ -76,6 +82,8 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
   const [selectedColor, setSelectedColor] = useState<StickyNoteColor>('amber');
   const [targetQuote, setTargetQuote] = useState(initialQuote || '');
   const [visibility, setVisibility] = useState<'public' | 'clique' | 'private'>('public');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Audio Selection Mode: 'mic' | 'suno' | 'archive'
   const [audioMode, setAudioMode] = useState<'mic' | 'suno' | 'archive'>('mic');
@@ -310,11 +318,16 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
   // -------------------------------------------------------------------------
   // Submit Handler
   // -------------------------------------------------------------------------
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     if (!content.trim() && !voiceMemo && !attachedImage) {
+      setSaveError('Add a note, image, or voice memo before pinning.');
       return;
     }
+
+    setIsSaving(true);
+    setSaveError(null);
 
     const targetType = initialMediaAnchor
       ? 'media'
@@ -322,38 +335,57 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
       ? 'text'
       : 'general';
 
-    const created = addZineAnnotation({
-      zineId,
-      pageIndex,
-      targetQuote: targetQuote.trim() || undefined,
-      authorHandle,
-      type: selectedType,
-      content: content.trim(),
-      visibility,
-      targetType,
-      mediaAnchorId: initialMediaAnchor?.id,
-      mediaLabel: initialMediaAnchor?.label,
-      stickyColor: selectedColor,
-      voiceMemoUrl: voiceMemo?.url,
-      voiceMemoDuration: voiceMemo?.duration,
-      audioUrl: voiceMemo?.url,
-      audioTitle: voiceMemo?.title,
-      audioSourceType: voiceMemo?.sourceType,
-      attachedImageUrl: attachedImage?.url,
-      attachedImageName: attachedImage?.name,
-      mediaSourceType: attachedImage?.sourceType,
-      mediaOriginTitle: attachedImage?.originTitle,
-    });
+    try {
+      const result = await saveStickyNote({
+        zineId,
+        zineTitle: zineTitle?.trim() || undefined,
+        zineCoverImageUrl: zineCoverImageUrl?.trim() || undefined,
+        zineSlug: zineSlug?.trim() || undefined,
+        pageIndex,
+        targetQuote: targetQuote.trim() || undefined,
+        authorHandle,
+        type: selectedType,
+        content: content.trim(),
+        visibility,
+        targetType,
+        mediaAnchorId: initialMediaAnchor?.id,
+        mediaLabel: initialMediaAnchor?.label,
+        stickyColor: selectedColor,
+        voiceMemoUrl: voiceMemo?.url,
+        voiceMemoDuration: voiceMemo?.duration,
+        audioUrl: voiceMemo?.url,
+        audioTitle: voiceMemo?.title,
+        audioSourceType: voiceMemo?.sourceType,
+        attachedImageUrl: attachedImage?.url,
+        attachedImageName: attachedImage?.name,
+        mediaSourceType: attachedImage?.sourceType,
+        mediaOriginTitle: attachedImage?.originTitle,
+      });
 
-    if (onCreated) {
-      onCreated(created);
+      if (!result.savedLocally && !result.savedToCloud) {
+        setSaveError('Unable to save this sticky note right now. Please try again.');
+        return;
+      }
+
+      if (onCreated) {
+        onCreated(result.annotation);
+      }
+
+      setContent('');
+      setVoiceMemo(null);
+      setAttachedImage(null);
+      setTargetQuote('');
+      setSaveError(null);
+      onClose();
+    } catch (err) {
+      setSaveError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not save sticky note. Please try again.'
+      );
+    } finally {
+      setIsSaving(false);
     }
-
-    setContent('');
-    setVoiceMemo(null);
-    setAttachedImage(null);
-    setTargetQuote('');
-    onClose();
   };
 
   const formatTimer = (sec: number) => {
@@ -866,6 +898,16 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
             </div>
           </div>
 
+          {saveError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+            >
+              <AlertCircle size={14} className="shrink-0 mt-0.5" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
           {/* Visibility & Footer Actions */}
           <div className="pt-3 border-t border-nous-border flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -894,17 +936,17 @@ export const InlineStickyNoteComposer: React.FC<InlineStickyNoteComposerProps> =
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer"
+                disabled={isSaving}
+                className="px-4 py-2 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-xs uppercase tracking-wider transition-colors cursor-pointer disabled:opacity-40"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={!content.trim() && !voiceMemo && !attachedImage}
+                disabled={isSaving || (!content.trim() && !voiceMemo && !attachedImage)}
                 className="px-5 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] disabled:opacity-40 text-white font-mono text-xs font-semibold uppercase tracking-wider shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                <span>📌</span>
-                <span>Pin Sticky Note</span>
+                <span>{isSaving ? 'Saving…' : 'Pin Sticky Note'}</span>
               </button>
             </div>
           </div>

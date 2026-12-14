@@ -36,6 +36,40 @@ export interface CreateZineCommentInput {
   authorHandle?: string | null;
   authorDisplayName?: string | null;
   authorAvatarUrl?: string | null;
+  publicationRouteKey?: string | null;
+}
+
+const VALID_SLUG_RE = /^[a-z0-9][a-z0-9\-]{1,95}$/;
+const VALID_SHARE_TOKEN_RE = /^shr_[A-Za-z0-9_\-]{24,96}$/;
+
+function sanitizePublicationRouteKey(raw?: string | null): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (VALID_SLUG_RE.test(trimmed) || VALID_SHARE_TOKEN_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return undefined;
+}
+
+async function resolveLiveSharedRouteKeyForZine(zineId: string): Promise<string | undefined> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'shared_publications'),
+        where('zineId', '==', zineId),
+        where('status', '==', 'published'),
+        limit(5)
+      )
+    );
+    for (const docSnap of snap.docs) {
+      const candidate = sanitizePublicationRouteKey(docSnap.id);
+      if (candidate) return candidate;
+    }
+  } catch {
+    // Non-fatal: caller will handle original error
+  }
+  return undefined;
 }
 
 function toTimestampMs(value: unknown): number {
@@ -195,7 +229,9 @@ export async function createZineComment(
     zineTitle: input.zineTitle,
   });
 
-  const payload = {
+  const cleanRouteKey = sanitizePublicationRouteKey(input.publicationRouteKey);
+
+  const basePayload = {
     id: commentId,
     zineId: cleanZineId,
     zineTitle: sanitizedAuthor.zineTitle,
@@ -206,31 +242,67 @@ export async function createZineComment(
     body: validation.sanitized,
     visibility: 'public' as const,
     edited: false,
+    ...(cleanRouteKey ? { publicationRouteKey: cleanRouteKey } : {}),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
   const path = `${ZINE_COMMENTS_COLLECTION}/${commentId}`;
   try {
-    await setDoc(doc(db, ZINE_COMMENTS_COLLECTION, commentId), payload);
-    const now = Date.now();
-    return {
-      id: commentId,
-      zineId: cleanZineId,
-      zineTitle: sanitizedAuthor.zineTitle,
-      authorUid: currentUser.uid,
-      authorHandle: sanitizedAuthor.authorHandle,
-      authorDisplayName: sanitizedAuthor.authorDisplayName,
-      authorAvatarUrl: sanitizedAuthor.authorAvatarUrl,
-      body: validation.sanitized,
-      visibility: 'public',
-      edited: false,
-      createdAtMs: now,
-      updatedAtMs: now,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    await setDoc(doc(db, ZINE_COMMENTS_COLLECTION, commentId), basePayload);
+  } catch (firstError) {
+    const errText = firstError instanceof Error ? firstError.message.toLowerCase() : String(firstError).toLowerCase();
+    const isPermError =
+      errText.includes('permission-denied') || errText.includes('missing or insufficient permissions');
+
+    // If the edition is published via /shared_publications/{routeKey} and no routeKey was passed yet,
+    // look up its live published routeKey and retry once so Firestore rules can validate it directly.
+    if (isPermError && !cleanRouteKey) {
+      const discoveredRouteKey = await resolveLiveSharedRouteKeyForZine(cleanZineId);
+      if (discoveredRouteKey) {
+        try {
+          await setDoc(doc(db, ZINE_COMMENTS_COLLECTION, commentId), {
+            ...basePayload,
+            publicationRouteKey: discoveredRouteKey,
+          });
+          const now = Date.now();
+          return {
+            id: commentId,
+            zineId: cleanZineId,
+            zineTitle: sanitizedAuthor.zineTitle,
+            authorUid: currentUser.uid,
+            authorHandle: sanitizedAuthor.authorHandle,
+            authorDisplayName: sanitizedAuthor.authorDisplayName,
+            authorAvatarUrl: sanitizedAuthor.authorAvatarUrl,
+            body: validation.sanitized,
+            visibility: 'public',
+            edited: false,
+            createdAtMs: now,
+            updatedAtMs: now,
+          };
+        } catch (retryError) {
+          handleFirestoreError(retryError, OperationType.CREATE, path);
+        }
+      }
+    }
+    handleFirestoreError(firstError, OperationType.CREATE, path);
   }
+
+  const now = Date.now();
+  return {
+    id: commentId,
+    zineId: cleanZineId,
+    zineTitle: sanitizedAuthor.zineTitle,
+    authorUid: currentUser.uid,
+    authorHandle: sanitizedAuthor.authorHandle,
+    authorDisplayName: sanitizedAuthor.authorDisplayName,
+    authorAvatarUrl: sanitizedAuthor.authorAvatarUrl,
+    body: validation.sanitized,
+    visibility: 'public',
+    edited: false,
+    createdAtMs: now,
+    updatedAtMs: now,
+  };
 }
 
 /**

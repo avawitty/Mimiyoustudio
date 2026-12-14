@@ -929,6 +929,13 @@ export interface ZineAnnotation {
   stickyColor?: StickyNoteColor;
   positionX?: number;
   positionY?: number;
+  // Durable zine metadata & Pocket linkage:
+  zineTitle?: string;
+  zineCoverImageUrl?: string;
+  zineSlug?: string;
+  authorUid?: string;
+  updatedAt?: number;
+  pocketItemId?: string;
 }
 
 export type BiosemioticMode = 'morphological' | 'systems-analogy' | 'scientific-inquiry';
@@ -999,6 +1006,7 @@ export interface ZineMetadata {
     posterAspectRatio?: string;
   };
   editorialPresentation?: EditorialPresentation;
+  allowComments?: boolean;
   /** Optional Phase P2 lineage binding back to the Validated Inquiry that seeded this edition */
   validatedInquiryId?: string;
 }

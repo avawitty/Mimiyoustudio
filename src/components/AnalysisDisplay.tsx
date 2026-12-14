@@ -180,7 +180,11 @@ import { MaterialIndexPanel } from './MaterialIndexPanel';
 import { InlineStickyNoteComposer } from './InlineStickyNoteComposer';
 import { FloatingSelectionPin } from './FloatingSelectionPin';
 import { CirculateModal } from './CirculateModal';
-import { getAnnotationsForZine, deleteZineAnnotation } from '../services/publication';
+import {
+  getAnnotationsForZine,
+  loadStickyNotesForZine,
+  removeStickyNote,
+} from '../services/publication';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   EditorialPresentation,
@@ -790,7 +794,14 @@ export const AnalysisDisplay: React.FC<{
   );
 
   useEffect(() => {
+    let cancelled = false;
     setAnnotations(getAnnotationsForZine(metadata.id));
+
+    void loadStickyNotesForZine(metadata.id).then((hydrated) => {
+      if (!cancelled) {
+        setAnnotations(hydrated);
+      }
+    });
 
     const handleCustomEvent = (e: Event) => {
       const customEvent = e as CustomEvent;
@@ -804,6 +815,7 @@ export const AnalysisDisplay: React.FC<{
 
     window.addEventListener('mimi:annotations-changed', handleCustomEvent);
     return () => {
+      cancelled = true;
       window.removeEventListener('mimi:annotations-changed', handleCustomEvent);
     };
   }, [metadata.id]);
@@ -820,8 +832,8 @@ export const AnalysisDisplay: React.FC<{
   };
 
   const handleDeleteAnnotation = (id: string) => {
-    deleteZineAnnotation(id);
     setAnnotations((prev) => prev.filter((a) => a.id !== id));
+    void removeStickyNote(id);
   };
   const [activeCustomFont, setActiveCustomFont] = useState('');
   useEffect(() => {
@@ -6229,6 +6241,9 @@ export const AnalysisDisplay: React.FC<{
         <section className="no-print pt-8 border-t border-nous-border/70">
           <AnnotationMargin
             zineId={metadata.id}
+            zineTitle={metadata.title}
+            zineCoverImageUrl={typeof metadata.coverImageUrl === 'string' ? metadata.coverImageUrl : undefined}
+            zineSlug={metadata.slug}
             authorHandle={profile?.handle || 'subject_01'}
           />
         </section>
@@ -6239,7 +6254,9 @@ export const AnalysisDisplay: React.FC<{
         </div>
 
         {/* Proscenium Reader Comments */}
-        {isZineEligibleForComments(metadata) && (
+        {(isZineEligibleForComments(metadata) ||
+          Boolean(user && !user.isAnonymous && metadata.userId === user.uid) ||
+          (metadata.visibility === 'unlisted' && metadata.allowComments !== false)) && (
           <div className="no-print" data-testid="zine-reader-comments-section">
             <ZineCommentSection zineMetadata={metadata} variant="inline" />
           </div>
@@ -6563,12 +6580,18 @@ export const AnalysisDisplay: React.FC<{
           setComposerPageIndex(undefined);
         }}
         zineId={metadata.id}
+        zineTitle={metadata.title}
+        zineCoverImageUrl={typeof metadata.coverImageUrl === 'string' ? metadata.coverImageUrl : undefined}
+        zineSlug={metadata.slug}
         authorHandle={profile?.handle || 'subject_01'}
         pageIndex={composerPageIndex}
         initialQuote={composerQuote}
         initialMediaAnchor={composerMediaAnchor}
-        onCreated={() => {
-          setAnnotations(getAnnotationsForZine(metadata.id));
+        onCreated={(created) => {
+          setAnnotations((prev) => {
+            const withoutDup = prev.filter((item) => item.id !== created.id);
+            return [created, ...withoutDup];
+          });
         }}
       />
       {/* Full-Zine Read Aloud Player */}

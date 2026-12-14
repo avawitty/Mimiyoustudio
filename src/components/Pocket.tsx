@@ -12,6 +12,7 @@ import {
   ClinicalAuditReport,
   PocketItem,
   PocketFolder,
+  ZineAnnotation,
   ZineMetadata,
   Anchor,
   RefractionScope,
@@ -24,10 +25,23 @@ import {
   uploadMediaToStorage,
 } from '../services/firebase';
 import {
+  getFoundationalZines,
   getLocalAnchors,
+  getLocalZines,
   getSavedRefractionAudit,
   saveRefractionAuditLocally,
 } from '../services/localArchive';
+import {
+  getAllStickyNotesSync,
+  linkStickyNoteToPocketItem,
+  loadAllStickyNotes,
+  removeStickyNote,
+} from '../services/publication';
+import {
+  buildPocketZineCardFromStickyNote,
+  getStickyNotesForPocketItem,
+} from '../utils/stickyNotesPocketLink';
+import { PocketStickyNotesSection } from './PocketStickyNotesSection';
 import {
   generateClinicalAudit,
   runCalibratedDecisions,
@@ -91,6 +105,7 @@ import {
   File as FileIcon,
   Download,
   FolderPlus,
+  StickyNote,
 } from 'lucide-react';
 import {
   calculatePocketCapacity,
@@ -109,9 +124,13 @@ import {
   repairStoredImageSource,
   replaceFileExtension,
 } from '../utils/imageNormalization';
+import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
+import { MimiObservationCard } from './intelligence/MimiObservationCard';
+import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
 
 type PocketFilter =
   | 'all'
+  | 'sticky_notes'
   | 'image'
   | 'video'
   | 'audio'
@@ -144,6 +163,10 @@ export const Pocket: React.FC<{
   const [items, setItems] = useState<PocketItem[]>([]);
   const [folders, setFolders] = useState<PocketFolder[]>([]);
   const [activeFolderId, setActiveFolderId] = useState<string>('all');
+  const pocketSuggestions = useMimiSuggestions({
+    surface: 'pocket',
+    activeProjectId: activeFolderId !== 'all' ? activeFolderId : undefined,
+  });
   const [newFolderName, setNewFolderName] = useState('');
   const [showNewFolderInput, setShowNewFolderInput] = useState(false);
   const [isFoldersDrawerOpen, setIsFoldersDrawerOpen] = useState(false);
@@ -211,17 +234,45 @@ export const Pocket: React.FC<{
   const [ascensionFocusObjectId, setAscensionFocusObjectId] = useState<string | null>(null);
   const [ascensionSelections, setAscensionSelections] = useState<AscensionReferenceSelection[]>([]);
   const [showInspectorPassport, setShowInspectorPassport] = useState(false);
+  const [stickyNotes, setStickyNotes] = useState<ZineAnnotation[]>(() => getAllStickyNotesSync());
+  const [focusedStickyZineId, setFocusedStickyZineId] = useState<string | null>(null);
+  const [knownZines, setKnownZines] = useState<ZineMetadata[]>([]);
+  const [savingStickyZineIds, setSavingStickyZineIds] = useState<Set<string>>(() => new Set());
+
+  const refreshKnownZines = useCallback(async () => {
+    try {
+      const [userZines, foundational, localZines] = await Promise.all([
+        fetchUserZines(uid).catch(() => [] as ZineMetadata[]),
+        Promise.resolve(getFoundationalZines()),
+        Promise.resolve(getLocalZines()),
+      ]);
+      const merged = new Map<string, ZineMetadata>();
+      for (const z of [...userZines, ...localZines, ...foundational]) {
+        if (z?.id && !merged.has(z.id)) merged.set(z.id, z);
+      }
+      const list = Array.from(merged.values());
+      setKnownZines(list);
+      return list;
+    } catch {
+      return [] as ZineMetadata[];
+    }
+  }, [uid]);
 
   useEffect(() => {
     const loadPocket = async () => {
       setLoading(true);
       try {
-        const data = await fetchPocketItems(uid);
+        const [data, savedFolders, hydratedNotes] = await Promise.all([
+          fetchPocketItems(uid),
+          fetchCompleteFolders(uid),
+          loadAllStickyNotes(uid),
+        ]);
         setItems(data);
-        const savedFolders = await fetchCompleteFolders(uid);
         setFolders(savedFolders);
+        setStickyNotes(hydratedNotes);
         setAnchors(getLocalAnchors(uid).filter((a) => a.approvalState === 'approved'));
         setAscensionSelections(getAscensionDrawerSelections(uid));
+        void refreshKnownZines();
 
         const savedAudit = getSavedRefractionAudit(uid);
         if (savedAudit) {
@@ -239,7 +290,17 @@ export const Pocket: React.FC<{
       }
     };
     loadPocket().catch(reportError);
-  }, [uid]);
+  }, [uid, refreshKnownZines]);
+
+  useEffect(() => {
+    const handleAnnotationsChanged = () => {
+      setStickyNotes(getAllStickyNotesSync());
+    };
+    window.addEventListener('mimi:annotations-changed', handleAnnotationsChanged);
+    return () => {
+      window.removeEventListener('mimi:annotations-changed', handleAnnotationsChanged);
+    };
+  }, []);
 
   const inspectedItem = useMemo(
     () => (inspectedItemId ? items.find((i) => i.id === inspectedItemId) || null : null),
@@ -739,10 +800,91 @@ export const Pocket: React.FC<{
   };
 
   const handleOpenSavedZine = async (zineId?: string) => {
-    const all = await fetchUserZines(uid);
-    const found = all.find((z) => z.id === zineId);
-    if (found) onSelectZine(found);
-    else setSaveError('This referenced edition is unavailable. No other edition has been substituted.');
+    if (!zineId) {
+      setSaveError('This referenced edition is unavailable. No other edition has been substituted.');
+      return;
+    }
+    const existingMatch = knownZines.find((z) => z.id === zineId);
+    if (existingMatch) {
+      onSelectZine(existingMatch);
+      return;
+    }
+    const refreshed = await refreshKnownZines();
+    const found = refreshed.find((z) => z.id === zineId);
+    if (found) {
+      onSelectZine(found);
+      return;
+    }
+    setSaveError('This referenced edition is unavailable. No other edition has been substituted.');
+  };
+
+  const handleSaveZineFromStickyNote = async (note: ZineAnnotation) => {
+    if (!note.zineId) return;
+    setSavingStickyZineIds((prev) => {
+      const next = new Set(prev);
+      next.add(note.zineId);
+      return next;
+    });
+    setSaveError('');
+    try {
+      let resolvedZine = knownZines.find((z) => z.id === note.zineId) || null;
+      if (!resolvedZine) {
+        const allZines = await refreshKnownZines();
+        resolvedZine = allZines.find((z) => z.id === note.zineId) || null;
+      }
+      const cardContent = buildPocketZineCardFromStickyNote(note, resolvedZine);
+      const savedItemId = await addToPocket(uid, 'zine_card', cardContent, {
+        folderId: activeFolderId !== 'all' ? activeFolderId : undefined,
+      });
+
+      const refreshedItems = await fetchPocketItems(uid);
+      setItems(refreshedItems);
+
+      const linkedItemId =
+        savedItemId ||
+        refreshedItems.find(
+          (i) => i.type === 'zine_card' && i.content?.zineId === note.zineId
+        )?.id;
+
+      if (linkedItemId) {
+        const sameZineNotes = stickyNotes.filter((n) => n.zineId === note.zineId);
+        await Promise.all(
+          sameZineNotes.map((n) => linkStickyNoteToPocketItem(n.id, linkedItemId))
+        );
+        setStickyNotes(getAllStickyNotesSync());
+      }
+
+      setStatusNotice(
+        `Saved "${cardContent.zineTitle || 'Edition'}" to Pocket and linked its sticky notes.`
+      );
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setSavingStickyZineIds((prev) => {
+        const next = new Set(prev);
+        next.delete(note.zineId);
+        return next;
+      });
+    }
+  };
+
+  const handleInspectLinkedPocketItem = (pocketItemId: string) => {
+    setFilter('all');
+    setActiveFolderId('all');
+    setFocusedStickyZineId(null);
+    setInspectedItemId(pocketItemId);
+  };
+
+  const handleOpenStickyNotesForZine = (zineId: string) => {
+    setInspectedItemId(null);
+    setFilter('sticky_notes');
+    setFocusedStickyZineId(zineId);
+  };
+
+  const handleDeleteStickyNote = async (noteId: string) => {
+    await removeStickyNote(noteId);
+    setStickyNotes((prev) => prev.filter((n) => n.id !== noteId));
+    setStatusNotice('Removed sticky note.');
   };
 
   const handleCirculatePocketZine = async (item: PocketItem) => {
@@ -1271,6 +1413,59 @@ export const Pocket: React.FC<{
               Re-open Saved Edition
             </button>
           )}
+
+          {(() => {
+            const linkedNotes = getStickyNotesForPocketItem(item, stickyNotes);
+            const targetZineId = item.content?.zineId || item.content?.editionId;
+            if (linkedNotes.length === 0) return null;
+            return (
+              <div
+                data-testid="pocket-inspector-linked-sticky-notes"
+                className="p-3.5 rounded-2xl border border-nous-border bg-nous-panel/70 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text inline-flex items-center gap-1.5">
+                    <StickyNote size={12} className="text-[#109E6C]" aria-hidden="true" />
+                    <span>
+                      Linked Sticky Notes ({linkedNotes.length})
+                    </span>
+                  </span>
+                  {targetZineId && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenStickyNotesForZine(targetZineId)}
+                      className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer"
+                    >
+                      View All →
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-0.5">
+                  {linkedNotes.slice(0, 4).map((note) => (
+                    <div
+                      key={note.id}
+                      className="p-2.5 rounded-xl border border-nous-border/70 bg-nous-surface text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                        <span>{note.type}</span>
+                        <span>@{note.authorHandle.replace(/^@/, '')}</span>
+                      </div>
+                      {note.targetQuote && (
+                        <p className="font-serif italic text-[11px] text-nous-subtle line-clamp-2">
+                          “{note.targetQuote}”
+                        </p>
+                      )}
+                      {note.content && (
+                        <p className="font-sans text-xs text-nous-text line-clamp-3">
+                          {note.content}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
           <div className="flex flex-wrap items-center gap-2">
             {onComposeInStudio && (
               <button
@@ -1400,6 +1595,49 @@ export const Pocket: React.FC<{
           </p>
         </div>
       )}
+
+      {/* Mimi Intuition — Subtle Pocket Observation (max 1 per session, respects silence & preferences) */}
+      {pocketSuggestions.suggestions[0] && (
+        <MimiObservationCard
+          suggestion={pocketSuggestions.suggestions[0]}
+          compact
+          onInspectEvidence={pocketSuggestions.openEvidenceDrawer}
+          onFeedback={(action, details) => {
+            void pocketSuggestions.submitFeedback({
+              suggestion: pocketSuggestions.suggestions[0],
+              action,
+              correctedText: details?.correctedText,
+              correctedScope: details?.correctedScope,
+              note: details?.note,
+            });
+          }}
+        />
+      )}
+
+      <SuggestionEvidenceDrawer
+        ownerId={pocketSuggestions.ownerId}
+        isOpen={Boolean(pocketSuggestions.inspectingTarget)}
+        observation={pocketSuggestions.inspectingTarget?.observation}
+        suggestion={pocketSuggestions.inspectingTarget?.suggestion}
+        mios={pocketSuggestions.workspaceData.mios}
+        pocketItems={pocketSuggestions.workspaceData.pocketItems}
+        zines={pocketSuggestions.workspaceData.zines}
+        tasteNodes={pocketSuggestions.workspaceData.tasteNodes}
+        onClose={pocketSuggestions.closeEvidenceDrawer}
+        onFeedback={
+          pocketSuggestions.inspectingTarget?.suggestion
+            ? (action, details) => {
+                void pocketSuggestions.submitFeedback({
+                  suggestion: pocketSuggestions.inspectingTarget!.suggestion!,
+                  action,
+                  correctedText: details?.correctedText,
+                  correctedScope: details?.correctedScope,
+                  note: details?.note,
+                });
+              }
+            : undefined
+        }
+      />
 
       {/* Actionable Save Error or Status Notice */}
       {saveError && (
@@ -1678,6 +1916,7 @@ export const Pocket: React.FC<{
               onClick={() => {
                 setActiveFolderId('all');
                 setFilter('all');
+                setFocusedStickyZineId(null);
                 if (refractionScopeType === 'folder') setRefractionScopeType('all');
               }}
               className={`w-full px-3 py-2 rounded-xl font-sans text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
@@ -1688,6 +1927,29 @@ export const Pocket: React.FC<{
             >
               <span>All objects</span>
               <span className="font-mono text-[10px] opacity-80 tabular-nums">{items.length}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="pocket-sidebar-sticky-notes-btn"
+              onClick={() => {
+                setFilter('sticky_notes');
+                setFocusedStickyZineId(null);
+                setInspectedItemId(null);
+              }}
+              className={`w-full px-3 py-2 rounded-xl font-sans text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                filter === 'sticky_notes'
+                  ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'text-nous-text hover:bg-nous-panel'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 truncate">
+                <StickyNote size={13} className="text-[#109E6C] shrink-0" aria-hidden="true" />
+                <span className="truncate">Sticky Notes</span>
+              </span>
+              <span className="font-mono text-[10px] opacity-80 tabular-nums">
+                {stickyNotes.length}
+              </span>
             </button>
           </div>
 
@@ -2434,6 +2696,7 @@ export const Pocket: React.FC<{
                 {(
                   [
                     { id: 'all', label: 'All' },
+                    { id: 'sticky_notes', label: `Sticky Notes (${stickyNotes.length})` },
                     { id: 'image', label: 'Images' },
                     { id: 'video', label: 'Videos' },
                     { id: 'audio', label: 'Audio' },
@@ -2449,7 +2712,10 @@ export const Pocket: React.FC<{
                     type="button"
                     role="tab"
                     aria-selected={filter === tab.id}
-                    onClick={() => setFilter(tab.id)}
+                    onClick={() => {
+                      setFilter(tab.id);
+                      if (tab.id !== 'sticky_notes') setFocusedStickyZineId(null);
+                    }}
                     className={`min-h-[38px] px-3.5 py-1.5 rounded-full font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       filter === tab.id
                         ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40 font-semibold'
@@ -2553,7 +2819,22 @@ export const Pocket: React.FC<{
 
           {/* Dominant Artifact Collection (4-Col Desktop Grid) + Contextual Desktop Inspector */}
           <section aria-label="Pocket artifacts">
-            {items.length === 0 ? (
+            {filter === 'sticky_notes' ? (
+              <PocketStickyNotesSection
+                notes={stickyNotes}
+                pocketItems={items}
+                knownZines={knownZines}
+                searchQuery={searchQuery}
+                focusedZineId={focusedStickyZineId}
+                onClearFocusedZine={() => setFocusedStickyZineId(null)}
+                onSelectFocusedZine={(zineId) => setFocusedStickyZineId(zineId)}
+                onOpenZine={(zineId) => void handleOpenSavedZine(zineId)}
+                onInspectPocketItem={handleInspectLinkedPocketItem}
+                onSaveZineToPocket={handleSaveZineFromStickyNote}
+                onDeleteNote={handleDeleteStickyNote}
+                savingZineIds={savingStickyZineIds}
+              />
+            ) : items.length === 0 ? (
               <div
                 data-testid="pocket-empty-state"
                 className="p-8 sm:p-12 rounded-3xl border border-nous-border bg-nous-surface paper-card text-center max-w-2xl mx-auto space-y-5"
@@ -2872,6 +3153,24 @@ export const Pocket: React.FC<{
                               size="sm"
                               uid={uid}
                             />
+
+                            {(() => {
+                              const linkedNotes = getStickyNotesForPocketItem(item, stickyNotes);
+                              const linkedZineId = item.content?.zineId || item.content?.editionId;
+                              if (linkedNotes.length === 0 || !linkedZineId) return null;
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`pocket-card-sticky-notes-link-${item.id}`}
+                                  onClick={() => handleOpenStickyNotesForZine(linkedZineId)}
+                                  title="View sticky notes pinned on this edition"
+                                  className="min-h-[38px] px-2.5 py-1.5 rounded-full border border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C]/20 font-mono text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
+                                >
+                                  <StickyNote size={12} aria-hidden="true" />
+                                  <span>{linkedNotes.length}</span>
+                                </button>
+                              );
+                            })()}
 
                             {desc.canReopenEdition && (
                               <button

@@ -5,7 +5,8 @@ import {
 } from '../types';
 import {
   getAnnotationsForZine,
-  deleteZineAnnotation,
+  loadStickyNotesForZine,
+  removeStickyNote,
 } from '../services/publication';
 import { InlineStickyNoteCard } from './InlineStickyNoteCard';
 import { InlineStickyNoteComposer } from './InlineStickyNoteComposer';
@@ -13,6 +14,9 @@ import { Plus } from 'lucide-react';
 
 interface AnnotationMarginProps {
   zineId: string;
+  zineTitle?: string;
+  zineCoverImageUrl?: string;
+  zineSlug?: string;
   selectedText?: string;
   onClearSelectedText?: () => void;
   pageIndex?: number;
@@ -35,31 +39,44 @@ const ANNOTATION_TYPES: Array<{
 
 export const AnnotationMargin: React.FC<AnnotationMarginProps> = ({
   zineId,
+  zineTitle,
+  zineCoverImageUrl,
+  zineSlug,
   selectedText,
   onClearSelectedText,
   pageIndex,
   authorHandle = 'reader_01',
 }) => {
-  const [annotations, setAnnotations] = useState<ZineAnnotation[]>([]);
+  const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
+    getAnnotationsForZine(zineId)
+  );
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [filterType, setFilterType] = useState<AnnotationType | 'all'>('all');
 
-  const reload = () => {
+  const reloadSync = () => {
     setAnnotations(getAnnotationsForZine(zineId));
   };
 
   useEffect(() => {
-    reload();
+    let cancelled = false;
+    reloadSync();
+
+    void loadStickyNotesForZine(zineId).then((hydrated) => {
+      if (!cancelled) {
+        setAnnotations(hydrated);
+      }
+    });
 
     const handleCustomEvent = (e: Event) => {
       const customEvent = e as CustomEvent;
       if (!customEvent.detail?.zineId || customEvent.detail.zineId === zineId) {
-        reload();
+        reloadSync();
       }
     };
 
     window.addEventListener('mimi:annotations-changed', handleCustomEvent);
     return () => {
+      cancelled = true;
       window.removeEventListener('mimi:annotations-changed', handleCustomEvent);
     };
   }, [zineId]);
@@ -71,8 +88,8 @@ export const AnnotationMargin: React.FC<AnnotationMarginProps> = ({
   }, [selectedText]);
 
   const handleDelete = (id: string) => {
-    deleteZineAnnotation(id);
     setAnnotations((prev) => prev.filter((a) => a.id !== id));
+    void removeStickyNote(id);
   };
 
   const filtered = filterType === 'all'
@@ -167,11 +184,17 @@ export const AnnotationMargin: React.FC<AnnotationMarginProps> = ({
           if (onClearSelectedText) onClearSelectedText();
         }}
         zineId={zineId}
+        zineTitle={zineTitle}
+        zineCoverImageUrl={zineCoverImageUrl}
+        zineSlug={zineSlug}
         authorHandle={authorHandle}
         pageIndex={pageIndex}
         initialQuote={selectedText}
-        onCreated={() => {
-          reload();
+        onCreated={(created) => {
+          setAnnotations((prev) => {
+            const withoutDup = prev.filter((item) => item.id !== created.id);
+            return [created, ...withoutDup];
+          });
         }}
       />
     </div>

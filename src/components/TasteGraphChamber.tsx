@@ -38,6 +38,13 @@ import {
 } from '../utils/interiorContinuity';
 import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
+import { useTasteObservations } from '../hooks/useTasteObservations';
+import { TasteOverview } from './intelligence/TasteOverview';
+import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
+import { IntelligenceMemorySettings } from './intelligence/IntelligenceMemorySettings';
+import { buildScryContextFromTasteGraphNode } from '../utils/scryInquiryCompiler';
+import { savePendingScryInquiryContext } from '../utils/intelligencePrivacy';
+import type { ScryInquiryContext } from '../types/aestheticIntelligence';
 import {
   Check,
   Compass,
@@ -56,7 +63,7 @@ import {
 } from 'lucide-react';
 
 interface TasteGraphChamberProps {
-  onExploreInScry?: (query: string) => void;
+  onExploreInScry?: (query: string, context?: ScryInquiryContext) => void;
   onCreateBriefInStudio?: (promptSeed: string) => void;
   incomingPocketHandoff?: PocketObjectHandoff | null;
   onClearPocketHandoff?: () => void;
@@ -135,10 +142,30 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
   const [graph, setGraph] = useState<{ nodes: TasteNode[]; edges: TasteEdge[] }>(() =>
     reconcileAccountTasteGraph(uid, profile)
   );
+  const [chamberTab, setChamberTab] = useState<'overview' | 'graph' | 'evidence' | 'boundaries'>(() =>
+    validPocketHandoff ? 'graph' : 'overview'
+  );
   const [viewMode, setViewMode] = useState<'3d' | '2d' | 'list'>(() =>
     typeof window !== 'undefined' && (window.innerWidth < 640 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? 'list' : '2d'
   );
   const [isMioGatewayOpen, setIsMioGatewayOpen] = useState(false);
+
+  const tasteIntel = useTasteObservations({
+    tasteNodes: graph.nodes,
+    tasteEdges: graph.edges,
+    onExploreInScry,
+  });
+
+  const handleStructuredExploreNodeInScry = (node: TasteNode) => {
+    const context = buildScryContextFromTasteGraphNode({
+      ownerId: uid,
+      selectedNode: node,
+      allNodes: graph.nodes,
+      edges: graph.edges,
+    });
+    savePendingScryInquiryContext(uid, context);
+    onExploreInScry?.(context.querySeed, context);
+  };
   const [graphSearchQuery, setGraphSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<TasteNodeType | 'all'>('all');
   const [filterRing, setFilterRing] = useState<TasteSemanticRing | 'all'>('all');
@@ -1010,6 +1037,167 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
         </p>
       </div>
 
+      {/* Top-Level Editorial Navigation: Overview | Graph | Evidence | Boundaries */}
+      <nav
+        data-testid="taste-graph-top-tabs"
+        role="tablist"
+        aria-label="Taste Graph Sections"
+        className="flex flex-wrap items-center gap-1 border-b border-nous-border pb-2"
+      >
+        {(
+          [
+            { id: 'overview', label: 'Overview' },
+            { id: 'graph', label: 'Graph' },
+            { id: 'evidence', label: `Evidence (${tasteIntel.bundle.observations.length})` },
+            { id: 'boundaries', label: `Boundaries & Settings (${chamberSummary.boundary})` },
+          ] as const
+        ).map((tab) => {
+          const active = chamberTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setChamberTab(tab.id)}
+              className={`px-4 py-2 text-xs font-mono uppercase tracking-[0.16em] border-b-2 transition-colors cursor-pointer ${
+                active
+                  ? 'border-[#109E6C] text-nous-text font-semibold'
+                  : 'border-transparent text-nous-subtle hover:text-nous-text'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* EDITORIAL OVERVIEW TAB */}
+      {chamberTab === 'overview' && (
+        <TasteOverview
+          bundle={tasteIntel.bundle}
+          onOpenGraphView={() => setChamberTab('graph')}
+          onExploreInScry={tasteIntel.exploreObservationInScry}
+          onInspectEvidence={(obs) => tasteIntel.setInspectingObservation(obs)}
+          onFeedback={(obs, action, details) => {
+            void tasteIntel.actOnObservation({
+              observation: obs,
+              action,
+              correctedText: details?.correctedText,
+              correctedScope: details?.correctedScope,
+              note: details?.note,
+            });
+          }}
+        />
+      )}
+
+      {/* EVIDENCE LEDGER TAB */}
+      {chamberTab === 'evidence' && (
+        <section data-testid="taste-evidence-tab" className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-nous-border">
+            <div>
+              <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-nous-subtle">
+                Inspectable observations &amp; provenance
+              </p>
+              <h2 className="mt-1 font-serif text-2xl text-nous-text">Evidence Ledger</h2>
+            </div>
+            <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
+              Every observation is inspectable, correctable, and reversible
+            </span>
+          </div>
+          {tasteIntel.bundle.observations.length === 0 ? (
+            <p className="text-xs text-nous-subtle py-6">
+              No active observations right now. Save references across Pocket, Scry, or Studio, or review pending proposals in the MIO Consent Gateway.
+            </p>
+          ) : (
+            <div className="divide-y divide-nous-border border-y border-nous-border">
+              {tasteIntel.bundle.observations.map((obs) => (
+                <article key={obs.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
+                      <span>{obs.type}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{obs.evidenceStrengthLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{obs.scope === 'personal' ? 'Personal taste' : 'Project context'}</span>
+                    </div>
+                    <h3 className="mt-1 font-serif text-lg text-nous-text">
+                      {obs.correctedLabel || obs.label}
+                    </h3>
+                    <p className="mt-1 text-xs text-nous-subtle">
+                      {obs.correctedSummary || obs.summary}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 text-[10px] font-mono uppercase tracking-[0.14em] shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => tasteIntel.setInspectingObservation(obs)}
+                      className="px-3 py-1.5 border border-nous-border hover:border-nous-text transition-colors cursor-pointer"
+                    >
+                      Why this?
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => tasteIntel.exploreObservationInScry(obs)}
+                      className="px-3 py-1.5 border border-[#109E6C]/50 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] transition-colors cursor-pointer"
+                    >
+                      Explore in Scry
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* BOUNDARIES & INTELLIGENCE SETTINGS TAB */}
+      {chamberTab === 'boundaries' && (
+        <div data-testid="taste-boundaries-tab" className="space-y-8">
+          <IntelligenceMemorySettings
+            preferences={tasteIntel.bundle.preferences}
+            suppressions={tasteIntel.workspaceData.suppressions}
+            feedbackHistory={tasteIntel.workspaceData.feedbackHistory}
+            pendingProposalCount={mimiIntelligenceService.getPendingProposals(uid).length}
+            confirmedSignatureCount={tasteIntel.bundle.confirmedSignatures.length}
+            onUpdatePreferences={tasteIntel.updatePreferences}
+            onRestoreSuppression={tasteIntel.restoreSuppression}
+            onOpenMioGateway={() => setIsMioGatewayOpen(true)}
+            onJumpToOverview={() => setChamberTab('overview')}
+          />
+
+          <section className="space-y-3">
+            <div className="pb-2 border-b border-nous-border">
+              <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-nous-subtle">
+                Ring 04 · Quarantined aesthetics
+              </p>
+              <h3 className="mt-1 font-serif text-xl text-nous-text">
+                Explicit Boundaries ({tasteIntel.bundle.excludedBoundaryLabels.length})
+              </h3>
+            </div>
+            {tasteIntel.bundle.excludedBoundaryLabels.length === 0 ? (
+              <p className="text-xs text-nous-subtle">
+                No explicit boundaries marked yet. Mark any node as Excluded in the Graph tab to quarantine it from suggestions and Scry Disrupt mode.
+              </p>
+            ) : (
+              <ul className="divide-y divide-nous-border border-y border-nous-border text-xs">
+                {tasteIntel.bundle.excludedBoundaryLabels.map((label) => (
+                  <li key={label} className="py-2.5 flex items-center justify-between gap-2">
+                    <span className="font-medium text-nous-text">{label}</span>
+                    <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-rose-500">
+                      Excluded across suggestions &amp; Disrupt
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* INTERACTIVE GRAPH WORKSPACE (visible when Graph tab is active) */}
+      <div className={chamberTab === 'graph' ? 'space-y-4 sm:space-y-6' : 'hidden'}>
+
       {validPocketHandoff && (
         <div
           data-testid="taste-graph-pocket-handoff-banner"
@@ -1763,7 +1951,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
                       if (onCreateBriefInStudio) {
                         onCreateBriefInStudio(briefSeed);
                       } else {
-                        onExploreInScry?.(selectedNode.label);
+                        handleStructuredExploreNodeInScry(selectedNode);
                       }
                     }}
                     className="min-h-[40px] px-3 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer"
@@ -2026,7 +2214,7 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onExploreInScry?.(selectedNode.label)}
+                  onClick={() => handleStructuredExploreNodeInScry(selectedNode)}
                   className="min-h-[44px] w-full py-2.5 sm:py-3 px-4 sm:px-5 rounded-xl bg-nous-text text-nous-base font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.18em] sm:tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   <Compass size={13} />
@@ -2038,6 +2226,37 @@ export const TasteGraphChamber: React.FC<TasteGraphChamberProps> = ({
           )}
         </div>
       </div>
+      </div>
+
+      {/* WHY THIS? EVIDENCE INSPECTION DRAWER */}
+      <SuggestionEvidenceDrawer
+        ownerId={uid}
+        isOpen={Boolean(tasteIntel.inspectingObservation)}
+        observation={tasteIntel.inspectingObservation}
+        mios={tasteIntel.workspaceData.mios}
+        pocketItems={tasteIntel.workspaceData.pocketItems}
+        zines={tasteIntel.workspaceData.zines}
+        tasteNodes={graph.nodes}
+        onClose={() => tasteIntel.setInspectingObservation(null)}
+        onExploreInScry={
+          tasteIntel.inspectingObservation
+            ? () => tasteIntel.exploreObservationInScry(tasteIntel.inspectingObservation!)
+            : undefined
+        }
+        onFeedback={
+          tasteIntel.inspectingObservation
+            ? (action, details) => {
+                void tasteIntel.actOnObservation({
+                  observation: tasteIntel.inspectingObservation!,
+                  action,
+                  correctedText: details?.correctedText,
+                  correctedScope: details?.correctedScope,
+                  note: details?.note,
+                });
+              }
+            : undefined
+        }
+      />
 
       {/* MIO CONSENT & APPROVAL GATEWAY MODAL */}
       <MioApprovalGatewayModal

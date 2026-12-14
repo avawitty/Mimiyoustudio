@@ -194,6 +194,9 @@ import { formatChamberActionTooltip, getChamberContract } from '../utils/chamber
 import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
 import { MioProvenanceTracerModal } from './MioProvenanceTracerModal';
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
+import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
+import { MimiObservationCard } from './intelligence/MimiObservationCard';
+import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   EDITORIAL_LAYOUT_PRESETS,
@@ -569,6 +572,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   }, [profile, uid]);
 
   const [input, setInput] = useState('');
+  const studioPreviewBackupRef = useRef<string | null>(null);
+  const studioSuggestions = useMimiSuggestions({
+    surface: 'studio',
+    currentInquiryText: input,
+    isUserActivelyEditing: false,
+    onExploreInScry: (query) => onOpenScry?.(query),
+  });
   const [customCoverTitle, setCustomCoverTitle] = useState('');
   const [customCoverSubtitle, setCustomCoverSubtitle] = useState('');
   const [customTitleStyle, setCustomTitleStyle] = useState<EditorialTitleStyle | ''>('');
@@ -6317,6 +6327,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               );
             })()}
 
+            {/* Mimi Intuition — Single Subtle Studio Observation (non-destructive Preview + immediate Undo) */}
+            {studioSuggestions.suggestions[0] && (
+              <div className="pt-2">
+                <MimiObservationCard
+                  suggestion={studioSuggestions.suggestions[0]}
+                  compact
+                  onPreviewInStudio={(patch) => {
+                    if (studioPreviewBackupRef.current === null) {
+                      studioPreviewBackupRef.current = input;
+                    }
+                    const addition = patch.promptAddition || patch.summary;
+                    setInput((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n${addition}` : addition
+                    );
+                  }}
+                  onUndoStudioPreview={() => {
+                    if (studioPreviewBackupRef.current !== null) {
+                      setInput(studioPreviewBackupRef.current);
+                      studioPreviewBackupRef.current = null;
+                    }
+                  }}
+                  onExploreInScry={studioSuggestions.exploreSuggestionInScry}
+                  onInspectEvidence={studioSuggestions.openEvidenceDrawer}
+                  onFeedback={(action, details) => {
+                    void studioSuggestions.submitFeedback({
+                      suggestion: studioSuggestions.suggestions[0],
+                      action,
+                      correctedText: details?.correctedText,
+                      correctedScope: details?.correctedScope,
+                      note: details?.note,
+                    });
+                  }}
+                />
+              </div>
+            )}
+
             {/* Studio Intelligence Workbench: Score & Route (gemini-decision-1), Analyze Docs (gemini-4-hydrogen), Deep Research */}
             <div
               data-testid="studio-intelligence-bar"
@@ -8539,6 +8585,37 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       <MioApprovalGatewayModal
         isOpen={isMioGatewayOpen}
         onClose={() => setIsMioGatewayOpen(false)}
+      />
+
+      {/* WHY THIS? EVIDENCE INSPECTION DRAWER */}
+      <SuggestionEvidenceDrawer
+        ownerId={studioSuggestions.ownerId}
+        isOpen={Boolean(studioSuggestions.inspectingTarget)}
+        observation={studioSuggestions.inspectingTarget?.observation}
+        suggestion={studioSuggestions.inspectingTarget?.suggestion}
+        mios={studioSuggestions.workspaceData.mios}
+        pocketItems={studioSuggestions.workspaceData.pocketItems}
+        zines={studioSuggestions.workspaceData.zines}
+        tasteNodes={studioSuggestions.workspaceData.tasteNodes}
+        onClose={studioSuggestions.closeEvidenceDrawer}
+        onExploreInScry={
+          studioSuggestions.inspectingTarget?.suggestion
+            ? () => studioSuggestions.exploreSuggestionInScry(studioSuggestions.inspectingTarget!.suggestion!)
+            : undefined
+        }
+        onFeedback={
+          studioSuggestions.inspectingTarget?.suggestion
+            ? (action, details) => {
+                void studioSuggestions.submitFeedback({
+                  suggestion: studioSuggestions.inspectingTarget!.suggestion!,
+                  action,
+                  correctedText: details?.correctedText,
+                  correctedScope: details?.correctedScope,
+                  note: details?.note,
+                });
+              }
+            : undefined
+        }
       />
 
       {/* MIO PROVENANCE TRACER MODAL */}

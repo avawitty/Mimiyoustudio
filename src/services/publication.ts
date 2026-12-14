@@ -8,6 +8,17 @@ import {
   ZineContent,
   ZineMetadata,
 } from '../types';
+import {
+  addZineAnnotationSync,
+  deleteZineAnnotationSync,
+  getAllStickyNotesSync,
+  getAnnotationsForZineSync,
+  linkStickyNoteToPocketItem,
+  loadAllStickyNotes,
+  loadStickyNotesForZine,
+  removeStickyNote,
+  saveStickyNote,
+} from './stickyNotesService';
 
 export interface CirculatedPublicationSnapshot {
   id: string;
@@ -183,64 +194,28 @@ export const circulateZineDraft = async (
 };
 
 // ---------------------------------------------------------------------------
-// Margin Annotation Service (Reader's Margin §)
+// Margin Annotation Service (Reader's Margin §) — backed by durable stickyNotesService
 // ---------------------------------------------------------------------------
 
+export {
+  getAllStickyNotesSync,
+  linkStickyNoteToPocketItem,
+  loadAllStickyNotes,
+  loadStickyNotesForZine,
+  removeStickyNote,
+  saveStickyNote,
+};
+
 export const getAnnotationsForZine = (zineId: string): ZineAnnotation[] => {
-  try {
-    const raw = localStorage.getItem(ANNOTATIONS_STORAGE_KEY);
-    if (!raw) return [];
-    const all: ZineAnnotation[] = JSON.parse(raw);
-    return all.filter((a) => a.zineId === zineId);
-  } catch {
-    return [];
-  }
+  return getAnnotationsForZineSync(zineId);
 };
 
 export const addZineAnnotation = (
   annotation: Omit<ZineAnnotation, 'id' | 'timestamp'>
 ): ZineAnnotation => {
-  const newAnnotation: ZineAnnotation = {
-    ...annotation,
-    id: `annot_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-    timestamp: Date.now(),
-  };
-
-  try {
-    const raw = localStorage.getItem(ANNOTATIONS_STORAGE_KEY);
-    const all: ZineAnnotation[] = raw ? JSON.parse(raw) : [];
-    all.unshift(newAnnotation);
-    localStorage.setItem(ANNOTATIONS_STORAGE_KEY, JSON.stringify(all));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('mimi:annotations-changed', {
-          detail: { zineId: newAnnotation.zineId, annotation: newAnnotation },
-        })
-      );
-    }
-  } catch (err) {
-    console.warn('Failed to save annotation:', err);
-  }
-
-  return newAnnotation;
+  return addZineAnnotationSync(annotation);
 };
 
 export const deleteZineAnnotation = (annotationId: string): void => {
-  try {
-    const raw = localStorage.getItem(ANNOTATIONS_STORAGE_KEY);
-    if (!raw) return;
-    const all: ZineAnnotation[] = JSON.parse(raw);
-    const target = all.find((a) => a.id === annotationId);
-    const filtered = all.filter((a) => a.id !== annotationId);
-    localStorage.setItem(ANNOTATIONS_STORAGE_KEY, JSON.stringify(filtered));
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(
-        new CustomEvent('mimi:annotations-changed', {
-          detail: { annotationId, zineId: target?.zineId },
-        })
-      );
-    }
-  } catch (err) {
-    console.warn('Failed to delete annotation:', err);
-  }
+  deleteZineAnnotationSync(annotationId);
 };
