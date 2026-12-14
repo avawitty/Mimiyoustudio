@@ -15,6 +15,7 @@ export type AiCapabilityId =
   | 'document_analysis'
   | 'calibrated_decisions'
   | 'image_generation'
+  | 'editable_layers'
   | 'image_interpretation'
   | 'speech_synthesis'
   | 'music_composition'
@@ -84,10 +85,19 @@ export const AI_CAPABILITY_REGISTRY: Readonly<Record<AiCapabilityId, AiCapabilit
     capability: 'image_generation',
     provider: 'google_imagen',
     defaultModel: 'gemini-3.5-flash-image',
-    allowedModels: ['gemini-3.5-flash-image', 'imagen-4.0-generate-001', 'gemini-2.5-flash-image'],
+    allowedModels: ['gemini-3.5-flash-image', 'gemini-nano-banana-3', 'imagen-4.0-generate-001', 'gemini-2.5-flash-image'],
     modality: 'image',
     supportsGroundingSearch: false,
     description: 'Editorial plate artwork, cover monoliths, and character synthesis.',
+  },
+  editable_layers: {
+    capability: 'editable_layers',
+    provider: 'google_imagen',
+    defaultModel: 'gemini-nano-banana-3',
+    allowedModels: ['gemini-nano-banana-3'],
+    modality: 'image',
+    supportsGroundingSearch: false,
+    description: 'Layered SVG vector plate generation, transparent RGBA cutouts, and raster layer decomposition via v1beta.',
   },
   image_interpretation: {
     capability: 'image_interpretation',

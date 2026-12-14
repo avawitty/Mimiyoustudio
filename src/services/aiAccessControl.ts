@@ -279,6 +279,11 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 1_500_000,
     perImageMicros: 67_000,
   },
+  'gemini-nano-banana-3': {
+    inputPer1M: 1_500_000,
+    outputPer1M: 7_500_000,
+    perImageMicros: 140_000,
+  },
   'gemini-3.1-flash-lite-image': {
     inputPer1M: 250_000,
     outputPer1M: 1_500_000,
@@ -617,12 +622,40 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
+  '/api/gemini/editable-layers/svg': {
+    endpointKey: '/api/gemini/editable-layers/svg',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-nano-banana-3',
+    minManagedTier: 'atelier',
+    minPlatformTier: 'free_reader',
+    requiredCapability: 'foundry_editable_layers',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/editable-layers/cutout': {
+    endpointKey: '/api/gemini/editable-layers/cutout',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-nano-banana-3',
+    minManagedTier: 'atelier',
+    minPlatformTier: 'free_reader',
+    requiredCapability: 'foundry_editable_layers',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/editable-layers/decompose': {
+    endpointKey: '/api/gemini/editable-layers/decompose',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-nano-banana-3',
+    minManagedTier: 'patron',
+    minPlatformTier: 'free_reader',
+    requiredCapability: 'raster_layer_decomposition',
+    allowByokForPersonalStudio: true,
+  },
   '/api/gemini/deep-research': {
     endpointKey: '/api/gemini/deep-research',
     requiredScope: 'scry:discover',
     defaultModel: 'deep-research-preview-04-2026',
-    minManagedTier: 'free_reader',
+    minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
+    requiredCapability: 'deep_research_monographs',
     allowByokForPersonalStudio: true,
   },
   '/api/gemini/deep-research/:id': {
@@ -1658,6 +1691,18 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             402,
             'DEEP_MODE_REQUIRES_ATELIER_OR_BYOK',
             'Deep Think (Argon) monographs require an Atelier/Patron membership or a BYOK Gemini key. Free introductory access covers Lite and Standard exploration plus unlimited manual drafting.'
+          );
+        }
+        if (
+          input.fundingMode === 'managed' &&
+          endpointKey === '/api/gemini/deep-research' &&
+          resolvedModel === 'deep-research-max-preview-04-2026' &&
+          TIER_RANK[effectiveTier] < TIER_RANK.patron
+        ) {
+          return reject(
+            402,
+            'DEEP_RESEARCH_MAX_REQUIRES_PATRON_OR_BYOK',
+            'Deep Research Max requires a Proscenium Patron membership or your own Gemini BYOK key. Atelier members include Standard Deep Research.'
           );
         }
 

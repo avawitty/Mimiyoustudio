@@ -194,6 +194,16 @@ const MainApp: React.FC = () => {
     open: boolean;
     tab: 'plans' | 'mimi-key' | 'byok';
   }>({ open: false, tab: 'plans' });
+
+  useEffect(() => {
+    const handleOpenPatronage = (event: Event) => {
+      const detail = (event as CustomEvent<{ tab?: 'plans' | 'mimi-key' | 'byok' }>).detail;
+      const tab = detail?.tab === 'byok' || detail?.tab === 'mimi-key' ? detail.tab : 'plans';
+      setPatronageModalState({ open: true, tab });
+    };
+    window.addEventListener('mimi:open-patronage', handleOpenPatronage);
+    return () => window.removeEventListener('mimi:open-patronage', handleOpenPatronage);
+  }, []);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isArchivistOracleOpen, setIsArchivistOracleOpen] = useState(false);
@@ -1487,6 +1497,9 @@ const MainApp: React.FC = () => {
                   setViewMode('studio');
                   setAppState(AppState.IDLE);
                 }}
+                onOpenMembership={(tab = 'plans') =>
+                  setPatronageModalState({ open: true, tab })
+                }
               />
             )}
           </div>

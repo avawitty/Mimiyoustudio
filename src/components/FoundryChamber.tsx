@@ -74,11 +74,13 @@ import {
 import { getLocalPocket, getLocalZines, saveZineLocally } from '../services/localArchive';
 import { saveCompleteIssue } from '../services/workspaceRecords';
 import type { CustomChromaticTheme } from '../types';
+import { EditableLayerStudio } from './EditableLayerStudio';
 
-type FoundryWorkspaceTab = 'repertoire' | 'composition' | 'imprint' | 'surface';
+type FoundryWorkspaceTab = 'repertoire' | 'composition' | 'imprint' | 'surface' | 'layers';
 
 interface FoundryChamberProps {
   onOpenStudio?: () => void;
+  onOpenMembership?: (tab?: 'plans' | 'mimi-key' | 'byok') => void;
 }
 
 const SAMPLE_PREVIEW_CONTEXT: Record<
@@ -156,7 +158,10 @@ const LOGO_POSITIONS: Array<{ id: FoundryLogoPositionPreset; label: string }> = 
   { id: 'bottom-right', label: 'Bottom Right' },
 ];
 
-export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) => {
+export const FoundryChamber: React.FC<FoundryChamberProps> = ({
+  onOpenStudio,
+  onOpenMembership,
+}) => {
   const { user, profile } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const accountHandle = profile?.handle || (profile as any)?.displayName || 'curator';
@@ -674,11 +679,38 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
     }));
   };
 
+  const handleSaveEditableSvgMotif = async (payload: { name: string; svgMarkup: string }) => {
+    const inner = extractSafeMotifInnerMarkup(payload.svgMarkup);
+    if (!inner) {
+      showTempNotice('err', 'Could not extract vector paths for the Motif Cabinet.');
+      return;
+    }
+    const motif: FoundryMotifItem = {
+      id: `motif_layers_${Date.now().toString(36)}`,
+      name: payload.name.slice(0, 32) || 'Layered Motif',
+      category: 'custom',
+      svgInnerMarkup: inner,
+      sourceKind: 'upload',
+      createdAt: Date.now(),
+    };
+    const updated = await saveFoundryMotifForAccount(uid, motif);
+    setCustomMotifs(updated);
+    patchDraft((prev) => ({
+      ...prev,
+      surface: {
+        ...prev.surface,
+        activeMotifIds: Array.from(new Set([motif.id, ...prev.surface.activeMotifIds])).slice(0, 6),
+      },
+    }));
+    showTempNotice('ok', `Saved "${motif.name}" to your Foundry Motif Cabinet.`);
+  };
+
   const WORKSPACE_TABS: Array<{ id: FoundryWorkspaceTab; index: string; label: string; icon: React.ReactNode }> = [
     { id: 'repertoire', index: '01', label: 'Repertoire', icon: <Layers size={14} /> },
     { id: 'composition', index: '02', label: 'Composition', icon: <Type size={14} /> },
     { id: 'imprint', index: '03', label: 'Imprint', icon: <Stamp size={14} /> },
     { id: 'surface', index: '04', label: 'Surface', icon: <Palette size={14} /> },
+    { id: 'layers', index: '05', label: 'Editable Layers', icon: <Sparkles size={14} /> },
   ];
 
   return (
@@ -1031,10 +1063,10 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
 
         {/* RIGHT COLUMN: 4 Structured Workspaces */}
         <section className="lg:col-span-7 space-y-5 min-w-0">
-          {/* 4-Workspace Segmented Navigation */}
+          {/* 5-Workspace Segmented Navigation */}
           <nav
             aria-label="Foundry workspaces"
-            className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70"
+            className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -1042,8 +1074,9 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
                 <button
                   key={tab.id}
                   type="button"
+                  data-testid={`foundry-tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-2.5 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-2.5 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
                     active
                       ? 'bg-white dark:bg-stone-800 text-nous-text shadow-xs'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -1057,17 +1090,28 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({ onOpenStudio }) 
             })}
           </nav>
 
+          {/* WORKSPACE 05: EDITABLE LAYERS STUDIO (NANO BANANA 3) */}
+          {activeTab === 'layers' && (
+            <EditableLayerStudio
+              chromaticThemes={chromaticThemes}
+              onSaveSvgToMotifCabinet={handleSaveEditableSvgMotif}
+              onOpenMembership={onOpenMembership}
+            />
+          )}
+
           {/* Predefined Imprint & Surface Layout Templates Thumbnail Preview Gallery */}
-          <FoundryTemplateGallery
-            currentDraft={draft}
-            previewRole={previewRole}
-            accountHandle={accountHandle}
-            customMotifs={customMotifs}
-            inspectedTemplateId={inspectedTemplate?.id || null}
-            onInspectTemplate={setInspectedTemplate}
-            onApplyTemplate={handleApplyLayoutTemplate}
-            onStartCinematicZine={(tpl) => void handleStartCinematicZine(tpl)}
-          />
+          {activeTab !== 'layers' && (
+            <FoundryTemplateGallery
+              currentDraft={draft}
+              previewRole={previewRole}
+              accountHandle={accountHandle}
+              customMotifs={customMotifs}
+              inspectedTemplateId={inspectedTemplate?.id || null}
+              onInspectTemplate={setInspectedTemplate}
+              onApplyTemplate={handleApplyLayoutTemplate}
+              onStartCinematicZine={(tpl) => void handleStartCinematicZine(tpl)}
+            />
+          )}
 
           {/* WORKSPACE 01: REPERTOIRE */}
           {activeTab === 'repertoire' && (

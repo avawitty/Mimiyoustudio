@@ -5,7 +5,9 @@ import {
   Check,
   Compass,
   ExternalLink,
+  Key,
   Loader2,
+  Lock,
   Play,
   RefreshCw,
   Send,
@@ -17,6 +19,8 @@ import {
   startDeepResearch,
   type DeepResearchResponse,
 } from '../services/geminiService';
+import { useUser } from '../contexts/UserContext';
+import { getActiveByokRequestHeaders } from '../utils/byokVault';
 
 export interface DeepResearchPanelProps {
   initialPrompt?: string;
@@ -59,10 +63,37 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
   const [followUpTurns, setFollowUpTurns] = useState<FollowUpTurn[]>([]);
   const [isFollowingUp, setIsFollowingUp] = useState(false);
 
+  const { activeTier, isPrivilegedCurator } = useUser();
+  const [hasByok, setHasByok] = useState<boolean>(() => {
+    const headers = getActiveByokRequestHeaders();
+    return Boolean(headers['x-mimi-byok-envelope'] || headers['x-gemini-api-key']);
+  });
+
+  useEffect(() => {
+    const syncByok = () => {
+      const headers = getActiveByokRequestHeaders();
+      setHasByok(Boolean(headers['x-mimi-byok-envelope'] || headers['x-gemini-api-key']));
+    };
+    window.addEventListener('mimi:byok-state-updated', syncByok);
+    return () => window.removeEventListener('mimi:byok-state-updated', syncByok);
+  }, []);
+
+  const hasStandardAccess =
+    isPrivilegedCurator || activeTier === 'atelier' || activeTier === 'patron' || hasByok;
+  const hasMaxAccess = isPrivilegedCurator || activeTier === 'patron' || hasByok;
+  const hasSelectedDepthAccess = depth === 'max' ? hasMaxAccess : hasStandardAccess;
+
+  const openPatronageModal = (tab: 'plans' | 'byok') => {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mimi:open-patronage', { detail: { tab } }));
+    }
+  };
+
   const [isLaunching, setIsLaunching] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [pollPaused, setPollPaused] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorNeedsUpgrade, setErrorNeedsUpgrade] = useState(false);
   const [savedPocket, setSavedPocket] = useState(false);
 
   const pollTimerRef = useRef<number | null>(null);
@@ -164,6 +195,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
     stopPolling();
     setIsLaunching(true);
     setError(null);
+    setErrorNeedsUpgrade(false);
     setPollPaused(false);
     setSavedPocket(false);
     setAwaitingPlanApproval(false);
@@ -197,6 +229,11 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
       }
     } catch (err: any) {
       setError(err?.message || 'Failed to launch Deep Research.');
+      setErrorNeedsUpgrade(
+        err?.status === 402 ||
+          err?.code === 'TIER_UPGRADE_OR_BYOK_REQUIRED' ||
+          err?.code === 'DEEP_RESEARCH_MAX_REQUIRES_PATRON_OR_BYOK'
+      );
     } finally {
       setIsLaunching(false);
     }
@@ -334,18 +371,19 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                Standard
+                Standard · Atelier
               </button>
               <button
                 type="button"
                 onClick={() => setDepth('max')}
-                className={`px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors ${
+                className={`px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-wider cursor-pointer transition-colors inline-flex items-center gap-1 ${
                   depth === 'max'
                     ? 'bg-[#5C3A52] text-white font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                Max
+                <span>Max · Patron</span>
+                {!hasMaxAccess && <Lock size={9} />}
               </button>
             </div>
 
@@ -372,7 +410,7 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
           <button
             type="button"
             data-testid="deep-research-launch-btn"
-            disabled={isRunning || !prompt.trim()}
+            disabled={isRunning || !prompt.trim() || !hasSelectedDepthAccess}
             onClick={() => void handleLaunch()}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0B6645] text-white font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap"
           >
@@ -382,22 +420,83 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
         </div>
       </div>
 
+      {/* Membership & BYOK Entitlement Gate */}
+      {!hasSelectedDepthAccess && (
+        <div
+          data-testid="deep-research-membership-gate"
+          className="px-4 py-3.5 rounded-xl border border-[#0D7A53]/35 bg-white dark:bg-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              <Lock size={10} />
+              <span>
+                {depth === 'max'
+                  ? 'Deep Research Max · Proscenium Patron 🦢 or BYOK'
+                  : 'Autonomous Deep Research · Atelier Membership 👻 or BYOK'}
+              </span>
+            </div>
+            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+              {depth === 'max'
+                ? 'Maximum-depth synthesis is included with Proscenium Patron ($38/mo), or connect your own Gemini API key in the BYOK Vault.'
+                : 'Multi-step live web research with cited provenance is included with Atelier ($14/mo), or connect your own Gemini API key anytime.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openPatronageModal('plans')}
+              className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer whitespace-nowrap"
+            >
+              {depth === 'max' ? 'Upgrade to Patron 🦢' : 'Upgrade to Atelier 👻'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openPatronageModal('byok')}
+              className="px-3 py-1.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <Key size={11} />
+              <span>BYOK</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
           className="px-3.5 py-2.5 rounded-xl border border-red-300/70 bg-red-50/80 dark:bg-red-950/30 text-xs font-sans text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2"
         >
           <span>{error}</span>
-          {pollPaused && activeInteractionId && (
-            <button
-              type="button"
-              onClick={() => schedulePoll(activeInteractionId, activeIsPlanPhase)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-400/60 bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
-            >
-              <RefreshCw size={10} />
-              <span>Resume Checking</span>
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {errorNeedsUpgrade && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openPatronageModal('plans')}
+                  className="px-2.5 py-1 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  View Plans
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPatronageModal('byok')}
+                  className="px-2.5 py-1 rounded-lg border border-red-400/60 bg-white dark:bg-zinc-900 text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+                >
+                  Use BYOK Key
+                </button>
+              </>
+            )}
+            {pollPaused && activeInteractionId && (
+              <button
+                type="button"
+                onClick={() => schedulePoll(activeInteractionId, activeIsPlanPhase)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-red-400/60 bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 font-mono text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw size={10} />
+                <span>Resume Checking</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

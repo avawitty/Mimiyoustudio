@@ -23,10 +23,16 @@ export const SovereignBenefitsDisplay: React.FC<SovereignBenefitsDisplayProps> =
 }) => {
   const benefits = [
     {
-      title: 'Deep Multi-Source Monographs',
+      title: 'Autonomous Deep Research & Max',
       description:
-        'Compose full multi-act zine monographs with claim-level source provenance, adaptive research clusters, and five-plate visual synthesis.',
+        'Run multi-step live web investigations with cited provenance and collaborative planning in Atelier ($14/mo), or unlock Deep Research Max in Proscenium Patron ($38/mo).',
       icon: <ShieldCheck size={16} className="text-[#109E6C]" />,
+    },
+    {
+      title: 'Foundry Editable Layers & Cutouts',
+      description:
+        'Generate layered vector SVG plates with live layer toggling, inline copy editing, and transparent PNG cutouts in Atelier — plus Raster Layer Decomposition in Patron.',
+      icon: <FileText size={16} className="text-[#109E6C]" />,
     },
     {
       title: 'Highlighted Proscenium & The Edit',
@@ -35,15 +41,9 @@ export const SovereignBenefitsDisplay: React.FC<SovereignBenefitsDisplayProps> =
       icon: <Radio size={16} className="text-[#109E6C]" />,
     },
     {
-      title: 'Press-Ready Editions & Permanence',
+      title: 'Account-Bound Mimi Keys & BYOK Freedom',
       description:
-        'Export publications in print-ready PDF, structured Markdown, and portable JSON archives with cross-device Cloud Stand synchronization.',
-      icon: <FileText size={16} className="text-[#109E6C]" />,
-    },
-    {
-      title: 'Account-Bound Mimi Keys (mimi_sov_...)',
-      description:
-        'Issue SHA-256 provenance keys that tie published monographs and curator affiliate commentary (?mimi_ref=...) back to your verified Mimi identity.',
+        'Issue SHA-256 provenance keys (?mimi_ref=...) for your monographs, or connect your own Gemini API key in the BYOK Vault anytime for self-funded compute.',
       icon: <Key size={16} className="text-[#109E6C]" />,
     },
   ];

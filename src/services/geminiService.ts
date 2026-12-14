@@ -232,7 +232,7 @@ function createClientRequestId(): string {
   return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function buildAiRequestHeaders(
+export async function buildAiRequestHeaders(
   explicitCustomKey?: string,
   options?: { forceRefreshAuth?: boolean; forceManaged?: boolean }
 ): Promise<Record<string, string>> {
@@ -3839,6 +3839,7 @@ export function configureServerGeminiClient(
     userAgent?: string;
     allowPlatformFallback?: boolean;
     apiVersion?: string;
+    timeout?: number;
     vertexai?: boolean;
   }
 ): GoogleGenAI {
@@ -3856,6 +3857,8 @@ export function configureServerGeminiClient(
     ...(options?.vertexai ? { vertexai: true } : {}),
     ...(options?.apiVersion ? { apiVersion: options.apiVersion } : {}),
     httpOptions: {
+      ...(options?.apiVersion ? { apiVersion: options.apiVersion } : {}),
+      ...(typeof options?.timeout === 'number' ? { timeout: options.timeout } : {}),
       headers: {
         'User-Agent': options?.userAgent || 'aistudio-build',
       },
@@ -4085,7 +4088,12 @@ export async function startDeepResearch(params: {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(data?.error || `Deep Research failed to start (${response.status}).`);
+    const err = new Error(
+      data?.error || `Deep Research failed to start (${response.status}).`
+    ) as Error & { status?: number; code?: string };
+    err.status = response.status;
+    err.code = typeof data?.code === 'string' ? data.code : undefined;
+    throw err;
   }
   return data as DeepResearchResponse;
 }

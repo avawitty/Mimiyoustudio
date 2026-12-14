@@ -86,12 +86,12 @@ export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
     rateLimitPerMinute: 60,
     highlights: [
       'Everything in The Corps plus individual commercial & client use of eligible outputs within tier limits',
-      'Deep multi-act research monographs with verified claim-level provenance',
-      'Cross-device Cloud Archive sync; you retain your rights in original journals & uploads while Mimi claims no ownership of eligible outputs',
-      'Custom Darkroom film & stock recipes usable across every issue',
-      'Personal Mimi Key (mimi_sov_...) for provenance & metered Studio access',
+      'Autonomous Deep Research agent — multi-step live web investigations with cited provenance & collaborative planning',
+      'Foundry Editable Layers — generate layered vector SVG plates (toggle layers, edit text live, restyle Chromatic Themes) and transparent PNG cutouts',
+      'Cross-device Cloud Archive sync & custom Darkroom film recipes usable across every issue',
+      'Personal Mimi Key (mimi_sov_...) for provenance & metered Studio access (or bring your own Gemini key anytime)',
     ],
-    deliverables: 'Individual commercial use · Cloud Archive & Mimi Key · 60 req/min allowance',
+    deliverables: 'Deep Research · Editable SVG & Cutouts · Cloud Archive · 60 req/min allowance',
   },
   {
     id: 'patron',
@@ -100,7 +100,7 @@ export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
     tierEmoji: '🦢',
     kicker: 'Highest Tier · Publishers, Curators & Small Studios',
     tagline:
-      'Public exhibition staging, contextualized Edit commerce embeds, curator attribution, and small studio operations.',
+      'Public exhibition staging, Deep Research Max, raster layer decomposition, contextualized Edit embeds, and small studio operations.',
     audience:
       'For editors, stylists, and small creative studios publishing public issues and syndicated object selections (multi-seat teams require organization licensing).',
     mode: 'subscription',
@@ -112,12 +112,12 @@ export const PATRONAGE_PLANS: readonly PatronagePlanSpec[] = [
     recommended: true,
     highlights: [
       'Everything in Atelier plus small creative house operations & syndication rights',
-      '1 Monthly Highlighted Proscenium Edition staged in the public exhibition feed (30-day run)',
-      'The Edit embeddable object & affiliate commentary cards for external journals or storefronts',
-      'Verified Mimi Key attribution stamps (?mimi_ref=...) on circulated editions and embeds',
-      'Multi-capsule Brand & House calibration profiles in The Tailor and Dossier',
+      'Deep Research Max — maximum-depth autonomous synthesis for flagship monographs & editorial dossiers',
+      'Raster Layer Decomposition — split photographs & cover artwork into editable background + transparent foreground layers',
+      '1 Monthly Highlighted Proscenium Edition staged in the public exhibition feed (30-day run) & The Edit commerce embeds',
+      'Verified Mimi Key attribution stamps (?mimi_ref=...) & multi-capsule Brand calibration profiles',
     ],
-    deliverables: '1 Monthly Proscenium Feature · Small studio & Edit embeds · 120 req/min allowance',
+    deliverables: 'Deep Research Max · Layer Decomposition · 1 Proscenium Feature · 120 req/min',
   },
   {
     id: 'spotlight',

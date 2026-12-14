@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { createMimiServer } from '../server';
-import { createSharedMemoryDistributedAiUsageBackend } from '../src/services/distributedAiUsageStore';
+import {
+  COMMERCE_V2_COLLECTIONS,
+  createSharedMemoryDistributedAiUsageBackend,
+} from '../src/services/distributedAiUsageStore';
+import { FEATURE_POLICIES, FEATURE_POLICY_VERSION } from '../src/data/commercialCatalog';
 import type { VerifiedFirebaseCaller } from '../src/services/firestoreV2AuthPoC';
 import {
   extractDeepResearchSnapshot,
@@ -328,7 +332,53 @@ test('2. Live server integration verifies Decisions API (gemini-decision-1), Doc
     assert.equal(matchJson.matches[0].id, 'item_denim');
     assert.ok(matchJson.matches[0].matchPercent > matchJson.matches[1].matchPercent);
 
-    // 2e. Deep Research start + poll + cross-account 403 isolation
+    // 2e. Deep Research requires Atelier membership (402 on free_reader) then succeeds with Atelier + owner isolation
+    const drFreeBlocked = await fetch(`${baseUrl}/api/gemini/deep-research`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token_user_a',
+      },
+      body: JSON.stringify({
+        prompt: 'Trace Okayama shuttle-loom selvedge denim mills.',
+        collaborativePlanning: false,
+      }),
+    });
+    assert.equal(drFreeBlocked.status, 402);
+
+    const nowIso = new Date().toISOString();
+    const futureIso = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    await backend.runTransaction(async (tx) => {
+      await tx.set(COMMERCE_V2_COLLECTIONS.subscriptions, 'sub_user_a_atelier', {
+        subscriptionId: 'sub_user_a_atelier',
+        uid: 'user_a',
+        stripeCustomerId: 'cus_user_a',
+        offerId: 'atelier_monthly',
+        stripePriceId: 'price_atelier_m',
+        status: 'active',
+        tier: 'atelier',
+        policyVersion: FEATURE_POLICY_VERSION,
+        currentPeriodStart: nowIso,
+        currentPeriodEnd: futureIso,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        trialEndsAt: null,
+        latestInvoiceId: 'inv_user_a',
+        latestInvoiceStatus: 'paid',
+        stripeCreatedUnix: Math.floor(Date.now() / 1000) - 60,
+        livemode: false,
+        updatedAt: nowIso,
+      });
+      await tx.set(COMMERCE_V2_COLLECTIONS.userLedgers, 'user_a', {
+        uid: 'user_a',
+        subscriptionIds: ['sub_user_a_atelier'],
+        purchaseIds: [],
+        placementIds: [],
+        mimiKeyIds: [],
+        updatedAt: nowIso,
+      });
+    });
+
     const drStart = await fetch(`${baseUrl}/api/gemini/deep-research`, {
       method: 'POST',
       headers: {

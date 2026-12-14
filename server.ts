@@ -43,7 +43,15 @@ import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
 import Stripe from "stripe";
-import { GoogleGenAI, Type, Modality, ThinkingLevel, LiveServerMessage } from "@google/genai";
+import {
+  GoogleGenAI,
+  Type,
+  Modality,
+  ThinkingLevel,
+  LiveServerMessage,
+  Background,
+  ImageTask,
+} from "@google/genai";
 import {
   compilePlateGenerationContext,
   searchSpecimensForMention,
@@ -196,6 +204,20 @@ const getInteractionsBetaAiClient = (
   return configureServerGeminiClient(customKey, {
     allowPlatformFallback,
     apiVersion: "v1beta",
+    userAgent: "aistudio-build",
+  });
+};
+
+// Dedicated v1beta image client for Nano Banana 3 (gemini-nano-banana-3) Editable Layers
+// (Layered SVG, Transparent Cutouts, Raster Layer Decomposition). Never mutates the shared v1 client.
+const getImageBetaAiClient = (
+  customKey?: string,
+  allowPlatformFallback: boolean = true
+) => {
+  return configureServerGeminiClient(customKey, {
+    allowPlatformFallback,
+    apiVersion: "v1beta",
+    timeout: 300_000,
     userAgent: "aistudio-build",
   });
 };
@@ -1027,6 +1049,16 @@ export async function createMimiServer({
       fundingMode !== "byok"
     );
 
+  const resolveImageBetaAiClient = (
+    customKey?: string,
+    fundingMode: AiFundingMode = "managed"
+  ) =>
+    aiClientOverride ||
+    getImageBetaAiClient(
+      fundingMode === "byok" ? customKey : undefined,
+      fundingMode !== "byok"
+    );
+
   // Bounded ownership map so Deep Research polling enforces per-account isolation
   const deepResearchOwners = new Map<string, { ownerUid: string; createdAt: number }>();
   const registerDeepResearchOwner = (interactionId: string, ownerUid: string) => {
@@ -1229,6 +1261,7 @@ export async function createMimiServer({
     gatewayImageEnabled: boolean;
     gatewayCredential: string;
     getInteractionsBetaAi: () => any;
+    getImageBetaAi: () => any;
     recordUsage: (usage?: UsageMetadataLike | null, model?: string) => void;
     finalize: (
       status: "completed" | "failed_before_inference" | "failed_provider" | "user_cancelled",
@@ -1686,6 +1719,10 @@ export async function createMimiServer({
         getInteractionsBetaAi: () => {
           providerDispatched = true;
           return resolveInteractionsBetaAiClient(customKey, fundingMode);
+        },
+        getImageBetaAi: () => {
+          providerDispatched = true;
+          return resolveImageBetaAiClient(customKey, fundingMode);
         },
         recordUsage,
         finalize,
@@ -9363,6 +9400,404 @@ Return JSON with:
       return res.status(httpStatus).json({
         error: redactSecrets(error?.message || "Failed to poll Deep Research progress."),
         code: "DEEP_RESEARCH_POLL_FAILED",
+      });
+    }
+  });
+
+  // 15g. Nano Banana 3 (gemini-nano-banana-3) Editable Layers Suite (v1beta)
+  // Membership-gated: Layered SVG & Transparent Cutouts -> Atelier+ (or BYOK);
+  // Raster Layer Decomposition -> Proscenium Patron (or BYOK).
+  const ALLOWED_EDITABLE_LAYER_ASPECTS = new Set([
+    "1:1",
+    "3:4",
+    "4:3",
+    "4:5",
+    "5:4",
+    "9:16",
+    "16:9",
+    "2:3",
+    "3:2",
+  ]);
+
+  const normalizeEditableAspectRatio = (raw: unknown): string | undefined => {
+    const clean = typeof raw === "string" ? raw.trim() : "";
+    return ALLOWED_EDITABLE_LAYER_ASPECTS.has(clean) ? clean : undefined;
+  };
+
+  app.post("/api/gemini/editable-layers/svg", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-nano-banana-3";
+    try {
+      const { prompt, aspectRatio, precision = "medium", referenceImage, referenceMimeType } =
+        req.body || {};
+      const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 4000) : "";
+      if (!cleanPrompt) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: modelName,
+          reasonCode: "EMPTY_SVG_PROMPT",
+        });
+        return res.status(400).json({
+          error: "Describe the layered vector graphic, plate, or emblem you want to forge.",
+          code: "EMPTY_SVG_PROMPT",
+        });
+      }
+
+      const validAspectRatio = normalizeEditableAspectRatio(aspectRatio);
+      const thinkingLevel =
+        precision === "high" ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM;
+
+      const fullPrompt = [
+        cleanPrompt,
+        "Output a clean, well-organized multi-layer editorial vector SVG with distinct semantic <g> layer groups (background, illustration/geometry, accents, and editable <text> typography where requested).",
+      ].join("\n\n");
+
+      const contents: any =
+        typeof referenceImage === "string" && referenceImage.trim()
+          ? [
+              fullPrompt,
+              {
+                inlineData: resolveImageInputToInlineData(
+                  referenceImage,
+                  typeof referenceMimeType === "string" ? referenceMimeType : "image/png"
+                ),
+              },
+            ]
+          : fullPrompt;
+
+      const imageBetaAi = aiCtx
+        ? aiCtx.getImageBetaAi()
+        : resolveImageBetaAiClient(undefined, "managed");
+
+      const response = await imageBetaAi.models.generateContent({
+        model: modelName,
+        contents,
+        config: {
+          imageConfig: {
+            task: ImageTask.SVG_LAYERING,
+            ...(validAspectRatio ? { aspectRatio: validAspectRatio } : {}),
+          },
+          thinkingConfig: { thinkingLevel },
+        },
+      });
+
+      const parts = response?.candidates?.[0]?.content?.parts || [];
+      let svgMarkup = "";
+      let previewDataUrl: string | null = null;
+      const notes: string[] = [];
+
+      for (const part of parts) {
+        if ((part as any)?.thought) continue;
+        if (part?.inlineData?.data && part?.inlineData?.mimeType === "image/svg+xml") {
+          svgMarkup = Buffer.from(part.inlineData.data, "base64").toString("utf-8");
+        } else if (
+          part?.inlineData?.data &&
+          typeof part.inlineData.mimeType === "string" &&
+          part.inlineData.mimeType.startsWith("image/") &&
+          !previewDataUrl
+        ) {
+          previewDataUrl = `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+        } else if (typeof part?.text === "string" && part.text.trim()) {
+          notes.push(part.text.trim());
+        }
+      }
+
+      if (!svgMarkup || !svgMarkup.includes("<svg")) {
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: "MISSING_SVG_OUTPUT",
+        });
+        return res.status(502).json({
+          error: "The model did not return a layered SVG document. Try simplifying your composition brief.",
+          code: "MISSING_SVG_OUTPUT",
+        });
+      }
+
+      if (response?.usageMetadata) {
+        aiCtx?.recordUsage(response.usageMetadata, modelName);
+      }
+      aiCtx?.finalize("completed", { model: modelName });
+
+      return res.json({
+        svgMarkup,
+        previewDataUrl,
+        notes: notes.join("\n").slice(0, 600) || null,
+        model: modelName,
+        aspectRatio: validAspectRatio || "4:5",
+        tierUsed: aiCtx?.authRes?.reservation?.tier || "atelier",
+        fundingMode: aiCtx?.fundingMode || "managed",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const rawMsg = String(error?.message || error?.error?.message || "Failed to generate layered SVG.");
+      const isFreeTierLimit = httpStatus === 429 && /free tier|limit:\s*0/i.test(rawMsg);
+      aiCtx?.finalize("failed_provider", {
+        model: modelName,
+        reasonCode: "EDITABLE_SVG_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: isFreeTierLimit
+          ? "Editable Layered SVG requires a billing-enabled Gemini API key."
+          : redactSecrets(rawMsg),
+        code: isFreeTierLimit ? "PAID_KEY_REQUIRED" : "EDITABLE_SVG_FAILED",
+      });
+    }
+  });
+
+  app.post("/api/gemini/editable-layers/cutout", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-nano-banana-3";
+    try {
+      const { prompt, aspectRatio, sourceImage, sourceMimeType } = req.body || {};
+      const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 3000) : "";
+      const hasSource = typeof sourceImage === "string" && sourceImage.trim().length > 0;
+
+      if (!cleanPrompt && !hasSource) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: modelName,
+          reasonCode: "EMPTY_CUTOUT_INPUT",
+        });
+        return res.status(400).json({
+          error: "Provide a subject description or upload an image to isolate as a transparent cutout.",
+          code: "EMPTY_CUTOUT_INPUT",
+        });
+      }
+
+      const validAspectRatio = normalizeEditableAspectRatio(aspectRatio);
+      const directive = hasSource
+        ? cleanPrompt ||
+          "Isolate the primary subject cleanly with crisp natural edges on a fully transparent alpha background."
+        : `${cleanPrompt}. Render as a crisp isolated object with clean edges on a fully transparent background, no backdrop frame or drop box.`;
+
+      const contents: any = hasSource
+        ? [
+            {
+              inlineData: resolveImageInputToInlineData(
+                sourceImage,
+                typeof sourceMimeType === "string" ? sourceMimeType : "image/png"
+              ),
+            },
+            directive,
+          ]
+        : directive;
+
+      const imageBetaAi = aiCtx
+        ? aiCtx.getImageBetaAi()
+        : resolveImageBetaAiClient(undefined, "managed");
+
+      // Per Nano Banana 3 spec: set Background.TRANSPARENT and omit outputMimeType / imageOutputOptions
+      const response = await imageBetaAi.models.generateContent({
+        model: modelName,
+        contents,
+        config: {
+          imageConfig: {
+            background: Background.TRANSPARENT,
+            ...(validAspectRatio ? { aspectRatio: validAspectRatio } : {}),
+          },
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+        },
+      });
+
+      const parts = response?.candidates?.[0]?.content?.parts || [];
+      let cutoutDataUrl = "";
+      let mimeType = "image/png";
+
+      for (const part of parts) {
+        if ((part as any)?.thought) continue;
+        if (
+          part?.inlineData?.data &&
+          typeof part.inlineData.mimeType === "string" &&
+          part.inlineData.mimeType.startsWith("image/")
+        ) {
+          mimeType = part.inlineData.mimeType;
+          cutoutDataUrl = `data:${mimeType};base64,${part.inlineData.data}`;
+          break;
+        }
+      }
+
+      if (!cutoutDataUrl) {
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: "MISSING_CUTOUT_OUTPUT",
+        });
+        return res.status(502).json({
+          error: "The model did not return a transparent cutout image. Try refining your subject prompt.",
+          code: "MISSING_CUTOUT_OUTPUT",
+        });
+      }
+
+      if (response?.usageMetadata) {
+        aiCtx?.recordUsage(response.usageMetadata, modelName);
+      }
+      aiCtx?.finalize("completed", { model: modelName });
+
+      return res.json({
+        cutoutDataUrl,
+        mimeType,
+        model: modelName,
+        aspectRatio: validAspectRatio || "1:1",
+        tierUsed: aiCtx?.authRes?.reservation?.tier || "atelier",
+        fundingMode: aiCtx?.fundingMode || "managed",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const rawMsg = String(error?.message || error?.error?.message || "Failed to generate transparent cutout.");
+      const isFreeTierLimit = httpStatus === 429 && /free tier|limit:\s*0/i.test(rawMsg);
+      aiCtx?.finalize("failed_provider", {
+        model: modelName,
+        reasonCode: "EDITABLE_CUTOUT_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: isFreeTierLimit
+          ? "Transparent Cutouts require a billing-enabled Gemini API key."
+          : redactSecrets(rawMsg),
+        code: isFreeTierLimit ? "PAID_KEY_REQUIRED" : "EDITABLE_CUTOUT_FAILED",
+      });
+    }
+  });
+
+  app.post("/api/gemini/editable-layers/decompose", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-nano-banana-3";
+    try {
+      const { sourceImage, sourceMimeType, aspectRatio, layerHints, layerCount } = req.body || {};
+      if (typeof sourceImage !== "string" || !sourceImage.trim()) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: modelName,
+          reasonCode: "MISSING_SOURCE_IMAGE",
+        });
+        return res.status(400).json({
+          error: "Upload or select an editorial image to decompose into editable layers.",
+          code: "MISSING_SOURCE_IMAGE",
+        });
+      }
+
+      const targetCount = Math.max(3, Math.min(6, Number(layerCount) || 4));
+      const cleanHints =
+        typeof layerHints === "string" && layerHints.trim()
+          ? layerHints.trim().slice(0, 1200)
+          : `1) Clean inpainted background with foreground elements removed; 2) Primary focal subject isolated on transparent alpha; 3) Secondary props, garments, or architectural foreground accents on transparent alpha${targetCount >= 4 ? "; 4) Typography, framing overlays, or ambient foreground details on transparent alpha" : ""}.`;
+
+      const decomposePrompt = [
+        `Decompose this image into ${targetCount} separate full-canvas layers at the exact original coordinates, scale, and framing so stacking them reproduces the original composition cleanly.`,
+        `Requested layer breakdown: ${cleanHints}`,
+        "Layer 0 must be the clean inpainted background. Every subsequent layer (Layers 1..N) must be a transparent PNG with only that layer's elements preserved in place.",
+      ].join("\n\n");
+
+      const validAspectRatio = normalizeEditableAspectRatio(aspectRatio);
+      const imageBetaAi = aiCtx
+        ? aiCtx.getImageBetaAi()
+        : resolveImageBetaAiClient(undefined, "managed");
+
+      // Per Nano Banana 3 spec: OMIT `background` on decomposition so Layer 0 stays inpainted JPEG
+      // and Layers 1..N return as transparent PNGs, and use ThinkingLevel.HIGH.
+      const response = await imageBetaAi.models.generateContent({
+        model: modelName,
+        contents: [
+          {
+            inlineData: resolveImageInputToInlineData(
+              sourceImage,
+              typeof sourceMimeType === "string" ? sourceMimeType : "image/png"
+            ),
+          },
+          decomposePrompt,
+        ],
+        config: {
+          ...(validAspectRatio ? { imageConfig: { aspectRatio: validAspectRatio } } : {}),
+          thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH },
+        },
+      });
+
+      const parts = response?.candidates?.[0]?.content?.parts || [];
+      const layers: Array<{
+        index: number;
+        id: string;
+        label: string;
+        mimeType: string;
+        dataUrl: string;
+        isBackground: boolean;
+      }> = [];
+      let pendingLabel = "";
+
+      for (const part of parts) {
+        if ((part as any)?.thought) continue;
+        if (typeof part?.text === "string" && part.text.trim()) {
+          const line = part.text.trim().split("\n")[0].replace(/^[-*#\d.)\s]+/, "").trim();
+          if (line && line.length <= 64) {
+            pendingLabel = line;
+          }
+          continue;
+        }
+        if (
+          part?.inlineData?.data &&
+          typeof part.inlineData.mimeType === "string" &&
+          part.inlineData.mimeType.startsWith("image/")
+        ) {
+          const idx = layers.length;
+          const isBackground = idx === 0;
+          const label =
+            pendingLabel ||
+            (isBackground ? "Layer 0 · Inpainted Background" : `Layer ${idx} · Foreground Element`);
+          pendingLabel = "";
+          layers.push({
+            index: idx,
+            id: `layer_${idx}`,
+            label,
+            mimeType: part.inlineData.mimeType,
+            dataUrl: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`,
+            isBackground,
+          });
+        }
+      }
+
+      if (layers.length === 0) {
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: "MISSING_DECOMPOSED_LAYERS",
+        });
+        return res.status(502).json({
+          error: "The model did not return separated layers for this image. Try another image or simpler layer hints.",
+          code: "MISSING_DECOMPOSED_LAYERS",
+        });
+      }
+
+      if (response?.usageMetadata) {
+        aiCtx?.recordUsage(response.usageMetadata, modelName);
+      }
+      aiCtx?.finalize("completed", { model: modelName });
+
+      return res.json({
+        layers,
+        layerCount: layers.length,
+        model: modelName,
+        aspectRatio: validAspectRatio || null,
+        tierUsed: aiCtx?.authRes?.reservation?.tier || "patron",
+        fundingMode: aiCtx?.fundingMode || "managed",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const rawMsg = String(error?.message || error?.error?.message || "Failed to decompose image into layers.");
+      const isFreeTierLimit = httpStatus === 429 && /free tier|limit:\s*0/i.test(rawMsg);
+      aiCtx?.finalize("failed_provider", {
+        model: modelName,
+        reasonCode: "EDITABLE_DECOMPOSE_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: isFreeTierLimit
+          ? "Raster Layer Decomposition requires a billing-enabled Gemini API key."
+          : redactSecrets(rawMsg),
+        code: isFreeTierLimit ? "PAID_KEY_REQUIRED" : "EDITABLE_DECOMPOSE_FAILED",
       });
     }
   });
