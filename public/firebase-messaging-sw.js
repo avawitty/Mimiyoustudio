@@ -6,9 +6,9 @@ importScripts('https://www.gstatic.com/firebasejs/10.12.0/firebase-messaging-com
 
 const firebaseConfig = {
   projectId: 'mimiyou',
-  appId: '1:73519437713:web:257379826206418851ec30',
+  appId: '1:73519437713:web:7604dfca538802c451ec30',
   apiKey: 'AIzaSyCtaxRH5xDsbDX1oLZZFqwtw0K6MymYBls',
-  authDomain: 'mimi-you.firebaseapp.com',
+  authDomain: 'mimiyou-ce618.firebaseapp.com',
   storageBucket: 'mimiyou.firebasestorage.app',
   messagingSenderId: '73519437713',
 };

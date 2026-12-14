@@ -1869,11 +1869,43 @@ export async function signInWithEmail(email: string, pass: string) {
   }
 }
 
+const CANONICAL_AUTH_CONTINUE_URL = 'https://www.mimi.you';
+const APPROVED_AUTH_CONTINUE_HOSTS = new Set([
+  'www.mimi.you',
+  'mimi.you',
+  'localhost',
+  '127.0.0.1',
+  'www.mimi.fish',
+  'mimi.fish',
+  'www.mimi.asia',
+  'mimi.asia',
+  'mimiyou.vercel.app',
+  'mimiyoustudio.vercel.app',
+]);
+
+function getAuthActionCodeSettings() {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      const parsed = new URL(window.location.origin);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        APPROVED_AUTH_CONTINUE_HOSTS.has(host) ||
+        host.endsWith('.us-east1.run.app')
+      ) {
+        return { url: parsed.origin };
+      }
+    } catch {
+      // Fall back to canonical production origin
+    }
+  }
+  return { url: CANONICAL_AUTH_CONTINUE_URL };
+}
+
 export async function signUpWithEmail(email: string, pass: string) {
   try {
     const credential = await createUserWithEmailAndPassword(auth, email.trim(), pass);
     try {
-      await sendEmailVerification(credential.user);
+      await sendEmailVerification(credential.user, getAuthActionCodeSettings());
     } catch {
       // Non-fatal if verification email is rate-limited; user can resend from Identity Vault.
     }
@@ -1889,7 +1921,7 @@ export async function requestPasswordReset(email: string): Promise<void> {
     throw new Error('Please enter a valid email address.');
   }
   try {
-    await sendPasswordResetEmail(auth, cleanEmail);
+    await sendPasswordResetEmail(auth, cleanEmail, getAuthActionCodeSettings());
   } catch (error) {
     throw new Error(formatFirebaseAuthError(error));
   }
@@ -1901,7 +1933,7 @@ export async function resendVerificationEmail(): Promise<void> {
     throw new Error('Sign in with an account email before requesting verification.');
   }
   try {
-    await sendEmailVerification(currentUser);
+    await sendEmailVerification(currentUser, getAuthActionCodeSettings());
   } catch (error) {
     throw new Error(formatFirebaseAuthError(error));
   }
@@ -1937,7 +1969,7 @@ export async function requestEmailUpdate(
     } else if (hasGoogleProvider) {
       await reauthenticateWithPopup(currentUser, new GoogleAuthProvider());
     }
-    await verifyBeforeUpdateEmail(currentUser, cleanNewEmail);
+    await verifyBeforeUpdateEmail(currentUser, cleanNewEmail, getAuthActionCodeSettings());
   } catch (error) {
     if (error instanceof Error && !('code' in error)) {
       throw error;
