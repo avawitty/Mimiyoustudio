@@ -172,12 +172,12 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7 lg:gap-8 xl:gap-9">
           {filteredZines.map((zine) => {
             const currentStatus = zine.lifecycleState || 'finalized';
             const revNumber = zine.revisionNumber || 1;
             return (
-              <div key={zine.id} className="space-y-3 flex flex-col justify-between">
+              <div key={zine.id} className="space-y-3.5 flex flex-col justify-between">
                 <ZineCard
                   zine={zine}
                   onClick={() => onSelectZine(zine)}
@@ -185,7 +185,7 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
                 />
 
                 {variant === 'personal' && (
-                  <div className="px-4 py-3 rounded-2xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 shadow-xs flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-4 sm:px-5 py-3.5 rounded-2xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 shadow-xs flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 size={12} className="text-[#109E6C]" />
                       <select

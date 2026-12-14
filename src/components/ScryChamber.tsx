@@ -1093,7 +1093,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   };
 
   return (
-    <ChamberInterior chamber="scry" className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-8 space-y-8 overflow-x-hidden">
+    <ChamberInterior chamber="scry" className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-9 lg:py-11 space-y-8 lg:space-y-10 overflow-x-hidden">
       {/* Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5 min-w-0">
@@ -1148,7 +1148,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       {/* Observatory Provenance & Retrieval Honesty Strip */}
       <div
         data-testid="scry-observatory-status"
-        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-5 sm:px-6 py-3.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
       >
         <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
           <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-semibold uppercase tracking-[0.14em]">

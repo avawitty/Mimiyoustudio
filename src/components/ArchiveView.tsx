@@ -542,7 +542,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   ] as const;
 
   return (
-    <ChamberInterior chamber="archive" className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-6 sm:space-y-8">
+    <ChamberInterior chamber="archive" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 lg:px-12 py-6 sm:py-8 lg:py-10 space-y-6 sm:space-y-8 lg:space-y-10">
       {/* Unified Cabinet Sub-Chamber Navigation */}
       <nav
         aria-label="Stands and Pocket collections"

@@ -36,6 +36,9 @@ import {
   Key,
   Globe,
   Layers,
+  Stamp,
+  Menu,
+  ChevronDown,
 } from 'lucide-react';
 import { PALETTES, useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
@@ -79,6 +82,8 @@ interface FolioHeaderProps {
   onOpenByokModal?: () => void;
   onOpenArchivistOracle?: () => void;
   isArchivistOracleOpen?: boolean;
+  onOpenDirectory?: () => void;
+  isFocusMode?: boolean;
 }
 
 export const FolioHeader: React.FC<FolioHeaderProps> = ({
@@ -101,6 +106,8 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   onOpenByokModal,
   onOpenArchivistOracle,
   isArchivistOracleOpen = false,
+  onOpenDirectory,
+  isFocusMode = false,
 }) => {
   const { theme, toggleTheme, currentPalette, applyPalette } = useTheme();
   const byokStatus = useByokStatus();
@@ -258,6 +265,13 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
       icon: <Sliders size={14} className="text-[#109E6C]" />,
     },
     {
+      id: 'foundry',
+      code: '08',
+      label: 'The Foundry',
+      subtitle: 'Plate Architecture & Editable Layers',
+      icon: <Stamp size={14} className="text-[#109E6C]" />,
+    },
+    {
       id: 'clique',
       code: '09',
       label: 'The Proscenium',
@@ -301,11 +315,36 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
     },
   ];
 
-  const primaryShowcaseChambers: { id: ViewMode; label: string }[] = [
+  const primaryShowcaseChambers: {
+    id: ViewMode;
+    label: string;
+  }[] = [
     { id: 'studio', label: 'STUDIO' },
     { id: 'archive', label: 'POCKET' },
+    { id: 'clique', label: 'PROSCENIUM' },
     { id: 'tailor', label: 'TAILOR' },
-    { id: 'the_loom', label: 'LOOM' },
+  ];
+
+  const chamberGroups: {
+    code: string;
+    title: string;
+    ids: ViewMode[];
+  }[] = [
+    {
+      code: '01',
+      title: 'Create & Publish',
+      ids: ['studio', 'archive', 'darkroom', 'foundry', 'wardrobe', 'the_loom', 'the_edit'],
+    },
+    {
+      code: '02',
+      title: 'Discover & Map',
+      ids: ['scry', 'graph', 'mirror', 'clique'],
+    },
+    {
+      code: '03',
+      title: 'Identity & Origin',
+      ids: ['dossier', 'tailor', 'profile', 'colophon'],
+    },
   ];
 
   const handleSelectShowcaseChamber = (view: ViewMode) => {
@@ -366,27 +405,43 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
         }}
         className="sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs"
       >
-        {/* Primary Masthead Row — Calm Mobile Top Bar & Desktop Editorial Bar */}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[52px] sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
-          {/* Left Column: Mobile clearance for fixed RibbonIndex bookmark + Desktop active chamber */}
-          <div className="flex-1 flex items-center justify-start min-w-0 pl-9 sm:pl-0">
+        {/* Primary Masthead Row — Calm Single-Row Mobile Top Bar & Serene Centered Desktop Editorial Masthead */}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[54px] sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
+          {/* Left Column: Mobile clearance for fixed RibbonIndex bookmark + quiet desktop Chamber Switcher */}
+          <div
+            className={`flex-1 flex items-center justify-start min-w-0 pl-10 ${
+              isRailPinned ? 'sm:pl-12 lg:pl-0' : 'sm:pl-12'
+            }`}
+          >
             <button
               type="button"
-              onClick={() => onSelectView(activeView)}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-nous-border bg-nous-panel text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors text-[10px] font-mono font-bold uppercase tracking-wider cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsMobileOverflowOpen(false);
+                if (onOpenDirectory) {
+                  setIsDrawerOpen(false);
+                  onOpenDirectory();
+                } else {
+                  setIsDrawerOpen((prev) => !prev);
+                }
+              }}
+              aria-label={`Active chamber: ${activeChamberObj?.label || activeView}. Open all chambers directory`}
+              title="Switch Chamber — Open Full Directory"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-nous-border/80 bg-nous-panel/70 text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors text-[10px] font-mono font-semibold uppercase tracking-[0.14em] cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
             >
               <span>
-                {activeView === 'clique'
+                {activeView === 'clique' || activeView === 'proscenium'
                   ? 'PROSCENIUM'
                   : activeView === 'archive'
                     ? 'POCKET'
-                    : activeView.replace(/_/g, ' ').toUpperCase()}
+                    : (activeChamberObj?.label.replace(/^The\s+/i, '') || activeView.replace(/_/g, ' ')).toUpperCase()}
               </span>
+              <ChevronDown size={11} className="opacity-65 shrink-0" />
             </button>
           </div>
 
-          {/* Center Column: Truly Centered Mimi Wordmark on Mobile & Desktop 4-Chamber Showcase */}
-          <div className="absolute left-1/2 -translate-x-1/2 sm:static sm:translate-x-0 sm:flex-1 flex flex-col items-center justify-center text-center sm:gap-1.5 z-20 px-2 min-w-fit">
+          {/* Center Column: Truly Centered Mimi Wordmark + Airy Editorial Sub-Navigation */}
+          <div className="absolute left-1/2 -translate-x-1/2 sm:static sm:translate-x-0 sm:flex-1 flex flex-col items-center justify-center text-center sm:gap-2 z-20 px-2 min-w-fit">
             <a
               href="#studio"
               onClick={(e) => {
@@ -395,7 +450,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               }}
               aria-label="Mimi Home"
               style={{ color: 'var(--color-foreground)' }}
-              className="inline-flex items-center justify-center text-nous-text hover:opacity-80 transition-opacity rounded-md focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+              className="inline-flex items-center justify-center text-nous-text hover:opacity-80 transition-opacity rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
             >
               <span
                 style={{ color: 'var(--color-foreground)' }}
@@ -405,13 +460,15 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </span>
             </a>
 
-            {/* Desktop & Tablet Showcase Sub-Navigation: STUDIO · POCKET · TAILOR · LOOM */}
+            {/* Desktop & Tablet Primary Sub-Navigation: STUDIO · POCKET · PROSCENIUM · TAILOR */}
             <nav
               aria-label="Primary Chambers"
               className="hidden sm:flex items-center gap-3.5 font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle whitespace-nowrap"
             >
               {primaryShowcaseChambers.map((chamber, idx) => {
-                const isActive = activeView === chamber.id;
+                const isActive =
+                  activeView === chamber.id ||
+                  (chamber.id === 'clique' && activeView === 'proscenium');
                 return (
                   <React.Fragment key={chamber.id}>
                     {idx > 0 && (
@@ -423,7 +480,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       type="button"
                       aria-current={isActive ? 'page' : undefined}
                       onClick={() => handleSelectShowcaseChamber(chamber.id)}
-                      className={`uppercase hover:text-nous-text transition-colors cursor-pointer pb-0.5 ${
+                      className={`uppercase hover:text-nous-text transition-colors cursor-pointer pb-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] rounded-xs ${
                         isActive
                           ? 'text-nous-text font-semibold border-b border-current'
                           : 'border-b border-transparent'
@@ -437,9 +494,9 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
             </nav>
           </div>
 
-          {/* Right Column: Flex-1 Clean Action Icons Group with Desktop Inline Icons & Mobile Overflow */}
-          <div className="flex-1 flex items-center justify-end gap-1 sm:gap-2 shrink-0 min-w-0 relative z-20">
-            {/* Desktop & Tablet: Direct Identity Vault Access */}
+          {/* Right Column: Compact, Serene Utility Cluster (Identity + Unified Utility Capsule + Workbench Trigger) */}
+          <div className="flex-1 flex items-center justify-end gap-1.5 sm:gap-2 shrink-0 min-w-0 relative z-20">
+            {/* Desktop & Tablet: Compact Identity Vault Chip */}
             <button
               type="button"
               data-testid="header-identity-vault-btn"
@@ -450,10 +507,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               }}
               aria-label={`Open Identity Vault for @${userHandle}`}
               title={`Open Identity Vault (@${userHandle})`}
-              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border transition-colors shadow-2xs font-mono text-xs truncate max-w-[190px] cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`hidden md:inline-flex items-center gap-1.5 h-8 pl-1.5 pr-2.5 rounded-full border transition-colors font-mono text-[10.5px] truncate max-w-[128px] xl:max-w-[164px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 activeView === 'profile'
                   ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-emerald-300'
-                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+                  : 'border-nous-border/75 bg-nous-panel/65 text-nous-text hover:border-nous-text/60 hover:bg-nous-panel'
               }`}
             >
               {profile?.photoURL ? (
@@ -461,10 +518,12 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   src={profile.photoURL}
                   alt={userHandle}
                   referrerPolicy="no-referrer"
-                  className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#109E6C]/50"
+                  className="w-5 h-5 rounded-full object-cover shrink-0 border border-[#109E6C]/45"
                 />
               ) : (
-                <User size={12} className="text-nous-text shrink-0" />
+                <span className="w-5 h-5 rounded-full bg-nous-surface border border-nous-border/70 flex items-center justify-center shrink-0">
+                  <User size={11} className="text-nous-text" />
+                </span>
               )}
               <span className="truncate font-semibold">@{userHandle}</span>
               {headerTierEmoji && (
@@ -491,7 +550,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               }}
               aria-label="Open Identity Vault"
               title={`Identity Vault (@${userHandle})`}
-              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`sm:hidden w-10 h-10 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 activeView === 'profile'
                   ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
                   : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
@@ -505,129 +564,120 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <User size={15} className="text-nous-text" />
+                <User size={16} className="text-nous-text" />
               )}
             </button>
 
-            {/* Desktop & Tablet Inline Live Translation Trigger (repositioned into ··· & Workbench Drawer on mobile) */}
-            <button
-              type="button"
-              data-testid="header-live-translate-btn"
-              data-no-translate="true"
-              onClick={() => {
-                triggerHaptic('light');
-                openTranslationModal('app');
-              }}
-              aria-label={`Live Translation (${languageMeta.name})`}
-              title={`Live Translation & Voice Interpreter (${languageMeta.nativeName})`}
-              className={`hidden sm:flex h-9 px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] items-center justify-center gap-1.5 transition-colors shadow-2xs cursor-pointer whitespace-nowrap shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
-                targetLanguage !== 'en'
-                  ? 'border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-semibold'
-                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
-              }`}
-            >
-              {isTranslating ? (
-                <Loader2 size={12} className="animate-spin text-[#0D7A53]" />
-              ) : (
-                <Globe size={12} className={targetLanguage !== 'en' ? 'text-[#0D7A53]' : 'text-nous-text'} />
-              )}
-              <span>{targetLanguage.toUpperCase()}</span>
-            </button>
-
-            {/* Visible BYOK Trigger — Bring Your Own Gemini API Key */}
-            {onOpenByokModal && (
+            {/* Desktop & Tablet: Unified Quiet Utility Capsule (Translate · BYOK · Oracle · Search · Theme) */}
+            <div className="hidden sm:inline-flex items-center h-8 px-1 gap-0.5 rounded-full border border-nous-border/75 bg-nous-panel/60 shrink-0">
+              {/* Live Translation Trigger */}
               <button
                 type="button"
-                data-testid="header-byok-btn"
+                data-testid="header-live-translate-btn"
+                data-no-translate="true"
                 onClick={() => {
                   triggerHaptic('light');
-                  onOpenByokModal();
+                  openTranslationModal('app');
                 }}
-                aria-label={
-                  byokStatus.active
-                    ? 'Bring Your Own Key Active — Manage Gemini API Key'
-                    : 'Bring Your Own Gemini API Key (BYOK)'
-                }
-                title={
-                  byokStatus.active
-                    ? 'Your Gemini API Key is active — click to manage'
-                    : 'Bring Your Own Gemini API Key (Free or Billing-Enabled)'
-                }
-                className={`hidden sm:inline-flex items-center gap-1.5 h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
-                  byokStatus.active
-                    ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                    : 'border-nous-border bg-nous-panel text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53]'
+                aria-label={`Live Translation (${languageMeta.name})`}
+                title={`Live Translation & Voice Interpreter (${languageMeta.nativeName})`}
+                className={`h-6 px-2 rounded-full font-mono text-[9.5px] uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                  targetLanguage !== 'en'
+                    ? 'bg-[#E6F7F0] dark:bg-emerald-950/70 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text hover:bg-nous-surface/90'
                 }`}
               >
-                <Key size={11.5} className={byokStatus.active ? 'text-[#109E6C]' : 'text-[#109E6C]'} />
-                <span>{byokStatus.active ? 'BYOK ON' : 'BYOK'}</span>
+                {isTranslating ? (
+                  <Loader2 size={11} className="animate-spin text-[#0D7A53]" />
+                ) : (
+                  <Globe size={11} className={targetLanguage !== 'en' ? 'text-[#0D7A53]' : 'text-current'} />
+                )}
+                <span>{targetLanguage.toUpperCase()}</span>
               </button>
-            )}
 
-            {/* The Archivist & The Oracle Salon (Asterism Insignia — Header Access) */}
-            {onOpenArchivistOracle && (
+              {/* BYOK Trigger — Bring Your Own Gemini API Key */}
+              {onOpenByokModal && (
+                <button
+                  type="button"
+                  data-testid="header-byok-btn"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onOpenByokModal();
+                  }}
+                  aria-label={
+                    byokStatus.active
+                      ? 'Bring Your Own Key Active — Manage Gemini API Key'
+                      : 'Bring Your Own Gemini API Key (BYOK)'
+                  }
+                  title={
+                    byokStatus.active
+                      ? 'Your Gemini API Key is active — click to manage'
+                      : 'Bring Your Own Gemini API Key (Free or Billing-Enabled)'
+                  }
+                  className={`h-6 px-2 rounded-full font-mono text-[9.5px] uppercase tracking-[0.1em] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                    byokStatus.active
+                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/70 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                      : 'text-nous-subtle hover:text-[#0D7A53] hover:bg-nous-surface/90'
+                  }`}
+                >
+                  <Key size={10.5} className="text-[#109E6C] shrink-0" />
+                  <span className="hidden lg:inline">{byokStatus.active ? 'KEY ON' : 'BYOK'}</span>
+                </button>
+              )}
+
+              <span aria-hidden="true" className="h-3.5 w-px bg-nous-border/70 mx-0.5 shrink-0" />
+
+              {/* The Archivist & The Oracle Salon */}
+              {onOpenArchivistOracle && (
+                <button
+                  type="button"
+                  data-testid="header-archivist-oracle-btn"
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setIsMobileOverflowOpen(false);
+                    setIsDrawerOpen(false);
+                    onOpenArchivistOracle();
+                  }}
+                  aria-label="Open The Archivist & The Oracle Salon"
+                  title="The Archivist & The Oracle Salon (Voice & Continuum)"
+                  className={`w-6.5 h-6.5 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                    isArchivistOracleOpen
+                      ? 'bg-[#5C3A52] text-[#FAF8F5]'
+                      : 'text-[#5C3A52] dark:text-[#D5AECA] hover:bg-nous-surface/90'
+                  }`}
+                >
+                  <AsterismIcon size={13.5} />
+                </button>
+              )}
+
+              {/* Quick Search Trigger (⌘K) */}
               <button
                 type="button"
-                data-testid="header-archivist-oracle-btn"
                 onClick={() => {
-                  triggerHaptic('selection');
-                  setIsMobileOverflowOpen(false);
-                  setIsDrawerOpen(false);
-                  onOpenArchivistOracle();
+                  triggerHaptic('light');
+                  onOpenCommand();
                 }}
-                aria-label="Open The Archivist & The Oracle Salon"
-                title="The Archivist & The Oracle Salon (Voice & Continuum)"
-                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
-                  isArchivistOracleOpen
-                    ? 'border-[#5C3A52] bg-[#5C3A52] text-[#FAF8F5]'
-                    : 'border-nous-border bg-nous-panel text-[#5C3A52] dark:text-[#D5AECA] hover:border-[#5C3A52] dark:hover:border-[#D5AECA]'
-                }`}
+                aria-label="Open Quick Command Index"
+                title="Search & Jump (⌘K)"
+                className="w-6.5 h-6.5 rounded-full text-nous-subtle hover:text-nous-text hover:bg-nous-surface/90 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
               >
-                <AsterismIcon size={15} />
+                <Search size={12.5} />
               </button>
-            )}
 
-            {/* Desktop Only: ⌘K Quick Jump Trigger */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenCommand();
-              }}
-              aria-label="Open Quick Command Index"
-              title="Search & Jump (⌘K)"
-              className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
-            >
-              <Search size={13} className="text-nous-text" />
-            </button>
-
-            {/* Desktop Only: Zen Mode Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onToggleZenMode?.();
-              }}
-              aria-label="Toggle Zen Mode"
-              title="Zen Mode (⌘⇧Z)"
-              className="hidden sm:inline-flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
-            >
-              <Maximize2 size={13} className="text-nous-text" />
-            </button>
-
-            {/* Desktop Only: Light / Dark Appearance Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('medium');
-                toggleTheme();
-              }}
-              aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-nous-border bg-nous-panel text-nous-text items-center justify-center hover:border-nous-text transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
-            >
-              {theme === 'dark' ? <Moon size={13} /> : <Sun size={13} />}
-            </button>
+              {/* Light / Dark Appearance Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  toggleTheme();
+                }}
+                aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="w-6.5 h-6.5 rounded-full text-nous-subtle hover:text-nous-text hover:bg-nous-surface/90 inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+              >
+                {theme === 'dark' ? <Moon size={12} /> : <Sun size={12} />}
+              </button>
+            </div>
 
             {/* Mobile Overflow '···' Button (Visible only on sm:hidden) */}
             <button
@@ -644,19 +694,19 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   : 'Open Mobile Menu Options'
               }
               title="More Actions & Translation (···)"
-              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`sm:hidden w-10 h-10 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 isMobileOverflowOpen || targetLanguage !== 'en'
                   ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-emerald-300'
                   : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
               }`}
             >
-              <MoreHorizontal size={16} />
+              <MoreHorizontal size={17} />
             </button>
 
-            {/* Top-Right Down-Caret (🔻) Workbench Spring Drawer Trigger */}
+            {/* Top-Right Down-Caret Workbench Spring Drawer Trigger */}
             <motion.button
               type="button"
-              whileTap={{ scale: 0.9 }}
+              whileTap={{ scale: 0.92 }}
               onClick={() => {
                 triggerHaptic('selection');
                 setIsMobileOverflowOpen(false);
@@ -666,7 +716,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               aria-label={
                 isDrawerOpen
                   ? 'Fold Workbench Drawer Back Into Header'
-                  : 'Sling Open Workbench & Folio Drawer'
+                  : 'Open Workbench & Folio Drawer'
               }
               title={isDrawerOpen ? 'Close Workbench Drawer' : 'Open Workbench & Folio Drawer'}
               style={
@@ -678,15 +728,15 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     }
                   : undefined
               }
-              className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 isDrawerOpen
                   ? 'bg-nous-accent text-[var(--color-on-accent)] border-nous-accent'
-                  : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text'
+                  : 'bg-nous-panel/65 border-nous-border/75 text-nous-text hover:border-nous-text/60 hover:bg-nous-panel'
               }`}
             >
               <motion.svg
-                width="11"
-                height="10"
+                width="10"
+                height="9"
                 viewBox="0 0 12 10"
                 fill="none"
                 xmlns="http://www.w3.org/2000/svg"
@@ -872,40 +922,6 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile Showcase Strip (Row 2) — Clears the 48px RibbonIndex bookmark cleanly */}
-        <nav
-          aria-label="Primary Chambers"
-          data-testid="mobile-primary-chambers-nav"
-          className="sm:hidden border-t border-nous-border/60 bg-nous-surface"
-        >
-          <div className="max-w-7xl mx-auto grid grid-cols-4 h-11 px-2">
-            {primaryShowcaseChambers.map((chamber) => {
-              const isActive = activeView === chamber.id;
-              return (
-                <button
-                  key={chamber.id}
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleSelectShowcaseChamber(chamber.id)}
-                  className={`relative flex items-center justify-center h-full px-1 font-mono text-[10.5px] uppercase tracking-[0.16em] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)] ${
-                    isActive
-                      ? 'text-nous-text font-semibold'
-                      : 'text-nous-subtle hover:text-nous-text'
-                  }`}
-                >
-                  <span>{chamber.label}</span>
-                  {isActive && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-nous-text"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-
         {/* Sling-Out Spring Drawer (Workbench + Archival Folio Grid) */}
         <AnimatePresence>
           {isDrawerOpen && (
@@ -941,7 +957,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   scaleY: 0.97,
                   transition: { duration: 0.14 },
                 }}
-                className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-4 space-y-6 max-h-[82vh] overflow-y-auto no-scrollbar origin-top"
+                className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-6 max-h-[80dvh] overflow-y-auto overscroll-contain no-scrollbar origin-top"
               >
                 {/* Section 00: Live Chamber Workbench & Voice Engine */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -956,7 +972,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                               style={{ backgroundColor: 'var(--color-accent)' }}
                             />
                             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-subtle">
-                              00 // ACTIVE WORKBENCH · {workbenchData.stageLabel}
+                              Active Workbench · {workbenchData.stageLabel}
                             </span>
                           </div>
                           <h3 className="font-serif italic text-xl font-semibold text-nous-text mt-0.5">
@@ -1145,11 +1161,11 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   </div>
                 </div>
 
-                {/* Section 01: Editorial Chambers Grid */}
-                <div className="space-y-2.5">
+                {/* Editorial Chambers Grouped by Creative Phase */}
+                <div className="space-y-4">
                   <div className="flex items-center justify-between px-1 gap-2">
-                    <span className="font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
-                      01 // EDITORIAL CHAMBERS
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
+                      Editorial Chambers
                     </span>
                     <div className="flex items-center gap-2">
                       {canDockRail && onTogglePinRail && (
@@ -1168,64 +1184,83 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                           }`}
                         >
                           {isRailPinned ? <PinOff size={10} /> : <Pin size={10} />}
-                          <span>{isRailPinned ? 'Unpin Rail' : 'Pin Side Rail'}</span>
+                          <span>{isRailPinned ? 'Unpin Sidebar' : 'Pin Side Rail'}</span>
                         </button>
                       )}
                       <span className="font-mono text-[9px] text-nous-subtle">
-                        ACTIVE: {activeView.toUpperCase()}
+                        ACTIVE: {(activeChamberObj?.label || activeView).toUpperCase()}
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {chambers.map((ch) => {
-                      const active = activeView === ch.id;
+                  <div className="space-y-4">
+                    {chamberGroups.map((group) => {
+                      const groupItems = group.ids
+                        .map((id) => chambers.find((c) => c.id === id))
+                        .filter((c): c is NonNullable<typeof c> => Boolean(c));
                       return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          onClick={() => {
-                            onResetAppState();
-                            onSelectView(ch.id);
-                            setIsDrawerOpen(false);
-                          }}
-                          style={
-                            active
-                              ? {
-                                  backgroundColor: 'var(--color-selection)',
-                                  borderColor: 'var(--color-accent)',
-                                  color: 'var(--color-foreground)',
-                                }
-                              : undefined
-                          }
-                          className={`p-3.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all cursor-pointer ${
-                            active
-                              ? 'shadow-xs'
-                              : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text shadow-2xs'
-                          }`}
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-[10px] opacity-75">
-                                {ch.code}
-                              </span>
-                              {ch.icon}
-                              <span className="font-serif italic text-lg leading-none font-medium">
-                                {ch.label}
-                              </span>
-                            </div>
-                            <p className="font-sans text-[10.5px] text-nous-subtle truncate">
-                              {ch.subtitle}
-                            </p>
+                        <div key={group.code} className="space-y-2">
+                          <div className="flex items-center gap-2.5 px-1">
+                            <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold shrink-0">
+                              {group.code} · {group.title}
+                            </span>
+                            <span className="flex-1 h-px bg-nous-border/60" />
                           </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                            {groupItems.map((ch) => {
+                              const active =
+                                activeView === ch.id ||
+                                (ch.id === 'clique' && activeView === 'proscenium');
+                              return (
+                                <button
+                                  key={ch.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onResetAppState();
+                                    onSelectView(ch.id);
+                                    setIsDrawerOpen(false);
+                                  }}
+                                  style={
+                                    active
+                                      ? {
+                                          backgroundColor: 'var(--color-selection)',
+                                          borderColor: 'var(--color-accent)',
+                                          color: 'var(--color-foreground)',
+                                        }
+                                      : undefined
+                                  }
+                                  className={`p-3 rounded-2xl border text-left flex items-start justify-between gap-2.5 transition-all cursor-pointer ${
+                                    active
+                                      ? 'shadow-xs'
+                                      : 'bg-nous-panel border-nous-border text-nous-text hover:border-nous-text shadow-2xs'
+                                  }`}
+                                >
+                                  <div className="space-y-1 min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-mono text-[9.5px] opacity-70">
+                                        {ch.code}
+                                      </span>
+                                      {ch.icon}
+                                      <span className="font-serif italic text-[16px] leading-none font-medium truncate">
+                                        {ch.label}
+                                      </span>
+                                    </div>
+                                    <p className="font-sans text-[10.5px] text-nous-subtle truncate">
+                                      {ch.subtitle}
+                                    </p>
+                                  </div>
 
-                          {active && (
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0 mt-1"
-                              style={{ backgroundColor: 'var(--color-accent)' }}
-                            />
-                          )}
-                        </button>
+                                  {active && (
+                                    <span
+                                      className="w-2 h-2 rounded-full shrink-0 mt-1"
+                                      style={{ backgroundColor: 'var(--color-accent)' }}
+                                    />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
@@ -1358,10 +1393,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   </div>
                 </div>
 
-                {/* Section 03: Utilities & System Protocols */}
+                {/* Utilities & System Protocols */}
                 <div className="space-y-2 pt-2 border-t border-nous-border/60">
-                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle font-bold px-1">
-                    03 // SYSTEM UTILITIES & PROTOCOLS
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold px-1">
+                    Utilities &amp; Desk
                   </span>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1432,21 +1467,23 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                       }}
                       className="p-2.5 rounded-xl border border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
-                      <Sparkles size={12} className="text-[#109E6C]" />
-                      <span>DOLL SUITE LIKENESS</span>
+                      <Sparkles size={12} className="text-[#109E6C] shrink-0" />
+                      <span className="truncate">ONBOARDING &amp; LIKENESS</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsDrawerOpen(false);
-                        onOpenOnboarding();
-                      }}
-                      className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
-                    >
-                      <HelpCircle size={12} className="text-nous-subtle" />
-                      <span>ONBOARDING GUIDE</span>
-                    </button>
+                    {onToggleZenMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDrawerOpen(false);
+                          onToggleZenMode();
+                        }}
+                        className="p-2.5 rounded-xl border border-nous-border bg-nous-panel text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 hover:border-nous-text transition-colors cursor-pointer"
+                      >
+                        <Maximize2 size={12} className="text-nous-subtle shrink-0" />
+                        <span className="truncate">ZEN MODE (⌘⇧Z)</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1536,6 +1573,82 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
           )}
         </AnimatePresence>
       </header>
+
+      {/* Mobile Bottom Thumb Navigation Bar (Fixed in natural thumb reach zone) */}
+      {!isZenMode && !isFocusMode && (
+        <nav
+          aria-label="Primary Chambers"
+          data-testid="mobile-primary-chambers-nav"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--color-surface) 92%, transparent)',
+            borderColor: 'var(--color-border)',
+          }}
+          className="no-print sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.08)]"
+        >
+          <div className="grid grid-cols-5 h-[56px] px-1">
+            {[
+              { id: 'studio' as ViewMode, label: 'Studio', icon: Sparkles },
+              { id: 'archive' as ViewMode, label: 'Pocket', icon: Archive },
+              { id: 'clique' as ViewMode, label: 'Proscenium', icon: Radio },
+              { id: 'tailor' as ViewMode, label: 'Tailor', icon: Wand2 },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                activeView === item.id ||
+                (item.id === 'clique' && activeView === 'proscenium');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleSelectShowcaseChamber(item.id)}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)] ${
+                    isActive
+                      ? 'text-nous-text'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 left-3.5 right-3.5 h-[2px] rounded-full bg-[#0D7A53] dark:bg-emerald-400"
+                    />
+                  )}
+                  <Icon
+                    size={18}
+                    strokeWidth={isActive ? 2.1 : 1.65}
+                    className={isActive ? 'text-[#0D7A53] dark:text-emerald-400' : undefined}
+                  />
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] leading-none font-medium">
+                    {item.label}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                setIsMobileOverflowOpen(false);
+                if (onOpenDirectory) {
+                  setIsDrawerOpen(false);
+                  onOpenDirectory();
+                } else {
+                  setIsDrawerOpen((prev) => !prev);
+                }
+              }}
+              aria-label="Open All Chambers Directory"
+              className="relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] px-1 text-nous-subtle hover:text-nous-text transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-focus)]"
+            >
+              <Menu size={18} strokeWidth={1.75} />
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.08em] leading-none font-medium">
+                Chambers
+              </span>
+            </button>
+          </div>
+        </nav>
+      )}
     </>
   );
 };

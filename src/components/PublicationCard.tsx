@@ -5,6 +5,7 @@ import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
+import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 
 interface PublicationCardProps {
   zine: ZineMetadata;
@@ -41,6 +42,10 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     zine.coverImageUrl ||
     zine.content?.pages?.[0]?.originalMediaUrl ||
     createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
+  const hasLivingCover = Boolean(
+    zine.mediaBindings?.livingCoverEnabled &&
+      isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
+  );
 
   const destinationMetadata = {
     canonicalObjectId: zine.id,
@@ -96,12 +101,22 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
         <div className="grid lg:grid-cols-12 items-stretch min-h-[480px]">
           {/* Edge-to-edge High Fidelity Cover */}
           <div className="lg:col-span-7 relative overflow-hidden bg-zinc-950 min-h-[320px] lg:min-h-full">
-            <img
-              src={coverUrl}
-              alt={zine.title}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-            />
+            {hasLivingCover ? (
+              <LivingMotionCover
+                videoUrl={zine.mediaBindings?.trailerOrAudioUrl}
+                posterUrl={coverUrl}
+                alt={zine.title}
+                enabled={true}
+                imgClassName="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+            ) : (
+              <img
+                src={coverUrl}
+                alt={zine.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+              />
+            )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent lg:hidden" />
             <div className="absolute top-5 left-5 flex items-center gap-2">
               <span className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.2em] flex items-center gap-1.5 backdrop-blur-md ${audienceBadge.bg}`}>
@@ -265,12 +280,24 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     >
       <div>
         <div className="relative aspect-[4/3] w-full overflow-hidden bg-black">
-          <img
-            src={coverUrl}
-            alt={zine.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
-          />
+          {hasLivingCover ? (
+            <LivingMotionCover
+              videoUrl={zine.mediaBindings?.trailerOrAudioUrl}
+              posterUrl={coverUrl}
+              alt={zine.title}
+              enabled={true}
+              compact={true}
+              controlPosition="bottom-right"
+              imgClassName="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+            />
+          ) : (
+            <img
+              src={coverUrl}
+              alt={zine.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+            />
+          )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/20" />
           <div className="absolute top-3.5 left-3.5 flex items-center gap-2">
             <span className={`px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md ${audienceBadge.bg}`}>

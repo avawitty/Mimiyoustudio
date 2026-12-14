@@ -75,9 +75,9 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
     return (
       <div
         data-testid="audio-session-controller-floating"
-        className={`fixed top-4 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92vw] sm:w-auto animate-in slide-in-from-top duration-200 ${className}`}
+        className={`fixed top-[calc(0.75rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-50 max-w-md w-[94vw] sm:w-auto animate-in slide-in-from-top duration-200 ${className}`}
       >
-        <div className="px-4 py-3 rounded-full bg-[#141413]/95 text-white border border-white/20 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3 font-mono text-xs">
+        <div className="px-3.5 sm:px-4 py-2.5 rounded-full bg-[#141413]/95 text-white border border-white/20 shadow-2xl backdrop-blur-md flex items-center justify-between gap-2.5 sm:gap-3 font-mono text-xs">
           {/* Status Indicator & Mode */}
           <div className="flex items-center gap-2.5 min-w-0">
             {status === 'recording' && (
@@ -97,7 +97,7 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
               <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[10px]">
                 <span className="text-[#109E6C]">Acoustic Aperture</span>
                 <span className="text-stone-400">·</span>
-                <span className="text-stone-200">
+                <span className="text-stone-200 truncate">
                   {captureDestination
                     ? `→ ${captureDestination}`
                     : captureOrigin === 'os_dictation'
@@ -112,7 +112,7 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[9px] text-stone-300 truncate tabular-nums">
+              <p className="text-[9.5px] text-stone-300 truncate tabular-nums">
                 {errorMessage
                   ? errorMessage
                   : status === 'recording'
@@ -151,7 +151,7 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
                 <button
                   type="button"
                   onClick={handleStopCapture}
-                  className="px-3 py-1 rounded-full bg-red-600 hover:bg-red-500 text-white text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 cursor-pointer"
+                  className="min-h-[36px] px-3 py-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-[9.5px] font-bold uppercase tracking-wider transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
                   <Square size={10} fill="currentColor" />
                   <span>Stop & Attach</span>
@@ -160,9 +160,9 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
                   type="button"
                   onClick={handleCancelCapture}
                   aria-label="Cancel recording"
-                  className="p-1.5 rounded-full hover:bg-white/10 text-stone-400 hover:text-white transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/10 text-stone-300 hover:text-white transition-colors cursor-pointer"
                 >
-                  <X size={12} />
+                  <X size={14} />
                 </button>
               </>
             )}
@@ -172,9 +172,9 @@ export const AudioSessionController: React.FC<AudioSessionControllerProps> = ({
                 type="button"
                 onClick={handleCancelCapture}
                 aria-label="Dismiss message"
-                className="p-1 rounded-full hover:bg-white/10 text-stone-400 hover:text-white cursor-pointer"
+                className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/10 text-stone-300 hover:text-white cursor-pointer"
               >
-                <X size={12} />
+                <X size={14} />
               </button>
             )}
           </div>

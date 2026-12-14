@@ -1004,6 +1004,7 @@ export interface ZineMetadata {
     trailerOrAudioUrl?: string;
     audioEmbedUrl?: string;
     posterAspectRatio?: string;
+    livingCoverEnabled?: boolean;
   };
   editorialPresentation?: EditorialPresentation;
   allowComments?: boolean;

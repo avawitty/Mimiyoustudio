@@ -438,8 +438,82 @@ body > #root {
 .chamber-instruments-content { padding: 1rem; min-width: 0; }
 .chamber-instruments-content > :first-child { margin-top: 0; }
 @media (max-width: 639px) {
-  .chamber-interior { overflow-wrap: anywhere; }
+  .chamber-interior {
+    overflow-wrap: anywhere;
+  }
+
+  /* Prevent unwanted iOS Safari viewport zoom when focusing inputs on mobile */
+  input[type="text"],
+  input[type="email"],
+  input[type="search"],
+  input[type="url"],
+  input[type="password"],
+  input[type="number"],
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+
+  /* Proportion editorial drop caps cleanly for narrow phone screens */
+  .drop-cap::first-letter {
+    font-size: 3.25rem;
+    padding-right: 9px;
+  }
 }
+
+/* Touch-first ergonomics & safe-area utilities */
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-x: none;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-x: none;
+}
+
+button,
+a,
+summary,
+[role="button"],
+[role="tab"] {
+  touch-action: manipulation;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.min-h-dvh {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Desktop editorial scroll ergonomics & anchor clearance below sticky header */
+@media (min-width: 640px) {
+  html {
+    scroll-padding-top: 6.75rem;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--color-foreground) 18%, transparent) transparent;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chamber-interior { scroll-behavior: auto; }
   .chamber-interior *, .chamber-interior *::before, .chamber-interior *::after {

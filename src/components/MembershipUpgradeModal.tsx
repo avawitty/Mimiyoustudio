@@ -306,20 +306,25 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
       aria-modal="true"
       aria-labelledby="membership-modal-title"
       data-testid="membership-upgrade-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-5xl my-auto paper-card bg-nous-surface text-nous-text rounded-3xl border border-nous-border/80 shadow-xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div className="relative w-full max-w-5xl sm:my-auto paper-card bg-nous-surface text-nous-text rounded-t-3xl sm:rounded-3xl border-t sm:border border-nous-border/80 shadow-xl overflow-hidden max-h-[92dvh] flex flex-col">
+        {/* Mobile Sheet Handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0" aria-hidden="true">
+          <span className="w-10 h-1 rounded-full bg-nous-border" />
+        </div>
+
         {/* Modal Masthead */}
-        <div className="px-6 sm:px-8 pt-5 sm:pt-6 pb-4 border-b border-nous-border/70 flex flex-col gap-3.5 shrink-0">
-          <div className="flex items-start justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tracking-wider text-nous-subtle">
-                <MimiWordmark height={17} title={null} className="text-nous-text shrink-0" />
+        <div className="px-4 sm:px-8 pt-3 sm:pt-6 pb-3.5 sm:pb-4 border-b border-nous-border/70 flex flex-col gap-3 shrink-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10.5px] sm:text-[11px] tracking-wider text-nous-subtle">
+                <MimiWordmark height={16} title={null} className="text-nous-text shrink-0" />
                 <span aria-hidden="true">·</span>
-                <span>Patronage, Proscenium &amp; Provenance</span>
+                <span>Patronage &amp; Provenance</span>
                 {readinessLabel && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -339,7 +344,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               <h2
                 id="membership-modal-title"
                 style={{ textWrap: 'balance' }}
-                className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-snug"
+                className="font-serif italic text-xl sm:text-3xl text-nous-text leading-snug"
               >
                 Sustaining Independent Inquiry &amp; Cultural Publishing
               </h2>
@@ -349,25 +354,25 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close Membership and Patronage Modal"
-              className="w-9 h-9 rounded-full border border-nous-border/80 flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors cursor-pointer shrink-0"
+              className="w-11 h-11 sm:w-9 sm:h-9 rounded-full border border-nous-border/80 flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-nous-text transition-colors cursor-pointer shrink-0"
             >
-              <X size={16} />
+              <X size={18} className="sm:w-4 sm:h-4" />
             </button>
           </div>
 
           {/* Primary Modal Navigation Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
             <div
               role="tablist"
               aria-label="Patronage and Mimi Key & Identity Sections"
-              className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70"
+              className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70 overflow-x-auto no-scrollbar max-w-full"
             >
               <button
                 role="tab"
                 type="button"
                 aria-selected={activeTab === 'plans'}
                 onClick={() => setActiveTab('plans')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'plans'
                     ? 'bg-nous-text text-nous-base shadow-2xs'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -380,7 +385,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 type="button"
                 aria-selected={activeTab === 'mimi-key'}
                 onClick={() => setActiveTab('mimi-key')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'mimi-key'
                     ? 'bg-nous-text text-nous-base shadow-2xs'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -394,7 +399,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 data-testid="membership-modal-byok-tab"
                 aria-selected={activeTab === 'byok'}
                 onClick={() => setActiveTab('byok')}
-                className={`px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeTab === 'byok'
                     ? 'bg-nous-text text-nous-base shadow-2xs'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -408,13 +413,13 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               <div
                 role="group"
                 aria-label="Billing Interval"
-                className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70"
+                className="inline-flex self-start sm:self-auto items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border/70"
               >
                 <button
                   type="button"
                   aria-pressed={billingInterval === 'month'}
                   onClick={() => setBillingInterval('month')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     billingInterval === 'month'
                       ? 'bg-nous-surface text-nous-text border border-nous-border/80 shadow-2xs'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -426,7 +431,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                   type="button"
                   aria-pressed={billingInterval === 'year'}
                   onClick={() => setBillingInterval('year')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     billingInterval === 'year'
                       ? 'bg-nous-surface text-nous-text border border-nous-border/80 shadow-2xs'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -440,7 +445,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
         </div>
 
         {/* Scrollable Editorial Body */}
-        <div className="px-6 sm:px-8 py-5 sm:py-6 overflow-y-auto space-y-6">
+        <div className="px-4 sm:px-8 py-4 sm:py-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain space-y-5 sm:space-y-6">
           {/* Explicit 6-State Account Fulfillment Banner when active or requiring action */}
           {((commerceSnapshot && effectiveUiState !== 'available_for_purchase') ||
             isPrivilegedCurator ||

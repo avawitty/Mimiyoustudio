@@ -232,6 +232,16 @@ const MainApp: React.FC = () => {
       return false;
     }
   });
+  const [isRailExpanded, setIsRailExpanded] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const saved = localStorage.getItem('mimi_nav_rail_expanded');
+      if (saved !== null) return saved === 'true';
+      return window.matchMedia?.('(min-width: 1280px)').matches ?? false;
+    } catch {
+      return false;
+    }
+  });
   const [canDockRail, setCanDockRail] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(min-width: 1024px)').matches;
@@ -251,6 +261,16 @@ const MainApp: React.FC = () => {
       const next = !prev;
       try {
         localStorage.setItem('mimi_nav_rail_pinned', String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const handleToggleRailExpand = useCallback(() => {
+    setIsRailExpanded((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mimi_nav_rail_expanded', String(next));
       } catch {}
       return next;
     });
@@ -907,7 +927,7 @@ const MainApp: React.FC = () => {
     <div
       data-focus-mode={isFocusMode ? 'true' : 'false'}
       className={`min-h-screen w-full bg-nous-base text-nous-text flex flex-col overflow-x-hidden transition-[padding] duration-300 ${
-        showPinnedRailPadding ? 'lg:pl-[74px]' : ''
+        showPinnedRailPadding ? (isRailExpanded ? 'lg:pl-[244px]' : 'lg:pl-[74px]') : ''
       }`}
     >
       <RibbonIndex
@@ -919,8 +939,11 @@ const MainApp: React.FC = () => {
         isZenMode={isZenMode}
         isFocusMode={isFocusMode}
         isPinned={isRailPinned}
+        isExpanded={isRailExpanded}
         canDockRail={canDockRail}
         onTogglePin={handleToggleRailPin}
+        onToggleExpand={handleToggleRailExpand}
+        onOpenCommand={() => setIsCommandOpen(true)}
       />
       <SonicDecouplingPlayer isActive={true} />
       <CuratorNote isOpen={isNoteOpen} onClose={() => setIsNoteOpen(false)} />
@@ -1010,6 +1033,8 @@ const MainApp: React.FC = () => {
           onOpenByokModal={() => setPatronageModalState({ open: true, tab: 'byok' })}
           onOpenArchivistOracle={() => setIsArchivistOracleOpen(true)}
           isArchivistOracleOpen={isArchivistOracleOpen}
+          onOpenDirectory={() => setIsMenuOpen(true)}
+          isFocusMode={isFocusMode}
         />
       </div>
 
@@ -1518,7 +1543,7 @@ const MainApp: React.FC = () => {
           className="border-t border-nous-border/60 text-nous-subtle"
         >
           {/* Mobile Editorial Colophon Footer */}
-          <div className="md:hidden px-6 pt-6 pb-14 space-y-5">
+          <div className="md:hidden px-5 pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom,0px))] sm:pb-12 space-y-5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-90 shrink-0" />
@@ -1534,23 +1559,23 @@ const MainApp: React.FC = () => {
 
             <nav
               aria-label="Footer navigation"
-              className="grid grid-cols-2 gap-x-6 gap-y-1 pt-4 border-t border-nous-border/40 font-mono text-[10px] uppercase tracking-[0.14em]"
+              className="grid grid-cols-2 gap-x-4 gap-y-0.5 pt-3 border-t border-nous-border/40 font-mono text-[10.5px] uppercase tracking-[0.12em]"
             >
               <button
                 type="button"
                 onClick={() => setIsMenuOpen(true)}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Directory
               </button>
-              <a className="py-2 hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
+              <a className="min-h-[44px] flex items-center hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
               <button
                 type="button"
                 onClick={() => {
                   setViewMode('colophon');
                   setAppState(AppState.IDLE);
                 }}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Colophon
               </button>
@@ -1558,21 +1583,21 @@ const MainApp: React.FC = () => {
                 type="button"
                 data-testid="footer-curator-note-mobile"
                 onClick={() => setIsNoteOpen(true)}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Curator’s Note
               </button>
               <button
                 type="button"
                 onClick={() => setIsFirstVisitOpen(true)}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 How Mimi Works
               </button>
               <button
                 type="button"
                 onClick={() => setPatronageModalState({ open: true, tab: 'plans' })}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Patronage
               </button>
@@ -1580,14 +1605,14 @@ const MainApp: React.FC = () => {
                 type="button"
                 data-testid="footer-byok-mobile"
                 onClick={() => setPatronageModalState({ open: true, tab: 'byok' })}
-                className="py-2 text-left text-[#0D7A53] dark:text-emerald-300 font-semibold hover:underline underline-offset-4 transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-[#0D7A53] dark:text-emerald-300 font-semibold hover:underline underline-offset-4 transition-colors cursor-pointer"
               >
                 BYOK API Key
               </button>
               <button
                 type="button"
                 onClick={() => setIsAddToHomeScreenOpen(true)}
-                className="py-2 text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
               >
                 Home Screen
               </button>
@@ -1716,12 +1741,12 @@ const MainApp: React.FC = () => {
 
       {/* Floating Focus Mode Exit Pill when Focus Mode Active */}
       {isFocusMode && !isZenMode && (
-        <div className="fixed bottom-5 right-5 z-50 animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom,0px))] right-4 sm:right-5 z-50 animate-in fade-in zoom-in-95 duration-200">
           <button
             type="button"
             data-testid="exit-focus-mode-btn"
             onClick={() => setIsFocusMode(false)}
-            className="px-4 py-2 rounded-full bg-white/95 dark:bg-[#161514]/95 border border-nous-border hover:border-[#109E6C] shadow-lg backdrop-blur-md text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer tabular-nums"
+            className="min-h-[44px] px-4 py-2 rounded-full bg-white/95 dark:bg-[#161514]/95 border border-nous-border hover:border-[#109E6C] shadow-lg backdrop-blur-md text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-2 transition-all cursor-pointer tabular-nums"
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#109E6C]" />
             <span>
@@ -1742,14 +1767,14 @@ const MainApp: React.FC = () => {
 
       {/* Floating Zen Mode Exit Pill when Zen Mode Active */}
       {isZenMode && (
-        <div className="fixed top-6 right-6 z-50 animate-in fade-in zoom-in-95 duration-300">
+        <div className="fixed top-[calc(1rem+env(safe-area-inset-top,0px))] right-4 sm:right-6 z-50 animate-in fade-in zoom-in-95 duration-300">
           <button
             type="button"
             onClick={() => setIsZenMode(false)}
-            className="px-4 py-2.5 rounded-full bg-nous-surface/90 border border-[#109E6C]/50 shadow-2xl backdrop-blur-md text-nous-text font-mono text-xs uppercase tracking-wider flex items-center gap-2.5 hover:border-[#109E6C] hover:bg-[#E6F7F0] dark:hover:bg-emerald-950/80 transition-all cursor-pointer"
+            className="min-h-[44px] px-4 py-2.5 rounded-full bg-nous-surface/90 border border-[#109E6C]/50 shadow-2xl backdrop-blur-md text-nous-text font-mono text-xs uppercase tracking-wider flex items-center gap-2.5 hover:border-[#109E6C] hover:bg-[#E6F7F0] dark:hover:bg-emerald-950/80 transition-all cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-[#109E6C] animate-pulse" />
-            <span>Exit Zen Mode (Esc / ⌘⇧Z)</span>
+            <span>Exit Zen Mode</span>
           </button>
         </div>
       )}

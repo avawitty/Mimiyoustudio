@@ -716,12 +716,12 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
   return (
     <div
       data-testid="foundry-chamber"
-      className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 space-y-6"
+      className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-20 space-y-5 sm:space-y-6"
     >
       {/* Editorial Chamber Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-nous-border/70">
         <div className="space-y-1.5 max-w-2xl">
-          <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-nous-subtle">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono uppercase tracking-[0.18em] text-nous-subtle">
             <span>Chamber</span>
             <span aria-hidden="true">/</span>
             <span>Foundry</span>
@@ -737,12 +737,12 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 shrink-0">
           {onOpenStudio && (
             <button
               type="button"
               onClick={onOpenStudio}
-              className="px-4 py-2.5 rounded-xl border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 text-xs font-medium text-nous-text hover:border-nous-text/50 transition-colors whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2.5 rounded-xl border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 text-xs font-medium text-nous-text hover:border-nous-text/50 transition-colors whitespace-nowrap cursor-pointer"
             >
               Return to Studio
             </button>
@@ -751,7 +751,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
             type="button"
             disabled={isSaving}
             onClick={() => handleSavePreset(false)}
-            className="px-4 py-2.5 rounded-xl border border-nous-border/80 bg-white dark:bg-stone-900 text-xs font-medium text-nous-text hover:border-[#0D7A53] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-0 px-3.5 sm:px-4 py-2.5 rounded-xl border border-nous-border/80 bg-white dark:bg-stone-900 text-xs font-medium text-nous-text hover:border-[#0D7A53] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
             <Save size={14} />
             <span>{isSaving ? 'Saving...' : 'Save Preset'}</span>
@@ -760,7 +760,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
             type="button"
             disabled={isSaving}
             onClick={() => handleSavePreset(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-50"
           >
             <Check size={14} />
             <span>Set as Account Default</span>
@@ -1063,10 +1063,10 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
 
         {/* RIGHT COLUMN: 4 Structured Workspaces */}
         <section className="lg:col-span-7 space-y-5 min-w-0">
-          {/* 5-Workspace Segmented Navigation */}
+          {/* 5-Workspace Segmented Navigation — Horizontal Swipe Strip on Mobile, 5-Col Grid on Tablet/Desktop */}
           <nav
             aria-label="Foundry workspaces"
-            className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70"
+            className="flex sm:grid sm:grid-cols-5 gap-1.5 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70 overflow-x-auto no-scrollbar"
           >
             {WORKSPACE_TABS.map((tab) => {
               const active = activeTab === tab.id;
@@ -1076,7 +1076,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
                   type="button"
                   data-testid={`foundry-tab-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-2.5 py-2.5 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-2.5 rounded-xl text-xs font-medium transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'bg-white dark:bg-stone-800 text-nous-text shadow-xs'
                       : 'text-nous-subtle hover:text-nous-text'

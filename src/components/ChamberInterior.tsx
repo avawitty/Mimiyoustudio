@@ -35,7 +35,7 @@ export function ChamberInstruments({
   className?: string;
 }) {
   return (
-    <details className={`chamber-instruments ${className}`}>
+    <details className={`chamber-instruments transition-colors hover:border-nous-text/30 ${className}`}>
       <summary className={compact ? '!py-2.5 !px-3.5 sm:!py-3 sm:!px-4' : undefined}>
         {subtitle || meta ? (
           <span className="inline-flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5 sm:gap-3 align-middle ml-1.5 flex-1 min-w-0">
@@ -87,7 +87,7 @@ export function ChamberTopStrip({
   return (
     <div
       {...props}
-      className={`rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 ${className}`}
+      className={`rounded-2xl border border-nous-border/80 bg-nous-surface/92 px-4 sm:px-5 py-2.5 sm:py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2 min-w-0">
         <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text whitespace-nowrap">
@@ -125,7 +125,7 @@ export function ChamberContinuityTray({
       {...props}
       className={`rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-3.5 sm:px-4 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 ${
         stickyMobile
-          ? 'sticky bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs'
+          ? 'sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] sm:bottom-3 z-30 backdrop-blur-md shadow-lg lg:static lg:z-auto lg:backdrop-blur-none lg:shadow-2xs'
           : 'shadow-2xs'
       } ${className}`}
     >
@@ -166,11 +166,16 @@ export function MobileBottomSheet({
 }) {
   React.useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKey);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -185,13 +190,13 @@ export function MobileBottomSheet({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg max-h-[86vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-nous-surface paper-card border-t sm:border border-nous-border p-5 pb-7 shadow-2xl space-y-4"
+        className="w-full max-w-lg max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-3xl bg-nous-surface paper-card border-t sm:border border-nous-border px-4 sm:px-5 pt-4 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-2xl space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-col items-center gap-3 border-b border-nous-border pb-3">
           <span
             aria-hidden="true"
-            className="w-10 h-1 rounded-full bg-nous-border"
+            className="w-10 h-1.5 rounded-full bg-nous-border"
           />
           <div className="w-full flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -208,7 +213,7 @@ export function MobileBottomSheet({
               type="button"
               onClick={onClose}
               aria-label={`Close ${title}`}
-              className="min-h-[38px] px-3 rounded-full border border-nous-border bg-nous-panel font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
+              className="min-h-[44px] min-w-[44px] px-3.5 rounded-full border border-nous-border bg-nous-panel font-mono text-[10.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer shrink-0 flex items-center justify-center"
             >
               Done
             </button>

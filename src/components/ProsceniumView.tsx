@@ -1012,7 +1012,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   };
 
   return (
-    <ChamberInterior chamber="clique" className="min-h-screen bg-nous-base text-nous-text px-4 sm:px-8 md:px-12 py-6 sm:py-8 space-y-6 sm:space-y-8 transition-colors duration-300">
+    <ChamberInterior chamber="clique" className="min-h-screen max-w-[1440px] mx-auto bg-nous-base text-nous-text px-4 sm:px-8 md:px-12 lg:px-14 py-6 sm:py-9 lg:py-12 space-y-8 lg:space-y-10 transition-colors duration-300">
       {/* Chamber Header */}
       <header className="border-b border-nous-border pb-6 flex flex-col md:flex-row md:items-end justify-between gap-6 relative overflow-hidden">
         <div className="space-y-2.5 min-w-0 flex-1">
@@ -1266,7 +1266,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 </div>
               </div>
 
-              <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between space-y-6">
+              <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-between space-y-7">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border pb-3 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
                     <span>
@@ -1402,11 +1402,11 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
           {/* Tier 2: Companion Foundational Works */}
           {secondaryFoundational.length > 0 && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-7 lg:gap-9">
               {secondaryFoundational.map((edition) => (
                 <article
                   key={edition.id}
-                  className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs flex flex-col justify-between overflow-hidden"
+                  className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs hover:border-nous-text/45 transition-colors flex flex-col justify-between overflow-hidden"
                 >
                   <div>
                     <div className="relative aspect-[16/10] bg-[#121214] overflow-hidden border-b border-nous-border/80">
@@ -1427,7 +1427,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       </div>
                     </div>
 
-                    <div className="p-6 sm:p-8 space-y-4">
+                    <div className="p-6 sm:p-8 lg:p-9 space-y-5">
                       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle border-b border-nous-border/70 pb-3">
                         <span>{edition.authorCredit || `@${edition.userHandle}`}</span>
                         <span className="text-[#0D7A53] dark:text-emerald-300">

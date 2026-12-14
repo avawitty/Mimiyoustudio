@@ -8,6 +8,7 @@ import {
   FileCode2,
   FileJson,
   FileText,
+  Film,
   FolderArchive,
   Globe,
   Layers,
@@ -65,6 +66,7 @@ interface ZineOutputsSheetProps {
   onOpenShare?: () => void;
   onOpenEmbed?: () => void;
   onOpenPublish?: () => void;
+  onOpenTrailer?: () => void;
   onSendToLoom?: (zine: ZineMetadata) => void;
 }
 
@@ -90,6 +92,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   onOpenShare,
   onOpenEmbed,
   onOpenPublish,
+  onOpenTrailer,
   onSendToLoom,
 }) => {
   const [activeTab, setActiveTab] = useState<ZineOutputDestination>(initialDestination);
@@ -650,6 +653,66 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
                   ))}
                 </div>
               </section>
+
+              {/* Cinematic Edition Trailer (Omni Flash Video Generation) */}
+              {onOpenTrailer && (
+                <section className="p-4 sm:p-5 bg-[#121111] text-[#FAF8F5] border border-[#5C3A52]/50 space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono text-[9px] tabular-nums tracking-[0.16em] text-[#E5C6DC] shrink-0">
+                        01
+                      </span>
+                      <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-white/60 shrink-0">
+                        Cinema &amp; Motion
+                      </span>
+                      <span className="h-px flex-1 bg-white/12" aria-hidden="true" />
+                      <span className="font-mono text-[9px] tabular-nums text-white/55 shrink-0">
+                        16:9 · 9:16
+                      </span>
+                    </div>
+                    <h3 className="font-serif text-lg leading-snug text-white">
+                      Cinematic Edition Trailer
+                    </h3>
+                    <p className="text-xs text-white/70 leading-relaxed">
+                      Direct an atmospheric video trailer conditioned on this edition&apos;s cover and interior plates, with sequence extension and directorial refinement.
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-white/12 grid sm:grid-cols-2 gap-3">
+                    <div className="space-y-0.5">
+                      <h4 className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#E5C6DC]">
+                        Formats &amp; Mastering
+                      </h4>
+                      <p className="text-[11px] text-white/65 leading-snug">
+                        16:9 widescreen cinema or 9:16 vertical reel · 6s to 15s · 720p / 1080p MP4
+                      </p>
+                    </div>
+                    <div className="space-y-0.5 sm:border-l sm:border-white/12 sm:pl-3">
+                      <h4 className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#E5C6DC]">
+                        Storyboard &amp; Continuity
+                      </h4>
+                      <p className="text-[11px] text-white/65 leading-snug">
+                        Up to 6 edition plates as visual anchors · multi-turn +8s extensions
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-white/12 flex items-center justify-between gap-3">
+                    <button
+                      type="button"
+                      data-testid="outputs-open-trailer-btn"
+                      onClick={() => {
+                        onClose();
+                        onOpenTrailer();
+                      }}
+                      className="min-h-[42px] py-2.5 px-4 bg-[#FAF8F5] hover:bg-white text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Film size={13} />
+                      <span>Open Screening Room</span>
+                    </button>
+                  </div>
+                </section>
+              )}
 
               {/* 4:5 Carousel & Reader Pack */}
               <section className="p-4 sm:p-5 bg-white dark:bg-zinc-900/80 border border-black/12 dark:border-white/12 space-y-3.5">

@@ -567,10 +567,10 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
   return (
     <div
       data-testid="editable-layer-studio"
-      className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-6"
+      className="porcelain-card rounded-3xl p-4 sm:p-7 space-y-5 sm:space-y-6"
     >
       {/* Masthead & Mode Selector */}
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400">
             <Sparkles size={12} />
@@ -578,7 +578,7 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
             <span aria-hidden="true">·</span>
             <span>Nano Banana 3</span>
           </div>
-          <h2 className="font-serif text-2xl text-nous-text">
+          <h2 className="font-serif text-xl sm:text-2xl text-nous-text">
             Layered Vector Plates, Cutouts &amp; Decomposition
           </h2>
           <p className="text-xs sm:text-sm text-nous-subtle max-w-2xl leading-relaxed">
@@ -593,7 +593,7 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
       <div
         role="tablist"
         aria-label="Editable Layers Instruments"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70"
+        className="flex sm:grid sm:grid-cols-3 gap-1.5 sm:gap-2 p-1.5 rounded-2xl bg-[#F2EDE6] dark:bg-stone-900/90 border border-nous-border/70 overflow-x-auto no-scrollbar"
       >
         {[
           {
@@ -630,7 +630,7 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
                 setMode(item.id);
                 setErrorState(null);
               }}
-              className={`px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+              className={`min-h-[48px] shrink-0 sm:shrink px-3.5 sm:px-3 py-2.5 rounded-xl text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                 active
                   ? 'bg-white dark:bg-stone-800 text-nous-text shadow-xs'
                   : 'text-nous-subtle hover:text-nous-text'

@@ -7,6 +7,7 @@ import {
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import { DestinationControls } from './DestinationControls';
+import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 
 interface ZineCardProps {
   zine: ZineMetadata;
@@ -34,36 +35,48 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
 
   return (
     <article
-      className={`group border border-nous-border bg-nous-surface/40 hover:border-nous-text transition-colors ${
-        isSocialFloor ? 'w-full max-w-4xl mx-auto p-8 md:p-12' : 'w-full p-6'
+      className={`group rounded-3xl border border-nous-border/85 bg-nous-surface/65 hover:border-nous-text/60 shadow-2xs hover:shadow-sm transition-all duration-200 ${
+        isSocialFloor ? 'w-full max-w-4xl mx-auto p-7 sm:p-10 lg:p-12' : 'w-full p-6 lg:p-7'
       }`}
       style={{
         opacity: 1 - decayFactor * 0.15,
       }}
     >
-      <div className="flex items-center justify-between text-xs font-sans text-nous-subtle mb-4">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-nous-text">@{zine.userHandle}</span>
-          <span aria-hidden="true">·</span>
-          <span>{zine.tone}</span>
+      <div className="flex items-center justify-between text-xs font-sans text-nous-subtle pb-3.5 mb-5 border-b border-nous-border/55">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-medium text-nous-text truncate">@{zine.userHandle}</span>
+          <span aria-hidden="true" className="opacity-45">·</span>
+          <span className="truncate">{zine.tone}</span>
         </div>
-        <span className="font-mono tabular-nums">
+        <span className="font-mono text-[11px] tabular-nums shrink-0">
           {new Date(zine.timestamp).toLocaleDateString()}
         </span>
       </div>
 
       <div
-        className={`grid gap-6 ${
+        className={`grid gap-6 lg:gap-7 ${
           isSocialFloor ? 'md:grid-cols-2 items-center' : 'grid-cols-1'
         }`}
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden bg-nous-base border border-nous-border">
-          <img
-            src={coverSrc}
-            alt={zine.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-          />
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-nous-base border border-nous-border/80">
+          {zine.mediaBindings?.livingCoverEnabled &&
+          isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl) ? (
+            <LivingMotionCover
+              videoUrl={zine.mediaBindings.trailerOrAudioUrl}
+              posterUrl={coverSrc}
+              alt={zine.title}
+              enabled={true}
+              compact={true}
+              imgClassName="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          ) : (
+            <img
+              src={coverSrc}
+              alt={zine.title}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+            />
+          )}
           <DestinationControls
             canonicalObjectId={zine.id}
             sourceType="previous_zine"
@@ -84,32 +97,32 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
           />
         </div>
 
-        <div className="flex flex-col justify-between space-y-4">
+        <div className="flex flex-col justify-between space-y-5">
           <div className="space-y-3">
-            <p className="font-mono text-xs uppercase tracking-widest text-nous-subtle">
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-nous-subtle">
               {zine.content.tombstone?.accession_note || 'ACC. 2026'} ·{' '}
               {zine.content.archetype_identity || 'Archival Study'}
             </p>
             <h3
-              className={`font-serif italic text-nous-text leading-tight text-balance ${
-                isSocialFloor ? 'text-3xl md:text-5xl' : 'text-2xl'
+              className={`font-serif italic text-nous-text leading-[1.15] text-balance ${
+                isSocialFloor ? 'text-3xl md:text-5xl' : 'text-2xl lg:text-[26px]'
               }`}
             >
               {toEditorialTitleCase(zine.title)}
             </h3>
-            <p className="font-serif text-base text-nous-subtle line-clamp-3 leading-relaxed">
+            <p className="font-serif text-[15px] text-nous-subtle line-clamp-3 leading-relaxed">
               “{normalizeEditorialSentenceCase(zine.content.oracular_mirror)}”
             </p>
           </div>
 
-          <div className="pt-4 border-t border-nous-border flex items-center justify-between">
-            <span className="font-mono text-xs text-nous-subtle tabular-nums">
+          <div className="pt-4 border-t border-nous-border/70 flex items-center justify-between gap-3">
+            <span className="font-mono text-[11px] text-nous-subtle tabular-nums">
               {zine.content.pages?.length || 1} Spreads · {zine.likes || 0} Echoes
             </span>
             <button
               type="button"
               onClick={onClick}
-              className="px-4 py-2 bg-nous-text text-nous-base font-sans text-xs uppercase tracking-wider hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-full bg-nous-text text-nous-base font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
               Read Issue
             </button>

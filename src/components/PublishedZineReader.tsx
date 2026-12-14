@@ -76,6 +76,11 @@ import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { SonicColophonBar } from './SonicColophonBar';
 import { MaterialIndexPanel } from './MaterialIndexPanel';
 import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
+import { FloatingSelectionPin } from './FloatingSelectionPin';
+import { InlineFootnoteProse } from './InlineFootnoteProse';
+import { buildEditionFootnotes, EditorialFootnote } from '../utils/editorialFootnotes';
+import { QuoteCardModal } from './QuoteCardModal';
+import { isMotionVideoUrl } from './LivingMotionCover';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
@@ -192,7 +197,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [lexiconRegister, setLexiconRegister] = useState<'exterior' | 'interior'>('exterior');
   const [isTreatmentDossierOpen, setIsTreatmentDossierOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [quoteCardDraft, setQuoteCardDraft] = useState<string | null>(null);
+  const [readerHighlightNotice, setReaderHighlightNotice] = useState<string | null>(null);
   const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const readerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const { user, profile } = useUser();
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
@@ -385,6 +393,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   }, [rawZine, isEmbedMode, publication?.visibility]);
 
   const zine = publicAperture?.zine || null;
+  const editionFootnotes = useMemo(() => buildEditionFootnotes(zine), [zine]);
   const apertureReport = publicAperture?.apertureReport || null;
 
   const isFoundationalOrCoverComposite = Boolean(
@@ -1271,8 +1280,62 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     }
   };
 
+  const handleSaveReaderHighlight = async (quoteText: string, cardImageUrl?: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    try {
+      await addToPocket(uid, 'script', {
+        zineId: zine.id,
+        zineTitle: sanitizeEditorialCopy(zine.title),
+        scriptHeadline: `${sanitizeEditorialCopy(zine.title)} · Pull-Quote`,
+        scriptBody: `“${cleanQuote}”`,
+        prompt: cleanQuote,
+        imageUrl: cardImageUrl || customCoverUrl || manifest.coverMediaUrl,
+        tags: ['pull-quote', zine.tone || 'editorial'],
+      });
+      setReaderHighlightNotice('Saved highlighted quote to Pocket.');
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+    } catch (err) {
+      console.warn('Failed to save reader highlight to Pocket:', err);
+    }
+  };
+
+  const handleSaveReaderFootnote = async (fn: EditorialFootnote) => {
+    try {
+      await addToPocket(uid, 'script', {
+        zineId: zine.id,
+        zineTitle: `${sanitizeEditorialCopy(zine.title)} · Note ${String(fn.index).padStart(2, '0')} (${fn.category})`,
+        scriptHeadline: `${fn.title} (${fn.category})`,
+        scriptBody: fn.url ? `${fn.body}\n\nSource: ${fn.url}` : fn.body,
+        tags: ['margin-note', fn.category.toLowerCase()],
+      });
+      setReaderHighlightNotice(`Saved note "${fn.title}" to Pocket.`);
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+    } catch (err) {
+      console.warn('Failed to save reader footnote to Pocket:', err);
+    }
+  };
+
+  const hasLivingMotionCover = Boolean(
+    zine.mediaBindings?.livingCoverEnabled &&
+      isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
+  );
+
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
+    <div ref={readerContainerRef} className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
+      <FloatingSelectionPin
+        containerRef={readerContainerRef}
+        onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
+        onSaveToPocket={(quote) => handleSaveReaderHighlight(quote)}
+      />
+      {readerHighlightNotice && (
+        <div
+          role="status"
+          className="no-print fixed bottom-5 right-5 z-[220] px-4 py-2.5 rounded-xl bg-[#141413] text-[#FAF8F5] font-mono text-[10px] uppercase tracking-[0.14em] shadow-lg border border-white/15"
+        >
+          {readerHighlightNotice}
+        </div>
+      )}
       <SonicDecouplingPlayer isActive={true} />
       {effectiveAudioUrl && (
         <audio
@@ -2027,6 +2090,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 zineTone={zine.tone}
                 titleStyle={zine.content.editorialTitleStyle || manifest.coverComposite?.editorialTitleStyle}
                 activeCoverMediaUrl={customCoverUrl || manifest.coverMediaUrl}
+                livingCoverVideoUrl={zine.mediaBindings?.trailerOrAudioUrl}
+                livingCoverEnabled={hasLivingMotionCover}
                 onUpdateCoverMediaUrl={setCustomCoverUrl}
                 onOpenSpecimen={() => setViewStyle('lightbox')}
                 lyriaMusicUrl={manifest.soundtrackUrl}
@@ -2473,12 +2538,18 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           {toEditorialTitleCase(sanitizeEditorialCopy(activePlate.headline))}
                         </h2>
                         <div className="h-px w-16 bg-[#D8D3CA]" />
-                        <p
-                          style={editionPresentationTokens.optical.bodyStyle}
-                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
-                        >
-                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(activePlate.bodyCopy))}
-                        </p>
+                        <InlineFootnoteProse
+                          paragraphs={normalizeEditorialSentenceCase(
+                            sanitizeEditorialCopy(activePlate.bodyCopy)
+                          ).split(/\n\n+/)}
+                          footnotes={editionFootnotes}
+                          plateIndex={boundedPlateIdx}
+                          surfaceTone="paper"
+                          bodyStyle={editionPresentationTokens.optical.bodyStyle}
+                          bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
+                          dropCapClassName={`first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
+                          onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                        />
                       </div>
 
                       <div className="pt-4 border-t border-[#E5E0D8] space-y-3">
@@ -2852,16 +2923,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           >
                             {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                           </h2>
-                          <p
-                            style={editionPresentationTokens.optical.bodyStyle}
-                            className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523] ${
+                          <InlineFootnoteProse
+                            paragraphs={normalizeEditorialSentenceCase(
+                              sanitizeEditorialCopy(plate.bodyCopy)
+                            ).split(/\n\n+/)}
+                            footnotes={editionFootnotes}
+                            plateIndex={plateIdx}
+                            surfaceTone="paper"
+                            bodyStyle={editionPresentationTokens.optical.bodyStyle}
+                            bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
+                            dropCapClassName={
                               plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
                                 ? `first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82]`
                                 : ''
-                            }`}
-                          >
-                            {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
-                          </p>
+                            }
+                            onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                          />
                         </div>
                       </div>
                     ) : (
@@ -2897,12 +2974,17 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           </figure>
                         )}
 
-                        <p
-                          style={editionPresentationTokens.optical.bodyStyle}
-                          className={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
-                        >
-                          {normalizeEditorialSentenceCase(sanitizeEditorialCopy(plate.bodyCopy))}
-                        </p>
+                        <InlineFootnoteProse
+                          paragraphs={normalizeEditorialSentenceCase(
+                            sanitizeEditorialCopy(plate.bodyCopy)
+                          ).split(/\n\n+/)}
+                          footnotes={editionFootnotes}
+                          plateIndex={plateIdx}
+                          surfaceTone="paper"
+                          bodyStyle={editionPresentationTokens.optical.bodyStyle}
+                          bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
+                          onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                        />
                       </div>
                     )}
 
@@ -3635,6 +3717,28 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           }
         />
       )}
+      {/* Highlight-to-Quote-Card Studio Modal */}
+      <QuoteCardModal
+        isOpen={Boolean(quoteCardDraft)}
+        onClose={() => setQuoteCardDraft(null)}
+        initialQuote={quoteCardDraft || ''}
+        editionTitle={sanitizeEditorialCopy(zine.title)}
+        editionCode={
+          zine.content.episodeCode ||
+          zine.content.issueFraction ||
+          zine.content.tombstone?.accession_note
+        }
+        authorHandle={zine.userHandle || profile?.handle || 'subject_01'}
+        plateLabel={
+          viewStyle === 'spread'
+            ? `Plate ${String(activePlateIdx + 1).padStart(2, '0')}`
+            : undefined
+        }
+        coverImageUrl={customCoverUrl || manifest.coverMediaUrl}
+        onSaveToPocket={({ quote, imageDataUrl }) =>
+          handleSaveReaderHighlight(quote, imageDataUrl)
+        }
+      />
     </div>
   );
 };

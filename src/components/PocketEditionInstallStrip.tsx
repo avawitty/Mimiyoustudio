@@ -30,7 +30,7 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-2 pb-4 space-y-2">
+    <div className="max-w-5xl mx-auto px-4 sm:px-8 pt-2 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] sm:pb-4 space-y-2">
       {!isOnline && (
         <div
           role="status"
@@ -50,7 +50,7 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
         <aside
           aria-label="Pocket Edition home-screen invitation"
           data-testid="pocket-edition-install-strip"
-          className="px-4 py-3 rounded-2xl bg-nous-surface border border-nous-border flex flex-wrap items-center justify-between gap-3"
+          className="p-3.5 sm:px-4 sm:py-3 rounded-2xl bg-nous-surface border border-nous-border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-center gap-3 min-w-0">
             <img
@@ -64,17 +64,17 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
                 {POCKET_EDITION_HEADLINE}
               </p>
               <p className="font-mono text-[9.5px] text-nous-subtle truncate">
-                Convenient entry to Studio &amp; Library · Live AI still requires internet
+                Quick entry to Studio &amp; Library · Live AI requires internet
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
             {isInstallable ? (
               <button
                 type="button"
                 onClick={() => void install()}
-                className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none px-4 py-2 rounded-xl bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download size={12} />
                 <span>Install</span>
@@ -83,7 +83,7 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
               <button
                 type="button"
                 onClick={onOpenInstallGuide}
-                className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] sm:min-h-0 flex-1 sm:flex-none px-4 py-2 rounded-xl border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Smartphone size={12} />
                 <span>Add to Home Screen</span>
@@ -93,9 +93,9 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
               type="button"
               onClick={dismiss}
               aria-label="Dismiss home screen invitation"
-              className="p-2 text-nous-subtle hover:text-nous-text cursor-pointer"
+              className="w-11 h-11 sm:w-9 sm:h-9 rounded-full flex items-center justify-center text-nous-subtle hover:text-nous-text cursor-pointer shrink-0"
             >
-              <X size={14} />
+              <X size={16} />
             </button>
           </div>
         </aside>

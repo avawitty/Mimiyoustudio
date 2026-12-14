@@ -309,6 +309,11 @@ export const MODEL_PRICING_MICROS: Record<
     outputPer1M: 1_500_000,
     perVideo5sMicros: 250_000,
   },
+  'gemini-omni-1.2-flash': {
+    inputPer1M: 250_000,
+    outputPer1M: 1_500_000,
+    perVideo5sMicros: 250_000,
+  },
   'gemini-3.8-flash-lite-tts': {
     inputPer1M: 100_000,
     outputPer1M: 600_000,
@@ -498,8 +503,32 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
   '/api/gemini/generate-video': {
     endpointKey: '/api/gemini/generate-video',
     requiredScope: 'studio:compose',
-    defaultModel: 'gemini-omni-1.1-flash',
+    defaultModel: 'gemini-omni-1.2-flash',
     minManagedTier: 'atelier',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/zine-trailer': {
+    endpointKey: '/api/gemini/zine-trailer',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-omni-1.2-flash',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/zine-trailer/:id': {
+    endpointKey: '/api/gemini/zine-trailer/:id',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-omni-1.2-flash',
+    minManagedTier: 'free_reader',
+    minPlatformTier: 'free_reader',
+    allowByokForPersonalStudio: true,
+  },
+  '/api/gemini/zine-trailer/:id/media': {
+    endpointKey: '/api/gemini/zine-trailer/:id/media',
+    requiredScope: 'studio:compose',
+    defaultModel: 'gemini-omni-1.2-flash',
+    minManagedTier: 'free_reader',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
@@ -842,6 +871,12 @@ export function normalizeEndpointPolicyKey(rawPath: string): string {
   if (/^\/api\/gemini\/deep-research\/[^/]+$/.test(clean)) {
     return '/api/gemini/deep-research/:id';
   }
+  if (/^\/api\/gemini\/zine-trailer\/[^/]+\/media$/.test(clean)) {
+    return '/api/gemini/zine-trailer/:id/media';
+  }
+  if (/^\/api\/gemini\/zine-trailer\/[^/]+$/.test(clean)) {
+    return '/api/gemini/zine-trailer/:id';
+  }
   return clean;
 }
 
@@ -896,7 +931,11 @@ export function estimateEndpointExecutionCostMicros(params: {
   batchSize?: number;
 }): number {
   const modelKey = params.model || 'gemini-4-hydrogen';
-  if (params.endpoint === '/api/gemini/deep-research/:id') {
+  if (
+    params.endpoint === '/api/gemini/deep-research/:id' ||
+    params.endpoint === '/api/gemini/zine-trailer/:id' ||
+    params.endpoint === '/api/gemini/zine-trailer/:id/media'
+  ) {
     return 0;
   }
   if (modelKey === 'infra-opengraph') {
@@ -1706,9 +1745,12 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           );
         }
 
-        // Read-only Deep Research status polls (`GET /api/gemini/deep-research/:id`)
-        // perform zero inference and must not exhaust inference RPM/daily caps mid-run.
-        const isStatusPollEndpoint = endpointKey === '/api/gemini/deep-research/:id';
+        // Read-only async job status polls & trailer media streams perform zero new inference
+        // and must not exhaust inference RPM/daily caps mid-run.
+        const isStatusPollEndpoint =
+          endpointKey === '/api/gemini/deep-research/:id' ||
+          endpointKey === '/api/gemini/zine-trailer/:id' ||
+          endpointKey === '/api/gemini/zine-trailer/:id/media';
 
         // 10. Distributed Rate Limit & Automated Burst Protection
         const effectiveRpm = input.mimiKeyValidation?.rateLimitPerMinute

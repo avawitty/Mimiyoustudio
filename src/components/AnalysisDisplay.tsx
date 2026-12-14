@@ -104,6 +104,7 @@ import {
   ArrowDown,
   BookAudio,
   Code2,
+  Film,
   Stamp,
 } from 'lucide-react';
 import {
@@ -130,6 +131,7 @@ import { ZineOutputsSheet } from './ZineOutputsSheet';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { ArchivistOracleModal } from './ArchivistOracleModal';
+import { ZineTrailerModal } from './ZineTrailerModal';
 import { synthesisToContinuumDispatch } from '../utils/archivistOracleContext';
 import {
   AnimatedSpreadStage,
@@ -179,6 +181,10 @@ import { InlineStickyTray } from './InlineStickyTray';
 import { MaterialIndexPanel } from './MaterialIndexPanel';
 import { InlineStickyNoteComposer } from './InlineStickyNoteComposer';
 import { FloatingSelectionPin } from './FloatingSelectionPin';
+import { InlineFootnoteProse } from './InlineFootnoteProse';
+import { buildEditionFootnotes, EditorialFootnote } from '../utils/editorialFootnotes';
+import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
+import { QuoteCardModal } from './QuoteCardModal';
 import { CirculateModal } from './CirculateModal';
 import {
   getAnnotationsForZine,
@@ -315,6 +321,9 @@ const ActSpread: React.FC<{
     pageIndex?: number;
   }) => void;
   onDeleteAnnotation: (id: string) => void;
+  footnotes?: EditorialFootnote[];
+  onSaveFootnoteToPocket?: (footnote: EditorialFootnote) => Promise<void> | void;
+  onJumpToPlate?: (target: NonNullable<EditorialFootnote['jumpTarget']>) => void;
 }> = ({
   page,
   index,
@@ -347,6 +356,9 @@ const ActSpread: React.FC<{
   onProvenanceRecorded,
   onOpenComposer,
   onDeleteAnnotation,
+  footnotes = [],
+  onSaveFootnoteToPocket,
+  onJumpToPlate,
 }) => {
   const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
   const actRoman = romanNumerals[index] || String(index + 1);
@@ -527,23 +539,21 @@ const ActSpread: React.FC<{
           </div>
 
           {cleanBodyCopy && (
-            <div className="space-y-4 w-full" style={tokens.margins.proseMeasureStyle}>
-              {normalizeEditorialSentenceCase(cleanBodyCopy)
-                .split(/\n\n+/)
-                .map((paragraph, pIdx) => (
-                  <p
-                    key={pIdx}
-                    style={bodyFontStyle}
-                    className={`${tokens.fonts.bodyClass} text-nous-text ${
-                      pIdx === 0 && !plateGrid.proseAlignClass.includes('center')
-                        ? `${tokens.fonts.dropCapFontClass} first-letter:text-[3.1em] first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82] first-letter:text-nous-text`
-                        : ''
-                    }`}
-                  >
-                    {paragraph}
-                  </p>
-                ))}
-            </div>
+            <InlineFootnoteProse
+              paragraphs={normalizeEditorialSentenceCase(cleanBodyCopy).split(/\n\n+/)}
+              footnotes={footnotes}
+              plateIndex={index}
+              bodyStyle={bodyFontStyle}
+              bodyClassName={`${tokens.fonts.bodyClass} text-nous-text`}
+              dropCapClassName={
+                !plateGrid.proseAlignClass.includes('center')
+                  ? `${tokens.fonts.dropCapFontClass} first-letter:text-[3.1em] first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82] first-letter:text-nous-text`
+                  : ''
+              }
+              containerStyle={tokens.margins.proseMeasureStyle}
+              onSaveFootnoteToPocket={onSaveFootnoteToPocket}
+              onJumpToPlate={onJumpToPlate}
+            />
           )}
 
           {/* Subtle Pull-Quote when present */}
@@ -780,6 +790,7 @@ export const AnalysisDisplay: React.FC<{
     setTitleBarLayout(saveZineTitleBarLayout(next));
   };
   const [showOutputsSheet, setShowOutputsSheet] = useState(false);
+  const [showTrailerModal, setShowTrailerModal] = useState(false);
   const zineContainerRef = useRef<HTMLDivElement | null>(null);
   const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
     getAnnotationsForZine(initialMetadata.id)
@@ -1055,6 +1066,64 @@ export const AnalysisDisplay: React.FC<{
   const [showSaveMenu, setShowSaveMenu] = useState(false);
   const [showSectionsMenu, setShowSectionsMenu] = useState(false);
   const [showRawDebrisDrawer, setShowRawDebrisDrawer] = useState(false);
+  const [quoteCardDraft, setQuoteCardDraft] = useState<string | null>(null);
+
+  const editionFootnotes = useMemo(
+    () => buildEditionFootnotes(metadata),
+    [metadata]
+  );
+
+  const hasAttachedLivingCover = Boolean(
+    metadata.mediaBindings?.livingCoverEnabled &&
+      isMotionVideoUrl(metadata.mediaBindings?.trailerOrAudioUrl)
+  );
+
+  const handleSaveHighlightToPocket = async (quoteText: string, cardImageUrl?: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    try {
+      await addToPocket(uid, 'script', {
+        zineId: metadata.id,
+        zineTitle: sanitizeEditorialCopy(metadata.title),
+        scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · Pull-Quote`,
+        scriptBody: `“${cleanQuote}”`,
+        prompt: cleanQuote,
+        imageUrl: cardImageUrl || metadata.coverImageUrl || metadata.content.coverMediaUrl,
+        tags: ['pull-quote', metadata.tone || 'editorial'],
+      });
+      setRevisionNotice('Saved highlighted excerpt to your Pocket.');
+    } catch (err) {
+      console.warn('Failed to save highlighted excerpt to Pocket:', err);
+    }
+  };
+
+  const handleSaveFootnoteToPocket = async (fn: EditorialFootnote) => {
+    try {
+      await addToPocket(uid, 'script', {
+        zineId: metadata.id,
+        zineTitle: `${sanitizeEditorialCopy(metadata.title)} · Note ${String(fn.index).padStart(2, '0')} (${fn.category})`,
+        scriptHeadline: `${fn.title} (${fn.category})`,
+        scriptBody: fn.url ? `${fn.body}\n\nSource: ${fn.url}` : fn.body,
+        tags: ['margin-note', fn.category.toLowerCase()],
+      });
+      setRevisionNotice(`Saved margin note "${fn.title}" to Pocket.`);
+    } catch (err) {
+      console.warn('Failed to save footnote to Pocket:', err);
+    }
+  };
+
+  const handleToggleLivingCover = () => {
+    setMetadata((prev) => {
+      const nextEnabled = !prev.mediaBindings?.livingCoverEnabled;
+      return {
+        ...prev,
+        mediaBindings: {
+          ...prev.mediaBindings,
+          livingCoverEnabled: nextEnabled,
+        },
+      };
+    });
+  };
   const [isSavedAsAnchor, setIsSavedAsAnchor] = useState(false);
 
   // Continuum Revision & Branching State
@@ -2998,7 +3067,7 @@ export const AnalysisDisplay: React.FC<{
       />
 
       {/* SLIM EDITION / WORKBENCH HEADER BAR */}
-      <div className="no-print sticky top-14 sm:top-16 z-20 px-3 sm:px-4 md:px-12 pt-2.5 pointer-events-none">
+      <div className="no-print sticky top-[calc(56px+env(safe-area-inset-top,0px))] sm:top-[98px] z-20 px-2.5 sm:px-4 md:px-12 pt-2 pointer-events-none">
         <div
           data-title-bar-layout={titleBarLayout}
           className={`zine-title-bar ${
@@ -3021,7 +3090,7 @@ export const AnalysisDisplay: React.FC<{
                 type="button"
                 onClick={onReset}
                 aria-label="Return to Studio"
-                className="flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#5C3A52] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] sm:min-h-0 flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#5C3A52] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ChevronLeft size={14} />
                 <span>Studio</span>
@@ -3041,7 +3110,7 @@ export const AnalysisDisplay: React.FC<{
             <div
               role="tablist"
               aria-label="Zine view mode"
-              className="inline-flex items-center border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-0.5 shrink-0"
+              className="inline-flex items-center rounded-lg border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-0.5 shrink-0"
             >
               <button
                 type="button"
@@ -3052,7 +3121,7 @@ export const AnalysisDisplay: React.FC<{
                   setEditionViewMode('edition');
                   setShowSectionsMenu(false);
                 }}
-                className={`px-2.5 sm:px-3 py-1 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 px-2.5 sm:px-3 py-1 rounded-md font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   editionViewMode === 'edition'
                     ? 'bg-[#141413] text-[#FAF8F5] dark:bg-[#F4F0E8] dark:text-[#141413] font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -3066,7 +3135,7 @@ export const AnalysisDisplay: React.FC<{
                 aria-selected={editionViewMode === 'workbench'}
                 data-testid="zine-mode-workbench"
                 onClick={() => setEditionViewMode('workbench')}
-                className={`px-2.5 sm:px-3 py-1 font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 px-2.5 sm:px-3 py-1 rounded-md font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   editionViewMode === 'workbench'
                     ? 'bg-[#5C3A52] text-white font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -3128,7 +3197,7 @@ export const AnalysisDisplay: React.FC<{
                       ? 'Push your latest cover, plate, and text edits live to Proscenium'
                       : 'Push your latest edits to your live searchable /s/ link'
                   }
-                  className="px-2.5 py-1.5 border border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                 >
                   {isUpdatingLiveEdition ? (
                     <Loader2 size={11} className="animate-spin" />
@@ -3149,13 +3218,13 @@ export const AnalysisDisplay: React.FC<{
                 data-testid="zine-header-save-pocket"
                 onClick={handleBookmarkIssue}
                 aria-pressed={isSavedToPocket}
-                className={`px-2.5 py-1.5 border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   isSavedToPocket
                     ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
                     : 'border-nous-border bg-white/80 dark:bg-zinc-900/70 text-nous-text hover:border-[#0D7A53] hover:text-[#0D7A53]'
                 }`}
               >
-                {isSavedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
+                {isSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
                 <span className="hidden sm:inline">
                   {isSavedToPocket ? 'Saved' : 'Save'}
                 </span>
@@ -3165,9 +3234,9 @@ export const AnalysisDisplay: React.FC<{
                 type="button"
                 data-testid="zine-header-outputs-btn"
                 onClick={() => setShowOutputsSheet(true)}
-                className="px-2.5 sm:px-3.5 py-1.5 bg-[#141413] hover:bg-[#5C3A52] dark:bg-[#F4F0E8] dark:text-[#141413] dark:hover:bg-white text-[#FAF8F5] font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[38px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#141413] hover:bg-[#5C3A52] dark:bg-[#F4F0E8] dark:text-[#141413] dark:hover:bg-white text-[#FAF8F5] font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Download size={11} />
+                <Download size={12} />
                 <span>Outputs</span>
               </button>
             </div>
@@ -3682,6 +3751,20 @@ export const AnalysisDisplay: React.FC<{
                 </button>
                 <button
                   type="button"
+                  data-testid="workbench-trailer-btn"
+                  onClick={() => setShowTrailerModal(true)}
+                  title="Direct Cinematic Edition Trailer"
+                  className={`px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] flex items-center gap-1 transition-colors cursor-pointer ${
+                    showTrailerModal
+                      ? 'bg-[#141413] text-[#FAF8F5]'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  <Film size={11} />
+                  <span className="hidden sm:inline">Trailer</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setShowArtifactDrawer(true)}
                   title="Open Artifact Box"
                   className="px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] text-nous-subtle hover:text-nous-text flex items-center gap-1 transition-colors cursor-pointer"
@@ -3707,9 +3790,11 @@ export const AnalysisDisplay: React.FC<{
         </div>
       </div>
 
-      {/* Floating Selection Pin for Instant Text Passage Annotation */}
+      {/* Floating Selection Bar for Quote Card Export, Pocket Saving & Sticky Notes */}
       <FloatingSelectionPin
         containerRef={zineContainerRef}
+        onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
+        onSaveToPocket={(quote) => handleSaveHighlightToPocket(quote)}
         onPinQuote={(quote) =>
           openInlineComposer({
             targetQuote: quote,
@@ -4994,6 +5079,16 @@ export const AnalysisDisplay: React.FC<{
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
                 <span>Cover</span>
                 <div className="flex items-center gap-4">
+                  {isMotionVideoUrl(metadata.mediaBindings?.trailerOrAudioUrl) && (
+                    <button
+                      type="button"
+                      data-testid="cover-living-motion-toggle"
+                      onClick={handleToggleLivingCover}
+                      className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400 hover:underline tracking-wider cursor-pointer"
+                    >
+                      {hasAttachedLivingCover ? 'Switch to still plate' : 'Enable living cover'}
+                    </button>
+                  )}
                   {!isReadingMode && (
                     <button
                       type="button"
@@ -5061,73 +5156,89 @@ export const AnalysisDisplay: React.FC<{
               <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-5 space-y-2">
                   <div className="overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
-                    <Visualizer
-                      prompt={metadata.coverImagePrompt || metadata.content.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
-                      initialImageUrl={metadata.coverImageUrl || metadata.content.coverMediaUrl || metadata.content.pages[0]?.originalMediaUrl}
-                      defaultAspectRatio="3:4"
-                      zineId={metadata.id}
-                      zineTitle={sanitizeEditorialCopy(metadata.title)}
-                      zineTone={metadata.tone}
-                      plateHeadline={`${sanitizeEditorialCopy(metadata.title)} · Cover Plate`}
-                      saveAsType="saved_plate"
-                      readerModeCollapsed={true}
-                      canUpscale4K={entitlements.canUpscale4K}
-                      isBatchGenerating={batchActiveKeys.has('cover')}
-                      isPlateSaved={savedPlateKeys.has('cover_image')}
-                      onSavePlate={() =>
-                        handleSaveAnyPlate('cover_image', {
-                          type: 'saved_plate',
-                          label: 'Cover Plate',
-                          data: {
-                            plateNumber: 0,
-                            plateHeadline: `${sanitizeEditorialCopy(metadata.title)} · Cover`,
-                            aspectRatio: '3:4',
-                            imageUrl:
-                              metadata.coverImageUrl ||
-                              metadata.content.coverMediaUrl ||
-                              metadata.content.pages[0]?.originalMediaUrl,
-                            prompt:
-                              metadata.coverImagePrompt ||
-                              metadata.content.coverImagePrompt ||
-                              metadata.content.pages[0]?.imagePrompt ||
-                              metadata.title,
-                            colors: metadata.content.analysis?.visualPalette || [],
-                          },
-                        })
-                      }
-                      plateCaptionFooter={`Cover Plate · ${String(metadata.tone || 'Editorial')}`}
-                      treatmentPresentation={activeTreatmentPresentation}
-                      treatment={metadata.content.activeTreatment}
-                      accountDefaultTreatment={accountDefaultTreatment}
-                      treatmentIntensity={metadata.content.treatmentIntensity}
-                      plateReferences={metadata.content.coverConditioningReferences}
-                      translationMode={
-                        metadata.content.coverConditioningReferences &&
-                        metadata.content.coverConditioningReferences.length > 0
-                          ? 'translation'
-                          : undefined
-                      }
-                      treatmentExecutionMode={metadata.content.treatmentExecutionMode}
-                      treatmentScope={metadata.content.treatmentScope}
-                      treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
-                      plateKey="cover"
-                      plateWriteUp={{
-                        headline: metadata.title,
-                        subhead: metadata.content.oracular_mirror || '',
-                        bodyCopy: metadata.content.expanded_reflection || '',
-                        bodyCopyLabel: 'Cover Reflection / Lead Write-Up',
-                      }}
-                      promptHistory={metadata.content.coverPromptHistory}
-                      onSavePlateTailor={(updates) => handlePlateTailorUpdated('cover', updates)}
-                      onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
-                      onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
-                      onEditPlateText={() => setStructuredEditingTarget('cover')}
-                      onPromptChange={(nextPrompt) => handlePlatePromptUpdated('cover', nextPrompt)}
-                      onImageChange={(url) => handlePlateImageUpdated('cover', url)}
-                      onProvenanceRecorded={(rec, url, imgOverride) =>
-                        handleRecordAssetProvenance('cover', rec, url, imgOverride)
-                      }
-                    />
+                    {hasAttachedLivingCover ? (
+                      <div className="aspect-[3/4] w-full bg-black">
+                        <LivingMotionCover
+                          videoUrl={metadata.mediaBindings?.trailerOrAudioUrl}
+                          posterUrl={
+                            metadata.coverImageUrl ||
+                            metadata.content.coverMediaUrl ||
+                            metadata.content.pages[0]?.originalMediaUrl
+                          }
+                          alt={sanitizeEditorialCopy(metadata.title)}
+                          enabled={true}
+                          imgClassName="w-full h-full object-cover"
+                        />
+                      </div>
+                    ) : (
+                      <Visualizer
+                        prompt={metadata.coverImagePrompt || metadata.content.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
+                        initialImageUrl={metadata.coverImageUrl || metadata.content.coverMediaUrl || metadata.content.pages[0]?.originalMediaUrl}
+                        defaultAspectRatio="3:4"
+                        zineId={metadata.id}
+                        zineTitle={sanitizeEditorialCopy(metadata.title)}
+                        zineTone={metadata.tone}
+                        plateHeadline={`${sanitizeEditorialCopy(metadata.title)} · Cover Plate`}
+                        saveAsType="saved_plate"
+                        readerModeCollapsed={true}
+                        canUpscale4K={entitlements.canUpscale4K}
+                        isBatchGenerating={batchActiveKeys.has('cover')}
+                        isPlateSaved={savedPlateKeys.has('cover_image')}
+                        onSavePlate={() =>
+                          handleSaveAnyPlate('cover_image', {
+                            type: 'saved_plate',
+                            label: 'Cover Plate',
+                            data: {
+                              plateNumber: 0,
+                              plateHeadline: `${sanitizeEditorialCopy(metadata.title)} · Cover`,
+                              aspectRatio: '3:4',
+                              imageUrl:
+                                metadata.coverImageUrl ||
+                                metadata.content.coverMediaUrl ||
+                                metadata.content.pages[0]?.originalMediaUrl,
+                              prompt:
+                                metadata.coverImagePrompt ||
+                                metadata.content.coverImagePrompt ||
+                                metadata.content.pages[0]?.imagePrompt ||
+                                metadata.title,
+                              colors: metadata.content.analysis?.visualPalette || [],
+                            },
+                          })
+                        }
+                        plateCaptionFooter={`Cover Plate · ${String(metadata.tone || 'Editorial')}`}
+                        treatmentPresentation={activeTreatmentPresentation}
+                        treatment={metadata.content.activeTreatment}
+                        accountDefaultTreatment={accountDefaultTreatment}
+                        treatmentIntensity={metadata.content.treatmentIntensity}
+                        plateReferences={metadata.content.coverConditioningReferences}
+                        translationMode={
+                          metadata.content.coverConditioningReferences &&
+                          metadata.content.coverConditioningReferences.length > 0
+                            ? 'translation'
+                            : undefined
+                        }
+                        treatmentExecutionMode={metadata.content.treatmentExecutionMode}
+                        treatmentScope={metadata.content.treatmentScope}
+                        treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                        plateKey="cover"
+                        plateWriteUp={{
+                          headline: metadata.title,
+                          subhead: metadata.content.oracular_mirror || '',
+                          bodyCopy: metadata.content.expanded_reflection || '',
+                          bodyCopyLabel: 'Cover Reflection / Lead Write-Up',
+                        }}
+                        promptHistory={metadata.content.coverPromptHistory}
+                        onSavePlateTailor={(updates) => handlePlateTailorUpdated('cover', updates)}
+                        onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
+                        onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
+                        onEditPlateText={() => setStructuredEditingTarget('cover')}
+                        onPromptChange={(nextPrompt) => handlePlatePromptUpdated('cover', nextPrompt)}
+                        onImageChange={(url) => handlePlateImageUpdated('cover', url)}
+                        onProvenanceRecorded={(rec, url, imgOverride) =>
+                          handleRecordAssetProvenance('cover', rec, url, imgOverride)
+                        }
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -5391,6 +5502,8 @@ export const AnalysisDisplay: React.FC<{
               isGeneratingMusic={isGeneratingMusic}
               onGenerateLyriaScore={handleComposeSoundtrack}
               activeCoverMediaUrl={metadata.coverImageUrl || metadata.content.pages[0]?.originalMediaUrl || metadata.content.coverMediaUrl}
+              livingCoverVideoUrl={metadata.mediaBindings?.trailerOrAudioUrl}
+              livingCoverEnabled={hasAttachedLivingCover}
               onUpdateCoverMediaUrl={(newUrl) => {
                 setMetadata((prev) => ({
                   ...prev,
@@ -5695,6 +5808,9 @@ export const AnalysisDisplay: React.FC<{
                   }
                   onOpenComposer={openInlineComposer}
                   onDeleteAnnotation={handleDeleteAnnotation}
+                  footnotes={editionFootnotes}
+                  onSaveFootnoteToPocket={handleSaveFootnoteToPocket}
+                  onJumpToPlate={(target) => setReaderTab(target)}
                 />
               </AnimatedSpreadStage>
             )}
@@ -5739,6 +5855,9 @@ export const AnalysisDisplay: React.FC<{
                     }
                     onOpenComposer={openInlineComposer}
                     onDeleteAnnotation={handleDeleteAnnotation}
+                    footnotes={editionFootnotes}
+                    onSaveFootnoteToPocket={handleSaveFootnoteToPocket}
+                    onJumpToPlate={(target) => setReaderTab(target)}
                   />
                 </ScrollRevealPlate>
               );
@@ -6263,13 +6382,13 @@ export const AnalysisDisplay: React.FC<{
         )}
       </div>
 
-      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (READ · ORACLE · SCROLL · OUTPUTS · CONTINUUM) */}
+      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (READ · ORACLE · SCROLL · OUTPUTS · TRAILER · CONTINUUM) */}
       <nav
         aria-label="Zine Reader Quick Actions"
         data-testid="reader-floating-action-pill"
-        className="no-print fixed bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]"
+        className="no-print fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]"
       >
-        <div className="flex items-center gap-0.5 sm:gap-1 px-2 sm:px-3 py-1.5 sm:py-2 rounded-full bg-[#141413]/92 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
+        <div className="flex items-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#141413]/94 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
           {/* Condensed Audio / Read Cluster */}
           <div className="inline-flex items-center rounded-full">
             <button
@@ -6334,6 +6453,11 @@ export const AnalysisDisplay: React.FC<{
 
           <button
             type="button"
+            title={
+              activePresentation.readingMode === 'spread'
+                ? 'Switch to continuous Scroll view'
+                : 'Switch to editorial Spread view'
+            }
             onClick={() =>
               handleNonDestructiveRestyle({
                 ...activePresentation,
@@ -6350,11 +6474,29 @@ export const AnalysisDisplay: React.FC<{
           <button
             type="button"
             data-testid="dock-outputs-btn"
+            title="Export PDF, Print, Poster, Trailer & Share Outputs"
             onClick={() => setShowOutputsSheet(true)}
             className="px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download size={11} />
             <span>Outputs</span>
+          </button>
+
+          <span className="h-3.5 w-px bg-white/15" />
+
+          <button
+            type="button"
+            data-testid="dock-trailer-btn"
+            onClick={() => setShowTrailerModal(true)}
+            title="Direct Cinematic Edition Trailer"
+            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              showTrailerModal
+                ? 'bg-[#FAF8F5] text-[#141413]'
+                : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
+            }`}
+          >
+            <Film size={11} />
+            <span>Trailer</span>
           </button>
 
           <span className="h-3.5 w-px bg-white/15" />
@@ -6458,7 +6600,74 @@ export const AnalysisDisplay: React.FC<{
         onOpenShare={() => setShowSocialFallbackMenu(true)}
         onOpenEmbed={() => setShowEmbedModal(true)}
         onOpenPublish={() => setShowCirculateModal(true)}
+        onOpenTrailer={() => setShowTrailerModal(true)}
         onSendToLoom={onSendToLoom}
+      />
+
+      {/* Cinematic Edition Trailer Screening Room */}
+      <ZineTrailerModal
+        isOpen={showTrailerModal}
+        onClose={() => setShowTrailerModal(false)}
+        zine={{
+          ...metadata,
+          editorialPresentation: activePresentation,
+          content: {
+            ...metadata.content,
+            editorialPresentation: activePresentation,
+            semioticTouchpoints,
+            celestialCalibration: hasAuthorizedCelestial
+              ? celestialCalibration
+              : metadata.content.celestialCalibration,
+            screenwritePlate,
+            conclusionPlate,
+          },
+        }}
+        onSaveTrailer={(cut, opts) => {
+          const livingCoverEnabled = opts?.enableLivingCover ?? true;
+          setMetadata((prev) => ({
+            ...prev,
+            mediaBindings: {
+              ...prev.mediaBindings,
+              trailerOrAudioUrl: cut.rawVideoUrl.startsWith('data:')
+                ? cut.playableUrl
+                : cut.rawVideoUrl,
+              posterAspectRatio: cut.aspectRatio,
+              livingCoverEnabled,
+            },
+          }));
+          setRevisionNotice(
+            livingCoverEnabled
+              ? `Set ${cut.label} (${cut.duration}) as this edition's living motion cover.`
+              : `Attached ${cut.label} (${cut.duration} · ${cut.aspectRatio}) to this edition.`
+          );
+        }}
+      />
+
+      {/* Highlight-to-Quote-Card Studio Modal */}
+      <QuoteCardModal
+        isOpen={Boolean(quoteCardDraft)}
+        onClose={() => setQuoteCardDraft(null)}
+        initialQuote={quoteCardDraft || ''}
+        editionTitle={sanitizeEditorialCopy(metadata.title)}
+        editionCode={
+          metadata.content.episodeCode ||
+          metadata.content.issueFraction ||
+          metadata.content.tombstone?.accession_note
+        }
+        authorHandle={metadata.userHandle || profile?.handle || 'subject_01'}
+        plateLabel={
+          typeof readerTab === 'number'
+            ? `Plate ${String(readerTab + 1).padStart(2, '0')}`
+            : undefined
+        }
+        coverImageUrl={
+          metadata.coverImageUrl ||
+          metadata.content.coverMediaUrl ||
+          metadata.content.pages[0]?.originalMediaUrl
+        }
+        onSaveToPocket={({ quote, imageDataUrl }) =>
+          handleSaveHighlightToPocket(quote, imageDataUrl)
+        }
       />
 
       {/* Dedicated Printable QR Code Modal */}

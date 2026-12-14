@@ -1070,6 +1070,24 @@ export async function createMimiServer({
     }
   };
 
+  // Bounded ownership map so Zine Trailer polling & media streaming enforce per-account isolation
+  const zineTrailerOwners = new Map<
+    string,
+    { ownerUid: string; createdAt: number; aspectRatio: "16:9" | "9:16"; duration: string; resolution: "720p" | "1080p" }
+  >();
+  const registerZineTrailerOwner = (
+    interactionId: string,
+    ownerUid: string,
+    meta: { aspectRatio: "16:9" | "9:16"; duration: string; resolution: "720p" | "1080p" }
+  ) => {
+    if (!interactionId || !ownerUid) return;
+    zineTrailerOwners.set(interactionId, { ownerUid, createdAt: Date.now(), ...meta });
+    if (zineTrailerOwners.size > 500) {
+      const oldest = zineTrailerOwners.keys().next().value;
+      if (oldest) zineTrailerOwners.delete(oldest);
+    }
+  };
+
   interface ExtractedByokResult {
     customKey: string;
     hasEnvelope: boolean;
@@ -1424,6 +1442,13 @@ export async function createMimiServer({
         } else {
           requestedModel = "deep-research-preview-04-2026";
         }
+      } else if (
+        endpointKey === "/api/gemini/zine-trailer" ||
+        endpointKey === "/api/gemini/zine-trailer/:id" ||
+        endpointKey === "/api/gemini/zine-trailer/:id/media" ||
+        endpointKey === "/api/gemini/generate-video"
+      ) {
+        requestedModel = "gemini-omni-1.2-flash";
       }
 
       const requestedSearchGrounding = Boolean(
@@ -6976,7 +7001,7 @@ ${channelDescriptions}`;
     }
   });
 
-  // 7. Generate Video from Text OR Animate Image into Video (gemini-omni-1.1-flash via Interactions API)
+  // 7. Generate Video from Text OR Animate Image into Video (gemini-omni-1.2-flash via Interactions API)
   app.post("/api/gemini/generate-video", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
@@ -7009,7 +7034,7 @@ ${channelDescriptions}`;
 
       const interaction = await ai.interactions.create(
         {
-          model: "gemini-omni-1.1-flash",
+          model: "gemini-omni-1.2-flash",
           input: inputPayload,
           background: false,
           store: false,
@@ -7027,14 +7052,14 @@ ${channelDescriptions}`;
       const videoPart = (interaction as any).output_video;
       if (videoPart?.data) {
         const outMime = videoPart.mime_type || "video/mp4";
-        aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+        aiCtx?.finalize("completed", { model: "gemini-omni-1.2-flash" });
         return res.json({
           videoUrl: `data:${outMime};base64,${videoPart.data}`,
           aspectRatio: validVideoRatio,
         });
       }
       if (videoPart?.uri) {
-        aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+        aiCtx?.finalize("completed", { model: "gemini-omni-1.2-flash" });
         return res.json({
           videoUrl: videoPart.uri,
           aspectRatio: validVideoRatio,
@@ -7045,7 +7070,7 @@ ${channelDescriptions}`;
         if (step.type === "model_output") {
           const vid = step.content?.find((c: any) => c.type === "video");
           if (vid?.data) {
-            aiCtx?.finalize("completed", { model: "gemini-omni-1.1-flash" });
+            aiCtx?.finalize("completed", { model: "gemini-omni-1.2-flash" });
             return res.json({
               videoUrl: `data:${vid.mime_type || "video/mp4"};base64,${vid.data}`,
               aspectRatio: validVideoRatio,
@@ -7061,6 +7086,468 @@ ${channelDescriptions}`;
       }
       console.error("Video generation error:", redactSecrets(String(error?.message || error)));
       res.status(500).json({ error: redactSecrets(error.message || "Video generation failed.") });
+    }
+  });
+
+  // 7b. Cinematic Zine Edition Trailer Studio (gemini-omni-1.2-flash via Interactions API)
+  // Supports multi-image storyboard conditioning (up to 6 raster plates), background polling,
+  // and multi-turn sequence extension / directorial refinement via previous_interaction_id.
+  const TRAILER_ALLOWED_RASTER_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+  const TRAILER_SAFE_IMAGE_HOSTS = [
+    "firebasestorage.googleapis.com",
+    "storage.googleapis.com",
+    "lh3.googleusercontent.com",
+    "images.unsplash.com",
+    "upload.wikimedia.org",
+  ];
+  const TRAILER_MAX_REF_BYTES = 5 * 1024 * 1024; // 5MB per storyboard frame
+
+  const isAllowedTrailerImageHost = (hostname: string): boolean => {
+    const h = hostname.toLowerCase();
+    if (
+      h === "localhost" ||
+      h === "0.0.0.0" ||
+      h === "::1" ||
+      h.startsWith("127.") ||
+      h.startsWith("10.") ||
+      h.startsWith("192.168.") ||
+      h.startsWith("169.254.") ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(h) ||
+      h.endsWith(".local") ||
+      h.endsWith(".internal")
+    ) {
+      return false;
+    }
+    return (
+      TRAILER_SAFE_IMAGE_HOSTS.includes(h) ||
+      h.endsWith(".googleusercontent.com") ||
+      h.endsWith(".firebasestorage.app")
+    );
+  };
+
+  const resolveTrailerStoryboardFrame = async (
+    raw: any
+  ): Promise<{ mime_type: string; data: string } | null> => {
+    if (!raw || typeof raw !== "object") return null;
+
+    const dataUrl = typeof raw.dataUrl === "string" ? raw.dataUrl.trim() : "";
+    if (dataUrl) {
+      const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!match) return null;
+      const normalizedMime = match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase();
+      if (!TRAILER_ALLOWED_RASTER_MIMES.has(normalizedMime)) return null;
+      const cleanBase64 = match[2].replace(/\s+/g, "");
+      const approxBytes = Math.floor((cleanBase64.length * 3) / 4);
+      if (approxBytes === 0 || approxBytes > TRAILER_MAX_REF_BYTES) return null;
+      return { mime_type: normalizedMime, data: cleanBase64 };
+    }
+
+    const remoteUrl = typeof raw.url === "string" ? raw.url.trim() : "";
+    if (!remoteUrl) return null;
+    try {
+      const parsed = new URL(remoteUrl);
+      if (parsed.protocol !== "https:") return null;
+      if (!isAllowedTrailerImageHost(parsed.hostname)) return null;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const resp = await fetch(parsed.toString(), {
+          method: "GET",
+          redirect: "error",
+          signal: controller.signal,
+        });
+        if (!resp.ok) return null;
+        const ct = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        const normalizedMime = ct === "image/jpg" ? "image/jpeg" : ct;
+        if (!TRAILER_ALLOWED_RASTER_MIMES.has(normalizedMime)) return null;
+        const ab = await resp.arrayBuffer();
+        if (ab.byteLength === 0 || ab.byteLength > TRAILER_MAX_REF_BYTES) return null;
+        return {
+          mime_type: normalizedMime,
+          data: Buffer.from(ab).toString("base64"),
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return null;
+    }
+  };
+
+  const extractTrailerVideoFromInteraction = (
+    interaction: any
+  ): { data?: string; uri?: string; mimeType: string } | null => {
+    const outVid = interaction?.output_video;
+    if (outVid?.data) {
+      return { data: outVid.data, mimeType: outVid.mime_type || "video/mp4" };
+    }
+    if (outVid?.uri) {
+      return { uri: outVid.uri, mimeType: outVid.mime_type || "video/mp4" };
+    }
+    if (Array.isArray(interaction?.outputs)) {
+      for (const item of interaction.outputs) {
+        if (item?.type === "video") {
+          if (item.data) return { data: item.data, mimeType: item.mime_type || "video/mp4" };
+          if (item.uri) return { uri: item.uri, mimeType: item.mime_type || "video/mp4" };
+        }
+      }
+    }
+    if (Array.isArray(interaction?.steps)) {
+      for (const step of interaction.steps) {
+        if (step?.type === "model_output" && Array.isArray(step.content)) {
+          const vid = step.content.find((c: any) => c?.type === "video");
+          if (vid?.data) return { data: vid.data, mimeType: vid.mime_type || "video/mp4" };
+          if (vid?.uri) return { uri: vid.uri, mimeType: vid.mime_type || "video/mp4" };
+        }
+      }
+    }
+    return null;
+  };
+
+  const normalizeTrailerDuration = (raw: unknown): string => {
+    const num = parseInt(String(raw ?? "10").replace(/[^\d]/g, ""), 10);
+    if (!Number.isFinite(num)) return "10s";
+    const clamped = Math.max(3, Math.min(15, num));
+    return `${clamped}s`;
+  };
+
+  app.post("/api/gemini/zine-trailer", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-omni-1.2-flash";
+    try {
+      const {
+        prompt,
+        aspectRatio = "16:9",
+        duration = "10s",
+        resolution = "720p",
+        referenceImages = [],
+        previousInteractionId,
+        mode = "generate",
+      } = req.body || {};
+
+      const cleanPrompt = typeof prompt === "string" ? prompt.trim().slice(0, 4000) : "";
+      if (!cleanPrompt) {
+        aiCtx?.finalize("failed_before_inference", {
+          model: modelName,
+          reasonCode: "EMPTY_TRAILER_PROMPT",
+        });
+        return res.status(400).json({
+          error: "A director's treatment prompt is required to render an edition trailer.",
+          code: "EMPTY_TRAILER_PROMPT",
+        });
+      }
+
+      const validAspectRatio: "16:9" | "9:16" = aspectRatio === "9:16" ? "9:16" : "16:9";
+      const validDuration = normalizeTrailerDuration(duration);
+      const validResolution: "720p" | "1080p" = resolution === "1080p" ? "1080p" : "720p";
+      const prevId =
+        typeof previousInteractionId === "string" && previousInteractionId.trim().length > 0
+          ? previousInteractionId.trim().slice(0, 200)
+          : "";
+
+      const callerUid = aiCtx?.authRes?.reservation?.uid || "anonymous";
+      if (prevId) {
+        const prevOwner = zineTrailerOwners.get(prevId);
+        if (prevOwner && prevOwner.ownerUid !== callerUid) {
+          aiCtx?.finalize("failed_before_inference", {
+            model: modelName,
+            reasonCode: "TRAILER_SESSION_FORBIDDEN",
+          });
+          return res.status(403).json({
+            error: "You do not have permission to extend or refine this trailer cut.",
+            code: "TRAILER_SESSION_FORBIDDEN",
+          });
+        }
+      }
+
+      // Condition on up to 6 raster storyboard images from the active zine (initial cuts only)
+      const resolvedFrames: Array<{ mime_type: string; data: string }> = [];
+      if (!prevId && Array.isArray(referenceImages) && referenceImages.length > 0) {
+        const candidates = referenceImages.slice(0, 6);
+        const settled = await Promise.all(candidates.map((item) => resolveTrailerStoryboardFrame(item)));
+        for (const frame of settled) {
+          if (frame) resolvedFrames.push(frame);
+        }
+      }
+
+      let inputPayload: any;
+      if (resolvedFrames.length > 0) {
+        inputPayload = [
+          ...resolvedFrames.map((frame) => ({
+            type: "image",
+            mime_type: frame.mime_type,
+            data: frame.data,
+          })),
+          {
+            type: "text",
+            text: cleanPrompt,
+          },
+        ];
+      } else {
+        inputPayload = cleanPrompt;
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+
+      const responseFormat: Record<string, any> = {
+        type: "video",
+        aspect_ratio: validAspectRatio,
+        duration: validDuration,
+        resolution: validResolution,
+      };
+      // When refining an existing cut without changing duration, Omni Flash respects the previous cut
+      if (prevId && mode === "refine") {
+        delete responseFormat.duration;
+      }
+
+      const interaction = await ai.interactions.create(
+        {
+          model: modelName,
+          input: inputPayload,
+          ...(prevId ? { previous_interaction_id: prevId } : {}),
+          background: true,
+          store: true,
+          stream: false,
+          response_format: responseFormat,
+        } as any,
+        { timeout: 120000 }
+      );
+
+      const interactionId = String((interaction as any)?.id || "");
+      const status = String((interaction as any)?.status || "in_progress");
+
+      if (interactionId) {
+        registerZineTrailerOwner(interactionId, callerUid, {
+          aspectRatio: validAspectRatio,
+          duration: validDuration,
+          resolution: validResolution,
+        });
+      }
+
+      const immediateVideo = extractTrailerVideoFromInteraction(interaction);
+      if (immediateVideo) {
+        const videoUrl = immediateVideo.data
+          ? `data:${immediateVideo.mimeType};base64,${immediateVideo.data}`
+          : interactionId
+          ? `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}/media`
+          : "";
+        aiCtx?.finalize("completed", { model: modelName });
+        return res.json({
+          interactionId,
+          status: "completed",
+          videoUrl,
+          mimeType: immediateVideo.mimeType,
+          aspectRatio: validAspectRatio,
+          duration: validDuration,
+          resolution: validResolution,
+          conditionedFrames: resolvedFrames.length,
+          model: modelName,
+        });
+      }
+
+      aiCtx?.finalize("completed", { model: modelName });
+      return res.json({
+        interactionId,
+        status,
+        aspectRatio: validAspectRatio,
+        duration: validDuration,
+        resolution: validResolution,
+        conditionedFrames: resolvedFrames.length,
+        model: modelName,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const rawMsg = String(error?.message || error?.error?.message || "Zine trailer generation failed.");
+      const isFreeTierLimit = httpStatus === 429 && /free tier|limit:\s*0/i.test(rawMsg);
+      const friendlyMsg = isFreeTierLimit
+        ? "Video trailer synthesis requires a billing-enabled Gemini API key. Select a paid API key in Settings > Secrets and try again."
+        : redactSecrets(rawMsg);
+
+      aiCtx?.finalize("failed_provider", {
+        model: modelName,
+        reasonCode: "ZINE_TRAILER_START_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: friendlyMsg,
+        code: isFreeTierLimit ? "TRAILER_PAID_KEY_REQUIRED" : "ZINE_TRAILER_START_FAILED",
+      });
+    }
+  });
+
+  app.get("/api/gemini/zine-trailer/:id", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-omni-1.2-flash";
+    try {
+      const interactionId = String(req.params.id || "").trim();
+      if (!interactionId || interactionId.length > 200) {
+        return res.status(400).json({
+          error: "Valid trailer interaction ID is required.",
+          code: "INVALID_TRAILER_ID",
+        });
+      }
+
+      const callerUid = aiCtx?.authRes?.reservation?.uid || "anonymous";
+      const ownerRecord = zineTrailerOwners.get(interactionId);
+      if (ownerRecord && ownerRecord.ownerUid !== callerUid) {
+        return res.status(403).json({
+          error: "You do not have permission to view this trailer render.",
+          code: "TRAILER_SESSION_FORBIDDEN",
+        });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const interaction = await ai.interactions.get(interactionId);
+      const status = String((interaction as any)?.status || "in_progress");
+
+      if (status === "failed" || status === "cancelled") {
+        const failReason = redactSecrets(
+          String(
+            (interaction as any)?.error?.message ||
+              (interaction as any)?.error ||
+              "Video rendering failed upstream."
+          )
+        );
+        aiCtx?.finalize("completed", { model: modelName });
+        return res.json({
+          interactionId,
+          status,
+          error: failReason,
+          model: modelName,
+        });
+      }
+
+      const video = extractTrailerVideoFromInteraction(interaction);
+      if (video || status === "completed") {
+        if (!video) {
+          aiCtx?.finalize("completed", { model: modelName });
+          return res.json({
+            interactionId,
+            status: "failed",
+            error: "Trailer render completed without a video payload.",
+            model: modelName,
+          });
+        }
+        const videoUrl = video.data
+          ? `data:${video.mimeType};base64,${video.data}`
+          : `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}/media`;
+
+        aiCtx?.finalize("completed", { model: modelName });
+        return res.json({
+          interactionId,
+          status: "completed",
+          videoUrl,
+          mimeType: video.mimeType,
+          aspectRatio: ownerRecord?.aspectRatio || "16:9",
+          duration: ownerRecord?.duration || "10s",
+          resolution: ownerRecord?.resolution || "720p",
+          model: modelName,
+        });
+      }
+
+      aiCtx?.finalize("completed", { model: modelName });
+      return res.json({
+        interactionId,
+        status,
+        aspectRatio: ownerRecord?.aspectRatio || "16:9",
+        duration: ownerRecord?.duration || "10s",
+        resolution: ownerRecord?.resolution || "720p",
+        model: modelName,
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: modelName,
+        reasonCode: "ZINE_TRAILER_POLL_FAILED",
+      });
+      return res.status(httpStatus).json({
+        error: redactSecrets(error?.message || "Failed to check trailer rendering status."),
+        code: "ZINE_TRAILER_POLL_FAILED",
+      });
+    }
+  });
+
+  app.get("/api/gemini/zine-trailer/:id/media", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    const modelName = "gemini-omni-1.2-flash";
+    try {
+      const interactionId = String(req.params.id || "").trim();
+      if (!interactionId || interactionId.length > 200) {
+        return res.status(400).json({ error: "Valid trailer interaction ID is required." });
+      }
+
+      const callerUid = aiCtx?.authRes?.reservation?.uid || "anonymous";
+      const ownerRecord = zineTrailerOwners.get(interactionId);
+      if (ownerRecord && ownerRecord.ownerUid !== callerUid) {
+        return res.status(403).json({ error: "You do not have permission to access this trailer media." });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const interaction = await ai.interactions.get(interactionId);
+      const video = extractTrailerVideoFromInteraction(interaction);
+      if (!video) {
+        return res.status(404).json({ error: "Rendered trailer video is not available yet." });
+      }
+
+      if (video.data) {
+        const buf = Buffer.from(video.data, "base64");
+        res.setHeader("Content-Type", video.mimeType || "video/mp4");
+        res.setHeader("Content-Length", String(buf.byteLength));
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        aiCtx?.finalize("completed", { model: modelName });
+        return res.send(buf);
+      }
+
+      if (video.uri) {
+        let parsedUri: URL;
+        try {
+          parsedUri = new URL(video.uri);
+        } catch {
+          return res.status(502).json({ error: "Upstream trailer URI is malformed." });
+        }
+        if (
+          parsedUri.protocol !== "https:" ||
+          (!parsedUri.hostname.endsWith(".googleapis.com") &&
+            parsedUri.hostname !== "generativelanguage.googleapis.com")
+        ) {
+          return res.status(502).json({ error: "Upstream trailer media host is not permitted." });
+        }
+
+        const apiKey =
+          aiCtx?.fundingMode === "byok" && aiCtx.customKey
+            ? aiCtx.customKey
+            : process.env.GEMINI_API_KEY || "";
+        const upstream = await fetch(parsedUri.toString(), {
+          headers: apiKey ? { "x-goog-api-key": apiKey } : undefined,
+          redirect: "follow",
+        });
+        if (!upstream.ok) {
+          return res.status(502).json({ error: "Failed to fetch rendered trailer stream from Gemini." });
+        }
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader("Content-Type", upstream.headers.get("content-type") || video.mimeType || "video/mp4");
+        res.setHeader("Content-Length", String(buf.byteLength));
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        aiCtx?.finalize("completed", { model: modelName });
+        return res.send(buf);
+      }
+
+      return res.status(404).json({ error: "Rendered trailer media not found." });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      return res.status(500).json({
+        error: redactSecrets(error?.message || "Failed to stream trailer media."),
+      });
     }
   });
 

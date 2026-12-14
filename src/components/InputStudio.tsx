@@ -3997,12 +3997,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     <ChamberInterior chamber="studio"
       className={`${
         isFocusMode
-          ? 'w-full py-4 sm:py-6 px-4 sm:px-6'
-          : 'min-h-[calc(100vh-76px)] w-full studio-grid-bg pb-16 sm:pb-20 pt-4 sm:pt-6 px-4 sm:px-6 md:px-10 xl:px-14'
+          ? 'w-full py-4 sm:py-6 px-3.5 sm:px-6'
+          : 'min-h-[calc(100dvh-54px)] w-full studio-grid-bg pb-24 sm:pb-24 pt-4 sm:pt-8 lg:pt-10 px-3.5 sm:px-6 md:px-10 xl:px-14'
       }`}
     >
       {shouldShowContinuumPrelude && (
-        <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto mb-5 sm:mb-6`}>
+        <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto mb-5 sm:mb-7`}>
           <ContinuumPrelude
             prelude={continuumPrelude}
             onRetry={() => {
@@ -4019,7 +4019,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         </div>
       )}
       <fieldset disabled={!sessionPersistence.ready} className="contents">
-      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-6xl'} mx-auto space-y-3.5 sm:space-y-5`}>
+      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto space-y-4 sm:space-y-6 lg:space-y-7`}>
         {/* Optional Daily Transmission (Compact single-line disclosure on mobile, clean strip on desktop) */}
         {!isFocusMode && (
           <ChamberInstruments
@@ -4038,11 +4038,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           className={
             isFocusMode
               ? 'max-w-3xl mx-auto'
-              : 'grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start'
+              : 'grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 xl:gap-10 items-start'
           }
         >
           {/* LEFT COLUMN: CALM COMPOSER */}
-          <div className={`${isFocusMode ? 'w-full' : 'lg:col-span-7'} min-w-0 space-y-5`}>
+          <div className={`${isFocusMode ? 'w-full' : 'lg:col-span-7'} min-w-0 space-y-6`}>
             {generationError && generationError.source === 'studio' && (() => {
               const isAuthRequiredError =
                 generationError.code === 'AUTH_REQUIRED' ||
@@ -4155,7 +4155,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: EASE_EDITORIAL }}
-              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-[border-color,box-shadow] duration-200 ${
+              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 lg:p-8 xl:p-9 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-[border-color,box-shadow] duration-200 ${
                 isPromptHighlighted
                   ? 'border-[#141413] dark:border-white ring-2 ring-[#141413]/20 dark:ring-white/25'
                   : isPromptFocused
@@ -4164,7 +4164,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               }`}
             >
           {/* Top Row: Calm Single-Line Editorial Header */}
-          <div className="flex items-center justify-between gap-2 border-b border-nous-border/50 pb-2.5 mb-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 border-b border-nous-border/50 pb-3 sm:pb-3.5 mb-3 sm:mb-4 min-w-0">
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-x-auto no-scrollbar">
               <span className="font-serif italic text-lg text-nous-text shrink-0">
                 Studio
@@ -7033,16 +7033,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           {!isFocusMode && (
             <aside
               id="studio-material-desk-panel"
-              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:sticky lg:top-20 min-w-0`}
+              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto overscroll-contain min-w-0 pr-0.5`}
             >
               <section
                 data-testid="studio-accession-worktable"
-                className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-5"
+                className="p-5 sm:p-6 lg:p-7 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-6"
               >
                 {/* Live Desktop Edition Preview Specimen (Editorial Cover Proof) */}
                 <div
                   data-testid="studio-edition-preview-card"
-                  className="hidden lg:flex flex-col items-center justify-center rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 px-5 py-5"
+                  className="hidden lg:flex flex-col items-center justify-center rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 px-6 py-6"
                 >
                   <div className="w-full max-w-[240px] rounded-xl bg-[#F3EFE8] dark:bg-[#1A1918] border border-nous-border/80 shadow-xs px-4 py-4 space-y-3 text-center">
                     <div className="space-y-0.5">

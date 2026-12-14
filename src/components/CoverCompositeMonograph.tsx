@@ -17,6 +17,7 @@ import {
   EDITORIAL_TITLE_STYLE_OPTIONS,
   resolveEditorialTitleStyle,
 } from './EditorialZineMasthead';
+import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 
 interface CoverCompositeMonographProps {
   composite: CoverCompositeType;
@@ -41,6 +42,8 @@ interface CoverCompositeMonographProps {
   onGenerateLyriaScore?: () => void;
   activeCoverMediaUrl?: string;
   onUpdateCoverMediaUrl?: (url: string) => void;
+  livingCoverVideoUrl?: string | null;
+  livingCoverEnabled?: boolean;
 }
 
 export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = ({
@@ -61,6 +64,8 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   onGenerateLyriaScore,
   activeCoverMediaUrl,
   onUpdateCoverMediaUrl,
+  livingCoverVideoUrl,
+  livingCoverEnabled = false,
 }) => {
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -407,7 +412,17 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
 
         {/* Hero Artwork Area - The Media Portrayed in the Stand */}
         <div className="relative flex-1 w-full bg-[#F4F0E8] overflow-hidden flex items-center justify-center group">
-          {displayMediaUrl && !mediaLoadError ? (
+          {livingCoverEnabled && isMotionVideoUrl(livingCoverVideoUrl) ? (
+            <LivingMotionCover
+              videoUrl={livingCoverVideoUrl}
+              posterUrl={!mediaLoadError ? displayMediaUrl : undefined}
+              alt={displayTitle}
+              enabled={true}
+              imgClassName="w-full h-full object-cover object-center filter grayscale contrast-[1.08] brightness-[0.98]"
+              videoClassName="filter contrast-[1.04]"
+              onPosterError={() => setMediaLoadError(true)}
+            />
+          ) : displayMediaUrl && !mediaLoadError ? (
             <img
               src={displayMediaUrl}
               alt={displayTitle}

@@ -1919,6 +1919,110 @@ export const generateEditorialVideo = async (params: {
   return data.videoUrl;
 };
 
+export interface ZineTrailerJobResponse {
+  interactionId: string;
+  status: 'in_progress' | 'completed' | 'failed' | 'cancelled' | string;
+  videoUrl?: string;
+  mimeType?: string;
+  aspectRatio?: '16:9' | '9:16';
+  duration?: string;
+  resolution?: '720p' | '1080p';
+  conditionedFrames?: number;
+  model?: string;
+  error?: string;
+}
+
+export const startZineTrailerGeneration = async (params: {
+  prompt: string;
+  aspectRatio: '16:9' | '9:16';
+  duration: string;
+  resolution: '720p' | '1080p';
+  referenceImages?: Array<{ dataUrl?: string; url?: string; label?: string }>;
+  previousInteractionId?: string;
+  mode?: 'generate' | 'extend' | 'refine';
+}): Promise<ZineTrailerJobResponse> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const payloadString = JSON.stringify({ ...params, customApiKey });
+  let response = await fetch('/api/gemini/zine-trailer', {
+    method: 'POST',
+    headers: await buildAiRequestHeaders(customApiKey),
+    body: payloadString,
+  });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch('/api/gemini/zine-trailer', {
+      method: 'POST',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+      body: payloadString,
+    });
+  }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError(
+        'Sign in with Google to direct and render cinematic edition trailers (your session token is missing or expired).'
+      );
+    }
+    throw new Error(errMsg || 'Unable to start zine trailer rendering.');
+  }
+  return response.json();
+};
+
+export const pollZineTrailerStatus = async (
+  interactionId: string
+): Promise<ZineTrailerJobResponse> => {
+  const customApiKey = readIsolatedGeminiByokKey();
+  const endpoint = `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}`;
+  let response = await fetch(endpoint, {
+    method: 'GET',
+    headers: await buildAiRequestHeaders(customApiKey),
+  });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch(endpoint, {
+      method: 'GET',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+    });
+  }
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(err.error || '');
+    const errCode = String(err.code || '');
+    if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
+      throw createAuthRequiredError('Sign in to check your trailer render status.');
+    }
+    throw new Error(errMsg || 'Failed to poll trailer render progress.');
+  }
+  return response.json();
+};
+
+/**
+ * Fetches an authenticated trailer media stream endpoint and returns a browser-playable Blob URL.
+ * If the provided videoUrl is already a data: or blob: URL, returns it directly.
+ */
+export const resolvePlayableTrailerUrl = async (videoUrl: string): Promise<string> => {
+  if (!videoUrl) return '';
+  if (videoUrl.startsWith('data:') || videoUrl.startsWith('blob:')) {
+    return videoUrl;
+  }
+  const customApiKey = readIsolatedGeminiByokKey();
+  let response = await fetch(videoUrl, {
+    method: 'GET',
+    headers: await buildAiRequestHeaders(customApiKey),
+  });
+  if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
+    response = await fetch(videoUrl, {
+      method: 'GET',
+      headers: await buildAiRequestHeaders(customApiKey, { forceRefreshAuth: true }),
+    });
+  }
+  if (!response.ok) {
+    throw new Error('Could not load rendered trailer video stream.');
+  }
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
+};
+
 const triggerBrowserSpeechFallback = (text: string): string | null => {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   window.speechSynthesis.cancel();

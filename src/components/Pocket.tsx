@@ -1902,12 +1902,12 @@ export const Pocket: React.FC<{
       )}
 
       {/* Desktop 2-Column Spatial Architecture: Left Navigation Rail + Right Main Retrieval & 4-Col Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Desktop Persistent Left Sidebar Navigation Rail */}
         <aside
           aria-label="Pocket archive navigation"
           data-testid="pocket-desktop-sidebar"
-          className="hidden lg:flex lg:flex-col lg:col-span-3 xl:col-span-2 lg:sticky lg:top-20 rounded-3xl border border-nous-border bg-nous-surface paper-card p-4 space-y-5 shadow-2xs"
+          className="hidden lg:flex lg:flex-col lg:col-span-3 xl:col-span-2 lg:sticky lg:top-28 rounded-3xl border border-nous-border bg-nous-surface paper-card p-5 space-y-6 shadow-2xs"
         >
           {/* Primary Scope */}
           <div className="space-y-1">
@@ -2913,15 +2913,15 @@ export const Pocket: React.FC<{
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Artifact Collection Grid (2 columns on phones, 4 columns on xl desktop when inspector closed) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-start">
+                {/* Artifact Collection Grid (2 columns on phones, 3–4 columns on desktop with gallery margins) */}
                 <div
                   data-testid="pocket-artifact-grid"
                   className={`${
                     inspectedItem ? 'lg:col-span-7 xl:col-span-8' : 'lg:col-span-12'
                   } grid grid-cols-2 ${
                     inspectedItem ? 'xl:grid-cols-2' : 'lg:grid-cols-3 xl:grid-cols-4'
-                  } gap-3 sm:gap-4`}
+                  } gap-3.5 sm:gap-5 lg:gap-6`}
                 >
                   {displayedItems.map((item) => {
                     const isSelected = selectedItemIds.has(item.id);
@@ -2934,7 +2934,7 @@ export const Pocket: React.FC<{
                     return (
                       <article
                         key={item.id}
-                        className={`mimi-card p-3 sm:p-4 flex flex-col justify-between gap-2.5 sm:gap-3.5 transition-all ${
+                        className={`mimi-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all ${
                           isInspected
                             ? 'ring-2 ring-[#109E6C] border-[#109E6C]'
                             : isSelected

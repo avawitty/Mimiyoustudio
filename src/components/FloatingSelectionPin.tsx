@@ -1,16 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import { Bookmark, Check, Quote, StickyNote } from 'lucide-react';
 
 interface FloatingSelectionPinProps {
   containerRef: React.RefObject<HTMLElement | null>;
-  onPinQuote: (selectedText: string) => void;
+  onPinQuote?: (selectedText: string) => void;
+  onSaveToPocket?: (selectedText: string) => Promise<void> | void;
+  onCreateQuoteCard?: (selectedText: string) => void;
 }
 
 export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
   containerRef,
   onPinQuote,
+  onSaveToPocket,
+  onCreateQuoteCard,
 }) => {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState<string>('');
+  const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
     const handleSelectionChange = () => {
@@ -18,17 +24,25 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
       if (!selection || selection.isCollapsed || !selection.toString().trim()) {
         setPosition(null);
         setSelectedText('');
+        setJustSaved(false);
         return;
       }
 
-      const text = selection.toString().trim();
-      if (text.length < 3) {
+      // Ignore selections inside inputs or textareas
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
         setPosition(null);
         setSelectedText('');
         return;
       }
 
-      // Ensure the selection is inside our container
+      const text = selection.toString().trim();
+      if (text.length < 4) {
+        setPosition(null);
+        setSelectedText('');
+        return;
+      }
+
       const container = containerRef.current;
       if (!container) return;
 
@@ -45,10 +59,12 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
         return;
       }
 
-      setPosition({
-        x: rect.left + rect.width / 2,
-        y: rect.top - 10,
-      });
+      // Clamp horizontally within viewport so toolbar never overflows edges
+      const viewportW = window.innerWidth || 1024;
+      const clampedX = Math.max(150, Math.min(viewportW - 150, rect.left + rect.width / 2));
+      const clampedY = Math.max(64, rect.top - 10);
+
+      setPosition({ x: clampedX, y: clampedY });
       setSelectedText(text);
     };
 
@@ -60,6 +76,13 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
 
   if (!position || !selectedText) return null;
 
+  const clearSelection = () => {
+    setPosition(null);
+    setSelectedText('');
+    setJustSaved(false);
+    window.getSelection()?.removeAllRanges();
+  };
+
   return (
     <div
       style={{
@@ -67,26 +90,77 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
         left: `${position.x}px`,
         top: `${position.y}px`,
         transform: 'translate(-50%, -100%)',
-        zIndex: 9999,
+        zIndex: 230,
       }}
-      className="animate-in fade-in zoom-in-95 duration-100"
+      role="toolbar"
+      aria-label="Highlight actions"
+      data-testid="floating-selection-toolbar"
+      className="no-print animate-in fade-in zoom-in-95 duration-100"
     >
-      <button
-        type="button"
-        onMouseDown={(e) => {
-          // Prevent losing selection on mousedown
-          e.preventDefault();
-        }}
-        onClick={() => {
-          onPinQuote(selectedText);
-          setPosition(null);
-          window.getSelection()?.removeAllRanges();
-        }}
-        className="px-3 py-1.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 shadow-xl border border-white/20 flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider font-semibold hover:scale-105 active:scale-95 transition-all cursor-pointer"
-      >
-        <span>📌</span>
-        <span>Pin Sticky Note</span>
-      </button>
+      <div className="inline-flex items-center rounded-xl bg-[#141413] text-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413] shadow-xl border border-white/15 dark:border-black/15 overflow-hidden divide-x divide-white/15 dark:divide-black/12">
+        {onCreateQuoteCard && (
+          <button
+            type="button"
+            data-testid="selection-quote-card-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const quote = selectedText;
+              clearSelection();
+              onCreateQuoteCard(quote);
+            }}
+            className="h-9 px-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] font-semibold hover:bg-white/12 dark:hover:bg-black/8 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Quote size={12} />
+            <span>Quote Card</span>
+          </button>
+        )}
+
+        {onSaveToPocket && (
+          <button
+            type="button"
+            data-testid="selection-save-pocket-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              const quote = selectedText;
+              await onSaveToPocket(quote);
+              setJustSaved(true);
+              window.setTimeout(() => {
+                clearSelection();
+              }, 700);
+            }}
+            className="h-9 px-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] font-semibold hover:bg-white/12 dark:hover:bg-black/8 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {justSaved ? (
+              <>
+                <Check size={12} className="text-emerald-400 dark:text-[#0D7A53]" />
+                <span>Saved</span>
+              </>
+            ) : (
+              <>
+                <Bookmark size={12} />
+                <span>Save to Pocket</span>
+              </>
+            )}
+          </button>
+        )}
+
+        {onPinQuote && (
+          <button
+            type="button"
+            data-testid="selection-pin-note-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const quote = selectedText;
+              clearSelection();
+              onPinQuote(quote);
+            }}
+            className="h-9 px-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] font-semibold hover:bg-white/12 dark:hover:bg-black/8 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <StickyNote size={12} />
+            <span>Note</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };
