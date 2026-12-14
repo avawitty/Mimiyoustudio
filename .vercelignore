@@ -8,4 +8,5 @@ coverage
 tests
 scripts/*
 !scripts/build-server.mjs
+!scripts/discovery.mjs
 **/*.test.ts
