@@ -31,6 +31,8 @@ test('ZineTitleBarLayoutSwitcher exposes accessible segmented buttons and mounts
   assert.match(switcherSrc, /role="group"/);
   assert.match(switcherSrc, /aria-pressed=\{isActive\}/);
   assert.match(switcherSrc, /zine-title-bar-layout-\$\{option\.id\}/);
+  assert.match(switcherSrc, /<span>\{option\.label\}<\/span>/);
+  assert.doesNotMatch(switcherSrc, /hidden lg:inline/);
 
   const readerSrc = fs.readFileSync(
     path.resolve('src/components/PublishedZineReader.tsx'),
@@ -39,6 +41,10 @@ test('ZineTitleBarLayoutSwitcher exposes accessible segmented buttons and mounts
   assert.match(readerSrc, /data-title-bar-layout=\{titleBarLayout\}/);
   assert.match(readerSrc, /<ZineTitleBarLayoutSwitcher/);
   assert.match(readerSrc, /data-testid="reader-title-bar-typography-row"/);
+  assert.match(readerSrc, /data-testid="reader-title-bar-compact-controls"/);
+  assert.match(readerSrc, /data-testid="title-bar-zone-typeface"/);
+  assert.match(readerSrc, /data-testid="title-bar-zone-rhythm"/);
+  assert.match(readerSrc, /data-testid="title-bar-zone-surface"/);
 
   const studioSrc = fs.readFileSync(
     path.resolve('src/components/AnalysisDisplay.tsx'),
@@ -47,4 +53,8 @@ test('ZineTitleBarLayoutSwitcher exposes accessible segmented buttons and mounts
   assert.match(studioSrc, /data-title-bar-layout=\{titleBarLayout\}/);
   assert.match(studioSrc, /<ZineTitleBarLayoutSwitcher/);
   assert.match(studioSrc, /data-testid="studio-title-bar-typography-row"/);
+  assert.match(studioSrc, /data-testid="studio-title-bar-compact-controls"/);
+  assert.match(studioSrc, /data-testid="title-bar-zone-typeface"/);
+  assert.match(studioSrc, /data-testid="title-bar-zone-rhythm"/);
+  assert.match(studioSrc, /data-testid="title-bar-zone-surface"/);
 });

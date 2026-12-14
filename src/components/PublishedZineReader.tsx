@@ -1838,83 +1838,103 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             data-testid="reader-title-bar-typography-row"
             className={`${
               titleBarLayout === 'expanded' ? 'max-w-[1480px]' : 'max-w-[1400px]'
-            } mx-auto border-t border-[#E5E0D8] ${
+            } mx-auto border-t border-[#E5E0D8] transition-all duration-150 ${
               titleBarLayout === 'expanded'
-                ? 'mt-2.5 pt-2.5 grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-center'
-                : 'mt-2 pt-2 flex flex-wrap items-center justify-between gap-2'
+                ? 'mt-2.5 pt-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 xl:gap-0 xl:divide-x xl:divide-[#E5E0D8] items-start'
+                : 'mt-2 pt-2 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2'
             }`}
           >
             {titleBarLayout === 'expanded' ? (
               <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63] select-none mr-0.5">
+                <div
+                  data-testid="title-bar-zone-typeface"
+                  className="flex flex-col gap-1.5 xl:pr-4"
+                >
+                  <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-[#6E6A63] select-none">
                     Typeface
                   </span>
-                  <ZineTitlePresetButtons
-                    activePresetId={activeTitlePresetId}
-                    onSelectPreset={handleQuickTitlePresetSelect}
-                    variant="paper"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineFontStyleSelector
-                    value={activeFontStyle}
-                    onChange={handleQuickFontStyleChange}
-                    variant="paper"
-                    align="left"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleWeightSlider
-                    value={activeTitleFontWeight}
-                    onChange={handleQuickTitleFontWeightChange}
-                    variant="paper"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleTransformToggle
-                    value={activeTitleTextTransform}
-                    onChange={handleQuickTitleTextTransformChange}
-                    variant="paper"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ZineTitlePresetButtons
+                      activePresetId={activeTitlePresetId}
+                      onSelectPreset={handleQuickTitlePresetSelect}
+                      variant="paper"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineFontStyleSelector
+                      value={activeFontStyle}
+                      onChange={handleQuickFontStyleChange}
+                      variant="paper"
+                      align="left"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleWeightSlider
+                      value={activeTitleFontWeight}
+                      onChange={handleQuickTitleFontWeightChange}
+                      variant="paper"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleTransformToggle
+                      value={activeTitleTextTransform}
+                      onChange={handleQuickTitleTextTransformChange}
+                      variant="paper"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-wrap items-center lg:justify-end gap-2">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#6E6A63] select-none mr-0.5">
-                    Finish
+                <div
+                  data-testid="title-bar-zone-rhythm"
+                  className="flex flex-col gap-1.5 xl:px-4"
+                >
+                  <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-[#6E6A63] select-none">
+                    Rhythm &amp; Alignment
                   </span>
-                  <ZineTitleTrackingSelector
-                    value={activeTitleTracking}
-                    onChange={handleQuickTitleTrackingChange}
-                    variant="paper"
-                    align="right"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleLineHeightSlider
-                    value={activeTitleLineHeight}
-                    onChange={handleQuickTitleLineHeightChange}
-                    variant="paper"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleAlignToggle
-                    value={activeTitleTextAlign}
-                    onChange={handleQuickTitleTextAlignChange}
-                    variant="paper"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleColorPicker
-                    value={activeTitleColor}
-                    onChange={handleQuickTitleColorChange}
-                    variant="paper"
-                    align="right"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
-                  <ZineTitleShadowControl
-                    intensity={activeTitleShadowIntensity}
-                    blur={activeTitleShadowBlur}
-                    onChange={handleQuickTitleShadowChange}
-                    titleColor={activeTitleColor}
-                    variant="paper"
-                    align="right"
-                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
-                  />
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ZineTitleTrackingSelector
+                      value={activeTitleTracking}
+                      onChange={handleQuickTitleTrackingChange}
+                      variant="paper"
+                      align="left"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleLineHeightSlider
+                      value={activeTitleLineHeight}
+                      onChange={handleQuickTitleLineHeightChange}
+                      variant="paper"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleAlignToggle
+                      value={activeTitleTextAlign}
+                      onChange={handleQuickTitleTextAlignChange}
+                      variant="paper"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                  </div>
+                </div>
+                <div
+                  data-testid="title-bar-zone-surface"
+                  className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-1 xl:pl-4"
+                >
+                  <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-[#6E6A63] select-none">
+                    Ink &amp; Elevation
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ZineTitleColorPicker
+                      value={activeTitleColor}
+                      onChange={handleQuickTitleColorChange}
+                      variant="paper"
+                      align="right"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                    <ZineTitleShadowControl
+                      intensity={activeTitleShadowIntensity}
+                      blur={activeTitleShadowBlur}
+                      onChange={handleQuickTitleShadowChange}
+                      titleColor={activeTitleColor}
+                      variant="paper"
+                      align="right"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
+                  </div>
                 </div>
               </>
             ) : (

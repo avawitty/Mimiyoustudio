@@ -3165,128 +3165,148 @@ export const AnalysisDisplay: React.FC<{
           {titleBarLayout !== 'compact' && (
             <div
               data-testid="studio-title-bar-typography-row"
-              className={`border-t border-nous-border/70 ${
+              className={`border-t border-nous-border/70 transition-all duration-150 ${
                 titleBarLayout === 'expanded'
-                  ? 'px-3 sm:px-5 py-2.5 grid grid-cols-1 lg:grid-cols-2 gap-3 items-center bg-white/55 dark:bg-zinc-950/35'
-                  : 'px-2.5 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 bg-white/40 dark:bg-zinc-950/25'
+                  ? 'px-3 sm:px-5 py-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 xl:gap-0 xl:divide-x xl:divide-nous-border/70 items-start bg-white/55 dark:bg-zinc-950/35'
+                  : 'px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 bg-white/40 dark:bg-zinc-950/25'
               }`}
             >
               {titleBarLayout === 'expanded' ? (
                 <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle select-none mr-0.5">
+                  <div
+                    data-testid="title-bar-zone-typeface"
+                    className="flex flex-col gap-1.5 xl:pr-4"
+                  >
+                    <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-nous-subtle select-none">
                       Typeface
                     </span>
-                    <ZineTitlePresetButtons
-                      activePresetId={detectActiveTitleTypographyPreset(activePresentation)}
-                      onSelectPreset={(presetId: ZineTitlePresetId) =>
-                        handleNonDestructiveRestyle(
-                          applyTitleTypographyPreset(activePresentation, presetId)
-                        )
-                      }
-                      variant="workspace"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineFontStyleSelector
-                      value={editorialTypographyToFontStyle(activePresentation.typography)}
-                      onChange={(nextStyle: ZineFontStyle) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          typography: fontStyleToEditorialTypography(nextStyle),
-                        })
-                      }
-                      variant="workspace"
-                      align="left"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleWeightSlider
-                      value={activePresentationTokens.optical.titleFontWeight}
-                      onChange={(nextWeight: number) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleFontWeight: nextWeight,
-                        })
-                      }
-                      variant="workspace"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleTransformToggle
-                      value={activePresentationTokens.optical.titleTextTransform}
-                      onChange={(nextTransform: ZineTitleTextTransform) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleTextTransform: nextTransform,
-                        })
-                      }
-                      variant="workspace"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ZineTitlePresetButtons
+                        activePresetId={detectActiveTitleTypographyPreset(activePresentation)}
+                        onSelectPreset={(presetId: ZineTitlePresetId) =>
+                          handleNonDestructiveRestyle(
+                            applyTitleTypographyPreset(activePresentation, presetId)
+                          )
+                        }
+                        variant="workspace"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineFontStyleSelector
+                        value={editorialTypographyToFontStyle(activePresentation.typography)}
+                        onChange={(nextStyle: ZineFontStyle) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            typography: fontStyleToEditorialTypography(nextStyle),
+                          })
+                        }
+                        variant="workspace"
+                        align="left"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineTitleWeightSlider
+                        value={activePresentationTokens.optical.titleFontWeight}
+                        onChange={(nextWeight: number) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleFontWeight: nextWeight,
+                          })
+                        }
+                        variant="workspace"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineTitleTransformToggle
+                        value={activePresentationTokens.optical.titleTextTransform}
+                        onChange={(nextTransform: ZineTitleTextTransform) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleTextTransform: nextTransform,
+                          })
+                        }
+                        variant="workspace"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center lg:justify-end gap-2">
-                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle select-none mr-0.5">
-                      Finish
+                  <div
+                    data-testid="title-bar-zone-rhythm"
+                    className="flex flex-col gap-1.5 xl:px-4"
+                  >
+                    <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-nous-subtle select-none">
+                      Rhythm &amp; Alignment
                     </span>
-                    <ZineTitleTrackingSelector
-                      value={activePresentationTokens.optical.titleTracking}
-                      onChange={(nextTracking: ZineTitleTracking) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleTracking: nextTracking,
-                        })
-                      }
-                      variant="workspace"
-                      align="right"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleLineHeightSlider
-                      value={activePresentationTokens.optical.titleLineHeight}
-                      onChange={(nextLineHeight: number) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleLineHeight: nextLineHeight,
-                        })
-                      }
-                      variant="workspace"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleAlignToggle
-                      value={activePresentationTokens.optical.titleTextAlign}
-                      onChange={(nextAlign: ZineTitleTextAlign) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleTextAlign: nextAlign,
-                        })
-                      }
-                      variant="workspace"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleColorPicker
-                      value={activePresentationTokens.optical.titleColor}
-                      onChange={(nextColor?: string) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleColor: nextColor,
-                        })
-                      }
-                      variant="workspace"
-                      align="right"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
-                    <ZineTitleShadowControl
-                      intensity={activePresentationTokens.optical.titleShadowIntensity}
-                      blur={activePresentationTokens.optical.titleShadowBlur}
-                      onChange={(nextShadow) =>
-                        handleNonDestructiveRestyle({
-                          ...activePresentation,
-                          titleShadowIntensity: nextShadow.intensity,
-                          titleShadowBlur: nextShadow.blur,
-                        })
-                      }
-                      titleColor={activePresentationTokens.optical.titleColor}
-                      variant="workspace"
-                      align="right"
-                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ZineTitleTrackingSelector
+                        value={activePresentationTokens.optical.titleTracking}
+                        onChange={(nextTracking: ZineTitleTracking) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleTracking: nextTracking,
+                          })
+                        }
+                        variant="workspace"
+                        align="left"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineTitleLineHeightSlider
+                        value={activePresentationTokens.optical.titleLineHeight}
+                        onChange={(nextLineHeight: number) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleLineHeight: nextLineHeight,
+                          })
+                        }
+                        variant="workspace"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineTitleAlignToggle
+                        value={activePresentationTokens.optical.titleTextAlign}
+                        onChange={(nextAlign: ZineTitleTextAlign) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleTextAlign: nextAlign,
+                          })
+                        }
+                        variant="workspace"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                    </div>
+                  </div>
+                  <div
+                    data-testid="title-bar-zone-surface"
+                    className="flex flex-col gap-1.5 md:col-span-2 xl:col-span-1 xl:pl-4"
+                  >
+                    <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-nous-subtle select-none">
+                      Ink &amp; Elevation
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ZineTitleColorPicker
+                        value={activePresentationTokens.optical.titleColor}
+                        onChange={(nextColor?: string) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleColor: nextColor,
+                          })
+                        }
+                        variant="workspace"
+                        align="right"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                      <ZineTitleShadowControl
+                        intensity={activePresentationTokens.optical.titleShadowIntensity}
+                        blur={activePresentationTokens.optical.titleShadowBlur}
+                        onChange={(nextShadow) =>
+                          handleNonDestructiveRestyle({
+                            ...activePresentation,
+                            titleShadowIntensity: nextShadow.intensity,
+                            titleShadowBlur: nextShadow.blur,
+                          })
+                        }
+                        titleColor={activePresentationTokens.optical.titleColor}
+                        variant="workspace"
+                        align="right"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
+                    </div>
                   </div>
                 </>
               ) : (
