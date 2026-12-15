@@ -207,6 +207,7 @@ const getInteractionsBetaAiClient = (
   return configureServerGeminiClient(customKey, {
     allowPlatformFallback,
     apiVersion: "v1beta",
+    timeout: 300_000,
     userAgent: "aistudio-build",
   });
 };
@@ -7024,7 +7025,9 @@ ${channelDescriptions}`;
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
       const { prompt, imageBase64, mimeType, aspectRatio = "16:9" } = req.body;
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
       const validVideoRatio = aspectRatio === "9:16" ? "9:16" : "16:9";
 
       let inputPayload: any;
@@ -7050,22 +7053,19 @@ ${channelDescriptions}`;
         inputPayload = `${prompt || "Minimalist architectural corridor in soft morning light, slow tracking shot"}. High-fashion editorial cinematography, 35mm film grain.`;
       }
 
-      const interaction = await ai.interactions.create(
-        {
-          model: "gemini-omni-1.2-flash",
-          input: inputPayload,
-          background: false,
-          store: false,
-          stream: false,
-          response_format: {
-            type: "video",
-            aspect_ratio: validVideoRatio,
-            duration: "5s",
-            resolution: "720p",
-          },
-        } as any,
-        { timeout: 300000 }
-      );
+      const interaction = await ai.interactions.create({
+        model: "gemini-omni-1.2-flash",
+        input: inputPayload,
+        background: false,
+        store: false,
+        stream: false,
+        response_format: {
+          type: "video",
+          aspect_ratio: validVideoRatio,
+          duration: "5s",
+          resolution: "720p",
+        },
+      } as any);
 
       const videoPart = (interaction as any).output_video;
       if (videoPart?.data) {
@@ -7196,27 +7196,54 @@ ${channelDescriptions}`;
   const extractTrailerVideoFromInteraction = (
     interaction: any
   ): { data?: string; uri?: string; mimeType: string } | null => {
-    const outVid = interaction?.output_video;
-    if (outVid?.data) {
-      return { data: outVid.data, mimeType: outVid.mime_type || "video/mp4" };
-    }
-    if (outVid?.uri) {
-      return { uri: outVid.uri, mimeType: outVid.mime_type || "video/mp4" };
-    }
+    const unwrapVideoBlock = (
+      node: any
+    ): { data?: string; uri?: string; mimeType: string } | null => {
+      if (!node || typeof node !== "object") return null;
+      const candidate = node.video && typeof node.video === "object" ? node.video : node;
+      const inline = candidate.inline_data || candidate.inlineData;
+      if (typeof candidate.data === "string" && candidate.data.length > 0) {
+        return {
+          data: candidate.data,
+          mimeType: candidate.mime_type || candidate.mimeType || "video/mp4",
+        };
+      }
+      if (inline && typeof inline.data === "string" && inline.data.length > 0) {
+        return {
+          data: inline.data,
+          mimeType: inline.mime_type || inline.mimeType || "video/mp4",
+        };
+      }
+      const uri = candidate.uri || candidate.file_uri || candidate.fileUri;
+      if (typeof uri === "string" && uri.length > 0) {
+        return {
+          uri,
+          mimeType: candidate.mime_type || candidate.mimeType || "video/mp4",
+        };
+      }
+      return null;
+    };
+
+    const fromOutputVideo = unwrapVideoBlock(interaction?.output_video);
+    if (fromOutputVideo) return fromOutputVideo;
+
     if (Array.isArray(interaction?.outputs)) {
       for (const item of interaction.outputs) {
-        if (item?.type === "video") {
-          if (item.data) return { data: item.data, mimeType: item.mime_type || "video/mp4" };
-          if (item.uri) return { uri: item.uri, mimeType: item.mime_type || "video/mp4" };
+        if (item?.type === "video" || item?.video) {
+          const found = unwrapVideoBlock(item);
+          if (found) return found;
         }
       }
     }
     if (Array.isArray(interaction?.steps)) {
       for (const step of interaction.steps) {
         if (step?.type === "model_output" && Array.isArray(step.content)) {
-          const vid = step.content.find((c: any) => c?.type === "video");
-          if (vid?.data) return { data: vid.data, mimeType: vid.mime_type || "video/mp4" };
-          if (vid?.uri) return { uri: vid.uri, mimeType: vid.mime_type || "video/mp4" };
+          for (const block of step.content) {
+            if (block?.type === "video" || block?.video) {
+              const found = unwrapVideoBlock(block);
+              if (found) return found;
+            }
+          }
         }
       }
     }
@@ -7306,7 +7333,9 @@ ${channelDescriptions}`;
         inputPayload = cleanPrompt;
       }
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
 
       const responseFormat: Record<string, any> = {
         type: "video",
@@ -7319,18 +7348,15 @@ ${channelDescriptions}`;
         delete responseFormat.duration;
       }
 
-      const interaction = await ai.interactions.create(
-        {
-          model: modelName,
-          input: inputPayload,
-          ...(prevId ? { previous_interaction_id: prevId } : {}),
-          background: true,
-          store: true,
-          stream: false,
-          response_format: responseFormat,
-        } as any,
-        { timeout: 120000 }
-      );
+      const interaction = await ai.interactions.create({
+        model: modelName,
+        input: inputPayload,
+        ...(prevId ? { previous_interaction_id: prevId } : {}),
+        background: true,
+        store: true,
+        stream: false,
+        response_format: responseFormat,
+      } as any);
 
       const interactionId = String((interaction as any)?.id || "");
       const status = String((interaction as any)?.status || "in_progress");
@@ -7418,7 +7444,9 @@ ${channelDescriptions}`;
         });
       }
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
       const interaction = await ai.interactions.get(interactionId);
       const status = String((interaction as any)?.status || "in_progress");
 
@@ -7508,7 +7536,9 @@ ${channelDescriptions}`;
         return res.status(403).json({ error: "You do not have permission to access this trailer media." });
       }
 
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const ai = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
       const interaction = await ai.interactions.get(interactionId);
       const video = extractTrailerVideoFromInteraction(interaction);
       if (!video) {
@@ -7686,12 +7716,38 @@ ${channelDescriptions}`;
     }
   });
 
-  // 9. Music Generation (lyria-3-clip-preview / lyria-3-pro-preview)
+  const wrapPcmBufferAsWav = (pcmBuffer: Buffer, sampleRate = 48000, channels = 2): Buffer => {
+    const bitsPerSample = 16;
+    const byteRate = sampleRate * channels * (bitsPerSample / 8);
+    const blockAlign = channels * (bitsPerSample / 8);
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + pcmBuffer.byteLength, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(channels, 22);
+    header.writeUInt32LE(sampleRate, 24);
+    header.writeUInt32LE(byteRate, 28);
+    header.writeUInt16LE(blockAlign, 32);
+    header.writeUInt16LE(bitsPerSample, 34);
+    header.write("data", 36);
+    header.writeUInt32LE(pcmBuffer.byteLength, 40);
+    return Buffer.concat([header, pcmBuffer]);
+  };
+
+  // 9. Music Generation (lyria-3-clip-preview / lyria-3-pro-preview via v1beta direct GoogleGenAI client)
   app.post("/api/gemini/music", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
       const { prompt, durationType = "clip", imageBase64 } = req.body;
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const betaClient = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
+      const fallbackClient = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const candidateClients = betaClient === fallbackClient ? [betaClient] : [betaClient, fallbackClient];
+
       const preferredModel = durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview";
       const candidateModels =
         preferredModel === "lyria-3-pro-preview"
@@ -7718,48 +7774,50 @@ ${channelDescriptions}`;
       let resolvedModel = preferredModel;
       let lastError: any = null;
 
-      for (const candidateModel of candidateModels) {
-        audioChunks = [];
-        lyrics = "";
-        mimeType = "audio/mpeg";
-        try {
-          // Per Lyria 3 preview SDK guidance, omit responseModalities so streamed audio + text parts arrive cleanly
-          const responseStream = await ai.models.generateContentStream({
-            model: candidateModel,
-            contents,
-          });
+      for (const client of candidateClients) {
+        if (audioChunks.length > 0) break;
+        for (const candidateModel of candidateModels) {
+          audioChunks = [];
+          lyrics = "";
+          mimeType = "audio/mpeg";
+          try {
+            const responseStream = await client.models.generateContentStream({
+              model: candidateModel,
+              contents,
+            });
 
-          for await (const chunk of responseStream) {
-            const parts = chunk.candidates?.[0]?.content?.parts;
-            if (!parts) continue;
-            for (const part of parts) {
-              if (part.inlineData?.data) {
-                if (audioChunks.length === 0 && part.inlineData.mimeType) {
-                  mimeType = part.inlineData.mimeType;
+            for await (const chunk of responseStream) {
+              const parts = chunk.candidates?.[0]?.content?.parts;
+              if (!parts) continue;
+              for (const part of parts) {
+                if (part.inlineData?.data) {
+                  if (audioChunks.length === 0 && part.inlineData.mimeType) {
+                    mimeType = part.inlineData.mimeType;
+                  }
+                  audioChunks.push(Buffer.from(part.inlineData.data, "base64"));
                 }
-                audioChunks.push(Buffer.from(part.inlineData.data, "base64"));
-              }
-              if (part.text) {
-                lyrics += part.text;
+                if (part.text) {
+                  lyrics += part.text;
+                }
               }
             }
-          }
 
-          if (audioChunks.length > 0) {
-            resolvedModel = candidateModel;
-            lastError = null;
-            break;
+            if (audioChunks.length > 0) {
+              resolvedModel = candidateModel;
+              lastError = null;
+              break;
+            }
+            lastError = new Error(`No audio stream returned from ${candidateModel}.`);
+          } catch (modelErr: any) {
+            lastError = modelErr;
+            if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(modelErr)) {
+              throw modelErr;
+            }
+            console.warn(
+              `[Lyria] ${candidateModel} failed:`,
+              redactSecrets(String(modelErr?.message || modelErr))
+            );
           }
-          lastError = new Error(`No audio stream returned from ${candidateModel}.`);
-        } catch (modelErr: any) {
-          lastError = modelErr;
-          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(modelErr)) {
-            throw modelErr;
-          }
-          console.warn(
-            `[Lyria] ${candidateModel} failed:`,
-            redactSecrets(String(modelErr?.message || modelErr))
-          );
         }
       }
 
@@ -7767,10 +7825,21 @@ ${channelDescriptions}`;
         throw lastError || new Error("No audio stream returned from Lyria.");
       }
 
-      const audioBase64 = Buffer.concat(audioChunks).toString("base64");
+      let finalBuffer: Buffer = Buffer.concat(audioChunks);
+      let finalMimeType = mimeType || "audio/mpeg";
+      if (/audio\/(?:l16|pcm)/i.test(finalMimeType)) {
+        const rateMatch = finalMimeType.match(/rate=(\d+)/i);
+        const channelsMatch = finalMimeType.match(/channels=(\d+)/i);
+        const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) || 48000 : 48000;
+        const channels = channelsMatch ? parseInt(channelsMatch[1], 10) || 2 : 2;
+        finalBuffer = wrapPcmBufferAsWav(finalBuffer, sampleRate, channels);
+        finalMimeType = "audio/wav";
+      }
+
+      const audioBase64 = finalBuffer.toString("base64");
       aiCtx?.finalize("completed", { model: resolvedModel });
       res.json({
-        audioDataUrl: `data:${mimeType};base64,${audioBase64}`,
+        audioDataUrl: `data:${finalMimeType};base64,${audioBase64}`,
         lyrics: lyrics.trim(),
         model: resolvedModel,
       });
@@ -7778,21 +7847,24 @@ ${channelDescriptions}`;
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
-      console.error("Music generation error:", redactSecrets(String(error?.message || error)));
-      if (
-        error?.status === 402 ||
-        (error?.message && error.message.includes("402")) ||
-        error?.error?.code === 402 ||
-        /402|RESOURCE_EXHAUSTED|prepayment credits/i.test(String(error?.message))
-      ) {
-        const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-        return res.json({
-          audioDataUrl: `data:audio/wav;base64,${silentWavBase64}`,
-          lyrics: "♪ [Ambient Soundtrack generated locally via fallback synthesizer — AI credits depleted]",
-          model: "lyria-fallback-local",
-        });
-      }
-      res.status(500).json({ error: redactSecrets(error?.message || "Music generation failed.") });
+      const rawMsg = redactSecrets(String(error?.message || "Music generation failed."));
+      console.error("Music generation error:", rawMsg);
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      const isQuotaOrCredits =
+        httpStatus === 402 ||
+        httpStatus === 429 ||
+        /402|429|RESOURCE_EXHAUSTED|prepayment credits|quota/i.test(rawMsg);
+      aiCtx?.finalize("failed_provider", {
+        model: req.body?.durationType === "full" ? "lyria-3-pro-preview" : "lyria-3-clip-preview",
+        reasonCode: isQuotaOrCredits ? "LYRIA_QUOTA_OR_PAID_KEY_REQUIRED" : "LYRIA_GENERATION_FAILED",
+      });
+      res.status(isQuotaOrCredits ? 402 : httpStatus).json({
+        error: isQuotaOrCredits
+          ? "Lyria 3 music generation requires an active paid Gemini API key or available quota."
+          : rawMsg,
+        code: isQuotaOrCredits ? "LYRIA_PAID_KEY_REQUIRED" : "LYRIA_GENERATION_FAILED",
+      });
     }
   });
 
@@ -10658,20 +10730,149 @@ Evaluate visual coherence across lighting, contrast, color temperature, saturati
     }
   });
 
-  // 17. Obsidian Mirror 5-Part Contemplative Daily Editorial Reading (gemini-3.8-flash)
+  // 17. Obsidian Mirror Daily Reading & "Drop a Sentence" Quick Note Reflection
+  const parseMirrorJsonPayload = (rawText: string): Record<string, any> => {
+    const cleaned = String(rawText || "")
+      .trim()
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    const candidate = match ? match[0] : cleaned;
+    return JSON.parse(candidate);
+  };
+
   app.post("/api/gemini/mirror-reading", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
     try {
-      const { personalizationEnabled = true, approvedSummary = "", recentTitles = [] } = req.body;
+      const {
+        mode = "daily",
+        droppedNote = "",
+        personalizationEnabled = true,
+        approvedSummary = "",
+        recentTitles = [],
+      } = req.body || {};
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const candidateModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
+
+      if (mode === "quick-note") {
+        const cleanNote = typeof droppedNote === "string" ? droppedNote.trim().slice(0, 600) : "";
+        if (!cleanNote) {
+          return res.status(400).json({
+            error: "Drop a sentence or short note to receive an Obsidian Mirror reading.",
+            code: "EMPTY_MIRROR_NOTE",
+          });
+        }
+
+        const anchorContext =
+          personalizationEnabled && approvedSummary
+            ? `Optional studio context (only reference subtly if directly resonant): ${String(approvedSummary).slice(0, 400)}.`
+            : "Read the dropped sentence on its own terms without inventing personal history.";
+
+        let parsedQuick: Record<string, any> | null = null;
+        let usedModel = candidateModels[0];
+        let lastErr: any = null;
+
+        for (const candidateModel of candidateModels) {
+          try {
+            const response = await ai.models.generateContent({
+              model: candidateModel,
+              contents: `${anchorContext}
+Dropped sentence from the creator:
+"""
+${cleanNote}
+"""
+Reflect this exact sentence back through the Obsidian Mirror with precision, literary restraint, and emotional clarity. Return JSON with:
+- title: evocative 2-5 word reading title
+- reflection: 2-4 grounded, incisive sentences reading the subtext and cadence of their exact note (do not use generic filler)
+- subtextTension: { poleA: short 1-3 word pole, poleB: short 1-3 word counter-pole }
+- materialResonance: one tactile material/architectural/cinematic parallel (1 sentence)
+- counterQuestion: one crisp reflective question back to the writer
+- alignment: one of "Convergent", "Counterpoint", "Liminal", or "Untethered"`,
+              config: {
+                systemInstruction: BASE_MIMI_PERSONA,
+                responseMimeType: "application/json",
+                responseSchema: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    reflection: { type: Type.STRING },
+                    subtextTension: {
+                      type: Type.OBJECT,
+                      properties: {
+                        poleA: { type: Type.STRING },
+                        poleB: { type: Type.STRING },
+                      },
+                      required: ["poleA", "poleB"],
+                    },
+                    materialResonance: { type: Type.STRING },
+                    counterQuestion: { type: Type.STRING },
+                    alignment: { type: Type.STRING },
+                  },
+                  required: [
+                    "title",
+                    "reflection",
+                    "subtextTension",
+                    "materialResonance",
+                    "counterQuestion",
+                    "alignment",
+                  ],
+                },
+              },
+            });
+            parsedQuick = parseMirrorJsonPayload(response.text || "{}");
+            usedModel = (response as any).mimiRouting?.model || candidateModel;
+            aiCtx?.finalize("completed", {
+              usageMetadata: (response as any).usageMetadata,
+              model: usedModel,
+            });
+            break;
+          } catch (err: any) {
+            lastErr = err;
+            if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
+              throw err;
+            }
+            console.warn(
+              `[Obsidian Mirror quick-note] ${candidateModel} failed:`,
+              redactSecrets(String(err?.message || err))
+            );
+          }
+        }
+
+        if (!parsedQuick || !parsedQuick.reflection) {
+          throw lastErr || new Error("Obsidian Mirror could not parse a quick reading.");
+        }
+
+        return res.json({
+          id: `mirror_note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          echoedNote: cleanNote,
+          title: String(parsedQuick.title || "Surface Refraction"),
+          reflection: String(parsedQuick.reflection || ""),
+          subtextTension: {
+            poleA: String(parsedQuick.subtextTension?.poleA || "Signal"),
+            poleB: String(parsedQuick.subtextTension?.poleB || "Silence"),
+          },
+          materialResonance: String(parsedQuick.materialResonance || ""),
+          counterQuestion: String(parsedQuick.counterQuestion || ""),
+          alignment: String(parsedQuick.alignment || "Liminal"),
+          createdAt: new Date().toISOString(),
+          model: usedModel,
+        });
+      }
 
       const contextText = personalizationEnabled
-        ? `User Approved Style & Anchors: ${approvedSummary || "Porcelain & Ivory, Carlo Scarpa, 35mm Silver Halide"}. Recent Issues: [${recentTitles.join(", ")}].`
+        ? `User Approved Style & Anchors: ${approvedSummary || "Porcelain & Ivory, Carlo Scarpa, 35mm Silver Halide"}. Recent Issues: [${Array.isArray(recentTitles) ? recentTitles.join(", ") : ""}].`
         : `Personalization is DISABLED. Generate a contemplative studio-wide editorial reading grounded in museum architecture and print craft without referencing personal history.`;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: `${contextText}
+      let parsedDaily: Record<string, any> | null = null;
+      let usedDailyModel = candidateModels[0];
+      let lastDailyErr: any = null;
+
+      for (const candidateModel of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model: candidateModel,
+            contents: `${contextText}
 Generate a 5-part structured Obsidian Mirror reading:
 1. todaysMotif (title, summary, attributedTo)
 2. recurringCreativeTension (poleA, poleB, description, attributedTo)
@@ -10679,64 +10880,95 @@ Generate a 5-part structured Obsidian Mirror reading:
 4. reflectiveInterpretation (1-2 composed paragraphs)
 5. optionalCreativeExercise (a concrete editorial prompt)
 6. qualitativeAlignment ("Convergent", "Counterpoint", "Liminal", or "Untethered")`,
-        config: {
-          systemInstruction: BASE_MIMI_PERSONA,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              todaysMotif: {
+            config: {
+              systemInstruction: BASE_MIMI_PERSONA,
+              responseMimeType: "application/json",
+              responseSchema: {
                 type: Type.OBJECT,
                 properties: {
-                  title: { type: Type.STRING },
-                  summary: { type: Type.STRING },
-                  attributedTo: { type: Type.STRING },
+                  todaysMotif: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      summary: { type: Type.STRING },
+                      attributedTo: { type: Type.STRING },
+                    },
+                    required: ["title", "summary", "attributedTo"],
+                  },
+                  recurringCreativeTension: {
+                    type: Type.OBJECT,
+                    properties: {
+                      poleA: { type: Type.STRING },
+                      poleB: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      attributedTo: { type: Type.STRING },
+                    },
+                    required: ["poleA", "poleB", "description", "attributedTo"],
+                  },
+                  associatedReference: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      context: { type: Type.STRING },
+                      sourceType: { type: Type.STRING },
+                    },
+                    required: ["title", "context", "sourceType"],
+                  },
+                  reflectiveInterpretation: { type: Type.STRING },
+                  optionalCreativeExercise: { type: Type.STRING },
+                  qualitativeAlignment: { type: Type.STRING },
                 },
-                required: ["title", "summary", "attributedTo"],
+                required: [
+                  "todaysMotif",
+                  "recurringCreativeTension",
+                  "associatedReference",
+                  "reflectiveInterpretation",
+                  "optionalCreativeExercise",
+                  "qualitativeAlignment",
+                ],
               },
-              recurringCreativeTension: {
-                type: Type.OBJECT,
-                properties: {
-                  poleA: { type: Type.STRING },
-                  poleB: { type: Type.STRING },
-                  description: { type: Type.STRING },
-                  attributedTo: { type: Type.STRING },
-                },
-                required: ["poleA", "poleB", "description", "attributedTo"],
-              },
-              associatedReference: {
-                type: Type.OBJECT,
-                properties: {
-                  title: { type: Type.STRING },
-                  context: { type: Type.STRING },
-                  sourceType: { type: Type.STRING },
-                },
-                required: ["title", "context", "sourceType"],
-              },
-              reflectiveInterpretation: { type: Type.STRING },
-              optionalCreativeExercise: { type: Type.STRING },
-              qualitativeAlignment: { type: Type.STRING },
             },
-            required: [
-              "todaysMotif",
-              "recurringCreativeTension",
-              "associatedReference",
-              "reflectiveInterpretation",
-              "optionalCreativeExercise",
-              "qualitativeAlignment",
-            ],
-          },
-        },
-      });
+          });
+          parsedDaily = parseMirrorJsonPayload(response.text || "{}");
+          usedDailyModel = (response as any).mimiRouting?.model || candidateModel;
+          aiCtx?.finalize("completed", {
+            usageMetadata: (response as any).usageMetadata,
+            model: usedDailyModel,
+          });
+          break;
+        } catch (err: any) {
+          lastDailyErr = err;
+          if (aiCtx?.fundingMode === "byok" && isHardByokAuthError(err)) {
+            throw err;
+          }
+          console.warn(
+            `[Obsidian Mirror daily] ${candidateModel} failed:`,
+            redactSecrets(String(err?.message || err))
+          );
+        }
+      }
 
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-4-hydrogen" });
-      res.json(JSON.parse(response.text || "{}"));
+      if (!parsedDaily || !parsedDaily.todaysMotif) {
+        throw lastDailyErr || new Error("Obsidian Mirror reading failed to compile.");
+      }
+
+      res.json(parsedDaily);
     } catch (error: any) {
       if (aiCtx?.fundingMode === "byok") {
         return sendByokFailure(res, error, aiCtx);
       }
-      console.log("[Mimi Engine] Mirror reading local compilation applied.");
-      res.json(buildDefaultMirrorReading(req.body?.ownerId || "subject_01", req.body?.personalizationEnabled !== false));
+      const rawMsg = redactSecrets(String(error?.message || "Obsidian Mirror reading failed."));
+      console.error("[Obsidian Mirror] error:", rawMsg);
+      const status = Number(error?.status || error?.error?.code || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      aiCtx?.finalize("failed_provider", {
+        model: "gemini-4-hydrogen",
+        reasonCode: "OBSIDIAN_MIRROR_FAILED",
+      });
+      res.status(httpStatus).json({
+        error: rawMsg,
+        code: "OBSIDIAN_MIRROR_FAILED",
+      });
     }
   });
 
