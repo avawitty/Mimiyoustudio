@@ -7040,84 +7040,80 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           {!isFocusMode && (
             <aside
               id="studio-material-desk-panel"
-              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto overscroll-contain min-w-0 pr-0.5`}
+              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-24 lg:overflow-visible min-w-0`}
             >
               <section
                 data-testid="studio-accession-worktable"
-                className="p-5 sm:p-6 lg:p-7 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-6"
+                className="p-4 sm:p-5 lg:p-5 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-4"
               >
-                {/* Live Desktop Edition Preview Specimen (Editorial Cover Proof) */}
+                {/* Live Desktop Edition Preview Specimen (Compact Editorial Cover Proof) */}
                 <div
                   data-testid="studio-edition-preview-card"
-                  className="hidden lg:flex flex-col items-center justify-center rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 px-6 py-6"
+                  className="hidden lg:flex items-center gap-4 rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 p-3.5"
                 >
-                  <div className="w-full max-w-[240px] rounded-xl bg-[#F3EFE8] dark:bg-[#1A1918] border border-nous-border/80 shadow-xs px-4 py-4 space-y-3 text-center">
-                    <div className="space-y-0.5">
-                      <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle block">
-                        {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'}
-                      </span>
-                      <p className="font-serif italic text-lg text-nous-text leading-tight line-clamp-2">
-                        {customCoverTitle.trim() ||
-                          (input.trim() ? input.trim().slice(0, 42) : 'Edition No. 01')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => facadeInputRef.current?.click()}
-                      title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
-                      className="w-full aspect-[4/3] rounded-lg overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative group cursor-pointer"
-                    >
-                      {facadeFile ? (
-                        <img
-                          src={facadeFile.url}
-                          alt="Edition cover preview"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : studioMediaItems.find(
-                          (m) =>
-                            m.type === 'image' &&
-                            m.url &&
-                            (m.url.startsWith('data:image/') ||
-                              m.url.startsWith('blob:') ||
-                              m.url.startsWith('http'))
-                        )?.url ? (
-                        <img
-                          src={
-                            studioMediaItems.find(
-                              (m) =>
-                                m.type === 'image' &&
-                                m.url &&
-                                (m.url.startsWith('data:image/') ||
-                                  m.url.startsWith('blob:') ||
-                                  m.url.startsWith('http'))
-                            )!.url
-                          }
-                          alt="Lead staged plate preview"
-                          className="w-full h-full object-cover opacity-90"
-                        />
-                      ) : (
-                        <span className="text-white/80 text-2xl font-serif">{mimiIcons.specimens}</span>
-                      )}
-                      <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded-md bg-black/70 text-white font-mono text-[8.5px] uppercase tracking-wider opacity-85 group-hover:opacity-100 transition-opacity">
-                        {facadeFile ? 'Swap cover' : '+ Cover'}
-                      </span>
-                    </button>
-                    <div className="space-y-1 text-left pt-0.5">
-                      <p className="font-serif text-[11px] text-nous-subtle line-clamp-2 leading-snug">
-                        {input.trim()
-                          ? input.trim()
-                          : 'Your composition premise and editorial plates assemble here before Compose.'}
-                      </p>
-                      <div className="flex items-center justify-between pt-1 border-t border-nous-border/50 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                        <span>{selectedTone}</span>
-                        <span>{editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}</span>
-                      </div>
+                  <button
+                    type="button"
+                    onClick={() => facadeInputRef.current?.click()}
+                    title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
+                    className="w-28 shrink-0 aspect-[4/3] rounded-xl overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative group cursor-pointer"
+                  >
+                    {facadeFile ? (
+                      <img
+                        src={facadeFile.url}
+                        alt="Edition cover preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : studioMediaItems.find(
+                        (m) =>
+                          m.type === 'image' &&
+                          m.url &&
+                          (m.url.startsWith('data:image/') ||
+                            m.url.startsWith('blob:') ||
+                            m.url.startsWith('http'))
+                      )?.url ? (
+                      <img
+                        src={
+                          studioMediaItems.find(
+                            (m) =>
+                              m.type === 'image' &&
+                              m.url &&
+                              (m.url.startsWith('data:image/') ||
+                                m.url.startsWith('blob:') ||
+                                m.url.startsWith('http'))
+                          )!.url
+                        }
+                        alt="Lead staged plate preview"
+                        className="w-full h-full object-cover opacity-90"
+                      />
+                    ) : (
+                      <span className="text-white/80 text-xl font-serif">{mimiIcons.specimens}</span>
+                    )}
+                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[8px] uppercase tracking-wider opacity-85 group-hover:opacity-100 transition-opacity">
+                      {facadeFile ? 'Swap' : '+ Cover'}
+                    </span>
+                  </button>
+                  <div className="min-w-0 flex-1 space-y-1.5 text-left">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle block truncate">
+                      {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'}
+                    </span>
+                    <p className="font-serif italic text-base text-nous-text leading-snug line-clamp-1">
+                      {customCoverTitle.trim() ||
+                        (input.trim() ? input.trim().slice(0, 42) : 'Edition No. 01')}
+                    </p>
+                    <p className="font-serif text-[11px] text-nous-subtle line-clamp-2 leading-snug">
+                      {input.trim()
+                        ? input.trim()
+                        : 'Your composition premise and editorial plates assemble here before Compose.'}
+                    </p>
+                    <div className="flex items-center justify-between pt-1 border-t border-nous-border/50 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      <span>{selectedTone}</span>
+                      <span>{editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Cover + Live Draft Summary */}
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3.5">
                   <button
                     type="button"
                     onClick={() => facadeInputRef.current?.click()}
@@ -7172,7 +7168,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           : 'Add your own cover title (optional)...'
                       }
                       maxLength={120}
-                      className="w-full bg-transparent border-b border-nous-border/70 focus:border-[#109E6C] pb-1 font-serif italic font-normal text-2xl text-nous-text placeholder:text-nous-subtle/60 focus:outline-none transition-colors"
+                      className="w-full bg-transparent border-b border-nous-border/70 focus:border-[#109E6C] pb-0.5 font-serif italic font-normal text-xl text-nous-text placeholder:text-nous-subtle/60 focus:outline-none transition-colors"
                     />
                     <p className="font-mono text-[10px] text-nous-subtle tracking-wider capitalize truncate">
                       {outputType} · {effortMode} · {selectedTone} · {privacyLevel}
@@ -7185,7 +7181,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                 {/* Optional Cover Deck & Display Style Selector */}
                 {showCoverTitleExtras && (
-                  <div className="pt-3 border-t border-nous-border/50 space-y-3 animate-in fade-in duration-150">
+                  <div className="pt-2.5 border-t border-nous-border/50 space-y-2.5 animate-in fade-in duration-150">
                     <input
                       type="text"
                       data-testid="studio-cover-subtitle-input"
@@ -7194,7 +7190,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       onChange={(e) => setCustomCoverSubtitle(e.target.value)}
                       placeholder="Optional cover deck / subtitle..."
                       maxLength={140}
-                      className="w-full px-3 py-2 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#109E6C]"
+                      className="w-full px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#109E6C]"
                     />
                     <div className="grid grid-cols-2 gap-1.5">
                       {EDITORIAL_TITLE_STYLE_OPTIONS.map((opt) => {
@@ -7206,7 +7202,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                             onClick={() =>
                               setCustomTitleStyle((prev) => (prev === opt.id ? '' : opt.id))
                             }
-                            className={`px-2.5 py-2 rounded-xl border text-left transition-colors cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
                               active
                                 ? 'bg-nous-text text-nous-base border-nous-text'
                                 : 'bg-[#FAF8F5] dark:bg-stone-900/50 border-nous-border text-nous-text hover:border-[#109E6C]'
@@ -7223,7 +7219,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 )}
 
                 {/* Materials & References Dropzone */}
-                <div className="pt-4 border-t border-nous-border/50 space-y-3">
+                <div className="pt-3 border-t border-nous-border/50 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
                       Materials &amp; References
@@ -7242,12 +7238,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                   <div
                     onClick={() => setIsMediaDrawerOpen(true)}
-                    className="p-4 rounded-2xl border border-dashed border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/50 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#109E6C] transition-colors group"
+                    className="py-2.5 px-3.5 rounded-2xl border border-dashed border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/50 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#109E6C] transition-colors group"
                   >
-                    <span className="font-serif italic text-base text-nous-text">
+                    <span className="font-serif italic text-sm text-nous-text">
                       + Add material
                     </span>
-                    <span className="font-sans text-xs text-nous-subtle mt-0.5">
+                    <span className="font-sans text-[11px] text-nous-subtle mt-0.5">
                       Images, links, audio, or saved Pocket items
                     </span>
                   </div>
@@ -7256,14 +7252,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     <button
                       type="button"
                       onClick={() => mediaInputRef.current?.click()}
-                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
                       Upload
                     </button>
                     <button
                       type="button"
                       onClick={handleOpenLinkModal}
-                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
                       Link
                     </button>
@@ -7276,7 +7272,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       }}
                       title="Pocket (♡) — Retrieve collected references"
                       aria-label="Pocket — Retrieve collected references"
-                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
                       <DestinationGlyph
                         kind="pocket"
@@ -7298,7 +7294,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       }}
                       title="Open Desk (♧) — Active working references for Studio"
                       aria-label="Open Desk — Active working references for Studio"
-                      className="py-2 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
                       <DestinationGlyph
                         kind="open_desk"
@@ -7497,7 +7493,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
 
                 {/* Quiet Brief Link */}
-                <div className="pt-3 border-t border-nous-border/50 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-nous-subtle">
+                <div className="pt-2.5 border-t border-nous-border/50 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-nous-subtle">
                   <span>
                     {studioMediaItems.length} media · {resolvedStudioRefs.resolvedReferenceBindings.length} refs
                   </span>
