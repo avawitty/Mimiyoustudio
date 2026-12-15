@@ -2819,7 +2819,66 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </>
           )}
 
-          {/* All Compiled Plates in Adaptive Editorial Sequence */}
+          {/* Screenwrite Plate (sequential after Intro & Cover, before Acts) */}
+          {screenwritePlate && (screenwritePlate.sceneHeading || screenwritePlate.action) && (
+            <section
+              data-testid="reader-screenwrite-plate"
+              className="rounded-[15px] border border-[#D8D3CA] bg-white p-6 sm:p-8 space-y-5"
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E5E0D8] pb-3">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold">
+                  SCREENWRITE · OPENING SCENE
+                </span>
+                {screenwritePlate.sensoryAtmosphere && (
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                    {screenwritePlate.sensoryAtmosphere}
+                  </span>
+                )}
+              </div>
+              {screenwritePlate.sceneHeading && (
+                <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
+                  {sanitizeEditorialCopy(screenwritePlate.sceneHeading)}
+                </h3>
+              )}
+              {screenwritePlate.setting && (
+                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6A63]">
+                  {sanitizeEditorialCopy(screenwritePlate.setting)}
+                </p>
+              )}
+              {screenwritePlate.imageUrl && (
+                <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                  <img
+                    src={screenwritePlate.imageUrl}
+                    alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
+              {screenwritePlate.action && (
+                <p className="font-serif text-base sm:text-[17px] text-[#262523] leading-[1.8] whitespace-pre-wrap">
+                  {sanitizeEditorialCopy(screenwritePlate.action)}
+                </p>
+              )}
+              {Array.isArray(screenwritePlate.dialogue) && screenwritePlate.dialogue.length > 0 && (
+                <div className="space-y-3 pt-2 border-t border-[#E5E0D8]/70">
+                  {screenwritePlate.dialogue.map((d, idx) => (
+                    <div key={idx} className="pl-4 border-l-2 border-[#0D7A53]/40 space-y-0.5">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold block">
+                        {d.character}
+                        {d.parenthetical ? ` (${d.parenthetical})` : ''}
+                      </span>
+                      <p className="font-serif italic text-base text-[#141413] leading-relaxed">
+                        “{sanitizeEditorialCopy(d.line)}”
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* All Compiled Plates (Acts 1–4) in Adaptive Editorial Sequence */}
           <div className={editionPresentationTokens.spacing.sectionGapClass}>
             {manifest.plates.map((plate, plateIdx) => {
               const plateGrid = editionPresentationTokens.getPlateGridSpans(plateIdx);
@@ -3182,20 +3241,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </section>
           )}
 
-          {/* Mimi's Provocation */}
-          {zine?.content?.provocation && (
-            <section
-              data-testid="reader-editorial-provocation"
-              className="py-6 border-y border-[#D8D3CA] max-w-2xl mx-auto text-center space-y-2.5"
-            >
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63] block">
-                MIMI’S PROVOCATION
-              </span>
-              <p className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-snug">
-                “{zine.content.provocation}”
-              </p>
-            </section>
-          )}
+          {/* Closing Spec, Provocation & Full Source Prompt follow Semiotic Touchpoints and Special Plates */}
 
           {Array.isArray(zine?.content?.materialIndex) &&
             zine.content.materialIndex.length > 0 && (
@@ -3488,6 +3534,63 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               defaultExpanded={false}
               isReadingMode={true}
             />
+          )}
+
+          {/* Closing Specification (after Semiotic Touchpoints & Special Plates) */}
+          {conclusionPlate && (conclusionPlate.finalEditorialObservation || zine.content.structuralConclusion) && (
+            <section
+              data-testid="reader-closing-specification"
+              className="rounded-[15px] border border-[#109E6C]/35 bg-white p-6 sm:p-8 space-y-4"
+            >
+              <div className="border-b border-[#109E6C]/20 pb-3 space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                  CLOSING SPECIFICATION
+                </span>
+                <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
+                  {sanitizeEditorialCopy(conclusionPlate.title || 'Structural Conclusion')}
+                </h3>
+              </div>
+              <p className="font-serif italic text-lg text-[#171413] leading-relaxed">
+                {sanitizeEditorialCopy(
+                  zine.content.structuralConclusion || conclusionPlate.finalEditorialObservation
+                )}
+              </p>
+              {conclusionPlate.centralQuestionRevisited && (
+                <p className="font-serif text-sm sm:text-base text-[#3E3B36] leading-relaxed pt-2 border-t border-[#E5E0D8]">
+                  {sanitizeEditorialCopy(conclusionPlate.centralQuestionRevisited)}
+                </p>
+              )}
+            </section>
+          )}
+
+          {/* Mimi's Provocation (after Closing Specification) */}
+          {zine?.content?.provocation && (
+            <section
+              data-testid="reader-editorial-provocation"
+              className="py-8 border-y border-[#D8D3CA] max-w-2xl mx-auto text-center space-y-2.5"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] font-semibold block">
+                MIMI’S PROVOCATION
+              </span>
+              <p className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-snug">
+                “{zine.content.provocation}”
+              </p>
+            </section>
+          )}
+
+          {/* Full Source Prompt (at the end of the edition when available) */}
+          {zine?.content?.seedPrompt && zine.content.seedPrompt.trim().length > 0 && (
+            <section
+              data-testid="reader-full-source-prompt"
+              className="rounded-[15px] border border-[#D8D3CA] bg-[#FAF8F5] p-6 sm:p-8 space-y-3"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
+                FULL SOURCE PROMPT
+              </span>
+              <p className="font-serif italic text-sm sm:text-base text-[#262523] leading-relaxed whitespace-pre-wrap break-words">
+                {zine.content.seedPrompt.trim()}
+              </p>
+            </section>
           )}
 
           {Array.isArray(zine.content.continuumDispatches) &&

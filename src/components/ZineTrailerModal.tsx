@@ -749,10 +749,6 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (!hasAtelierAccess) {
-                              openUnlockModal('plans');
-                              return;
-                            }
                             void runTrailerProduction({
                               mode: 'generate',
                               promptText: treatmentPrompt,
@@ -762,7 +758,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                           className="min-h-[44px] px-5 py-2.5 bg-[#FAF8F5] hover:bg-white text-[#141413] font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Play size={13} className="fill-current" />
-                          <span>{hasAtelierAccess ? 'Render Trailer' : 'Unlock Atelier to Render'}</span>
+                          <span>Render Trailer</span>
                         </button>
                       </div>
                     </div>
@@ -1180,10 +1176,6 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => {
-                  if (!hasAtelierAccess) {
-                    openUnlockModal('plans');
-                    return;
-                  }
                   void runTrailerProduction({
                     mode: 'generate',
                     promptText: treatmentPrompt,
@@ -1196,11 +1188,6 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                   <>
                     <Loader2 size={14} className="animate-spin" />
                     <span className="tabular-nums">Rendering Trailer ({formatElapsed(elapsedSec)})</span>
-                  </>
-                ) : !hasAtelierAccess ? (
-                  <>
-                    <Sparkles size={13} />
-                    <span>Unlock Pro Atelier to Render</span>
                   </>
                 ) : activeCut ? (
                   <>

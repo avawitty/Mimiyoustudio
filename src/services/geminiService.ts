@@ -2114,14 +2114,11 @@ export const generateAmbientMusic = async (params: {
       (authError as Error & { code?: string }).code = 'AUTH_REQUIRED';
       throw authError;
     }
-    if (!hasActiveByok && (err.code === 'credits_depleted' || (response.status === 402 && /RESOURCE_EXHAUSTED|prepayment credits/i.test(String(errMsg))))) {
-      console.warn('[Mimi Engine] Music generation credits depleted (402). Engaging local fallback ambient soundscape.');
-      const silentWavBase64 = "UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
-      return {
-        audioDataUrl: `data:audio/wav;base64,${silentWavBase64}`,
-        lyrics: "♪ [Ambient Soundtrack generated locally via fallback synthesizer — AI credits depleted]",
-        model: "lyria-fallback-local",
-      };
+    if (!hasActiveByok && (err.code === 'credits_depleted' || err.code === 'LYRIA_QUOTA_OR_CREDITS' || response.status === 402)) {
+      throw new Error(
+        errMsg ||
+          'Lyria soundtrack synthesis is currently at quota. Connect a billing-enabled Gemini API key in Settings or try again shortly.'
+      );
     }
     throw new Error(errMsg || 'Music generation failed');
   }
@@ -2680,30 +2677,69 @@ export const extractTaskIntelligence = async (
   return (data.tasks || []).map(task => ({ ...task, completed: false }));
 };
 
+export interface QuickNoteMirrorReading {
+  id: string;
+  echoedNote: string;
+  title: string;
+  reflection: string;
+  subtextTension: {
+    poleA: string;
+    poleB: string;
+  };
+  materialResonance: string;
+  counterQuestion: string;
+  alignment: 'Convergent' | 'Counterpoint' | 'Liminal' | 'Untethered';
+  createdAt: number;
+  model?: string;
+}
+
+export const generateQuickNoteMirrorReading = async (params: {
+  droppedNote: string;
+  personalizationEnabled?: boolean;
+  approvedSummary?: string;
+}): Promise<QuickNoteMirrorReading> => {
+  const cleanNote = params.droppedNote.trim();
+  if (!cleanNote) {
+    throw new Error('Drop a sentence or short note before casting into the mirror.');
+  }
+  return requestEditorial<QuickNoteMirrorReading>('mirror-reading', {
+    mode: 'quick-note',
+    droppedNote: cleanNote,
+    personalizationEnabled: params.personalizationEnabled ?? true,
+    approvedSummary: params.approvedSummary || '',
+  });
+};
+
 export const generateContemplativeMirrorReading = async (params: {
   ownerId: string;
   personalizationEnabled: boolean;
   approvedSummary?: string;
   recentTitles: string[];
 }): Promise<MirrorReading> => {
-  const fallback = buildDefaultMirrorReading(params.ownerId, params.personalizationEnabled);
-  try {
-    type ReadingResponse = Omit<Partial<MirrorReading>, 'recurringCreativeTension'> & {
-      recurringCreativeTension?: { poleA?: string; poleB?: string; poles?: string[]; description: string; attributedTo: string };
-    };
-    const data = await requestEditorial<ReadingResponse>('mirror-reading', params);
-    const tension = data.recurringCreativeTension;
-    return {
-      ...fallback,
-      ...data,
-      recurringCreativeTension: tension ? {
-        ...tension,
-        poles: tension.poles || [tension.poleA, tension.poleB].filter((pole): pole is string => Boolean(pole)),
-      } : fallback.recurringCreativeTension,
-    };
-  } catch {
-    return { ...fallback, source: 'local-template' };
-  }
+  const base = buildDefaultMirrorReading(params.ownerId, params.personalizationEnabled);
+  type ReadingResponse = Omit<Partial<MirrorReading>, 'recurringCreativeTension'> & {
+    recurringCreativeTension?: { poleA?: string; poleB?: string; poles?: string[]; description: string; attributedTo: string };
+  };
+  const data = await requestEditorial<ReadingResponse>('mirror-reading', {
+    ...params,
+    mode: 'daily',
+  });
+  const tension = data.recurringCreativeTension;
+  return {
+    ...base,
+    ...data,
+    id: `mirror_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    createdAt: Date.now(),
+    source: 'live',
+    recurringCreativeTension: tension
+      ? {
+          ...tension,
+          poles:
+            tension.poles ||
+            [tension.poleA, tension.poleB].filter((pole): pole is string => Boolean(pole)),
+        }
+      : base.recurringCreativeTension,
+  };
 };
 
 export const performSonicDecoupling = async (

@@ -17,7 +17,11 @@ import {
   Download,
 } from 'lucide-react';
 import { addToPocket } from '../services/firebase';
-import { generateContemplativeMirrorReading } from '../services/geminiService';
+import {
+  generateContemplativeMirrorReading,
+  generateQuickNoteMirrorReading,
+  type QuickNoteMirrorReading,
+} from '../services/geminiService';
 import {
   getLocalTasteVersions,
   getLocalAnchors,
@@ -92,6 +96,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   // Obsidian Contemplative Reading state (opt-in synthesis — never runs AI on Site Graph open)
   const [personalizationEnabled, setPersonalizationEnabled] = useState(true);
   const [reading, setReading] = useState<MirrorReading | null>(null);
+  const [readingError, setReadingError] = useState<string | null>(null);
   const [history, setHistory] = useState<MirrorReading[]>([]);
   const [loading, setLoading] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
@@ -100,6 +105,32 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   const [savedZines, setSavedZines] = useState<ZineMetadata[]>([]);
   const [selectedInventoryZineId, setSelectedInventoryZineId] = useState<string>('');
   const [copiedInventoryJsonLd, setCopiedInventoryJsonLd] = useState(false);
+
+  // "Drop a Sentence" Quick Note Mirror Reading state
+  const [droppedNote, setDroppedNote] = useState('');
+  const [quickReading, setQuickReading] = useState<QuickNoteMirrorReading | null>(null);
+  const [quickReadingHistory, setQuickReadingHistory] = useState<QuickNoteMirrorReading[]>(() => {
+    try {
+      const raw = localStorage.getItem(`mimi_mirror_quick_notes_${uid}`);
+      return raw ? (JSON.parse(raw) as QuickNoteMirrorReading[]).slice(0, 8) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [quickLoading, setQuickLoading] = useState(false);
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const [quickArchivedId, setQuickArchivedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`mimi_mirror_quick_notes_${uid}`);
+      const parsed = raw ? (JSON.parse(raw) as QuickNoteMirrorReading[]).slice(0, 8) : [];
+      setQuickReadingHistory(parsed);
+      setQuickReading(parsed[0] || null);
+    } catch {
+      setQuickReadingHistory([]);
+    }
+  }, [uid]);
 
   // Load real public/mimi-you.jsonld artifact deterministically
   useEffect(() => {
@@ -242,6 +273,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
 
   const invokeContemplativeReading = async () => {
     setLoading(true);
+    setReadingError(null);
     setIsArchived(false);
     setIsProposedToLexicon(false);
     try {
@@ -263,9 +295,63 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
       const updatedHistory = saveLocalMirrorReading(uid, generated);
       setReading(generated);
       setHistory(updatedHistory);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to synthesize a Mirror reading right now. Sign in or try again shortly.';
+      setReadingError(msg);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleCastDroppedSentence = async (noteOverride?: string) => {
+    const candidate = (noteOverride ?? droppedNote).trim();
+    if (!candidate || quickLoading) return;
+    if (noteOverride !== undefined) setDroppedNote(noteOverride);
+    setQuickLoading(true);
+    setQuickError(null);
+    setQuickArchivedId(null);
+    try {
+      const versions = getLocalTasteVersions(uid);
+      const latestApproved = versions.find(
+        (v) => v.approvalState === 'approved' || v.approvalState === 'applied'
+      );
+      const result = await generateQuickNoteMirrorReading({
+        droppedNote: candidate,
+        personalizationEnabled,
+        approvedSummary: latestApproved?.styleDna.summaryStatement,
+      });
+      setQuickReading(result);
+      setQuickReadingHistory((prev) => {
+        const next = [result, ...prev.filter((item) => item.id !== result.id)].slice(0, 8);
+        try {
+          localStorage.setItem(`mimi_mirror_quick_notes_${uid}`, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'The mirror could not read your sentence right now. Please try again.';
+      setQuickError(msg);
+    } finally {
+      setQuickLoading(false);
+    }
+  };
+
+  const handleArchiveQuickReading = async (item: QuickNoteMirrorReading) => {
+    if (quickArchivedId === item.id) return;
+    await addToPocket(uid, 'omen', {
+      omenText: `“${item.echoedNote}” — ${item.title}: ${item.reflection} (${item.counterQuestion})`,
+      userHandle: profile?.handle || 'subject_01',
+      colors: profile?.tasteProfile?.primary_palette || ['#141413', '#FBF9F5'],
+    });
+    setQuickArchivedId(item.id);
   };
 
   const handleArchiveReading = async () => {
@@ -940,6 +1026,216 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
             </div>
           </div>
 
+          {/* DROP A SENTENCE — Quick Mirror Reading on a Small Note */}
+          <div
+            data-testid="obsidian-drop-a-sentence-card"
+            className="bg-neutral-950 border border-neutral-800/90 rounded-3xl p-6 sm:p-8 space-y-6 shadow-md"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-neutral-800 pb-4">
+              <div className="space-y-1">
+                <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.24em] text-emerald-400 block">
+                  DROP A SENTENCE · QUICK READING
+                </span>
+                <h2 className="font-serif italic text-2xl sm:text-3xl text-white">
+                  Leave a stray line or small note for an immediate reflection
+                </h2>
+              </div>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-neutral-500 tabular-nums">
+                {droppedNote.length}/600
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              <textarea
+                data-testid="obsidian-drop-sentence-input"
+                value={droppedNote}
+                onChange={(e) => setDroppedNote(e.target.value.slice(0, 600))}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleCastDroppedSentence();
+                  }
+                }}
+                rows={3}
+                placeholder="Write a single sentence, overheard phrase, or small note you want mirrored back…"
+                className="w-full rounded-2xl bg-black border border-neutral-800 focus:border-emerald-500/60 focus:outline-none px-4 py-3.5 font-serif italic text-base sm:text-lg text-white placeholder:text-neutral-500 resize-y leading-relaxed"
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    'I keep saving things for a version of me I haven’t met yet.',
+                    'Everyone in the room was polite, and none of us said the true thing.',
+                    'Morning light on an unmade desk feels more honest than a finished plan.',
+                  ].map((promptSample) => (
+                    <button
+                      key={promptSample}
+                      type="button"
+                      onClick={() => setDroppedNote(promptSample)}
+                      className="px-3 py-1.5 rounded-full border border-neutral-800 bg-black hover:border-neutral-600 text-neutral-400 hover:text-neutral-200 font-serif italic text-xs transition-colors cursor-pointer text-left"
+                    >
+                      “{promptSample.slice(0, 44)}…”
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="obsidian-cast-sentence-btn"
+                  onClick={() => void handleCastDroppedSentence()}
+                  disabled={quickLoading || !droppedNote.trim()}
+                  className="min-h-[42px] px-5 py-2.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-mono text-[10px] font-semibold uppercase tracking-[0.2em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                >
+                  {quickLoading ? (
+                    <Loader2 size={13} className="animate-spin" />
+                  ) : (
+                    <Sparkles size={13} />
+                  )}
+                  <span>{quickLoading ? 'Reading…' : 'Cast into Mirror'}</span>
+                </button>
+              </div>
+            </div>
+
+            {quickError && (
+              <div
+                role="alert"
+                data-testid="obsidian-quick-reading-error"
+                className="rounded-2xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-3"
+              >
+                <span className="font-sans leading-relaxed">{quickError}</span>
+                <button
+                  type="button"
+                  onClick={() => setQuickError(null)}
+                  className="font-mono text-[9.5px] uppercase tracking-wider text-rose-300 hover:text-white shrink-0 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {quickReading && (
+              <div
+                data-testid="obsidian-quick-reading-result"
+                className="rounded-2xl border border-emerald-500/30 bg-black p-5 sm:p-7 space-y-5 animate-in fade-in duration-200"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-800 pb-3">
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-emerald-400 font-semibold">
+                    MIRROR RETURN · {quickReading.alignment.toUpperCase()}
+                  </span>
+                  <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-neutral-500">
+                    {quickReading.subtextTension.poleA} ↔ {quickReading.subtextTension.poleB}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="font-serif italic text-sm text-neutral-400 border-l-2 border-neutral-700 pl-3">
+                    “{quickReading.echoedNote}”
+                  </p>
+                  <h3 className="font-serif italic text-2xl sm:text-3xl text-white">
+                    {quickReading.title}
+                  </h3>
+                  <p className="font-serif text-base sm:text-lg text-neutral-200 leading-relaxed">
+                    {quickReading.reflection}
+                  </p>
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-neutral-800/80">
+                  <div className="space-y-1">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500 block">
+                      MATERIAL RESONANCE
+                    </span>
+                    <p className="font-serif italic text-sm text-neutral-300 leading-relaxed">
+                      {quickReading.materialResonance}
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-emerald-400 block">
+                      COUNTER-QUESTION
+                    </span>
+                    <p className="font-serif italic text-sm text-white leading-relaxed">
+                      {quickReading.counterQuestion}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleArchiveQuickReading(quickReading)}
+                    disabled={quickArchivedId === quickReading.id}
+                    className="px-3.5 py-2 rounded-full border border-neutral-700 bg-neutral-900 hover:border-emerald-500/60 text-neutral-200 font-mono text-[9.5px] uppercase tracking-[0.18em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {quickArchivedId === quickReading.id ? (
+                      <Check size={11} className="text-emerald-400" />
+                    ) : (
+                      <Bookmark size={11} />
+                    )}
+                    <span>
+                      {quickArchivedId === quickReading.id ? 'Saved to Pocket' : 'Save to Pocket'}
+                    </span>
+                  </button>
+                  {onExploreInScry && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onExploreInScry(`${quickReading.title} — ${quickReading.echoedNote}`)
+                      }
+                      className="px-3.5 py-2 rounded-full border border-neutral-800 bg-black hover:border-neutral-600 text-neutral-300 font-mono text-[9.5px] uppercase tracking-[0.18em] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Compass size={11} />
+                      <span>Explore in Scry</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {quickReadingHistory.length > 1 && (
+              <div className="pt-2 border-t border-neutral-800/80 space-y-2">
+                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-neutral-500 block">
+                  RECENT DROPPED NOTES
+                </span>
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {quickReadingHistory.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setQuickReading(item);
+                        setDroppedNote(item.echoedNote);
+                      }}
+                      className={`shrink-0 max-w-[240px] truncate px-3 py-1.5 rounded-full border font-serif italic text-xs transition-colors cursor-pointer ${
+                        quickReading?.id === item.id
+                          ? 'border-emerald-500/50 bg-neutral-900 text-emerald-300'
+                          : 'border-neutral-800 bg-black text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {item.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {readingError && (
+            <div
+              role="alert"
+              data-testid="obsidian-daily-reading-error"
+              className="rounded-2xl border border-rose-500/40 bg-rose-950/35 px-5 py-3.5 text-xs text-rose-200 flex flex-wrap items-center justify-between gap-3"
+            >
+              <span className="font-sans leading-relaxed">{readingError}</span>
+              <button
+                type="button"
+                onClick={() => void invokeContemplativeReading()}
+                disabled={loading}
+                className="px-3 py-1.5 rounded-full border border-rose-400/40 hover:bg-rose-900/40 font-mono text-[9.5px] uppercase tracking-wider text-rose-100 cursor-pointer shrink-0"
+              >
+                Retry Reading
+              </button>
+            </div>
+          )}
+
           {!reading ? (
             <div className="bg-neutral-950 border border-neutral-800/90 rounded-3xl p-8 sm:p-12 flex flex-col items-center text-center space-y-6 shadow-md">
               <div className="w-56 h-56 rounded-full bg-black border border-neutral-800 shadow-lg flex flex-col items-center justify-center p-7 text-center relative overflow-hidden">
@@ -961,10 +1257,10 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
 
               <div className="space-y-2 max-w-md">
                 <h2 className="font-serif italic text-3xl text-white">
-                  Generate Today’s Reading
+                  Generate Today’s Full Reading
                 </h2>
                 <p className="font-sans text-xs sm:text-sm text-neutral-400 leading-relaxed">
-                  Invoke a contemplative mirror reading from your approved Taste Profile and
+                  Invoke a 5-part contemplative mirror reading from your approved Taste Profile and
                   anchors, with a structured JSON-LD return payload ready to inspect or copy.
                 </p>
               </div>
@@ -999,11 +1295,11 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                     <span className="font-mono text-[8px] uppercase tracking-[0.28em] text-neutral-400 mb-3 relative z-10">
                       OBSIDIAN SPECIMEN · {reading.dateKey}
                     </span>
-                    <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.18em] text-neutral-200 leading-relaxed relative z-10">
-                      A SINGLE, OBSIDIAN-BLACK LEAF RESTING ON A BLOCK OF POROUS WHITE TRAVERTINE
-                      STONE. A SHARP DIAGONAL SHADOW CUTS ACROSS THE FRAME.
+                    <p className="font-serif italic text-xs sm:text-sm text-neutral-200 leading-relaxed relative z-10 line-clamp-5">
+                      {reading.todaysMotif.summary ||
+                        'A single obsidian specimen held in quiet specular relief.'}
                     </p>
-                    <span className="mt-4 inline-block px-3 py-1 rounded-full border border-neutral-700 font-mono text-[8px] uppercase tracking-[0.24em] text-emerald-400 relative z-10 bg-black/60">
+                    <span className="mt-4 inline-block px-3 py-1 rounded-full border border-neutral-700 font-mono text-[8px] uppercase tracking-[0.24em] text-emerald-400 relative z-10 bg-black/60 max-w-full truncate">
                       {reading.todaysMotif.title}
                     </span>
                   </div>

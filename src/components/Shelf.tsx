@@ -37,6 +37,9 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
   const [shareTargetZine, setShareTargetZine] = useState<ZineMetadata | null>(null);
   const [activeExportMenuId, setExportMenuId] = useState<string | null>(null);
 
+  const sortNewestFirst = (items: ZineMetadata[]) =>
+    [...items].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
   const loadShelf = async () => {
     setLoading(true);
     try {
@@ -44,7 +47,7 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
         variant === 'personal'
           ? await fetchUserZines(uid)
           : await fetchCommunityZines(20);
-      setZines(data);
+      setZines(sortNewestFirst(data));
     } finally {
       setLoading(false);
     }
@@ -61,7 +64,7 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
     try { updated = await saveCompleteIssue({ ...current, userId: uid, lifecycleState: nextStatus }); }
     catch (error) { setSaveError(error instanceof Error ? error.message : 'Save failed.'); return; }
     if (updated) {
-      setZines((prev) => prev.map((z) => (z.id === zineId ? updated : z)));
+      setZines((prev) => sortNewestFirst(prev.map((z) => (z.id === zineId ? updated : z))));
     }
   };
 
@@ -69,34 +72,35 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
     const current = zines.find(issue => issue.id === zineId);
     if (!current) return;
     let forked;
-    try { forked = await saveCompleteIssue({ ...current, id: `zine_fork_${crypto.randomUUID()}`, userId: uid, parentZineId: current.id, lifecycleState: 'composing', revisionNumber: 1 }); }
+    try { forked = await saveCompleteIssue({ ...current, id: `zine_fork_${crypto.randomUUID()}`, userId: uid, parentZineId: current.id, lifecycleState: 'composing', revisionNumber: 1, timestamp: Date.now() }); }
     catch (error) { setSaveError(error instanceof Error ? error.message : 'Save failed.'); return; }
     if (forked) {
-      setZines((prev) => [forked, ...prev]);
+      setZines((prev) => sortNewestFirst([forked, ...prev]));
     }
   };
 
   const filteredZines = useMemo(() => {
-    if (standsFilter === 'all') return zines;
+    const ordered = sortNewestFirst(zines);
+    if (standsFilter === 'all') return ordered;
     if (standsFilter === 'recent') {
-      return [...zines].sort((a, b) => b.timestamp - a.timestamp).slice(0, 6);
+      return ordered.slice(0, 6);
     }
     if (standsFilter === 'in_progress') {
-      return zines.filter((z) => {
+      return ordered.filter((z) => {
         const s = z.lifecycleState || 'finalized';
         return s === 'draft' || s === 'composing';
       });
     }
     if (standsFilter === 'review') {
-      return zines.filter((z) => z.lifecycleState === 'review');
+      return ordered.filter((z) => z.lifecycleState === 'review');
     }
     if (standsFilter === 'finalized') {
-      return zines.filter((z) => (z.lifecycleState || 'finalized') === 'finalized');
+      return ordered.filter((z) => (z.lifecycleState || 'finalized') === 'finalized');
     }
     if (standsFilter === 'archived') {
-      return zines.filter((z) => z.lifecycleState === 'archived');
+      return ordered.filter((z) => z.lifecycleState === 'archived');
     }
-    return zines;
+    return ordered;
   }, [zines, standsFilter]);
 
   if (loading) {

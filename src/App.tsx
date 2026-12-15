@@ -281,15 +281,31 @@ const MainApp: React.FC = () => {
   // Sync every chamber URL (/studio, /tailor, /pocket, /loom, /scry, /dossier, /proscenium, etc.)
   // bidirectionally with browser history so any chamber page can be shared directly by URL.
   const isInitialRouteSyncRef = useRef(true);
+  const currentViewModeRef = useRef(viewMode);
+  const currentProsceniumTabRef = useRef(prosceniumTab);
+  useEffect(() => {
+    currentViewModeRef.current = viewMode;
+  }, [viewMode]);
+  useEffect(() => {
+    currentProsceniumTabRef.current = prosceniumTab;
+  }, [prosceniumTab]);
+
   useEffect(() => {
     const syncRouteFromLocation = () => {
       const resolved = resolveChamberFromLocation(window.location);
       if (!resolved) return;
-      setViewMode(resolved.viewMode);
+      const viewChanged = resolved.viewMode !== currentViewModeRef.current;
+      const tabChanged = Boolean(
+        resolved.prosceniumTab && resolved.prosceniumTab !== currentProsceniumTabRef.current
+      );
+      if (!viewChanged && !tabChanged) return;
+      if (viewChanged) {
+        setViewMode(resolved.viewMode);
+        setAppState(AppState.IDLE);
+      }
       if (resolved.prosceniumTab) {
         setProsceniumTab(resolved.prosceniumTab);
       }
-      setAppState(AppState.IDLE);
     };
     window.addEventListener('popstate', syncRouteFromLocation);
     window.addEventListener('hashchange', syncRouteFromLocation);

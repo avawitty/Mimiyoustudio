@@ -9,6 +9,7 @@ import {
 } from '../types';
 import {
   fetchCommunityZines,
+  fetchUserZines,
   saveFoundationalOverrideToCloud,
   fetchFoundationalOverridesFromCloud,
 } from '../services/firebase';
@@ -18,6 +19,7 @@ import {
 import {
   getFieldGuideCollection,
   getFoundationalOverrides,
+  getLocalZines,
   resetFoundationalOverride,
   buildZineSlug,
   buildCanonicalZinePath,
@@ -52,6 +54,7 @@ import {
 } from '../services/friendSystem';
 import {
   getCirculatedPublications,
+  circulateZineDraft,
   CirculatedPublicationSnapshot,
 } from '../services/publication';
 import {
@@ -257,6 +260,97 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   const [isComposerOpen, setIsComposerOpen] = useState(false);
   const [directShareTarget, setDirectShareTarget] = useState<DirectShareTarget | null>(null);
   const [directShareEmbedZine, setDirectShareEmbedZine] = useState<ZineMetadata | null>(null);
+  const [myRecentZines, setMyRecentZines] = useState<ZineMetadata[]>([]);
+  const [loadingMyRecentZines, setLoadingMyRecentZines] = useState(false);
+  const [quickPublishingId, setQuickPublishingId] = useState<string | null>(null);
+  const [quickPublishFeedback, setQuickPublishFeedback] = useState<{
+    zineId: string;
+    tone: 'ok' | 'err';
+    message: string;
+    publicUrl?: string;
+    slug?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadRecent = async () => {
+      setLoadingMyRecentZines(true);
+      try {
+        const local = getLocalZines(uid);
+        const cloud = await fetchUserZines(uid).catch(() => [] as ZineMetadata[]);
+        if (!active) return;
+        const byId = new Map<string, ZineMetadata>();
+        for (const item of [...cloud, ...local]) {
+          if (!item?.id) continue;
+          const existing = byId.get(item.id);
+          if (!existing || (item.timestamp || 0) >= (existing.timestamp || 0)) {
+            byId.set(item.id, item);
+          }
+        }
+        const sorted = Array.from(byId.values())
+          .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+          .slice(0, 8);
+        setMyRecentZines(sorted);
+      } finally {
+        if (active) setLoadingMyRecentZines(false);
+      }
+    };
+    void loadRecent();
+    const onRefresh = () => void loadRecent();
+    window.addEventListener('storage', onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', onRefresh);
+    };
+  }, [uid]);
+
+  const handleQuickPublishToPublic = async (zine: ZineMetadata) => {
+    if (quickPublishingId) return;
+    setQuickPublishingId(zine.id);
+    setQuickPublishFeedback(null);
+    try {
+      const snapshot = await circulateZineDraft(zine, 'proscenium', {
+        authorHandle: handle,
+        allowAnnotations: true,
+        allowSearchIndexing: true,
+        sourceType: 'issue',
+        existingSlug: zine.slug,
+      });
+      const updatedZine: ZineMetadata = {
+        ...zine,
+        isPublic: true,
+        visibility: 'public',
+        publicationStatus: snapshot.publicationStatus,
+        slug: snapshot.shareSlug,
+        publishedUrl: snapshot.publishedUrl,
+      };
+      setMyRecentZines((prev) => prev.map((item) => (item.id === zine.id ? updatedZine : item)));
+      setMyPublications(getCirculatedPublications());
+      setCommunityZines((prev) => {
+        const filtered = prev.filter((item) => item.id !== zine.id);
+        return [updatedZine, ...filtered];
+      });
+      setQuickPublishFeedback({
+        zineId: zine.id,
+        tone: 'ok',
+        message: `Published to the public Proscenium at /z/${snapshot.shareSlug}`,
+        publicUrl: snapshot.publishedUrl,
+        slug: snapshot.shareSlug,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not publish this edition to the cloud. Sign in and try again.';
+      setQuickPublishFeedback({
+        zineId: zine.id,
+        tone: 'err',
+        message,
+      });
+    } finally {
+      setQuickPublishingId(null);
+    }
+  };
 
   const myRole: CliqueRole = useMemo(
     () => computeCliqueRole(handle, new Date().getDate()),
@@ -1169,6 +1263,206 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           </div>
         );
       })()}
+
+      {/* My Recent Zines — Quick Publish to Public Proscenium */}
+      <section
+        data-testid="proscenium-my-recent-zines"
+        className="rounded-2xl border border-nous-border bg-nous-surface/85 p-5 sm:p-6 space-y-4 shadow-xs"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-nous-border/70 pb-3.5">
+          <div className="space-y-1">
+            <span className="block font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              My Recent Zines · Creator Desk
+            </span>
+            <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text">
+              Quick-publish your latest editions to the Proscenium
+            </h2>
+          </div>
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
+            {loadingMyRecentZines
+              ? 'Loading editions…'
+              : `${myRecentZines.length} Recent ${myRecentZines.length === 1 ? 'Issue' : 'Issues'}`}
+          </span>
+        </div>
+
+        {quickPublishFeedback && (
+          <div
+            role={quickPublishFeedback.tone === 'err' ? 'alert' : 'status'}
+            data-testid="proscenium-quick-publish-feedback"
+            className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs ${
+              quickPublishFeedback.tone === 'ok'
+                ? 'border-[#109E6C]/45 bg-[#E6F7F0]/75 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-200'
+                : 'border-rose-300 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-950/35 text-rose-800 dark:text-rose-200'
+            }`}
+          >
+            <span className="font-sans leading-relaxed">{quickPublishFeedback.message}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {quickPublishFeedback.publicUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(quickPublishFeedback.publicUrl!).catch(() => {});
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-current/30 font-mono text-[9.5px] uppercase tracking-wider hover:bg-white/40 cursor-pointer"
+                >
+                  Copy URL
+                </button>
+              )}
+              {quickPublishFeedback.slug && onOpenCanonicalReader && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCanonicalReader(quickPublishFeedback.slug!)}
+                  className="px-2.5 py-1 rounded-lg bg-[#109E6C] text-white font-mono text-[9.5px] uppercase tracking-wider cursor-pointer"
+                >
+                  Open Public Page
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setQuickPublishFeedback(null)}
+                aria-label="Dismiss publication notice"
+                className="p-1 opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {loadingMyRecentZines ? (
+          <div className="py-8 flex items-center justify-center gap-2 text-xs font-mono uppercase tracking-wider text-nous-subtle">
+            <Loader2 size={14} className="animate-spin" />
+            <span>Gathering your recent zines…</span>
+          </div>
+        ) : myRecentZines.length === 0 ? (
+          <p className="font-serif italic text-sm text-nous-subtle py-2">
+            Compose an edition in the Studio and it will appear here ready for 1-click public circulation.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+            {myRecentZines.map((zine) => {
+              const isPublicNow =
+                zine.visibility === 'public' ||
+                (zine.isPublic && zine.visibility !== 'unlisted' && zine.visibility !== 'private');
+              const isUnlistedNow = zine.visibility === 'unlisted';
+              const isPublishingThis = quickPublishingId === zine.id;
+              const coverThumb =
+                zine.coverImageUrl ||
+                zine.content?.coverMediaUrl ||
+                zine.content?.pages?.[0]?.originalMediaUrl ||
+                null;
+              const zineSlug = buildZineSlug(zine.title, zine.id, zine.slug);
+
+              return (
+                <article
+                  key={zine.id}
+                  data-testid={`proscenium-recent-zine-${zine.id}`}
+                  className="rounded-xl border border-nous-border bg-nous-base/75 p-3.5 flex items-center gap-3.5 min-w-0 hover:border-nous-text/30 transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectZine(zine)}
+                    className="w-14 h-18 rounded-lg overflow-hidden border border-nous-border/70 bg-nous-surface shrink-0 cursor-pointer"
+                    title={`Open "${zine.title}"`}
+                  >
+                    {coverThumb ? (
+                      <img
+                        src={coverThumb}
+                        alt={zine.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center font-serif italic text-xs text-nous-subtle">
+                        Z
+                      </div>
+                    )}
+                  </button>
+
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`px-2 py-0.5 rounded-md font-mono text-[8.5px] uppercase tracking-[0.14em] font-semibold ${
+                            isPublicNow
+                              ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300'
+                              : isUnlistedNow
+                              ? 'bg-amber-100/80 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                              : 'bg-nous-surface text-nous-subtle border border-nous-border/70'
+                          }`}
+                        >
+                          {isPublicNow ? 'Public' : isUnlistedNow ? 'Unlisted' : 'Private'}
+                        </span>
+                        <span className="font-mono text-[9px] text-nous-subtle tabular-nums shrink-0">
+                          {zine.timestamp
+                            ? new Date(zine.timestamp).toLocaleDateString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                              })
+                            : 'Recent'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onSelectZine(zine)}
+                        className="block w-full text-left font-serif italic text-base text-nous-text hover:text-[#0D7A53] truncate cursor-pointer"
+                        title={zine.title}
+                      >
+                        {zine.title || 'Untitled Edition'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {isPublicNow ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openCanonicalOrStudio(zine)}
+                            className="px-2.5 py-1 rounded-lg border border-[#109E6C]/45 bg-[#E6F7F0]/70 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9px] font-semibold uppercase tracking-wider inline-flex items-center gap-1 hover:bg-[#E6F7F0] transition-colors cursor-pointer"
+                          >
+                            <ExternalLink size={10} />
+                            <span>View Public</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyEditionUrl({ ...zine, slug: zineSlug })}
+                            className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer"
+                          >
+                            {copiedSlugNotice === zine.id ? <Check size={10} /> : <Share2 size={10} />}
+                            <span>{copiedSlugNotice === zine.id ? 'Copied' : 'Copy Link'}</span>
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid={`quick-publish-public-${zine.id}`}
+                          onClick={() => void handleQuickPublishToPublic(zine)}
+                          disabled={Boolean(quickPublishingId)}
+                          className="px-2.5 py-1 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {isPublishingThis ? (
+                            <Loader2 size={10} className="animate-spin" />
+                          ) : (
+                            <Globe size={10} />
+                          )}
+                          <span>{isPublishingThis ? 'Publishing…' : 'Publish to Public'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onSelectZine(zine)}
+                        className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        Open
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* =====================================================================
           TAB 0: FIELD GUIDE (Curated Foundational Editions & Authored Worlds)
