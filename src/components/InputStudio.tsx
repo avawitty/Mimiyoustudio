@@ -410,6 +410,9 @@ interface InputStudioProps {
       availableTreatments?: TreatmentRecipe[];
       autoRevealImagesOnOpen?: boolean;
       liveCulturalContext?: StudioCulturalContextBrief;
+      externalLinks?: import('../types').ZineMetadata['externalLinks'];
+      rawUserPrompt?: string;
+      sourceArtifacts?: import('../types').ZineContent['sourceArtifacts'];
     }
   ) => void;
   isThinking: boolean;
@@ -3900,9 +3903,62 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       studioMediaItems,
     });
 
+    const sourceArtifacts: Array<{
+      url: string;
+      type: 'image' | 'video' | 'audio';
+      name?: string;
+      mimeType?: string;
+      role?: string;
+      targetSection?: string;
+      targetPlateNumber?: number;
+    }> = [];
+    const seenArtifactUrls = new Set<string>();
+    const pushSourceArtifact = (item?: {
+      url?: string;
+      type?: string;
+      name?: string;
+      mimeType?: string;
+      role?: string;
+      targetSection?: string;
+      targetPlateNumber?: number;
+    } | null) => {
+      if (!item || !item.url || item.mimeType === 'text/uri-list') return;
+      const normalizedUrl = item.url.trim();
+      if (!normalizedUrl || normalizedUrl.startsWith('data:image/svg+xml')) return;
+      if (seenArtifactUrls.has(normalizedUrl)) return;
+      seenArtifactUrls.add(normalizedUrl);
+      sourceArtifacts.push({
+        url: normalizedUrl,
+        type: item.type === 'video' || item.type === 'audio' ? item.type : 'image',
+        ...(item.name ? { name: item.name } : {}),
+        ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+        ...(item.role ? { role: item.role } : {}),
+        ...(item.targetSection ? { targetSection: item.targetSection } : {}),
+        ...(typeof item.targetPlateNumber === 'number'
+          ? { targetPlateNumber: item.targetPlateNumber }
+          : {}),
+      });
+    };
+
+    if (facadeFile && facadeFile.mimeType !== 'text/uri-list') {
+      pushSourceArtifact({
+        url: facadeFile.url,
+        type: facadeFile.type,
+        name: facadeFile.name,
+        mimeType: facadeFile.mimeType,
+        role: 'facade',
+        targetSection: 'cover',
+      });
+    }
+    for (const item of studioMediaItems) {
+      pushSourceArtifact(item);
+    }
+
     try {
       await onRefine(finalPromptWithDirective, [...combinedFiles, ...pocketContext.mediaFiles], selectedTone, {
         editorialBaton: pocketContext.packet,
+        rawUserPrompt: input.trim(),
+        ...(sourceArtifacts.length > 0 ? { sourceArtifacts } : {}),
         ...(creatorExternalLinks.length > 0 ? { externalLinks: creatorExternalLinks } : {}),
         useSearch,
         useMaps,

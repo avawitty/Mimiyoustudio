@@ -445,8 +445,14 @@ export interface ZineContent {
   sourceArtifacts?: {
     url: string;
     type: 'image' | 'video' | 'audio';
+    name?: string;
+    mimeType?: string;
+    role?: string;
+    targetSection?: string;
+    targetPlateNumber?: number;
     analysis?: string;
     style?: Partial<EditorElementStyle>;
+    isPrivate?: boolean;
   }[];
   coverMediaUrl?: string;
   coverImagePrompt?: string;
@@ -454,6 +460,8 @@ export interface ZineContent {
   biosemioticsPlate?: BiosemioticsPlate;
   mirrorSpecimenPlate?: MirrorSpecimenPlate;
   seedPrompt?: string;
+  /** Whether the full Source Notes (source prompt + uploaded source media) are visible on share/public links */
+  shareSourceNotes?: boolean;
   artifactBox?: ZineArtifactBoxItem[];
   provocation?: string;
   creativeDirectionMode?: CreativeDirectionMode;
@@ -1025,6 +1033,8 @@ export interface ZineMetadata {
   };
   editorialPresentation?: EditorialPresentation;
   allowComments?: boolean;
+  /** Whether the full Source Notes (source prompt + uploaded source media) are visible on share/public links */
+  shareSourceNotes?: boolean;
   /** Optional Phase P2 lineage binding back to the Validated Inquiry that seeded this edition */
   validatedInquiryId?: string;
 }

@@ -92,6 +92,7 @@ import {
   normalizeEditorialSentenceCase,
   SEED_ZINES,
   stripEditorialContextBundle,
+  preserveFullUserPrompt,
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import { computeCryptographicLedger, formatStarTag } from '../utils/starTagLedger';
@@ -348,7 +349,7 @@ function sanitizeZineMetadata(z: ZineMetadata): ZineMetadata {
   const normalizedContent: ZineContent = sanitizeZineProvenanceAndCitations({
     ...z.content,
     title: normalizedTitle,
-    seedPrompt: stripEditorialContextBundle(z.content.seedPrompt || ''),
+    seedPrompt: preserveFullUserPrompt(z.content.seedPrompt || ''),
     oracular_mirror: normalizeEditorialSentenceCase(
       z.content.oracular_mirror || ''
     ),

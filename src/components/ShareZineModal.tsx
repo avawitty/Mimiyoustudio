@@ -229,6 +229,15 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   const [copiedUnlistedLink, setCopiedUnlistedLink] = useState(false);
   const [copiedHandshake, setCopiedHandshake] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [includeSourceNotesInShare, setIncludeSourceNotesInShare] = useState<boolean>(
+    () => (zineMetadata.shareSourceNotes ?? zineMetadata.content?.shareSourceNotes) !== false
+  );
+
+  useEffect(() => {
+    setIncludeSourceNotesInShare(
+      (zineMetadata.shareSourceNotes ?? zineMetadata.content?.shareSourceNotes) !== false
+    );
+  }, [zineMetadata.id, zineMetadata.shareSourceNotes, zineMetadata.content?.shareSourceNotes]);
 
   // Social Post Studio state
   const [socialAspect, setSocialAspect] = useState<ExportSocialAspect>('4:5');
@@ -389,11 +398,17 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     const effectiveAllowSearchIndexing = targetVisibility === 'public';
 
     try {
-      const confirmed = await publishConfirmedEdition(
-        {
-          ...zineMetadata,
-          slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug || initialBundle.slug,
+      const zineForPublish: ZineMetadata = {
+        ...zineMetadata,
+        slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug || initialBundle.slug,
+        shareSourceNotes: includeSourceNotesInShare,
+        content: {
+          ...zineMetadata.content,
+          shareSourceNotes: includeSourceNotesInShare,
         },
+      };
+      const confirmed = await publishConfirmedEdition(
+        zineForPublish,
         targetVisibility,
         {
           allowComments: existingPub?.allowComments ?? true,
@@ -436,6 +451,11 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
         ...(mergedAliases.length > 0 ? { slugAliases: mergedAliases } : {}),
         visibility: targetVisibility,
         isPublic: targetVisibility === 'public',
+        shareSourceNotes: includeSourceNotesInShare,
+        content: {
+          ...zineMetadata.content,
+          shareSourceNotes: includeSourceNotesInShare,
+        },
         publicationStatus:
           targetVisibility === 'public' ? PublicationStatus.PROSCENIUM : PublicationStatus.MAISON,
       };
@@ -1595,6 +1615,57 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                       : 'No active unlisted link for this selection yet. Click below to generate a persistent link you can share outside Mimi.'}
                   </p>
                 )}
+
+                {/* Source Notes & Uploads Share Visibility Toggle */}
+                <div
+                  data-testid="share-modal-source-notes-row"
+                  className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border/80"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-text font-semibold">
+                      Source Notes &amp; Uploads on Share
+                    </span>
+                    <span className="block font-sans text-[11px] text-nous-subtle leading-snug">
+                      {includeSourceNotesInShare
+                        ? 'Full source prompt and Studio uploads will be visible on shared links.'
+                        : 'Source prompt and Studio uploads will stay private and hidden on shared links.'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={includeSourceNotesInShare}
+                    data-testid="share-modal-source-notes-toggle"
+                    onClick={() => {
+                      const next = !includeSourceNotesInShare;
+                      setIncludeSourceNotesInShare(next);
+                      const updated: ZineMetadata = {
+                        ...zineMetadata,
+                        shareSourceNotes: next,
+                        content: {
+                          ...zineMetadata.content,
+                          shareSourceNotes: next,
+                        },
+                      };
+                      saveZineLocally(updated, user?.uid || zineMetadata.userId || profile?.uid);
+                      onPublished?.(updated);
+                      if (liveVisibility !== 'private') {
+                        setStatusNotice(
+                          next
+                            ? 'Source Notes enabled — click Update to apply to your live link.'
+                            : 'Source Notes hidden — click Update to apply to your live link.'
+                        );
+                      }
+                    }}
+                    className={`px-3 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.16em] font-semibold transition-colors cursor-pointer shrink-0 ${
+                      includeSourceNotesInShare
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {includeSourceNotesInShare ? 'On' : 'Off'}
+                  </button>
+                </div>
 
                 {/* Primary Explicit Commit / Update / Regenerate / Revoke Buttons */}
                 <div className="flex flex-wrap items-center gap-2 pt-1">

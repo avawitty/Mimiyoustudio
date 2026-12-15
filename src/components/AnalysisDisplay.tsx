@@ -242,6 +242,7 @@ import {
 import {
   extractRawDebrisAndDirectives,
   resolveZineEntitlements,
+  resolveZineSourceUploads,
   sanitizeEditorialCopy,
   shouldRenderCelestialModule,
 } from '../utils/zineReaderHelpers';
@@ -6001,7 +6002,11 @@ export const AnalysisDisplay: React.FC<{
             metadata,
             activeLensBadges.join(' · ')
           );
-          const cleanDebrisExcerpt = sanitizeEditorialCopy(debrisModel.rawInput).slice(0, 220);
+          const isPublicProjectedRead = metadata.userId === 'public_edition';
+          const canShowSourceNotes =
+            !isPublicProjectedRead ||
+            (metadata.shareSourceNotes ?? metadata.content.shareSourceNotes) !== false;
+          const fullSourcePromptText = debrisModel.rawInput;
 
           return (
             <section
@@ -6090,9 +6095,15 @@ export const AnalysisDisplay: React.FC<{
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#34D399] font-semibold">
                       03 · Source Prompt
                     </span>
-                    <p className="font-serif italic text-base text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed">
-                      “{cleanDebrisExcerpt}”
-                    </p>
+                    {canShowSourceNotes ? (
+                      <p className="font-serif italic text-base text-[#2B302E] dark:text-[#DFEBE6] leading-relaxed whitespace-pre-wrap break-words">
+                        “{fullSourcePromptText}”
+                      </p>
+                    ) : (
+                      <p className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                        Source notes hidden for shared view by creator.
+                      </p>
+                    )}
                   </article>
 
                   <article className="rounded-[15px] border border-[#109E6C]/28 dark:border-[#109E6C]/30 bg-white/94 dark:bg-[#131F1A]/94 backdrop-blur-[1px] p-5 sm:p-6 space-y-2.5 shadow-[0_1px_2px_rgba(16,158,108,0.06)]">
@@ -6128,6 +6139,13 @@ export const AnalysisDisplay: React.FC<{
             metadata,
             activeLensBadges.join(' · ')
           );
+          const isPublicProjectedRead = metadata.userId === 'public_edition';
+          const shareSourceNotesEnabled =
+            (metadata.shareSourceNotes ?? metadata.content.shareSourceNotes) !== false;
+          const canShowSourceNotes = !isPublicProjectedRead || shareSourceNotesEnabled;
+          const sourceUploads = resolveZineSourceUploads(metadata, {
+            forPublicShare: isPublicProjectedRead,
+          });
           const cleanProvocation = sanitizeEditorialCopy(
             resolveEditionProvocation({
               ...metadata.content,
@@ -6138,17 +6156,47 @@ export const AnalysisDisplay: React.FC<{
           const cfg = metadata.content.studioConfig?.studio;
           const privacy = prov?.privacy || cfg?.governance?.privacy || 'private';
 
+          const handleToggleShareSourceNotes = () => {
+            const nextEnabled = !shareSourceNotesEnabled;
+            const ownerKey = metadata.userId || profile?.uid || 'ghost_user';
+            const updated: ZineMetadata = {
+              ...metadata,
+              shareSourceNotes: nextEnabled,
+              content: {
+                ...metadata.content,
+                shareSourceNotes: nextEnabled,
+              },
+            };
+            setMetadata(updated);
+            saveZineLocally(updated, ownerKey);
+            saveZineToProfile(
+              uid,
+              updated.userHandle || profile?.handle || 'subject_01',
+              updated.userAvatar || profile?.photoURL,
+              updated.content,
+              updated.tone,
+              updated.coverImageUrl || undefined,
+              updated.isDeepThinking,
+              { existing: updated, existingId: updated.id }
+            ).catch(() => {});
+          };
+
           return (
             <section className="py-16 md:py-24 border-t border-nous-border text-center space-y-14">
-              {/* Minimal Source Prompt Reference */}
-              <div className="max-w-2xl mx-auto space-y-3">
-                <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle">
-                  Source Prompt · {debrisModel.rawLogId}
-                </span>
-                <p className="font-serif italic text-[15px] sm:text-base text-nous-subtle leading-relaxed px-4">
-                  “{debrisModel.rawInput}”
-                </p>
-              </div>
+              {/* Full Verbatim Source Prompt Reference */}
+              {canShowSourceNotes && (
+                <div
+                  data-testid="zine-full-source-prompt-panel"
+                  className="max-w-3xl mx-auto space-y-3"
+                >
+                  <span className="block font-mono text-[9.5px] uppercase tracking-[0.24em] text-nous-subtle">
+                    Source Prompt · {debrisModel.rawLogId}
+                  </span>
+                  <p className="font-serif italic text-[15px] sm:text-base text-nous-subtle leading-relaxed px-4 whitespace-pre-wrap break-words text-left sm:text-center">
+                    “{debrisModel.rawInput}”
+                  </p>
+                </div>
+              )}
 
               {/* Centered Edition-Specific Provocation for Next Continuum Piece */}
               <div className="max-w-3xl mx-auto space-y-6 pt-4">
@@ -6194,63 +6242,184 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               </div>
 
-              {/* COLLAPSED SOURCE NOTES DRAWER */}
-              <div className="no-print pt-6 max-w-3xl mx-auto space-y-6">
-                <button
-                  type="button"
-                  data-testid="access-raw-debris-toggle"
-                  aria-expanded={showRawDebrisDrawer}
-                  onClick={() => setShowRawDebrisDrawer((prev) => !prev)}
-                  className="px-6 py-2.5 rounded-[10px] border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.22em] text-nous-text transition-colors cursor-pointer"
-                >
-                  {showRawDebrisDrawer ? 'Hide Source Notes' : 'Source Notes'}
-                </button>
-
-                {showRawDebrisDrawer && (
-                  <div
-                    data-testid="raw-debris-drawer-panel"
-                    className="text-left rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900/90 p-6 sm:p-8 space-y-6 shadow-sm animate-in fade-in duration-150"
+              {/* COLLAPSED SOURCE NOTES DRAWER (Full Source Prompt + Source Uploads + Share Visibility Toggle) */}
+              {canShowSourceNotes && (
+                <div className="no-print pt-6 max-w-3xl mx-auto space-y-6">
+                  <button
+                    type="button"
+                    data-testid="access-raw-debris-toggle"
+                    aria-expanded={showRawDebrisDrawer}
+                    onClick={() => setShowRawDebrisDrawer((prev) => !prev)}
+                    className="px-6 py-2.5 rounded-[10px] border border-nous-text/40 hover:border-nous-text bg-white/80 dark:bg-zinc-900 font-mono text-[10.5px] font-semibold uppercase tracking-[0.22em] text-nous-text transition-colors cursor-pointer"
                   >
-                    {/* 1. SOURCE INPUT (THE IMPULSE) — Cormorant Garamond italic 15px inside clean bordered slip */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400 font-bold">
-                          RAW DEBRIS // USER INPUT
-                        </span>
-                        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                          {debrisModel.rawLogId}
-                        </span>
-                      </div>
-                      <div
-                        data-testid="raw-debris-user-input-slip"
-                        className="p-4 sm:p-5 rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
-                      >
-                        <p className="font-serif italic text-[15px] leading-relaxed text-nous-text">
-                          {debrisModel.rawInput}
-                        </p>
-                      </div>
-                    </div>
+                    {showRawDebrisDrawer
+                      ? 'Hide Source Notes'
+                      : sourceUploads.length > 0
+                      ? `Source Notes · ${sourceUploads.length} ${sourceUploads.length === 1 ? 'Upload' : 'Uploads'}`
+                      : 'Source Notes'}
+                  </button>
 
-                    {/* 2. EDITORIAL DIRECTIVES (THE ENGINE) — Compact 10px-11px Monospace Key-Value Badges */}
-                    <div className="space-y-2.5 pt-2 border-t border-nous-border/70">
-                      <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
-                        EDITORIAL DIRECTIVES // ENGINE PARAMETERS
-                      </span>
-                      <div
-                        data-testid="raw-debris-directive-badges"
-                        className="flex flex-wrap gap-2"
-                      >
-                        {debrisModel.directives.map((badge) => (
-                          <span
-                            key={badge.key}
-                            className="px-2.5 py-1 border border-nous-border bg-[#F9F8F6] dark:bg-white/5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-nous-text"
+                  {showRawDebrisDrawer && (
+                    <div
+                      data-testid="raw-debris-drawer-panel"
+                      className="text-left rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900/90 p-6 sm:p-8 space-y-6 shadow-sm animate-in fade-in duration-150"
+                    >
+                      {/* Creator Share Visibility Toggle for Source Notes & Uploads */}
+                      {!isPublicProjectedRead && !isReadingMode && (
+                        <div
+                          data-testid="source-notes-share-visibility-bar"
+                          className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-nous-text font-semibold">
+                              Share Link Visibility · Source Notes &amp; Uploads
+                            </span>
+                            <p className="font-sans text-xs text-nous-subtle">
+                              {shareSourceNotesEnabled
+                                ? 'On — visitors opening your share link will see the full source prompt and attached uploads.'
+                                : 'Off — source prompt and attached uploads stay private and are hidden on share links.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={shareSourceNotesEnabled}
+                            data-testid="source-notes-share-visibility-toggle"
+                            onClick={handleToggleShareSourceNotes}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border font-mono text-[10px] uppercase tracking-[0.16em] font-semibold transition-colors cursor-pointer shrink-0 ${
+                              shareSourceNotesEnabled
+                                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                                : 'border-nous-border bg-white dark:bg-zinc-800 text-nous-subtle hover:text-nous-text'
+                            }`}
                           >
-                            <span className="text-nous-subtle">{badge.key}:</span>{' '}
-                            <span className="font-semibold">{badge.value}</span>
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                shareSourceNotesEnabled ? 'bg-white' : 'bg-nous-subtle/60'
+                              }`}
+                            />
+                            <span>{shareSourceNotesEnabled ? 'Visible on Share' : 'Hidden on Share'}</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* 1. SOURCE INPUT (THE IMPULSE) — Full verbatim prompt with line breaks intact */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400 font-bold">
+                            RAW DEBRIS // FULL SOURCE PROMPT
                           </span>
-                        ))}
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                            {debrisModel.rawLogId}
+                          </span>
+                        </div>
+                        <div
+                          data-testid="raw-debris-user-input-slip"
+                          className="p-4 sm:p-5 rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30"
+                        >
+                          <p className="font-serif italic text-[15px] leading-relaxed text-nous-text whitespace-pre-wrap break-words">
+                            {debrisModel.rawInput}
+                          </p>
+                        </div>
                       </div>
-                    </div>
+
+                      {/* 2. SOURCE UPLOADS // CREATOR STUDIO ATTACHMENTS */}
+                      {sourceUploads.length > 0 && (
+                        <div
+                          data-testid="source-notes-uploads-section"
+                          className="space-y-3 pt-2 border-t border-nous-border/70"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                              SOURCE UPLOADS // ATTACHED MEDIA ({sourceUploads.length})
+                            </span>
+                            <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                              {shareSourceNotesEnabled ? 'Included in share' : 'Private only'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {sourceUploads.map((upload, uIdx) => (
+                              <div
+                                key={`${upload.url}-${uIdx}`}
+                                data-testid="source-notes-upload-card"
+                                className="rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30 overflow-hidden flex flex-col"
+                              >
+                                {upload.type === 'image' && (
+                                  <a
+                                    href={upload.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block aspect-[4/3] bg-[#141413] overflow-hidden"
+                                  >
+                                    <img
+                                      src={upload.url}
+                                      alt={upload.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                                    />
+                                  </a>
+                                )}
+                                {upload.type === 'video' && (
+                                  <div className="aspect-[16/10] bg-[#141413]">
+                                    <video
+                                      src={upload.url}
+                                      controls
+                                      playsInline
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                )}
+                                {upload.type === 'audio' && (
+                                  <div className="p-3 bg-[#141413]/5 dark:bg-white/5">
+                                    <audio src={upload.url} controls className="w-full h-9" />
+                                  </div>
+                                )}
+                                <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="font-sans text-xs font-medium text-nous-text truncate">
+                                      {upload.name}
+                                    </p>
+                                    {upload.roleLabel && (
+                                      <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                                        {upload.roleLabel}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <a
+                                    href={upload.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Open source file"
+                                    className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text shrink-0"
+                                  >
+                                    <ExternalLink size={12} />
+                                  </a>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 3. EDITORIAL DIRECTIVES (THE ENGINE) — Compact 10px-11px Monospace Key-Value Badges */}
+                      <div className="space-y-2.5 pt-2 border-t border-nous-border/70">
+                        <span className="block font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
+                          EDITORIAL DIRECTIVES // ENGINE PARAMETERS
+                        </span>
+                        <div
+                          data-testid="raw-debris-directive-badges"
+                          className="flex flex-wrap gap-2"
+                        >
+                          {debrisModel.directives.map((badge) => (
+                            <span
+                              key={badge.key}
+                              className="px-2.5 py-1 border border-nous-border bg-[#F9F8F6] dark:bg-white/5 font-mono text-[10.5px] uppercase tracking-[0.12em] text-nous-text"
+                            >
+                              <span className="text-nous-subtle">{badge.key}:</span>{' '}
+                              <span className="font-semibold">{badge.value}</span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
 
                     {/* 3. CONSOLIDATED COLOPHON & PROVENANCE (Two-Layer Context Colophon + Author Boundary) */}
                     <div
@@ -6361,8 +6530,9 @@ export const AnalysisDisplay: React.FC<{
                         )}
                     </div>
                   </div>
-                )}
-              </div>
+                  )}
+                </div>
+              )}
 
               <div className="pt-6 select-none pointer-events-none flex flex-col items-center justify-center opacity-30">
                 <MimiWordmark height={52} title="Mimi::you" className="text-nous-text mx-auto" />

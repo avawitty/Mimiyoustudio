@@ -24,6 +24,12 @@ export function prepareZineSave(
     (Array.isArray(content.externalLinks) && content.externalLinks.length > 0
       ? content.externalLinks
       : previous?.externalLinks) || undefined;
+  const shareSourceNotes =
+    typeof content.shareSourceNotes === 'boolean'
+      ? content.shareSourceNotes
+      : typeof previous?.shareSourceNotes === 'boolean'
+      ? previous.shareSourceNotes
+      : undefined;
   return {
     ...previous,
     id: sanitizeId(options.existingId || previous?.id || `${uid.startsWith('ghost_') ? 'local' : `zine_${sanitizeId(uid)}`}_${Date.now()}`),
@@ -51,6 +57,7 @@ export function prepareZineSave(
     branchLabel: options.branchLabel || previous?.branchLabel,
     ...(editorialPresentation ? { editorialPresentation } : {}),
     ...(externalLinks && externalLinks.length > 0 ? { externalLinks } : {}),
+    ...(typeof shareSourceNotes === 'boolean' ? { shareSourceNotes } : {}),
     ...(validatedInquiryId ? { validatedInquiryId } : {}),
   };
 }

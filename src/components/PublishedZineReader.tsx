@@ -166,6 +166,7 @@ import {
 } from '../utils/socialShareCard9x16';
 import { ZineFeaturedLinksSection } from './ZineFeaturedLinksSection';
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
+import { resolveZineSourceUploads } from '../utils/zineReaderHelpers';
 
 interface PublishedZineReaderProps {
   slugOrToken: string;
@@ -3693,20 +3694,115 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </section>
           )}
 
-          {/* Full Source Prompt (at the end of the edition when available) */}
-          {zine?.content?.seedPrompt && zine.content.seedPrompt.trim().length > 0 && (
-            <section
-              data-testid="reader-full-source-prompt"
-              className="rounded-[15px] border border-[#D8D3CA] bg-[#F4F1EA]/70 p-6 sm:p-8 space-y-3"
-            >
-              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
-                FULL SOURCE PROMPT
-              </span>
-              <p className="font-serif italic text-sm sm:text-base text-[#262523] leading-relaxed whitespace-pre-wrap break-words">
-                {zine.content.seedPrompt.trim()}
-              </p>
-            </section>
-          )}
+          {/* Source Notes: Full Source Prompt & Attached Uploads (when creator enabled share visibility) */}
+          {(() => {
+            const shareNotesAllowed =
+              (zine?.shareSourceNotes ?? zine?.content?.shareSourceNotes) !== false;
+            const fullSeedPrompt = zine?.content?.seedPrompt?.trim() || '';
+            const sharedUploads = resolveZineSourceUploads(zine, { forPublicShare: true });
+            if (!shareNotesAllowed || (!fullSeedPrompt && sharedUploads.length === 0)) {
+              return null;
+            }
+            return (
+              <section
+                data-testid="reader-full-source-prompt"
+                className="rounded-[15px] border border-[#D8D3CA] bg-[#F4F1EA]/70 p-6 sm:p-8 space-y-6"
+              >
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E5E0D8] pb-3">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-semibold">
+                    SOURCE NOTES
+                  </span>
+                  {sharedUploads.length > 0 && (
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                      {sharedUploads.length} {sharedUploads.length === 1 ? 'ATTACHED UPLOAD' : 'ATTACHED UPLOADS'}
+                    </span>
+                  )}
+                </div>
+
+                {fullSeedPrompt && (
+                  <div className="space-y-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      FULL SOURCE PROMPT
+                    </span>
+                    <p className="font-serif italic text-sm sm:text-base text-[#262523] leading-relaxed whitespace-pre-wrap break-words">
+                      {fullSeedPrompt}
+                    </p>
+                  </div>
+                )}
+
+                {sharedUploads.length > 0 && (
+                  <div
+                    data-testid="reader-source-uploads"
+                    className="space-y-3 pt-4 border-t border-[#E5E0D8]"
+                  >
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
+                      SOURCE UPLOADS
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {sharedUploads.map((upload, idx) => (
+                        <div
+                          key={`${upload.url}-${idx}`}
+                          className="rounded-[12px] border border-[#D8D3CA] bg-white overflow-hidden flex flex-col"
+                        >
+                          {upload.type === 'image' && (
+                            <a
+                              href={upload.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block aspect-[4/3] bg-[#141413] overflow-hidden"
+                            >
+                              <img
+                                src={upload.url}
+                                alt={upload.name}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                              />
+                            </a>
+                          )}
+                          {upload.type === 'video' && (
+                            <div className="aspect-[16/10] bg-[#141413]">
+                              <video
+                                src={upload.url}
+                                controls
+                                playsInline
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
+                          {upload.type === 'audio' && (
+                            <div className="p-3 bg-[#FAF8F5]">
+                              <audio src={upload.url} controls className="w-full h-9" />
+                            </div>
+                          )}
+                          <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-sans text-xs font-medium text-[#141413] truncate">
+                                {upload.name}
+                              </p>
+                              {upload.roleLabel && (
+                                <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                                  {upload.roleLabel}
+                                </span>
+                              )}
+                            </div>
+                            <a
+                              href={upload.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Open source file"
+                              className="p-1.5 rounded-lg border border-[#D8D3CA] text-[#6E6A63] hover:text-[#141413] shrink-0"
+                            >
+                              <ExternalLink size={12} />
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {Array.isArray(zine.content.continuumDispatches) &&
           zine.content.continuumDispatches.length > 0 ? (

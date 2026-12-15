@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import { isAuthorizedCelestialPlate, isPublishableCelestialPlate } from './celestialProvider';
 import { resolveEffectivePlanTier } from './founderAndTierDiscernment';
+import { preserveFullUserPrompt } from './zineLogic';
 import type { EntitlementTierId } from '../types/commerce';
 
 /**
@@ -98,7 +99,7 @@ export function extractRawDebrisAndDirectives(
     metadata.title ||
     '';
 
-  const rawInput = sanitizeEditorialCopy(rawCandidate) || metadata.title || 'Unedited source impulse';
+  const rawInput = preserveFullUserPrompt(rawCandidate) || sanitizeEditorialCopy(rawCandidate) || metadata.title || 'Unedited source impulse';
 
   // Deterministic 4-digit log reference matching // RAW_INPUT_LOG_XXXX
   const idSeed = `${metadata.id || '0000'}${metadata.timestamp || 0}`;
@@ -185,6 +186,61 @@ export function extractRawDebrisAndDirectives(
     directives,
     provenanceNote,
   };
+}
+
+export interface ZineSourceUploadItem {
+  url: string;
+  type: 'image' | 'video' | 'audio';
+  name: string;
+  mimeType?: string;
+  roleLabel?: string;
+}
+
+/**
+ * Resolves uploaded source media attached by the creator in Studio for display inside Source Notes.
+ */
+export function resolveZineSourceUploads(
+  zine?: Partial<ZineMetadata> | null,
+  options?: { forPublicShare?: boolean }
+): ZineSourceUploadItem[] {
+  const artifacts = Array.isArray(zine?.content?.sourceArtifacts)
+    ? zine!.content!.sourceArtifacts
+    : [];
+  const results: ZineSourceUploadItem[] = [];
+  const seen = new Set<string>();
+
+  for (let i = 0; i < artifacts.length; i++) {
+    const art = artifacts[i];
+    if (!art || typeof art.url !== 'string') continue;
+    const url = art.url.trim();
+    if (!url) continue;
+    // Skip placeholder SVG covers and transient blob URLs on public shares
+    if (url.startsWith('data:image/svg+xml')) continue;
+    if (options?.forPublicShare && (art.isPrivate || url.startsWith('blob:'))) continue;
+    if (seen.has(url)) continue;
+    seen.add(url);
+
+    const roleParts: string[] = [];
+    if (art.targetSection === 'cover' || art.role === 'facade') {
+      roleParts.push('Cover Upload');
+    } else if (typeof art.targetPlateNumber === 'number') {
+      roleParts.push(`Plate ${art.targetPlateNumber}`);
+    } else if (art.role) {
+      roleParts.push(String(art.role).replace(/[_-]+/g, ' '));
+    }
+
+    results.push({
+      url,
+      type: art.type === 'video' || art.type === 'audio' ? art.type : 'image',
+      name:
+        (typeof art.name === 'string' && art.name.trim()) ||
+        `Source ${art.type === 'audio' ? 'Audio' : art.type === 'video' ? 'Video' : 'Upload'} ${i + 1}`,
+      ...(art.mimeType ? { mimeType: art.mimeType } : {}),
+      ...(roleParts.length > 0 ? { roleLabel: roleParts.join(' · ') } : {}),
+    });
+  }
+
+  return results;
 }
 
 /**

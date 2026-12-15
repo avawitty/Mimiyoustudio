@@ -526,6 +526,8 @@ const MainApp: React.FC<MainAppProps> = ({
         autoRevealImagesOnOpen?: boolean;
         liveCulturalContext?: import('./types').StudioCulturalContextBrief;
         externalLinks?: ZineMetadata['externalLinks'];
+        rawUserPrompt?: string;
+        sourceArtifacts?: ZineMetadata['content']['sourceArtifacts'];
       }
     ) => {
       setGenerationError(null);
@@ -558,9 +560,19 @@ const MainApp: React.FC<MainAppProps> = ({
         const explicitSubtitle = options.worktableSubtitle?.trim();
         const explicitTitleStyle = options.editorialTitleStyle;
         const resolvedTitle = explicitTitle || rawContent.title;
+        const explicitRawPrompt = options.rawUserPrompt?.trim();
+        const mergedSourceArtifacts =
+          Array.isArray(options.sourceArtifacts) && options.sourceArtifacts.length > 0
+            ? options.sourceArtifacts
+            : rawContent.sourceArtifacts;
         const content = {
           ...rawContent,
           title: resolvedTitle,
+          ...(explicitRawPrompt ? { seedPrompt: explicitRawPrompt } : {}),
+          ...(Array.isArray(mergedSourceArtifacts) && mergedSourceArtifacts.length > 0
+            ? { sourceArtifacts: mergedSourceArtifacts }
+            : {}),
+          shareSourceNotes: true,
           ...(explicitTitleStyle ? { editorialTitleStyle: explicitTitleStyle } : {}),
           ...(rawContent.coverComposite
             ? {
@@ -615,6 +627,7 @@ const MainApp: React.FC<MainAppProps> = ({
           lifecycleState: 'composing',
           revisionNumber: 1,
           editorialPresentation: resolvedPresentation,
+          shareSourceNotes: true,
           ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
             ? { externalLinks: options.externalLinks }
             : {}),
@@ -702,8 +715,19 @@ const MainApp: React.FC<MainAppProps> = ({
         );
         const preservedExternalLinks =
           currentZine.externalLinks || currentZine.content.externalLinks || resolvedOptions.externalLinks;
+        const preservedSourceArtifacts =
+          currentZine.content.sourceArtifacts || resolvedOptions.sourceArtifacts;
+        const preservedSeedPrompt =
+          currentZine.content.seedPrompt?.trim() || resolvedOptions.rawUserPrompt?.trim();
+        const preservedShareSourceNotes =
+          currentZine.shareSourceNotes ?? currentZine.content.shareSourceNotes ?? true;
         const content = {
           ...rawContent,
+          ...(preservedSeedPrompt ? { seedPrompt: preservedSeedPrompt } : {}),
+          ...(Array.isArray(preservedSourceArtifacts) && preservedSourceArtifacts.length > 0
+            ? { sourceArtifacts: preservedSourceArtifacts }
+            : {}),
+          shareSourceNotes: preservedShareSourceNotes,
           ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
             ? { externalLinks: preservedExternalLinks }
             : {}),
@@ -735,6 +759,7 @@ const MainApp: React.FC<MainAppProps> = ({
           lifecycleState: 'composing',
           revisionNumber: (currentZine.revisionNumber || 1) + 1,
           editorialPresentation: preservedPresentation,
+          shareSourceNotes: preservedShareSourceNotes,
           ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
             ? { externalLinks: preservedExternalLinks }
             : {}),

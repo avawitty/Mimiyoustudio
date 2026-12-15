@@ -11,6 +11,7 @@ import {
 import { normalizeEditorialPresentation } from './editorialPresentation';
 import { filterMaterialIndexForPublicExport } from './materialReferenceResolver';
 import { filterConcordanceManifestForPublicExport } from './universalReferenceCompiler';
+import { preserveFullUserPrompt } from './zineLogic';
 
 export interface PublicApertureSourceDisclosure {
   id: string;
@@ -939,6 +940,66 @@ export function projectPublicAperture(
     ...(baseSanitizedContent.editorialTitleStyle
       ? { editorialTitleStyle: baseSanitizedContent.editorialTitleStyle }
       : {}),
+    // Source Notes (full source prompt + uploaded source media): disclosed on shared/public editions ONLY when creator enables shareSourceNotes
+    ...((() => {
+      const shareSourceNotesEnabled =
+        (zineAny.shareSourceNotes ?? baseSanitizedContent.shareSourceNotes) === true;
+      if (!shareSourceNotesEnabled || isEmbed) {
+        if (
+          (typeof baseSanitizedContent.seedPrompt === 'string' &&
+            baseSanitizedContent.seedPrompt.trim().length > 0) ||
+          (Array.isArray(baseSanitizedContent.sourceArtifacts) &&
+            baseSanitizedContent.sourceArtifacts.length > 0)
+        ) {
+          withheldCount += 1;
+          redactedCategories.add('source_notes');
+        }
+        return { shareSourceNotes: false };
+      }
+
+      const fullPrompt = preserveFullUserPrompt(
+        String(baseSanitizedContent.seedPrompt || '')
+      );
+      const rawArtifacts = Array.isArray(baseSanitizedContent.sourceArtifacts)
+        ? baseSanitizedContent.sourceArtifacts
+        : [];
+      const publicArtifacts = rawArtifacts
+        .filter((art: any) => {
+          if (!art || typeof art.url !== 'string') return false;
+          const url = art.url.trim();
+          if (!url || url.startsWith('blob:') || url.startsWith('data:image/svg+xml')) {
+            return false;
+          }
+          if (art.isPrivate || isExplicitlyPrivateItem(art)) {
+            withheldCount += 1;
+            redactedCategories.add('source_uploads');
+            return false;
+          }
+          return true;
+        })
+        .map((art: any) => ({
+          url: String(art.url).trim(),
+          type:
+            art.type === 'video' || art.type === 'audio' ? art.type : ('image' as const),
+          ...(typeof art.name === 'string' && art.name.trim() ? { name: art.name.trim() } : {}),
+          ...(typeof art.mimeType === 'string' && art.mimeType.trim()
+            ? { mimeType: art.mimeType.trim() }
+            : {}),
+          ...(typeof art.role === 'string' && art.role.trim() ? { role: art.role.trim() } : {}),
+          ...(typeof art.targetSection === 'string' && art.targetSection.trim()
+            ? { targetSection: art.targetSection.trim() }
+            : {}),
+          ...(typeof art.targetPlateNumber === 'number'
+            ? { targetPlateNumber: art.targetPlateNumber }
+            : {}),
+        }));
+
+      return {
+        shareSourceNotes: true,
+        ...(fullPrompt ? { seedPrompt: fullPrompt } : {}),
+        ...(publicArtifacts.length > 0 ? { sourceArtifacts: publicArtifacts } : {}),
+      };
+    })()),
     // Never leak private sessionProvenance (bound private Pocket/Tailor IDs); keep only public proof code if explicitly marked public
     ...((baseSanitizedContent.sessionProvenance as Record<string, any> | undefined)?.publicProofCode
       ? {
@@ -1007,6 +1068,9 @@ export function projectPublicAperture(
       : {}),
     ...(projectedContent.editorialPresentation
       ? { editorialPresentation: projectedContent.editorialPresentation }
+      : {}),
+    ...(typeof projectedContent.shareSourceNotes === 'boolean'
+      ? { shareSourceNotes: projectedContent.shareSourceNotes }
       : {}),
     visibility: effectiveVisibility,
     isPublic: effectiveVisibility === 'public' || effectiveVisibility === 'unlisted',

@@ -81,6 +81,7 @@ import {
   buildFallbackZine,
   createEditorialSvgDataUri,
   stripEditorialContextBundle,
+  preserveFullUserPrompt,
   toEditorialTitleCase,
   synthesizeCommencerBaselineDeterministically,
   compileTailorGuidePromptBlocks,
@@ -386,6 +387,7 @@ export const createZine = async (
     standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
     availableDolls?: import('../types').DollRecord[];
     availableTreatments?: TreatmentRecipe[];
+    rawUserPrompt?: string;
   } = {}
 ): Promise<ZineContent> => {
   const entropySeed = options.entropySeed ?? Date.now();
@@ -412,6 +414,10 @@ export const createZine = async (
   );
 
   const cleanInputThought = stripEditorialContextBundle(text);
+  const verbatimUserPrompt =
+    (typeof options.rawUserPrompt === 'string' && options.rawUserPrompt.trim()) ||
+    preserveFullUserPrompt(text) ||
+    cleanInputThought;
   const resolvedPosition: EditorialPosition = options.position
     ? {
         ...options.position,
@@ -690,6 +696,8 @@ export const createZine = async (
             ? fallback402Motifs
             : getLocalFoundryMotifs(foundryUid402),
       });
+      fallbackDraft.seedPrompt =
+        verbatimUserPrompt || preserveFullUserPrompt(fallbackDraft.seedPrompt || '') || cleanInputThought;
       fallbackDraft.celestialCalibration = hasConfiguredCelestialProfile(userProfile?.celestialProfile)
         ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
             zineTitle: fallbackDraft.title,
@@ -819,7 +827,8 @@ export const createZine = async (
   }
 
   result.title = toEditorialTitleCase(result.title);
-  result.seedPrompt = cleanInputThought || stripEditorialContextBundle(result.seedPrompt || '');
+  result.seedPrompt =
+    verbatimUserPrompt || preserveFullUserPrompt(result.seedPrompt || '') || cleanInputThought;
   if (explicitFacade) {
     result.coverMediaUrl = explicitFacade;
   } else if (!result.coverMediaUrl) {

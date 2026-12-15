@@ -1963,6 +1963,37 @@ export function stripEditorialContextBundle(rawInput: string = ''): string {
 }
 
 /**
+ * Strips ONLY engine-injected context bundles and compiler appendices while preserving
+ * 100% of the creator's verbatim source prompt, including paragraphs, line breaks, and full length.
+ */
+export function preserveFullUserPrompt(rawInput: string = ''): string {
+  if (!rawInput || typeof rawInput !== 'string') return '';
+  let text = rawInput.replace(/\r\n/g, '\n');
+
+  // Remove engine-injected bounded context bundles and compiler tail sections
+  text = text.replace(
+    /\s*---\s*\[MIMI EDITORIAL INTELLIGENCE\s*\/\/\s*BOUNDED CONTEXT BUNDLE\][\s\S]*?(?:---\s*\[END EDITORIAL CONTEXT BUNDLE\]\s*---|$)/gi,
+    ''
+  );
+  text = text.replace(
+    /\s*(?:WORKTABLE DRAFT:|EDITORIAL POSITION:|ANALYZABLE ACCESSIONS\s*\(|SEMIOTIC TOUCHPOINTS\s*\(|APPROVED COMMENTARY BLOCKS:|VISUAL TREATMENT SET:|5-PLATE CAROUSEL\s*&\s*ZINE SEQUENCE:)[\s\S]*$/i,
+    ''
+  );
+  text = text
+    .replace(/\[EDITORIAL THESIS\s*\/\/[^\]]*\]\s*/gi, '')
+    .replace(/\[(?:CELESTIAL CALIBRATION|SEMIOTIC DIRECTIVE|SYSTEM DIRECTIVE|GROUNDING CONTEXT)\s*\/\/[^\]]*\]\s*/gi, '')
+    .replace(/\s*\[(?:BIOSEMIOTIC LENS\s*\/\/|STUDIO SESSION CONFIGURATION|PALIMPSEST DIRECTIVE\s*\/\/)[\s\S]*$/i, '')
+    .replace(/\s*\[BOUND \*NAME-TAG[\s\S]*$/i, '')
+    .replace(/\[Curatorial Artifact Note:[\s\S]*?\]/gi, '')
+    .replace(/^PROTOCOL\s+\d+\s*\/\/\s*[^:]+:\s*/i, '')
+    .replace(/^\s*(?:Subject|Editorial Thesis|User Prompt|Seed Impulse)\s*:\s*/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return text;
+}
+
+/**
  * Extracts structured metadata from the bounded context bundle before stripping it,
  * so title formulation and prose synthesis can honor the user's subject & thesis
  * without ever echoing the raw bundle text.
