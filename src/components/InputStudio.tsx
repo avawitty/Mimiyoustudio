@@ -83,6 +83,7 @@ import { addToPocket } from '../services/firebase';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
+import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { StudioLoomSpecPicker, type PulledLoomSpecPayload } from './StudioLoomSpecPicker';
 import { StudioFoundryPicker } from './StudioFoundryPicker';
 import { resolveActiveFoundryPresetSync } from '../services/foundryStore';
@@ -447,6 +448,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 }) => {
   const { user, profile, login, setIsOnboardingOpen } = useUser();
   const byokStatus = useByokStatus();
+  const { hasAtelierAccess } = useProAtelierAccess();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const [isSigningInForGeneration, setIsSigningInForGeneration] = useState(false);
   const [authRecoveryMessage, setAuthRecoveryMessage] = useState<string | null>(null);
@@ -6425,13 +6427,18 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         prev === 'deep_research' ? 'none' : 'deep_research'
                       )
                     }
-                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       activeStudioWorkbench === 'deep_research'
                         ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black dark:border-white'
                         : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/80 text-nous-text hover:border-nous-text/50'
                     }`}
                   >
-                    Deep Research
+                    <span>Deep Research</span>
+                    <ProAtelierBadge
+                      unlocked={hasAtelierAccess}
+                      surface={activeStudioWorkbench === 'deep_research' ? 'dark' : 'light'}
+                      compact
+                    />
                   </button>
 
                   <button

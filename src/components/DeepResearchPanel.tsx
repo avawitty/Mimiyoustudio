@@ -19,8 +19,11 @@ import {
   startDeepResearch,
   type DeepResearchResponse,
 } from '../services/geminiService';
-import { useUser } from '../contexts/UserContext';
-import { getActiveByokRequestHeaders } from '../utils/byokVault';
+import {
+  ProAtelierBadge,
+  ProAtelierUnlockPrompt,
+  useProAtelierAccess,
+} from './ProAtelierCue';
 
 export interface DeepResearchPanelProps {
   initialPrompt?: string;
@@ -63,31 +66,12 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
   const [followUpTurns, setFollowUpTurns] = useState<FollowUpTurn[]>([]);
   const [isFollowingUp, setIsFollowingUp] = useState(false);
 
-  const { activeTier, isPrivilegedCurator } = useUser();
-  const [hasByok, setHasByok] = useState<boolean>(() => {
-    const headers = getActiveByokRequestHeaders();
-    return Boolean(headers['x-mimi-byok-envelope'] || headers['x-gemini-api-key']);
-  });
-
-  useEffect(() => {
-    const syncByok = () => {
-      const headers = getActiveByokRequestHeaders();
-      setHasByok(Boolean(headers['x-mimi-byok-envelope'] || headers['x-gemini-api-key']));
-    };
-    window.addEventListener('mimi:byok-state-updated', syncByok);
-    return () => window.removeEventListener('mimi:byok-state-updated', syncByok);
-  }, []);
-
-  const hasStandardAccess =
-    isPrivilegedCurator || activeTier === 'atelier' || activeTier === 'patron' || hasByok;
-  const hasMaxAccess = isPrivilegedCurator || activeTier === 'patron' || hasByok;
+  const {
+    hasAtelierAccess: hasStandardAccess,
+    hasPatronAccess: hasMaxAccess,
+    openUnlockModal: openPatronageModal,
+  } = useProAtelierAccess();
   const hasSelectedDepthAccess = depth === 'max' ? hasMaxAccess : hasStandardAccess;
-
-  const openPatronageModal = (tab: 'plans' | 'byok') => {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('mimi:open-patronage', { detail: { tab } }));
-    }
-  };
 
   const [isLaunching, setIsLaunching] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
@@ -324,9 +308,17 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
-            <Compass size={12} />
-            <span>Autonomous Deep Research</span>
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+            <span className="inline-flex items-center gap-1.5">
+              <Compass size={12} />
+              <span>Autonomous Deep Research</span>
+            </span>
+            <span aria-hidden="true" className="opacity-35 text-nous-subtle">·</span>
+            <ProAtelierBadge
+              requiredTier={depth === 'max' ? 'patron' : 'atelier'}
+              unlocked={hasSelectedDepthAccess}
+              surface="light"
+            />
           </div>
           <p className="font-sans text-xs text-nous-subtle">
             Run multi-step live web investigation with cited findings, then promote directly to Studio or Pocket.
@@ -420,45 +412,21 @@ export const DeepResearchPanel: React.FC<DeepResearchPanelProps> = ({
         </div>
       </div>
 
-      {/* Membership & BYOK Entitlement Gate */}
+      {/* Unified Pro Atelier Membership & Paid-Key Inline Unlock Prompt */}
       {!hasSelectedDepthAccess && (
-        <div
-          data-testid="deep-research-membership-gate"
-          className="px-4 py-3.5 rounded-xl border border-[#0D7A53]/35 bg-white dark:bg-zinc-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
-              <Lock size={10} />
-              <span>
-                {depth === 'max'
-                  ? 'Deep Research Max · Proscenium Patron 🦢 or BYOK'
-                  : 'Autonomous Deep Research · Atelier Membership 👻 or BYOK'}
-              </span>
-            </div>
-            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-              {depth === 'max'
-                ? 'Maximum-depth synthesis is included with Proscenium Patron ($38/mo), or connect your own Gemini API key in the BYOK Vault.'
-                : 'Multi-step live web research with cited provenance is included with Atelier ($14/mo), or connect your own Gemini API key anytime.'}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => openPatronageModal('plans')}
-              className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base font-sans text-xs font-medium cursor-pointer whitespace-nowrap"
-            >
-              {depth === 'max' ? 'Upgrade to Patron 🦢' : 'Upgrade to Atelier 👻'}
-            </button>
-            <button
-              type="button"
-              onClick={() => openPatronageModal('byok')}
-              className="px-3 py-1.5 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <Key size={11} />
-              <span>BYOK</span>
-            </button>
-          </div>
-        </div>
+        <ProAtelierUnlockPrompt
+          testId="deep-research-membership-gate"
+          featureName={depth === 'max' ? 'Deep Research Max' : 'Autonomous Deep Research'}
+          description={
+            depth === 'max'
+              ? 'Maximum-depth synthesis is included with Proscenium Patron ($38/mo), or connect your own Gemini API key in the BYOK Vault.'
+              : 'Multi-step live web research with cited provenance is included with Atelier ($14/mo), or connect your own Gemini API key anytime.'
+          }
+          requiredTier={depth === 'max' ? 'patron' : 'atelier'}
+          surface="light"
+          onOpenPlans={() => openPatronageModal('plans')}
+          onOpenByok={() => openPatronageModal('byok')}
+        />
       )}
 
       {error && (

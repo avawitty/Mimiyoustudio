@@ -92,6 +92,7 @@ import { describeScryFindingEvidence } from '../utils/interiorContinuity';
 import { DestinationControls } from './DestinationControls';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
+import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { ScryArchetypeTracker } from './ScryArchetypeTracker';
 import { useScryInquiry } from '../hooks/useScryInquiry';
 import { ScryInquiryStarters } from './intelligence/ScryInquiryStarters';
@@ -251,6 +252,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [shadowCounterpointRationale, setShadowCounterpointRationale] =
     useState<string | null>(null);
   const [scryWorkbench, setScryWorkbench] = useState<'none' | 'deep_research' | 'document'>('none');
+  const { hasAtelierAccess } = useProAtelierAccess();
 
   // Telemetry & Vector State
   const [cadenceFilter, setCadenceFilter] = useState<
@@ -1388,13 +1390,19 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               onClick={() =>
                 setScryWorkbench((prev) => (prev === 'deep_research' ? 'none' : 'deep_research'))
               }
-              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-2 ${
                 scryWorkbench === 'deep_research'
                   ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
                   : 'border-[#0D7A53]/50 bg-white dark:bg-zinc-800 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0]/60'
               }`}
             >
-              Deep Research
+              <span>Deep Research</span>
+              <span aria-hidden="true" className="opacity-35">·</span>
+              <ProAtelierBadge
+                unlocked={hasAtelierAccess}
+                surface={scryWorkbench === 'deep_research' ? 'dark' : 'light'}
+                compact
+              />
             </button>
 
             <button

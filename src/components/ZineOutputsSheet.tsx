@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
+import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { ZineMetadata } from '../types';
 import {
   buildEditionManifestFromZine,
@@ -102,6 +103,7 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [showLocalZipModal, setShowLocalZipModal] = useState(false);
   const [showLocalQrModal, setShowLocalQrModal] = useState(false);
+  const { hasAtelierAccess } = useProAtelierAccess();
 
   useEffect(() => {
     if (isOpen) {
@@ -666,8 +668,9 @@ export const ZineOutputsSheet: React.FC<ZineOutputsSheetProps> = ({
                         Cinema &amp; Motion
                       </span>
                       <span className="h-px flex-1 bg-white/12" aria-hidden="true" />
+                      <ProAtelierBadge unlocked={hasAtelierAccess} surface="dark" compact />
                       <span className="font-mono text-[9px] tabular-nums text-white/55 shrink-0">
-                        16:9 · 9:16
+                        · 16:9 · 9:16
                       </span>
                     </div>
                     <h3 className="font-serif text-lg leading-snug text-white">

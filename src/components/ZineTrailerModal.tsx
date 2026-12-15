@@ -30,6 +30,11 @@ import {
   resolvePlayableTrailerUrl,
   startZineTrailerGeneration,
 } from '../services/geminiService';
+import {
+  ProAtelierBadge,
+  ProAtelierUnlockPrompt,
+  useProAtelierAccess,
+} from './ProAtelierCue';
 
 export interface RenderedTrailerCut {
   id: string;
@@ -82,6 +87,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   zine,
   onSaveTrailer,
 }) => {
+  const { hasAtelierAccess, openUnlockModal } = useProAtelierAccess();
   const allFrames = useMemo(() => extractZineTrailerFrames(zine), [zine]);
   const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
   const [presetId, setPresetId] = useState<TrailerDirectorPresetId>('archival_monograph');
@@ -555,7 +561,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
               <Clapperboard size={16} />
             </div>
             <div className="min-w-0">
-              <div className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#D5A3C5] flex items-center gap-2">
+              <div className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#D5A3C5] flex flex-wrap items-center gap-2">
                 <span>Edition Screening Room</span>
                 {editionCode && (
                   <>
@@ -563,6 +569,8 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                     <span className="truncate">{editionCode}</span>
                   </>
                 )}
+                <span className="opacity-40" aria-hidden="true">·</span>
+                <ProAtelierBadge unlocked={hasAtelierAccess} surface="dark" />
               </div>
               <h2 className="font-serif text-lg sm:text-xl leading-tight truncate text-[#FAF8F5]">
                 {editionTitle}
@@ -740,23 +748,39 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                       <div className="pt-1 flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (!hasAtelierAccess) {
+                              openUnlockModal('plans');
+                              return;
+                            }
                             void runTrailerProduction({
                               mode: 'generate',
                               promptText: treatmentPrompt,
-                            })
-                          }
+                            });
+                          }}
                           data-testid="trailer-generate-primary-btn"
                           className="min-h-[44px] px-5 py-2.5 bg-[#FAF8F5] hover:bg-white text-[#141413] font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Play size={13} className="fill-current" />
-                          <span>Render Trailer</span>
+                          <span>{hasAtelierAccess ? 'Render Trailer' : 'Unlock Atelier to Render'}</span>
                         </button>
                       </div>
                     </div>
                   </div>
                 )}
               </div>
+
+              {/* Unified Pro Atelier Unlock Prompt when locked */}
+              {!hasAtelierAccess && !isBusy && (
+                <ProAtelierUnlockPrompt
+                  featureName="Cinematic Edition Trailers"
+                  description="Direct atmospheric video trailers conditioned on your zine plates with Atelier ($14/mo), or connect your own paid Gemini API key."
+                  surface="dark"
+                  onOpenPlans={() => openUnlockModal('plans')}
+                  onOpenByok={() => openUnlockModal('byok')}
+                  testId="trailer-pro-atelier-unlock"
+                />
+              )}
 
               {/* Screening Controls Module */}
               {activeCut && !isBusy && (
@@ -1155,12 +1179,16 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
               <button
                 type="button"
                 disabled={isBusy}
-                onClick={() =>
+                onClick={() => {
+                  if (!hasAtelierAccess) {
+                    openUnlockModal('plans');
+                    return;
+                  }
                   void runTrailerProduction({
                     mode: 'generate',
                     promptText: treatmentPrompt,
-                  })
-                }
+                  });
+                }}
                 data-testid="trailer-render-submit-btn"
                 className="w-full min-h-[46px] px-4 py-3 bg-[#FAF8F5] hover:bg-white disabled:opacity-50 text-[#141413] font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -1168,6 +1196,11 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                   <>
                     <Loader2 size={14} className="animate-spin" />
                     <span className="tabular-nums">Rendering Trailer ({formatElapsed(elapsedSec)})</span>
+                  </>
+                ) : !hasAtelierAccess ? (
+                  <>
+                    <Sparkles size={13} />
+                    <span>Unlock Pro Atelier to Render</span>
                   </>
                 ) : activeCut ? (
                   <>

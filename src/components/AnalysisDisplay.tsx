@@ -116,6 +116,7 @@ import {
   resolveActiveFoundryPresetSync,
 } from '../services/foundryStore';
 import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
+import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
   buildSocialShareTargets,
@@ -747,6 +748,7 @@ export const AnalysisDisplay: React.FC<{
   onDismissGenerationError,
 }) => {
   const { user, profile, activeTier, isAdminCurator, isPrivilegedCurator } = useUser();
+  const { hasAtelierAccess } = useProAtelierAccess();
   const uid = user?.uid || 'ghost_user';
   const [metadata, setMetadata] = useState<ZineMetadata>(() => ({
     ...initialMetadata,
@@ -3753,8 +3755,8 @@ export const AnalysisDisplay: React.FC<{
                   type="button"
                   data-testid="workbench-trailer-btn"
                   onClick={() => setShowTrailerModal(true)}
-                  title="Direct Cinematic Edition Trailer"
-                  className={`px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] flex items-center gap-1 transition-colors cursor-pointer ${
+                  title="Direct Cinematic Edition Trailer (Pro Atelier)"
+                  className={`px-2 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] flex items-center gap-1.5 transition-colors cursor-pointer ${
                     showTrailerModal
                       ? 'bg-[#141413] text-[#FAF8F5]'
                       : 'text-nous-subtle hover:text-nous-text'
@@ -3762,6 +3764,12 @@ export const AnalysisDisplay: React.FC<{
                 >
                   <Film size={11} />
                   <span className="hidden sm:inline">Trailer</span>
+                  <ProAtelierBadge
+                    unlocked={hasAtelierAccess}
+                    surface={showTrailerModal ? 'dark' : 'light'}
+                    compact
+                    className="hidden md:inline-flex"
+                  />
                 </button>
                 <button
                   type="button"
