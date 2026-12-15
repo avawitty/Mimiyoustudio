@@ -276,27 +276,30 @@ test('Editorial Share Cards: enforces private/unlisted security, Public Aperture
   const shareToken = unlistedJson.publication.shareToken as string;
   assert.ok(shareToken.startsWith('shr_'));
 
-  // Requesting unlisted edition by slug MUST fail closed (no leakage)
+  // Requesting unlisted edition by slug MUST fail closed (404 + noindex, no leakage)
   const slugMetaFail = await fetch(`${base}/api/publications/secret-glass-archive/share-meta`);
   assert.equal(slugMetaFail.status, 404);
   const slugImgFail = await fetch(`${base}/api/publications/secret-glass-archive/og-image`);
   assert.equal(slugImgFail.status, 404);
-  const slugHtml = await (await fetch(`${base}/z/secret-glass-archive`)).text();
+  const slugHtmlRes = await fetch(`${base}/z/secret-glass-archive`);
+  assert.equal(slugHtmlRes.status, 404);
+  assert.equal(slugHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
+  const slugHtml = await slugHtmlRes.text();
   assert.ok(!slugHtml.includes('Secret Glass Archive'));
   assert.equal(extractMeta(slugHtml, 'property', 'og:image'), GLOBAL_FALLBACK_OG_IMAGE);
 
-  // Requesting unlisted edition by valid capability token succeeds with Model A index, follow metadata
+  // Requesting unlisted edition by valid capability token succeeds with social OG preview AND strict noindex, nofollow, noarchive
   const tokenHtmlRes = await fetch(`${base}/s/${shareToken}`);
   assert.equal(tokenHtmlRes.status, 200);
-  assert.equal(tokenHtmlRes.headers.get('x-robots-tag'), null);
+  assert.equal(tokenHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
   const tokenHtml = await tokenHtmlRes.text();
   assert.match(extractMeta(tokenHtml, 'property', 'og:title') || '', /Secret Glass Archive/i);
-  assert.equal(extractMeta(tokenHtml, 'name', 'robots'), 'index, follow');
+  assert.equal(extractMeta(tokenHtml, 'name', 'robots'), 'noindex, nofollow, noarchive');
   const tokenOgImg = extractMeta(tokenHtml, 'property', 'og:image');
   assert.ok(tokenOgImg?.includes(`/api/publications/${shareToken}/og-image?`));
   const tokenImgRes = await fetch(tokenOgImg!);
   assert.equal(tokenImgRes.status, 200);
-  assert.equal(tokenImgRes.headers.get('x-robots-tag'), null);
+  assert.equal(tokenImgRes.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
 
   // C. Private / unpublished edition never leaks metadata or OG image
   const privateContent = buildFallbackZine('Confidential Diary Draft', 'Minimalist', 'avawitty');

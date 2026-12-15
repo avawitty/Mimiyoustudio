@@ -177,11 +177,36 @@ test('scoreZineDiscoveryMatch ranks title & keyword matches above thesis/plate m
   assert.ok(multiTerm.score > 0, 'multi-term query across keywords/plates should match');
 });
 
-test('editorialShareCard emits indexable discovery meta tags when allowSearchIndexing is true and noindex without tags when false', () => {
+test('editorialShareCard emits indexable discovery meta tags for public editions and strict noindex without tags for unlisted links', () => {
   const baseHtml = `<!doctype html><html><head><title>Mimi::you</title></head><body></body></html>`;
   const zine = makeSampleZine();
 
-  const indexedMeta = resolveEditionShareMetadata({
+  const publicMeta = resolveEditionShareMetadata({
+    zine: { ...zine, visibility: 'public', isPublic: true },
+    publication: {
+      visibility: 'public',
+      slug: 'glazed-porcelain-echoes',
+      allowSearchIndexing: true,
+      searchKeywords: ['porcelain', 'travertine', 'halation'],
+      publishedAt: '2026-12-01T12:00:00.000Z',
+    },
+    routeKey: 'glazed-porcelain-echoes',
+    canonicalOrigin: 'https://www.mimi.you',
+    assetOrigin: 'https://www.mimi.you',
+  });
+
+  assert.ok(publicMeta, 'expected resolved metadata for public Proscenium edition');
+  assert.equal(publicMeta.robots, 'index, follow, max-image-preview:large');
+  assert.equal(publicMeta.allowSearchIndexing, true);
+  const publicHtml = applyShareMetadataToHtml(baseHtml, publicMeta);
+  assert.match(publicHtml, /name="robots"\s+content="index, follow, max-image-preview:large"/);
+  assert.match(publicHtml, /name="keywords"\s+content="porcelain, travertine, halation"/);
+  assert.match(publicHtml, /property="article:tag"\s+content="porcelain"/);
+  assert.match(publicHtml, /property="article:published_time"\s+content="2026-12-01T12:00:00\.000Z"/);
+  assert.match(publicHtml, /rel="canonical"\s+href="https:\/\/www\.mimi\.you\/z\/glazed-porcelain-echoes"/);
+
+  // Unlisted circulation links NEVER allow search indexing even if a legacy payload sets allowSearchIndexing: true
+  const unlistedMeta = resolveEditionShareMetadata({
     zine,
     publication: {
       visibility: 'unlisted',
@@ -196,74 +221,51 @@ test('editorialShareCard emits indexable discovery meta tags when allowSearchInd
     assetOrigin: 'https://www.mimi.you',
   });
 
-  assert.ok(indexedMeta, 'expected resolved metadata for search-indexed unlisted edition');
-  assert.equal(indexedMeta.robots, 'index, follow');
-  assert.equal(indexedMeta.allowSearchIndexing, true);
-  const indexedHtml = applyShareMetadataToHtml(baseHtml, indexedMeta);
-  assert.match(indexedHtml, /name="robots"\s+content="index, follow"/);
-  assert.match(indexedHtml, /name="keywords"\s+content="porcelain, travertine, halation"/);
-  assert.match(indexedHtml, /property="article:tag"\s+content="porcelain"/);
-  assert.match(indexedHtml, /property="article:published_time"\s+content="2026-12-01T12:00:00\.000Z"/);
-
-  const optedOutMeta = resolveEditionShareMetadata({
-    zine,
-    publication: {
-      visibility: 'unlisted',
-      slug: 'glazed-porcelain-echoes',
-      shareToken: 'shr_porcelain_token_1234',
-      allowSearchIndexing: false,
-      searchKeywords: ['porcelain', 'travertine', 'halation'],
-      publishedAt: '2026-12-01T12:00:00.000Z',
-    },
-    routeKey: 'shr_porcelain_token_1234',
-    canonicalOrigin: 'https://www.mimi.you',
-    assetOrigin: 'https://www.mimi.you',
-  });
-
-  assert.ok(optedOutMeta, 'expected resolved metadata for opted-out unlisted edition');
-  assert.equal(optedOutMeta.robots, 'noindex, nofollow');
-  assert.equal(optedOutMeta.allowSearchIndexing, false);
-  const optedOutHtml = applyShareMetadataToHtml(baseHtml, optedOutMeta);
-  assert.match(optedOutHtml, /name="robots"\s+content="noindex, nofollow"/);
-  assert.doesNotMatch(optedOutHtml, /name="keywords"/);
-  assert.doesNotMatch(optedOutHtml, /property="article:tag"/);
+  assert.ok(unlistedMeta, 'expected resolved metadata for unlisted edition');
+  assert.equal(unlistedMeta.robots, 'noindex, nofollow, noarchive');
+  assert.equal(unlistedMeta.allowSearchIndexing, false);
+  const unlistedHtml = applyShareMetadataToHtml(baseHtml, unlistedMeta);
+  assert.match(unlistedHtml, /name="robots"\s+content="noindex, nofollow, noarchive"/);
+  assert.doesNotMatch(unlistedHtml, /name="keywords"/);
+  assert.doesNotMatch(unlistedHtml, /property="article:tag"/);
+  assert.doesNotMatch(unlistedHtml, /rel="canonical"/);
 });
 
-test('semanticGraph allows JSON-LD for search-indexed unlisted zines and blocks opted-out or private zines', () => {
+test('semanticGraph allows JSON-LD strictly for persisted public Proscenium zines and blocks unlisted or private zines', () => {
   const zine = makeSampleZine();
 
-  const indexedEligibility = evaluateSemanticEditionEligibility({
-    visibility: 'unlisted',
+  const publicEligibility = evaluateSemanticEditionEligibility({
+    visibility: 'public',
     slug: 'glazed-porcelain-echoes',
     isPersisted: true,
-    publishedUrl: 'https://www.mimi.you/s/shr_porcelain_token_1234',
+    publishedUrl: 'https://www.mimi.you/z/glazed-porcelain-echoes',
     title: zine.title,
     allowSearchIndexing: true,
   });
-  assert.equal(indexedEligibility.eligible, true);
+  assert.equal(publicEligibility.eligible, true);
 
   const jsonLd = buildPublicPublicationJsonLd({
-    zine,
-    visibility: 'unlisted',
+    zine: { ...zine, visibility: 'public', isPublic: true },
+    visibility: 'public',
     isPersisted: true,
     slug: 'glazed-porcelain-echoes',
-    publishedUrl: 'https://www.mimi.you/s/shr_porcelain_token_1234',
+    publishedUrl: 'https://www.mimi.you/z/glazed-porcelain-echoes',
     allowSearchIndexing: true,
   });
-  assert.ok(jsonLd, 'expected JSON-LD for search-indexed unlisted edition');
+  assert.ok(jsonLd, 'expected JSON-LD for public Proscenium edition');
   const issueNode = jsonLd['@graph'].find((node) => node['@type'] === 'PublicationIssue');
   assert.ok(issueNode, 'expected PublicationIssue node inside JSON-LD @graph');
-  assert.equal(issueNode.url, 'https://www.mimi.you/s/shr_porcelain_token_1234');
+  assert.equal(issueNode.url, 'https://www.mimi.you/z/glazed-porcelain-echoes');
 
-  const optedOutEligibility = evaluateSemanticEditionEligibility({
+  const unlistedEligibility = evaluateSemanticEditionEligibility({
     visibility: 'unlisted',
     slug: 'glazed-porcelain-echoes',
     isPersisted: true,
     publishedUrl: 'https://www.mimi.you/s/shr_porcelain_token_1234',
     title: zine.title,
-    allowSearchIndexing: false,
+    allowSearchIndexing: true,
   });
-  assert.equal(optedOutEligibility.eligible, false);
+  assert.equal(unlistedEligibility.eligible, false);
   assert.throws(
     () =>
       buildPublicPublicationJsonLd({
@@ -272,9 +274,9 @@ test('semanticGraph allows JSON-LD for search-indexed unlisted zines and blocks 
         isPersisted: true,
         slug: 'glazed-porcelain-echoes',
         publishedUrl: 'https://www.mimi.you/s/shr_porcelain_token_1234',
-        allowSearchIndexing: false,
+        allowSearchIndexing: true,
       }),
-    /Search and discovery indexing has been disabled/
+    /Unlisted circulation links/i
   );
 
   const privateEligibility = evaluateSemanticEditionEligibility({

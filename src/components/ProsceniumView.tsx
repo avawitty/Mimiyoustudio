@@ -14,7 +14,6 @@ import {
 } from '../services/firebase';
 import {
   subscribeToPublicProsceniumEditions,
-  subscribeToSearchableUnlistedEditions,
 } from '../services/sharedPublicationStore';
 import {
   getFieldGuideCollection,
@@ -422,21 +421,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       60
     );
 
-    const unsubUnlisted = subscribeToSearchableUnlistedEditions(
-      (unlistedEditions) => {
-        if (!isMounted) return;
-        setSearchableUnlistedZines(unlistedEditions);
-      },
-      () => {
-        // Non-fatal; Proscenium public stage still operates normally
-      },
-      60
-    );
-
     return () => {
       isMounted = false;
       unsubPublic();
-      unsubUnlisted();
     };
   }, [fieldGuideRevision]);
 
@@ -852,12 +839,12 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     return Array.from(merged.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   }, [liveCloudPublicZines, communityZines]);
 
-  // Ranked Stage + Indexed Unlisted discovery search (Model A: curated stage + opted-in /s/ links)
+  // Ranked Stage discovery search (strictly published Public Proscenium editions only)
   const normalizedStageQuery = stageSearchQuery.trim().toLowerCase();
 
   const topDiscoveryTopics = useMemo(() => {
     const counts = new Map<string, number>();
-    const pool = [...liveCommunityZines, ...searchableUnlistedZines];
+    const pool = liveCommunityZines;
     for (const z of pool) {
       if (!z || blockedUidSet.has(z.userId)) continue;
       const storedKeywords = Array.isArray((z as any).__searchKeywords)
@@ -877,7 +864,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 8)
       .map(([topic]) => topic);
-  }, [liveCommunityZines, searchableUnlistedZines, blockedUidSet]);
+  }, [liveCommunityZines, blockedUidSet]);
 
   const filteredStageZines = useMemo(() => {
     const visible = liveCommunityZines.filter((z) => !blockedUidSet.has(z.userId));
@@ -926,30 +913,12 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     followedHandleSet,
   ]);
 
-  // Searchable Unlisted Links (/s/{token}) surface ONLY when searching — keeping Proscenium Stage curated while making opted-in unlisted links discoverable (Model A)
-  const matchedSearchableUnlistedEntries = useMemo(() => {
-    if (!normalizedStageQuery) return [];
-    const publicIds = new Set(liveCommunityZines.map((z) => z.id));
-    return searchableUnlistedZines
-      .filter((z) => !blockedUidSet.has(z.userId) && !publicIds.has(z.id))
-      .map((z) => ({
-        zine: z,
-        match: scoreZineDiscoveryMatch(
-          z,
-          normalizedStageQuery,
-          Array.isArray((z as any).__searchKeywords) ? (z as any).__searchKeywords : undefined
-        ),
-      }))
-      .filter((entry) => entry.match.score > 0)
-      .sort(
-        (a, b) =>
-          b.match.score - a.match.score || (b.zine.timestamp || 0) - (a.zine.timestamp || 0)
-      );
-  }, [normalizedStageQuery, searchableUnlistedZines, liveCommunityZines, blockedUidSet]);
+  // Unlisted editions (/s/{token}) are strictly excluded from Proscenium and public discovery search.
+  const matchedSearchableUnlistedEntries = useMemo(() => [] as Array<{ zine: ZineMetadata; match: ReturnType<typeof scoreZineDiscoveryMatch> }>, []);
 
   const matchedSearchableUnlistedZines = useMemo(
-    () => matchedSearchableUnlistedEntries.map((entry) => entry.zine),
-    [matchedSearchableUnlistedEntries]
+    () => [] as ZineMetadata[],
+    []
   );
 
   const featuredZine =

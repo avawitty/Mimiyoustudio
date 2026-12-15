@@ -116,7 +116,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     if (pub?.slug) {
       updatedManifest.slug = pub.slug;
     }
-    updatedManifest.allowSearchIndexing = pub?.allowSearchIndexing !== false;
+    updatedManifest.allowSearchIndexing = updatedManifest.visibility === 'public';
     setManifest(updatedManifest);
     saveEditionManifest(updatedManifest);
     setIsPersistedPublication(false);
@@ -179,12 +179,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
     const opRecord = checkpointSpec ? recordAuthorizedOperation({ spec: checkpointSpec, subjectLabel: `${zine.title} (${visibility})` }) : null;
     try {
       const effectiveAllowEmbed = visibility === 'private' ? false : (options?.allowEmbed ?? true);
-      const effectiveAllowSearchIndexing =
-        visibility === 'private'
-          ? false
-          : visibility === 'unlisted'
-          ? options?.allowSearchIndexing !== false
-          : true;
+      const effectiveAllowSearchIndexing = visibility === 'public';
       const currentPub = getZinePublication(zine.id);
       const existingToken = isValidShareToken(manifest.shareToken)
         ? manifest.shareToken

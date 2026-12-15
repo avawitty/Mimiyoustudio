@@ -72,8 +72,8 @@ export function buildCanonicalPublicationId(slug: string): string {
 /**
  * Privacy and persistence eligibility gate for Semantic Edition (.jsonld)
  * and search-indexed publication graphs.
- * Persisted `public` Proscenium editions and searchable `unlisted` link editions qualify;
- * `private`, `draft`, and `clique` editions remain strictly blocked.
+ * ONLY persisted `public` Proscenium editions (`/z/{slug}`) qualify.
+ * `unlisted` (`/s/{token}`), `private`, `draft`, and `clique` editions remain strictly blocked.
  */
 export function evaluateSemanticEditionEligibility(
   input: SemanticEditionEligibilityInput
@@ -81,17 +81,13 @@ export function evaluateSemanticEditionEligibility(
   const reasons: string[] = [];
   const vis = String(input.visibility || '').trim().toLowerCase();
 
-  if (vis !== 'public' && vis !== 'unlisted') {
+  if (vis !== 'public') {
     reasons.push(
-      vis
-        ? `Edition visibility is "${vis}". Publish publicly or as a searchable link before emitting semantic JSON-LD.`
-        : 'Edition visibility is unset or draft. Publish before generating a Semantic Edition (.jsonld).'
-    );
-  }
-
-  if (vis === 'unlisted' && input.allowSearchIndexing === false) {
-    reasons.push(
-      'Search and discovery indexing has been disabled by the author on this unlisted link.'
+      vis === 'unlisted'
+        ? 'Unlisted circulation links (/s/) are excluded from search indexing and semantic JSON-LD. Publish publicly to the Proscenium (/z/{slug}) to emit semantic JSON-LD.'
+        : vis
+        ? `Edition visibility is "${vis}". Publish publicly to the Proscenium before emitting semantic JSON-LD.`
+        : 'Edition visibility is unset or draft. Publish publicly before generating a Semantic Edition (.jsonld).'
     );
   }
 
@@ -103,22 +99,22 @@ export function evaluateSemanticEditionEligibility(
 
   const isUnlistedTokenUrl =
     typeof input.publishedUrl === 'string' && /\/s\/shr_[A-Za-z0-9_-]{12,120}/i.test(input.publishedUrl);
+  if (isUnlistedTokenUrl) {
+    reasons.push('Unlisted token routes (/s/{token}) cannot be exported as search-indexable semantic JSON-LD.');
+  }
+
   const canonicalSlug = normalizeCanonicalPublicationSlug(input.slug || input.publishedUrl);
-  if (!canonicalSlug && !isUnlistedTokenUrl) {
-    reasons.push('A valid canonical publication slug (/z/{slug}) or searchable link (/s/{token}) is required.');
+  if (!canonicalSlug) {
+    reasons.push('A valid canonical publication slug (/z/{slug}) is required.');
   }
 
   if (!input.title || !String(input.title).trim()) {
     reasons.push('Edition title is required for semantic publication metadata.');
   }
 
-  const eligible = reasons.length === 0 && Boolean(canonicalSlug || isUnlistedTokenUrl);
+  const eligible = reasons.length === 0 && Boolean(canonicalSlug);
   const resolvedUrl =
-    eligible && vis === 'unlisted' && isUnlistedTokenUrl && input.publishedUrl
-      ? input.publishedUrl.trim()
-      : eligible && canonicalSlug
-      ? buildCanonicalPublicationUrl(canonicalSlug)
-      : null;
+    eligible && canonicalSlug ? buildCanonicalPublicationUrl(canonicalSlug) : null;
 
   return {
     eligible,
@@ -357,6 +353,7 @@ export function buildPublicPublicationJsonLd(
 
   const publicationNode: Record<string, unknown> = {
     '@type': 'PublicationIssue',
+    additionalType: 'https://schema.org/Article',
     '@id': eligibility.publicationId,
     identifier: canonicalUrn,
     url: eligibility.canonicalUrl,
@@ -395,6 +392,31 @@ export function buildPublicPublicationJsonLd(
     },
   };
 
+  const breadcrumbNode: Record<string, unknown> = {
+    '@type': 'BreadcrumbList',
+    '@id': `${eligibility.canonicalUrl}#breadcrumb`,
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Mimi::you',
+        item: `${CANONICAL_MIMI_ORIGIN}/`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Proscenium',
+        item: `${CANONICAL_MIMI_ORIGIN}/explore`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: title,
+        item: eligibility.canonicalUrl,
+      },
+    ],
+  };
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -429,6 +451,7 @@ export function buildPublicPublicationJsonLd(
         name: 'Mimi Studio',
         url: `${CANONICAL_MIMI_ORIGIN}/`,
       },
+      breadcrumbNode,
     ],
   };
 }

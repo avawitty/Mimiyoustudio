@@ -1232,10 +1232,7 @@ export const AnalysisDisplay: React.FC<{
           conclusionPlate,
         },
       };
-      const preserveIndexing =
-        targetMode === 'unlisted'
-          ? recordedPublication?.allowSearchIndexing !== false
-          : true;
+      const preserveIndexing = targetMode === 'proscenium';
       const snapshot = await circulateZineDraft(latestEdition, targetMode, {
         authorHandle: profile?.handle || metadata.userHandle || 'subject_01',
         allowAnnotations: true,
@@ -1255,7 +1252,7 @@ export const AnalysisDisplay: React.FC<{
         allowComments: true,
         allowDownloadPdf: true,
         allowEmbed: true,
-        allowSearchIndexing: snapshot.allowSearchIndexing ?? preserveIndexing,
+        allowSearchIndexing: syncedVisibility === 'public',
         publishedAt: new Date(snapshot.publishedAt || Date.now()).toISOString(),
       });
       liveBaselineRef.current = {
@@ -1272,9 +1269,7 @@ export const AnalysisDisplay: React.FC<{
       setRevisionNotice(
         syncedVisibility === 'public'
           ? 'Live edition updated on Proscenium.'
-          : preserveIndexing
-          ? 'Live searchable link (/s/) updated.'
-          : 'Live direct-only link (/s/) updated (noindex preserved).'
+          : 'Live unlisted circulation link (/s/) updated (noindex preserved).'
       );
     } catch (err) {
       setRevisionNotice(
@@ -6557,10 +6552,7 @@ export const AnalysisDisplay: React.FC<{
             allowComments: snapshot.allowAnnotations,
             allowDownloadPdf: true,
             allowEmbed: syncedVisibility !== 'private',
-            allowSearchIndexing:
-              syncedVisibility === 'private'
-                ? false
-                : snapshot.allowSearchIndexing !== false,
+            allowSearchIndexing: syncedVisibility === 'public',
             publishedAt: new Date(snapshot.publishedAt || Date.now()).toISOString(),
           });
           liveBaselineRef.current = {
@@ -6578,10 +6570,8 @@ export const AnalysisDisplay: React.FC<{
             syncedVisibility === 'public'
               ? 'Published live on Proscenium.'
               : syncedVisibility === 'unlisted'
-              ? snapshot.allowSearchIndexing === false
-                ? 'Direct-only unlisted link (/s/) is live (hidden from search).'
-                : 'Searchable unlisted link (/s/) is live & indexed.'
-              : 'Taken down to Private — removed from Proscenium & search.'
+              ? 'Unlisted circulation link (/s/) is live (excluded from Proscenium & search).'
+              : 'Revoked to Private — removed from Proscenium & external links.'
           );
         }}
       />

@@ -345,7 +345,7 @@ test('MIMI-02 & MIMI-03: Canonical PublicationIssue JSON-LD uses single builder 
     /persisted/i
   );
 
-  // Model A: Persisted unlisted /s/shr_ token URL is eligible for indexing & JSON-LD
+  // Unlisted /s/shr_ token URLs are strictly excluded from search indexing & JSON-LD
   const unlistedCheck = evaluateSemanticEditionEligibility({
     visibility: 'unlisted',
     slug: 'porcelain-and-shadow',
@@ -353,7 +353,7 @@ test('MIMI-02 & MIMI-03: Canonical PublicationIssue JSON-LD uses single builder 
     publishedUrl: 'https://www.mimi.you/s/shr_secret123',
     title: zine.title,
   });
-  assert.equal(unlistedCheck.eligible, true);
+  assert.equal(unlistedCheck.eligible, false);
 
   // XSS-safe script serialization
   const xssZine = makeSampleZine({

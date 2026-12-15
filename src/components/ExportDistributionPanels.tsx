@@ -103,9 +103,6 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   const [allowEmbed, setAllowEmbed] = useState<boolean>(
     manifest.allowEmbed ?? true
   );
-  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(
-    manifest.allowSearchIndexing ?? true
-  );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
   const [shareCardPreset, setShareCardPreset] = useState<
     'editorial_portrait' | 'editorial_story' | 'editorial_landscape' | 'native'
@@ -150,12 +147,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
       allowComments,
       allowDownload,
       allowEmbed: visibility === 'private' ? false : allowEmbed,
-      allowSearchIndexing:
-        visibility === 'private'
-          ? false
-          : visibility === 'unlisted'
-          ? allowSearchIndexing
-          : true,
+      allowSearchIndexing: visibility === 'public',
     });
   };
 
@@ -194,10 +186,10 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             />
             <div>
               <span className="font-mono text-[11px] font-bold uppercase tracking-wider block text-nous-text">
-                Unlisted — Searchable &amp; Indexed Link
+                Unlisted — Circulation Link
               </span>
               <span className="font-sans text-[11px] text-nous-subtle">
-                Permanent /s/… link indexed by search engines &amp; Mimi search; kept off the curated Proscenium front stage.
+                Permanent /s/… link anyone can open without an account. Excluded from Proscenium, search engines (noindex), and sitemap.
               </span>
             </div>
           </label>
@@ -294,19 +286,6 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           />
           <span>Allow external embeds (iframe / cards)</span>
         </label>
-
-        {visibility === 'unlisted' && (
-          <label className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer">
-            <input
-              type="checkbox"
-              data-testid="link-publisher-allow-search-indexing-toggle"
-              checked={allowSearchIndexing}
-              onChange={(e) => setAllowSearchIndexing(e.target.checked)}
-              className="accent-[#109E6C]"
-            />
-            <span>Allow search &amp; discovery indexing (uncheck for noindex direct link)</span>
-          </label>
-        )}
       </div>
 
       {/* Live Share URL Preview */}
@@ -550,12 +529,7 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                 allowComments,
                 allowDownload,
                 allowEmbed: visibility === 'private' ? false : allowEmbed,
-                allowSearchIndexing:
-                  visibility === 'private'
-                    ? false
-                    : visibility === 'unlisted'
-                    ? allowSearchIndexing
-                    : true,
+                allowSearchIndexing: visibility === 'public',
               })
             }
             className="py-3 px-5 rounded-full border border-[#109E6C] bg-[#E6F7F0] text-[#0D7A53] font-sans text-xs font-bold uppercase tracking-[0.18em] flex items-center justify-center gap-1.5 hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer disabled:opacity-50"

@@ -16,6 +16,7 @@ import {
   Loader2,
   Lock,
   QrCode,
+  RefreshCw,
   Send,
   Share2,
   Shield,
@@ -41,9 +42,12 @@ import {
 } from '../services/localArchive';
 import { publishConfirmedEdition } from '../services/publicationClient';
 import {
+  fetchSharedPublicationFromCloud,
   getOrCreateStableShareToken,
+  getStoredStableShareToken,
   isValidShareToken,
   normalizeSharedSlug,
+  type PublicationProgressStage,
 } from '../services/sharedPublicationStore';
 import {
   isCloudSocialReady,
@@ -198,14 +202,26 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   const [showLocalQrModal, setShowLocalQrModal] = useState(false);
   const [linkVisibility, setLinkVisibility] = useState<'public' | 'unlisted'>(() => {
     const existingPub = getZinePublication(zineMetadata.id);
-    if (existingPub?.visibility === 'unlisted') return 'unlisted';
-    return 'public';
+    if (existingPub?.visibility === 'unlisted' || zineMetadata.visibility === 'unlisted') {
+      return 'unlisted';
+    }
+    if (existingPub?.visibility === 'public' || zineMetadata.visibility === 'public' || zineMetadata.isPublic) {
+      return 'public';
+    }
+    return 'unlisted';
   });
-  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(() => {
+  const [liveVisibility, setLiveVisibility] = useState<PublicationVisibility>(() => {
     const existingPub = getZinePublication(zineMetadata.id);
-    return existingPub?.allowSearchIndexing !== false;
+    if (existingPub?.visibility === 'public' || existingPub?.visibility === 'unlisted') {
+      return existingPub.visibility;
+    }
+    if (zineMetadata.visibility === 'public' || zineMetadata.isPublic) return 'public';
+    if (zineMetadata.visibility === 'unlisted') return 'unlisted';
+    return 'private';
   });
   const [isSyncingLink, setIsSyncingLink] = useState(false);
+  const [syncStage, setSyncStage] = useState<PublicationProgressStage | null>(null);
+  const [isCheckingCloudStatus, setIsCheckingCloudStatus] = useState(false);
   const [linkSynced, setLinkSynced] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [confirmedBundle, setConfirmedBundle] = useState<ShareableZineUrlBundle | null>(null);
@@ -335,21 +351,42 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       ? 'The Corps'
       : 'Reader & Local Atelier';
 
-  // Durably persist the public Proscenium or always-accessible unlisted link in Firestore /shared_publications
+  const stageProgressLabel = useMemo(() => {
+    switch (syncStage) {
+      case 'preparing':
+        return 'Preparing edition…';
+      case 'saving':
+        return 'Saving publication…';
+      case 'verifying':
+        return 'Verifying link…';
+      case 'revoking':
+        return 'Revoking external links…';
+      default:
+        return 'Saving publication…';
+    }
+  }, [syncStage]);
+
+  // Explicit creator-initiated publish / update / token-rotation to Firestore /shared_publications
   const syncShareablePublication = async (
     targetMode: 'public' | 'unlisted' = linkVisibility,
-    targetAllowSearchIndexing: boolean = allowSearchIndexing
+    options: { rotateToken?: boolean } = {}
   ): Promise<ShareableZineUrlBundle> => {
+    if (!user || user.isAnonymous) {
+      const msg = 'Sign in with your account before publishing or creating external share links.';
+      setSyncError(msg);
+      throw new Error(msg);
+    }
     setIsSyncingLink(true);
+    setSyncStage('preparing');
     setSyncError(null);
+    setStatusNotice(null);
     const existingPub = getZinePublication(zineMetadata.id);
     const initialBundle = buildShareableZineUrl(zineMetadata, {
       visibility: targetMode,
       shareToken: confirmedBundle?.shareToken || existingPub?.shareToken,
     });
     const targetVisibility: PublicationVisibility = targetMode;
-    const effectiveAllowSearchIndexing =
-      targetVisibility === 'unlisted' ? targetAllowSearchIndexing : true;
+    const effectiveAllowSearchIndexing = targetVisibility === 'public';
 
     try {
       const confirmed = await publishConfirmedEdition(
@@ -363,8 +400,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
           allowDownload: existingPub?.allowDownload ?? true,
           allowEmbed: true,
           allowSearchIndexing: effectiveAllowSearchIndexing,
-          existingShareToken: initialBundle.shareToken,
+          existingShareToken: confirmedBundle?.shareToken || existingPub?.shareToken || getStoredStableShareToken(zineMetadata.id),
           existingSlug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug,
+          rotateToken: Boolean(options.rotateToken),
+          onProgress: (stage) => setSyncStage(stage),
         }
       );
 
@@ -409,7 +448,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
         slug: confirmedSlug,
         visibility: targetVisibility,
         shareToken: confirmedToken,
-        canonicalUrl: nextBundle.canonicalPublicUrl,
+        canonicalUrl: targetVisibility === 'public' ? nextBundle.canonicalPublicUrl : undefined,
         unlistedShareUrl: nextBundle.unlistedUrl,
         publishedAt: confirmed.publication.publishedAt || existingPub?.publishedAt || new Date().toISOString(),
         allowComments: existingPub?.allowComments ?? true,
@@ -419,13 +458,15 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       });
 
       setConfirmedBundle(nextBundle);
+      setLiveVisibility(targetVisibility);
+      setLinkVisibility(targetMode);
       setLinkSynced(true);
       setStatusNotice(
-        targetVisibility === 'public'
-          ? 'Live on Proscenium & ready to share outside Mimi. Your unlisted link also stays active.'
-          : effectiveAllowSearchIndexing
-          ? 'Searchable unlisted link (/s/) is live & indexed across search engines and Mimi discovery (kept off Proscenium).'
-          : 'Direct-only unlisted link (/s/) is live across devices — hidden from search engines, sitemap, and discovery (noindex).'
+        options.rotateToken
+          ? 'Unlisted link regenerated — previous link has been revoked.'
+          : targetVisibility === 'public'
+          ? 'Published live on Proscenium and verified for external readers and search indexing.'
+          : 'Unlisted link (/s/) is live across devices — excluded from Proscenium, search engines, and sitemap.'
       );
       onPublished?.(syncedZine);
       return nextBundle;
@@ -433,28 +474,163 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
       const message =
         err instanceof Error
           ? err.message
-          : 'Could not sync this share link to the cloud. Sign in and retry.';
-      setLinkSynced(false);
+          : 'Could not publish this edition to cloud storage. Check your connection and retry.';
       setSyncError(message);
       throw err;
     } finally {
       setIsSyncingLink(false);
+      setSyncStage(null);
     }
   };
 
-  // Automatically sync when the modal opens for a signed-in publisher or when visibility toggles
-  useEffect(() => {
-    if (!isOpen) return;
+  // Explicit creator-initiated revocation back to Private
+  const handleRevokeToPrivate = async () => {
     if (!user || user.isAnonymous) {
-      setLinkSynced(false);
-      setSyncError('Sign in to publish live public or unlisted links that work outside this device.');
+      setSyncError('Sign in to the owning account before revoking publication links.');
       return;
     }
-    syncShareablePublication(linkVisibility, allowSearchIndexing).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, zineMetadata.id, linkVisibility, allowSearchIndexing, user?.uid]);
+    setIsSyncingLink(true);
+    setSyncStage('revoking');
+    setSyncError(null);
+    setStatusNotice(null);
+    const existingPub = getZinePublication(zineMetadata.id);
+    try {
+      await publishConfirmedEdition(
+        {
+          ...zineMetadata,
+          slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug,
+        },
+        'private',
+        {
+          existingShareToken: confirmedBundle?.shareToken || existingPub?.shareToken || getStoredStableShareToken(zineMetadata.id),
+          existingSlug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug,
+          onProgress: (stage) => setSyncStage(stage),
+        }
+      );
+
+      const privateZine: ZineMetadata = {
+        ...zineMetadata,
+        userId: user.uid || zineMetadata.userId,
+        visibility: 'private',
+        isPublic: false,
+        publicationStatus: PublicationStatus.PRIVATE,
+      };
+      saveZineLocally(privateZine, user.uid || zineMetadata.userId || profile?.uid);
+      saveZinePublication({
+        id: existingPub?.id || `pub_${zineMetadata.id}`,
+        zineId: zineMetadata.id,
+        revisionId: `rev_${zineMetadata.revisionNumber || 1}`,
+        slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug || fallbackBundle.slug,
+        visibility: 'private',
+        shareToken: confirmedBundle?.shareToken || existingPub?.shareToken || fallbackBundle.shareToken,
+        publishedAt: new Date().toISOString(),
+        allowComments: false,
+        allowDownload: false,
+        allowEmbed: false,
+        allowSearchIndexing: false,
+      });
+
+      setConfirmedBundle(null);
+      setLiveVisibility('private');
+      setLinkSynced(false);
+      setStatusNotice('Set to Private — all public and unlisted external links have been revoked.');
+      onPublished?.(privateZine);
+    } catch (err) {
+      setSyncError(
+        err instanceof Error
+          ? err.message
+          : 'Could not revoke the live publication links. Please retry.'
+      );
+    } finally {
+      setIsSyncingLink(false);
+      setSyncStage(null);
+    }
+  };
+
+  // Read-only cloud verification when modal opens: NEVER auto-publishes private drafts!
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setSyncError(null);
+    setStatusNotice(null);
+
+    const existingPub = getZinePublication(zineMetadata.id);
+    const candidateSlug = existingPub?.slug || zineMetadata.slug;
+    const candidateToken = existingPub?.shareToken || getStoredStableShareToken(zineMetadata.id);
+    const origin = (
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://www.mimi.you'
+    ).replace(/\/+$/, '');
+
+    const probeExistingCloudState = async () => {
+      setIsCheckingCloudStatus(true);
+      try {
+        // Check public slug first, then unlisted token — strictly read-only!
+        const publicCloud = candidateSlug
+          ? await fetchSharedPublicationFromCloud(candidateSlug)
+          : null;
+        if (!cancelled && publicCloud?.publication?.visibility === 'public' && publicCloud.publication.zineId === zineMetadata.id) {
+          const resolvedTok =
+            (isValidShareToken(candidateToken) ? candidateToken : undefined) ||
+            getOrCreateStableShareToken(zineMetadata.id);
+          setConfirmedBundle({
+            slug: publicCloud.publication.slug,
+            shareToken: resolvedTok,
+            canonicalPublicUrl: `${origin}/z/${publicCloud.publication.slug}`,
+            unlistedUrl: `${origin}/s/${resolvedTok}`,
+            url: `${origin}/z/${publicCloud.publication.slug}`,
+          });
+          setLiveVisibility('public');
+          setLinkVisibility('public');
+          setLinkSynced(true);
+          return;
+        }
+
+        const unlistedCloud = candidateToken
+          ? await fetchSharedPublicationFromCloud(candidateToken)
+          : null;
+        if (!cancelled && unlistedCloud?.publication?.visibility === 'unlisted' && unlistedCloud.publication.zineId === zineMetadata.id) {
+          setConfirmedBundle({
+            slug: unlistedCloud.publication.slug,
+            shareToken: candidateToken!,
+            canonicalPublicUrl: `${origin}/z/${unlistedCloud.publication.slug}`,
+            unlistedUrl: `${origin}/s/${candidateToken}`,
+            url: `${origin}/s/${candidateToken}`,
+          });
+          setLiveVisibility('unlisted');
+          setLinkVisibility('unlisted');
+          setLinkSynced(true);
+          return;
+        }
+
+        if (!cancelled) {
+          setConfirmedBundle(null);
+          setLiveVisibility('private');
+          setLinkSynced(false);
+        }
+      } catch {
+        if (!cancelled) {
+          setConfirmedBundle(null);
+          setLinkSynced(false);
+        }
+      } finally {
+        if (!cancelled) {
+          setIsCheckingCloudStatus(false);
+        }
+      }
+    };
+
+    void probeExistingCloudState();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, zineMetadata.id, zineMetadata.slug]);
 
   if (!isOpen) return null;
+
+  const isSelectedModeLive =
+    linkSynced && Boolean(confirmedBundle) && liveVisibility === linkVisibility;
 
   const copyTextToClipboard = async (value: string): Promise<boolean> => {
     try {
@@ -482,36 +658,37 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
   };
 
   const handleCopyPublicLink = async () => {
-    try {
-      const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
-      const ok = await copyTextToClipboard(bundle.url);
-      if (ok) {
-        setCopiedLink(true);
-        setStatusNotice(
-          linkVisibility === 'public'
-            ? 'Public Proscenium link copied to clipboard.'
-            : 'Always-accessible unlisted link copied to clipboard.'
-        );
-        window.setTimeout(() => setCopiedLink(false), 2200);
-      } else {
-        setStatusNotice('Select the URL above to copy manually.');
-      }
-    } catch {
-      // syncError state already displays the actionable error message
+    if (!isSelectedModeLive || !confirmedBundle) {
+      setSyncError(
+        linkVisibility === 'public'
+          ? 'Publish this edition to Proscenium first to activate its canonical /z/ link.'
+          : 'Create an unlisted link first before copying.'
+      );
+      return;
+    }
+    const targetUrl =
+      linkVisibility === 'public' ? confirmedBundle.canonicalPublicUrl : confirmedBundle.unlistedUrl;
+    const ok = await copyTextToClipboard(targetUrl);
+    if (ok) {
+      setCopiedLink(true);
+      setStatusNotice(
+        linkVisibility === 'public'
+          ? 'Public Proscenium link copied to clipboard.'
+          : 'Unlisted circulation link copied to clipboard.'
+      );
+      window.setTimeout(() => setCopiedLink(false), 2200);
+    } else {
+      setStatusNotice('Select the URL above to copy manually.');
     }
   };
 
   const handleCopyUnlistedBackupLink = async () => {
-    try {
-      const bundle = linkSynced ? urlBundle : await syncShareablePublication(linkVisibility);
-      const ok = await copyTextToClipboard(bundle.unlistedUrl);
-      if (ok) {
-        setCopiedUnlistedLink(true);
-        setStatusNotice('Unlisted backup link copied to clipboard.');
-        window.setTimeout(() => setCopiedUnlistedLink(false), 2200);
-      }
-    } catch {
-      // syncError displays message
+    if (!confirmedBundle?.unlistedUrl) return;
+    const ok = await copyTextToClipboard(confirmedBundle.unlistedUrl);
+    if (ok) {
+      setCopiedUnlistedLink(true);
+      setStatusNotice('Unlisted circulation link copied to clipboard.');
+      window.setTimeout(() => setCopiedUnlistedLink(false), 2200);
     }
   };
 
@@ -1291,132 +1468,212 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 </div>
               </div>
 
-              {/* Visibility toggle: Public (Proscenium) vs Unlisted (Always Accessible) */}
+              {/* Visibility selection: Published (Proscenium) vs Unlisted (Circulation) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   data-testid="share-zine-visibility-public"
-                  onClick={() => setLinkVisibility('public')}
+                  disabled={isSyncingLink}
+                  onClick={() => {
+                    setLinkVisibility('public');
+                    setSyncError(null);
+                  }}
                   className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                     linkVisibility === 'public'
                       ? 'border-[#109E6C] bg-[#109E6C]/8 text-nous-text'
                       : 'border-nous-border bg-nous-surface text-nous-subtle hover:border-nous-text'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
-                    <Globe size={12} className="text-[#109E6C]" />
-                    <span>Public · Push to Proscenium</span>
+                  <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Globe size={12} className="text-[#109E6C]" />
+                      <span>Published · Proscenium</span>
+                    </span>
+                    {liveVisibility === 'public' && (
+                      <span className="text-[9px] text-[#0D7A53] dark:text-emerald-400">LIVE</span>
+                    )}
                   </div>
                   <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                    Publishes to the Proscenium stage with a canonical <code>/z/…</code> share link for anyone outside Mimi.
+                    Publishes to Proscenium with a canonical <code>/z/…</code> URL, search indexing, sitemap inclusion, and social previews.
                   </p>
                 </button>
 
                 <button
                   type="button"
                   data-testid="share-zine-visibility-unlisted"
-                  onClick={() => setLinkVisibility('unlisted')}
+                  disabled={isSyncingLink}
+                  onClick={() => {
+                    setLinkVisibility('unlisted');
+                    setSyncError(null);
+                  }}
                   className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
                     linkVisibility === 'unlisted'
                       ? 'border-[#109E6C] bg-[#109E6C]/8 text-nous-text'
                       : 'border-nous-border bg-nous-surface text-nous-subtle hover:border-nous-text'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
-                    <Link2 size={12} className="text-[#109E6C]" />
-                    <span>Unlisted · Searchable Link</span>
+                  <div className="flex items-center justify-between gap-1.5 font-mono text-[10px] uppercase tracking-wider font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Link2 size={12} className="text-[#109E6C]" />
+                      <span>Unlisted · Circulation Link</span>
+                    </span>
+                    {liveVisibility === 'unlisted' && (
+                      <span className="text-[9px] text-[#0D7A53] dark:text-emerald-400">LIVE</span>
+                    )}
                   </div>
                   <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                    Permanent <code>/s/…</code> link anyone can open — off the Proscenium stage. Toggle search indexing below or switch to Private anytime to take down.
+                    Private <code>/s/…</code> link anyone can open without an account. Excluded from Proscenium, discovery, search engines (<code>noindex</code>), and sitemap.
                   </p>
                 </button>
               </div>
 
-              {linkVisibility === 'unlisted' && (
-                <label className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl border border-nous-border bg-nous-surface cursor-pointer">
-                  <div className="space-y-0.5 min-w-0">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-nous-text block">
-                      Allow Search &amp; Discovery Indexing
-                    </span>
-                    <span className="font-sans text-[11px] text-nous-subtle block leading-snug">
-                      {allowSearchIndexing
-                        ? 'Search engines, /sitemap.xml, and Mimi discovery search can index this /s/… link while keeping it off the Proscenium stage.'
-                        : 'Direct link only — emits noindex, nofollow and hides this /s/… edition from search engines, sitemap, and Mimi search.'}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    data-testid="share-zine-allow-search-indexing-toggle"
-                    checked={allowSearchIndexing}
-                    disabled={isSyncingLink}
-                    onChange={(e) => setAllowSearchIndexing(e.target.checked)}
-                    className="accent-[#109E6C] w-4 h-4 cursor-pointer shrink-0"
-                  />
-                </label>
-              )}
-
-              {/* Sharable URL + Copy Link */}
-              <div className="space-y-2">
+              {/* Explicit Publication Status & Creator Commit Action */}
+              <div className="space-y-2.5 p-3.5 rounded-2xl border border-nous-border bg-nous-panel/50">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="share-zine-public-url-input"
                     className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle font-semibold"
                   >
-                    {linkVisibility === 'public' ? 'Public Proscenium URL' : 'Unlisted Share URL'}
+                    {linkVisibility === 'public' ? 'Public Proscenium URL' : 'Unlisted Circulation URL'}
                   </label>
                   <span
+                    data-testid="share-zine-live-status"
                     className={`font-mono text-[10px] ${
                       syncError
                         ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-[#0D7A53] dark:text-emerald-400'
+                        : isSelectedModeLive
+                        ? 'text-[#0D7A53] dark:text-emerald-400'
+                        : 'text-nous-subtle'
                     }`}
                   >
                     {isSyncingLink
-                      ? 'Publishing live…'
-                      : syncError
-                      ? 'Not yet published'
-                      : linkSynced
-                      ? 'Live across devices'
-                      : 'Pending sync'}
+                      ? stageProgressLabel
+                      : isCheckingCloudStatus
+                      ? 'Checking cloud status…'
+                      : isSelectedModeLive
+                      ? liveVisibility === 'public'
+                        ? 'Live on Proscenium'
+                        : 'Unlisted link active'
+                      : liveVisibility === 'private'
+                      ? 'Private — not yet published'
+                      : liveVisibility === 'public'
+                      ? 'Currently live on Proscenium'
+                      : 'Currently active as Unlisted'}
                   </span>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                  <input
-                    id="share-zine-public-url-input"
-                    data-testid="share-zine-public-url-input"
-                    type="text"
-                    readOnly
-                    value={urlBundle.url}
-                    onFocus={(e) => e.currentTarget.select()}
-                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
-                  />
-                  <button
-                    type="button"
-                    data-testid="share-zine-copy-link-btn"
-                    onClick={handleCopyPublicLink}
-                    disabled={isSyncingLink}
-                    className="px-4 py-2.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
-                  >
-                    {isSyncingLink ? (
-                      <Loader2 size={13} className="animate-spin" />
-                    ) : copiedLink ? (
-                      <Check size={13} className="text-emerald-400" />
-                    ) : (
-                      <Copy size={13} />
-                    )}
-                    <span>{copiedLink ? 'Link Copied' : 'Copy Link'}</span>
-                  </button>
+                {isSelectedModeLive && confirmedBundle ? (
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <input
+                      id="share-zine-public-url-input"
+                      data-testid="share-zine-public-url-input"
+                      type="text"
+                      readOnly
+                      value={urlBundle.url}
+                      onFocus={(e) => e.currentTarget.select()}
+                      className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                    />
+                    <button
+                      type="button"
+                      data-testid="share-zine-copy-link-btn"
+                      onClick={handleCopyPublicLink}
+                      disabled={isSyncingLink}
+                      className="px-4 py-2.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                    >
+                      {copiedLink ? (
+                        <Check size={13} className="text-emerald-400" />
+                      ) : (
+                        <Copy size={13} />
+                      )}
+                      <span>{copiedLink ? 'Link Copied' : 'Copy Link'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {linkVisibility === 'public'
+                      ? 'This edition is not yet live on Proscenium. Click below when you are ready to publish it publicly.'
+                      : 'No active unlisted link for this selection yet. Click below to generate a persistent link you can share outside Mimi.'}
+                  </p>
+                )}
+
+                {/* Primary Explicit Commit / Update / Regenerate / Revoke Buttons */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {!user || user.isAnonymous ? (
+                    <button
+                      type="button"
+                      onClick={() => linkAccount().catch(() => {})}
+                      className="px-4 py-2 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold cursor-pointer"
+                    >
+                      Sign In to Publish
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="share-zine-confirm-publish-btn"
+                        disabled={isSyncingLink}
+                        onClick={() => void syncShareablePublication(linkVisibility).catch(() => {})}
+                        className="px-4 py-2 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {isSyncingLink ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : linkVisibility === 'public' ? (
+                          <Globe size={13} />
+                        ) : (
+                          <Link2 size={13} />
+                        )}
+                        <span>
+                          {isSyncingLink
+                            ? stageProgressLabel
+                            : linkVisibility === 'public'
+                            ? liveVisibility === 'public'
+                              ? 'Update Live Edition'
+                              : 'Publish to Proscenium'
+                            : liveVisibility === 'unlisted'
+                            ? 'Update Unlisted Link'
+                            : 'Create Unlisted Link'}
+                        </span>
+                      </button>
+
+                      {linkVisibility === 'unlisted' && isSelectedModeLive && (
+                        <button
+                          type="button"
+                          data-testid="share-zine-rotate-token-btn"
+                          disabled={isSyncingLink}
+                          onClick={() =>
+                            void syncShareablePublication('unlisted', { rotateToken: true }).catch(() => {})
+                          }
+                          className="px-3 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw size={12} />
+                          <span>Regenerate Link</span>
+                        </button>
+                      )}
+
+                      {liveVisibility !== 'private' && (
+                        <button
+                          type="button"
+                          data-testid="share-zine-revoke-private-btn"
+                          disabled={isSyncingLink}
+                          onClick={() => void handleRevokeToPrivate()}
+                          className="px-3 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-amber-600/60 hover:text-amber-700 dark:hover:text-amber-300 font-sans text-xs font-medium text-nous-subtle inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <Lock size={12} />
+                          <span>Set Private &amp; Revoke</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                {linkVisibility === 'public' && linkSynced && (
-                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-nous-panel/70 border border-nous-border/70">
+                {linkVisibility === 'public' && isSelectedModeLive && confirmedBundle && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-nous-surface/80 border border-nous-border/70">
                     <div className="min-w-0">
                       <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle block">
-                        Direct Unlisted Link (also stays active)
+                        Direct Unlisted Link (noindex · stays active)
                       </span>
                       <span className="font-mono text-[11px] text-nous-text truncate block">
-                        {urlBundle.unlistedUrl}
+                        {confirmedBundle.unlistedUrl}
                       </span>
                     </div>
                     <button
@@ -1449,10 +1706,10 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => syncShareablePublication(linkVisibility).catch(() => {})}
+                        onClick={() => void syncShareablePublication(linkVisibility).catch(() => {})}
                         className="px-3 py-1.5 rounded-lg border border-amber-600/40 bg-nous-surface font-sans text-xs font-semibold text-nous-text cursor-pointer shrink-0"
                       >
-                        Retry Sync
+                        Retry
                       </button>
                     )}
                   </div>
@@ -1468,14 +1725,14 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                 )}
               </div>
 
-              {/* Action bar & Outside Sharing Channels */}
+              {/* Action bar & Outside Sharing Channels (only enabled once live in selected mode) */}
               <div className="space-y-2.5 pt-2 border-t border-nous-border/70">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={handleOpenLiveReader}
-                    disabled={isSyncingLink}
-                    className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    disabled={isSyncingLink || !isSelectedModeLive}
+                    className="px-3.5 py-2 rounded-xl border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45"
                   >
                     <span>Open Live Reader</span>
                     <ExternalLink size={12} />
@@ -1484,8 +1741,8 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                   <button
                     type="button"
                     onClick={handleNativeShare}
-                    disabled={isSyncingLink}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                    disabled={isSyncingLink || !isSelectedModeLive}
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45"
                   >
                     <Share2 size={12} />
                     <span>Share Sheet</span>
@@ -1494,6 +1751,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                   <button
                     type="button"
                     data-testid="share-zine-qr-btn"
+                    disabled={isSyncingLink || !isSelectedModeLive}
                     onClick={() => {
                       if (onOpenQrCode) {
                         onClose();
@@ -1502,7 +1760,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                         setShowLocalQrModal(true);
                       }
                     }}
-                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-45"
                   >
                     <QrCode size={12} className="text-[#0D7A53] dark:text-emerald-400" />
                     <span>Printable QR Code</span>
@@ -1537,7 +1795,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
                   )}
                 </div>
 
-                {linkSynced && (
+                {isSelectedModeLive && confirmedBundle && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
                     <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle mr-1">
                       Share Outside:

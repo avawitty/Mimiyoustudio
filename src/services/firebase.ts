@@ -1685,9 +1685,10 @@ export const blobToDataURL = (blob: Blob): Promise<string> => new Promise((resol
 
 export const uploadMediaToStorage = async (
   uid: string,
-  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports',
+  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports' | 'publications',
   dataOrBlob: Blob | File | string,
-  filename?: string
+  filename?: string,
+  options?: { scope?: 'private' | 'public' }
 ): Promise<string> => {
   // Resolve ephemeral blob: URLs to real Blobs immediately so they never leak into persistence
   let resolvedInput: Blob | File | string = dataOrBlob;
@@ -1749,7 +1750,10 @@ export const uploadMediaToStorage = async (
     filename || `${folder}_${Date.now()}`,
     contentType
   );
-  const path = `users/${cleanUid}/${folder}/${resolvedName}`;
+  const isPublicScope = options?.scope === 'public' || folder === 'publications';
+  const path = isPublicScope
+    ? `public/${cleanUid}/${folder}/${resolvedName}`
+    : `users/${cleanUid}/${folder}/${resolvedName}`;
   const fileRef = storageRef(storage, path);
 
   try {

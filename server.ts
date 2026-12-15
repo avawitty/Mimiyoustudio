@@ -135,6 +135,9 @@ import {
 } from "./src/utils/semanticGraph";
 import {
   applyShareMetadataToHtml,
+  applyUnavailablePublicationHead,
+  buildServerRenderedEditorialHtml,
+  injectServerRenderedEditionIntoRoot,
   normalizeShareCardAspect,
   normalizeShareCardMode,
   resolveEditionShareMetadata,
@@ -935,6 +938,8 @@ export async function createMimiServer({
   aiUsageStorePath,
   aiControlEnvOverride,
   aiDistributedBackend,
+  sitemapPublicFetcher,
+  sitemapMaxUrlsPerFile,
 }: {
   serveFrontend?: boolean;
   mailingListOptions?: MailingListOptions;
@@ -951,6 +956,19 @@ export async function createMimiServer({
   aiUsageStorePath?: string;
   aiControlEnvOverride?: Record<string, string | undefined>;
   aiDistributedBackend?: DistributedAiUsageBackend;
+  sitemapPublicFetcher?: () => Promise<
+    Array<{
+      zineId: string;
+      routeKey: string;
+      routeKind: "slug" | "token";
+      visibility: "public" | "unlisted" | "private";
+      status?: string;
+      title: string;
+      coverImageUrl: string;
+      updatedIso: string;
+    }>
+  >;
+  sitemapMaxUrlsPerFile?: number;
 } = {}) {
   const app = express();
   const httpServer = createHttpServer(app);
@@ -11415,9 +11433,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         { visibility: effectiveVisibility, embed }
       );
 
+      // Strictly enforce indexing architecture: ONLY public Proscenium slugs (/z/) are indexable.
       const allowSearchIndexing =
-        effectiveVisibility === "public" ? true : bool("allowSearchIndexing", true);
-      const rawKeywords = Array.isArray(fields.searchKeywords?.arrayValue?.values)
+        effectiveVisibility === "public" && routeKind === "slug";
+      const rawKeywords = allowSearchIndexing && Array.isArray(fields.searchKeywords?.arrayValue?.values)
         ? fields.searchKeywords.arrayValue.values
             .map((v: any) => (typeof v?.stringValue === "string" ? v.stringValue.trim() : ""))
             .filter(Boolean)
@@ -11548,8 +11567,11 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       const key = String(req.params.slugOrToken || '').replace(/^\/?(z|s)\//, '').trim();
       const record = await readPublication(key, ['1', 'true'].includes(String(req.query.embed)));
       if (!record) {
-        res.setHeader("X-Robots-Tag", "noindex, nofollow");
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
         return res.status(404).json({ error: "Published zine not found." });
+      }
+      if (record.publication?.visibility !== "public" || key.startsWith("shr_")) {
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       }
       return res.json(record);
     } catch (error) { return publicationFailure(res, error); }
@@ -11561,12 +11583,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       .replace(/^\/?(z|s)\//, "")
       .trim();
     if (!key) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
     let record;
     try { record = await readPublication(key); }
     catch (error) { return publicationFailure(res, error); }
     if (!record) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
 
@@ -11581,12 +11605,13 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       isPersisted: true,
       publishedUrl: resolvedPublishedUrl,
       title: record.zine?.title,
-      allowSearchIndexing: record.publication?.allowSearchIndexing,
+      allowSearchIndexing: record.publication?.visibility === "public",
     });
 
     if (!eligibility.eligible) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(403).json({
-        error: "Semantic JSON-LD is only available for persisted public or search-indexed unlisted editions.",
+        error: "Semantic JSON-LD is only available for persisted public Proscenium (/z/) editions.",
         reasons: eligibility.reasons,
       });
     }
@@ -11594,17 +11619,18 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     try {
       const jsonLd = buildPublicPublicationJsonLd({
         zine: record.zine,
-        visibility: record.publication?.visibility,
+        visibility: "public",
         isPersisted: true,
         publishedAt: record.publication?.publishedAt,
         slug: eligibility.canonicalSlug,
         publishedUrl: resolvedPublishedUrl,
-        allowSearchIndexing: record.publication?.allowSearchIndexing,
+        allowSearchIndexing: true,
       });
       res.setHeader("Content-Type", "application/ld+json; charset=utf-8");
       res.setHeader("Cache-Control", "no-store");
       return res.status(200).send(JSON.stringify(jsonLd, null, 2));
     } catch (error: any) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(403).json({
         error: error?.message || "Edition is not eligible for public semantic JSON-LD.",
       });
@@ -11639,6 +11665,9 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     reason: string,
     isUnlisted: boolean
   ) => {
+    if (isUnlisted) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+    }
     const fallbackCandidates = [
       path.resolve(process.cwd(), "public", "opengraph.png"),
       path.resolve(process.cwd(), "dist", "opengraph.png"),
@@ -11660,7 +11689,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       .replace(/^\/?(z|s)\//, "")
       .trim();
     if (!key) {
-      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
     let record;
@@ -11670,7 +11699,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return publicationFailure(res, error);
     }
     if (!record) {
-      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
     const mode = normalizeShareCardMode(req.query.mode);
@@ -11686,8 +11715,11 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       aspect,
     });
     if (!meta) {
-      res.setHeader("X-Robots-Tag", "noindex, nofollow");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
+    }
+    if (meta.publicationState === "unlisted") {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
     }
     return res.status(200).json(meta);
   });
@@ -11698,6 +11730,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       .trim();
     if (!key) {
       res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
     let record;
@@ -11708,6 +11741,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
     if (!record) {
       res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
 
@@ -11727,10 +11761,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
     if (!meta) {
       res.setHeader("Cache-Control", "no-store");
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
       return res.status(404).json({ error: "Published zine not found." });
     }
 
     const isUnlisted = meta.publicationState === "unlisted";
+    if (isUnlisted) {
+      res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+    }
     if (!meta.hasApprovedCover) {
       return sendGlobalFallbackOgImage(res, "no-approved-cover", isUnlisted);
     }
@@ -12621,17 +12659,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     html: string,
     rawSlug: string,
     req?: express.Request
-  ): Promise<string> => {
+  ): Promise<{ html: string; status: number; indexable: boolean }> => {
     const cleanSlug = String(rawSlug || "").trim();
-    if (!cleanSlug) return html;
+    if (!cleanSlug) {
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
+    }
     let record;
     try {
       record = await readPublication(cleanSlug);
     } catch {
-      return html;
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     if (!record || record.publication?.visibility !== "public") {
-      return html;
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     const eligibility = evaluateSemanticEditionEligibility({
       visibility: record.publication?.visibility,
@@ -12641,7 +12681,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       title: record.zine?.title,
     });
     if (!eligibility.eligible || !eligibility.canonicalSlug) {
-      return html;
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     try {
       const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
@@ -12656,7 +12696,9 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         mode,
         aspect,
       });
-      if (!shareMeta) return html;
+      if (!shareMeta) {
+        return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
+      }
 
       const jsonLd = buildPublicPublicationJsonLd({
         zine: record.zine,
@@ -12670,9 +12712,12 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
         ""
       );
-      return applyShareMetadataToHtml(cleanedHtml, shareMeta, [scriptTag]);
+      const headEnriched = applyShareMetadataToHtml(cleanedHtml, shareMeta, [scriptTag]);
+      const ssrEditorialBody = buildServerRenderedEditorialHtml(record.zine, shareMeta);
+      const fullHtml = injectServerRenderedEditionIntoRoot(headEnriched, ssrEditorialBody);
+      return { html: fullHtml, status: 200, indexable: true };
     } catch {
-      return html;
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
   };
 
@@ -12680,22 +12725,20 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     html: string,
     rawToken: string,
     req?: express.Request
-  ): Promise<{ html: string; indexable: boolean }> => {
+  ): Promise<{ html: string; status: number; indexable: false }> => {
     const cleanToken = String(rawToken || "").trim();
-    const noIndexTag = `<meta name="robots" content="noindex, nofollow" />`;
     if (!cleanToken) {
-      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     let record;
     try {
       record = await readPublication(cleanToken);
     } catch {
-      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     if (!record || record.publication?.visibility === "private") {
-      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
-    const allowIndex = record.publication?.allowSearchIndexing !== false;
     const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
     const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
     const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
@@ -12704,7 +12747,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       publication: {
         ...record.publication,
         visibility: "unlisted",
-        allowSearchIndexing: allowIndex,
+        allowSearchIndexing: false,
       },
       routeKey: cleanToken,
       assetOrigin,
@@ -12713,36 +12756,24 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       aspect,
     });
     if (!shareMeta) {
-      return { html: html.replace(/<\/head>/i, `  ${noIndexTag}\n</head>`), indexable: false };
+      return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
-    const extraTags: string[] = [];
-    if (allowIndex) {
-      try {
-        const jsonLd = buildPublicPublicationJsonLd({
-          zine: record.zine,
-          visibility: "unlisted",
-          isPersisted: true,
-          publishedAt: record.publication?.publishedAt,
-          slug: record.publication?.slug || record.zine?.slug || cleanToken,
-          publishedUrl: `${assetOrigin}/s/${encodeURIComponent(cleanToken)}`,
-          allowSearchIndexing: true,
-        });
-        extraTags.push(buildPublicationScriptTag(jsonLd));
-      } catch {
-        // Non-fatal if JSON-LD fails; OG/Twitter/canonical tags still emit cleanly
-      }
-    }
+    // Unlisted circulation routes ALWAYS receive social OG/Twitter previews and ALWAYS receive
+    // noindex, nofollow, noarchive with zero Schema.org JSON-LD or search keyword tags.
     const cleanedHtml = html.replace(
       /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
       ""
     );
     return {
-      html: applyShareMetadataToHtml(cleanedHtml, shareMeta, extraTags),
-      indexable: allowIndex,
+      html: applyShareMetadataToHtml(cleanedHtml, shareMeta, []),
+      status: 200,
+      indexable: false,
     };
   };
 
-  // Search-engine crawl directives & dynamic XML + Image sitemap (Model A: indexes public /z/ and search-enabled /s/ editions; respects allowSearchIndexing privacy toggle & excludes private/revoked)
+  // Search-engine crawl directives & dynamic XML + Image sitemap
+  // Strictly indexes static public pages + published Proscenium (/z/:slug) editions ONLY.
+  // Unlisted (/s/:token), private, draft, and revoked editions are NEVER included in sitemaps.
   const escapeXml = (str: string) =>
     str
       .replace(/&/g, "&amp;")
@@ -12755,130 +12786,194 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     zineId: string;
     routeKey: string;
     routeKind: "slug" | "token";
-    visibility: "public" | "unlisted";
+    visibility: "public" | "unlisted" | "private";
+    status?: string;
     title: string;
     coverImageUrl: string;
     updatedIso: string;
   };
 
-  const listIndexableSharedPublicationsViaFirestoreRest = async (): Promise<SitemapPublicationRow[]> => {
-    if (!firestorePublicConfig) return [];
+  const DEFAULT_STATIC_MARKETING_PATHS = [
+    "/",
+    "/ai-zine-maker",
+    "/digital-magazine-maker",
+    "/ai-moodboard-generator",
+    "/visual-journal",
+    "/brand-identity-generator",
+    "/photo-zine-maker",
+    "/fashion-zine-maker",
+    "/editorial-design",
+    "/examples",
+    "/how-to-make-a-zine",
+    "/about",
+    "/explore",
+    "/journal",
+  ];
+
+  const loadStaticSitemapPaths = (): string[] => {
+    try {
+      const staticSitemapPath = path.join(process.cwd(), "public", "sitemap.xml");
+      if (fs.existsSync(staticSitemapPath)) {
+        const xml = fs.readFileSync(staticSitemapPath, "utf8");
+        const found = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)]
+          .map((m) => {
+            try {
+              return new URL(m[1].trim()).pathname;
+            } catch {
+              return null;
+            }
+          })
+          .filter((p): p is string => typeof p === "string" && p.length > 0 && !p.startsWith("/s/"));
+        if (found.length > 0) {
+          return Array.from(new Set(found));
+        }
+      }
+    } catch {
+      // Fall back to default static marketing paths
+    }
+    return DEFAULT_STATIC_MARKETING_PATHS;
+  };
+
+  let lastKnownGoodPublicSitemapRows: SitemapPublicationRow[] = [];
+
+  const listPublicSharedPublicationsViaFirestoreRest = async (): Promise<SitemapPublicationRow[]> => {
+    const normalizePublicRows = (rows: SitemapPublicationRow[]): SitemapPublicationRow[] => {
+      const bySlug = new Map<string, SitemapPublicationRow>();
+      for (const item of rows) {
+        if (!item) continue;
+        // Defense in depth: strictly allow ONLY published public slug routes; NEVER /s/ tokens
+        if (item.visibility !== "public" || item.routeKind !== "slug") continue;
+        if (item.status && item.status !== "published") continue;
+        const rk = String(item.routeKey || "").trim().toLowerCase();
+        if (!rk || rk.startsWith("shr_") || !SHARED_ROUTE_KEY_REGEX.test(rk)) continue;
+        bySlug.set(rk, {
+          ...item,
+          routeKey: rk,
+          routeKind: "slug",
+          visibility: "public",
+          status: "published",
+        });
+      }
+      return Array.from(bySlug.values());
+    };
+
+    if (sitemapPublicFetcher) {
+      try {
+        const rows = await sitemapPublicFetcher();
+        const filtered = normalizePublicRows(Array.isArray(rows) ? rows : []);
+        lastKnownGoodPublicSitemapRows = filtered;
+        return filtered;
+      } catch (err) {
+        console.warn("[Mimi Sitemap] Custom public publication fetcher failed; serving cached entries:", err);
+        return lastKnownGoodPublicSitemapRows;
+      }
+    }
+
+    if (!firestorePublicConfig) return lastKnownGoodPublicSitemapRows;
     const queryEndpoint =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestorePublicConfig.projectId)}` +
       `/databases/${encodeURIComponent(firestorePublicConfig.databaseId)}` +
       `/documents:runQuery`;
 
-    const runBranch = async (visibility: "public" | "unlisted", routeKind: "slug" | "token") => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4500);
-      try {
-        const filters: any[] = [
-          { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "published" } } },
-          { fieldFilter: { field: { fieldPath: "visibility" }, op: "EQUAL", value: { stringValue: visibility } } },
-          { fieldFilter: { field: { fieldPath: "routeKind" }, op: "EQUAL", value: { stringValue: routeKind } } },
-        ];
-        if (visibility === "unlisted") {
-          filters.push({
-            fieldFilter: {
-              field: { fieldPath: "allowSearchIndexing" },
-              op: "EQUAL",
-              value: { booleanValue: true },
-            },
-          });
-        }
-        const resp = await fetch(queryEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            structuredQuery: {
-              from: [{ collectionId: "shared_publications" }],
-              where: {
-                compositeFilter: {
-                  op: "AND",
-                  filters,
-                },
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const filters: any[] = [
+        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "published" } } },
+        { fieldFilter: { field: { fieldPath: "visibility" }, op: "EQUAL", value: { stringValue: "public" } } },
+        { fieldFilter: { field: { fieldPath: "routeKind" }, op: "EQUAL", value: { stringValue: "slug" } } },
+      ];
+      const resp = await fetch(queryEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: "shared_publications" }],
+            where: {
+              compositeFilter: {
+                op: "AND",
+                filters,
               },
-              limit: 200,
             },
-          }),
+            limit: 1000,
+          },
+        }),
+      });
+      if (!resp.ok) {
+        console.warn(`[Mimi Sitemap] Firestore REST query returned ${resp.status}; using last-known-good cache.`);
+        return lastKnownGoodPublicSitemapRows;
+      }
+      const rows = (await resp.json()) as Array<{ document?: { fields?: Record<string, any> } }>;
+      const out: SitemapPublicationRow[] = [];
+      for (const row of Array.isArray(rows) ? rows : []) {
+        const f = row?.document?.fields;
+        if (!f) continue;
+        const status = typeof f.status?.stringValue === "string" ? f.status.stringValue : "";
+        const visibility = typeof f.visibility?.stringValue === "string" ? f.visibility.stringValue : "";
+        const routeKind = typeof f.routeKind?.stringValue === "string" ? f.routeKind.stringValue : "";
+        if (status !== "published" || visibility !== "public" || routeKind !== "slug") continue;
+        const rk = typeof f.routeKey?.stringValue === "string" ? f.routeKey.stringValue.trim().toLowerCase() : "";
+        const zId = typeof f.zineId?.stringValue === "string" ? f.zineId.stringValue.trim() : rk;
+        if (!rk || rk.startsWith("shr_") || !SHARED_ROUTE_KEY_REGEX.test(rk)) continue;
+        const title = typeof f.title?.stringValue === "string" ? f.title.stringValue.trim() : "Mimi::you Edition";
+        const rawCover = typeof f.coverImageUrl?.stringValue === "string" ? f.coverImageUrl.stringValue.trim() : "";
+        const coverImageUrl = /^https?:\/\//i.test(rawCover) ? rawCover : "";
+        const msRaw = Number(f.publishedAtMs?.integerValue ?? f.publishedAtMs?.doubleValue);
+        const updatedIso = Number.isFinite(msRaw) && msRaw > 0
+          ? new Date(msRaw).toISOString()
+          : new Date().toISOString();
+        out.push({
+          zineId: zId,
+          routeKey: rk,
+          routeKind: "slug",
+          visibility: "public",
+          status: "published",
+          title,
+          coverImageUrl,
+          updatedIso,
         });
-        if (!resp.ok) return [];
-        const rows = (await resp.json()) as Array<{ document?: { fields?: Record<string, any> } }>;
-        const out: SitemapPublicationRow[] = [];
-        for (const row of Array.isArray(rows) ? rows : []) {
-          const f = row?.document?.fields;
-          if (!f) continue;
-          if (visibility === "unlisted" && f.allowSearchIndexing?.booleanValue !== true) {
-            continue;
-          }
-          const rk = typeof f.routeKey?.stringValue === "string" ? f.routeKey.stringValue.trim() : "";
-          const zId = typeof f.zineId?.stringValue === "string" ? f.zineId.stringValue.trim() : rk;
-          if (!rk || !SHARED_ROUTE_KEY_REGEX.test(rk)) continue;
-          const title = typeof f.title?.stringValue === "string" ? f.title.stringValue.trim() : "Mimi::you Edition";
-          const rawCover = typeof f.coverImageUrl?.stringValue === "string" ? f.coverImageUrl.stringValue.trim() : "";
-          const coverImageUrl = /^https?:\/\//i.test(rawCover) ? rawCover : "";
-          const msRaw = Number(f.publishedAtMs?.integerValue ?? f.publishedAtMs?.doubleValue);
-          const updatedIso = Number.isFinite(msRaw) && msRaw > 0
-            ? new Date(msRaw).toISOString()
-            : new Date().toISOString();
-          out.push({ zineId: zId, routeKey: rk, routeKind, visibility, title, coverImageUrl, updatedIso });
-        }
-        return out;
-      } catch {
-        return [];
-      } finally {
-        clearTimeout(timer);
       }
-    };
-
-    const [publicDocs, unlistedDocs] = await Promise.all([
-      runBranch("public", "slug"),
-      runBranch("unlisted", "token"),
-    ]);
-
-    const byZineId = new Map<string, SitemapPublicationRow>();
-    for (const item of publicDocs) {
-      byZineId.set(item.zineId, item);
+      const normalized = normalizePublicRows(out);
+      lastKnownGoodPublicSitemapRows = normalized;
+      return normalized;
+    } catch (err) {
+      console.warn("[Mimi Sitemap] Firestore REST query error; serving cached entries:", err);
+      return lastKnownGoodPublicSitemapRows;
+    } finally {
+      clearTimeout(timer);
     }
-    for (const item of unlistedDocs) {
-      if (!byZineId.has(item.zineId)) {
-        byZineId.set(item.zineId, item);
-      }
-    }
-    return Array.from(byZineId.values());
   };
 
-  app.get("/robots.txt", (req, res) => {
-    const origin = resolveRequestAssetOrigin(req);
-    res
-      .status(200)
-      .setHeader("Content-Type", "text/plain; charset=utf-8")
-      .setHeader("Cache-Control", "public, max-age=3600")
-      .send(
-        [
-          "User-agent: *",
-          "Allow: /",
-          "Allow: /z/",
-          "Allow: /s/",
-          "Disallow: /api/",
-          "",
-          `Sitemap: ${origin}/sitemap.xml`,
-          "",
-        ].join("\n")
-      );
-  });
+  type SitemapUrlEntry = {
+    loc: string;
+    lastmod: string;
+    priority: string;
+    imageLoc?: string;
+    imageTitle?: string;
+  };
 
-  app.get("/sitemap.xml", async (req, res) => {
-    const origin = resolveRequestAssetOrigin(req);
-    const urls = new Map<
-      string,
-      { loc: string; lastmod: string; priority: string; imageLoc?: string; imageTitle?: string }
-    >();
+  const MAX_URLS_PER_SITEMAP = Math.max(
+    1,
+    Math.min(50000, Number(sitemapMaxUrlsPerFile) || 5000)
+  );
+
+  const collectAllPublicSitemapUrls = async (origin: string): Promise<SitemapUrlEntry[]> => {
+    const urls = new Map<string, SitemapUrlEntry>();
     const todayIso = new Date().toISOString();
-    urls.set(`${origin}/`, { loc: `${origin}/`, lastmod: todayIso, priority: "1.0" });
 
-    // Foundational public editions
+    // 1. Static marketing & editorial discovery routes from public/sitemap.xml
+    for (const staticPath of loadStaticSitemapPaths()) {
+      const normalizedPath = staticPath === "/" ? "/" : staticPath.replace(/\/+$/, "");
+      const loc = `${origin}${normalizedPath}`;
+      urls.set(loc, {
+        loc,
+        lastmod: todayIso,
+        priority: normalizedPath === "/" ? "1.0" : "0.8",
+      });
+    }
+
+    // 2. Foundational public Proscenium editions
     for (const [slug, entry] of publicZineStore.entries()) {
       if (entry.publication.visibility !== "public") continue;
       const loc = `${origin}/z/${encodeURIComponent(slug)}`;
@@ -12896,24 +12991,28 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       });
     }
 
-    // Live Firestore published Proscenium (/z/) and search-indexed unlisted (/s/) editions
-    const liveEntries = await listIndexableSharedPublicationsViaFirestoreRest();
+    // 3. Live Firestore published Proscenium (/z/:slug) editions ONLY (zero /s/ unlisted leakage)
+    const liveEntries = await listPublicSharedPublicationsViaFirestoreRest();
     for (const item of liveEntries) {
-      const pathPrefix = item.routeKind === "token" ? "/s/" : "/z/";
-      const loc = `${origin}${pathPrefix}${encodeURIComponent(item.routeKey)}`;
+      if (item.visibility !== "public" || item.routeKind !== "slug") continue;
+      const loc = `${origin}/z/${encodeURIComponent(item.routeKey)}`;
       const imageLoc =
         item.coverImageUrl ||
         `${origin}/api/publications/${encodeURIComponent(item.routeKey)}/og-image?mode=editorial&aspect=portrait`;
       urls.set(loc, {
         loc,
         lastmod: item.updatedIso,
-        priority: item.visibility === "public" ? "0.9" : "0.75",
+        priority: "0.9",
         imageLoc,
         imageTitle: item.title,
       });
     }
 
-    const xmlItems = Array.from(urls.values())
+    return Array.from(urls.values());
+  };
+
+  const renderSitemapUrlsetXml = (entries: SitemapUrlEntry[]): string => {
+    const xmlItems = entries
       .map((u) => {
         const imageBlock = u.imageLoc
           ? `\n    <image:image>\n      <image:loc>${escapeXml(u.imageLoc)}</image:loc>${
@@ -12923,14 +13022,69 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         return `  <url>\n    <loc>${escapeXml(u.loc)}</loc>\n    <lastmod>${escapeXml(u.lastmod)}</lastmod>\n    <priority>${u.priority}</priority>${imageBlock}\n  </url>`;
       })
       .join("\n");
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${xmlItems}\n</urlset>\n`;
+  };
 
+  app.get("/robots.txt", (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
     res
       .status(200)
-      .setHeader("Content-Type", "application/xml; charset=utf-8")
-      .setHeader("Cache-Control", "public, max-age=300")
+      .setHeader("Content-Type", "text/plain; charset=utf-8")
+      .setHeader("Cache-Control", "public, max-age=3600")
       .send(
-        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${xmlItems}\n</urlset>\n`
+        [
+          "User-agent: *",
+          "Allow: /",
+          "Disallow: /api/",
+          "",
+          `Sitemap: ${origin}/sitemap.xml`,
+          "",
+        ].join("\n")
       );
+  });
+
+  app.get("/sitemap.xml", async (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
+    const allEntries = await collectAllPublicSitemapUrls(origin);
+
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+
+    if (allEntries.length > MAX_URLS_PER_SITEMAP) {
+      const pageCount = Math.ceil(allEntries.length / MAX_URLS_PER_SITEMAP);
+      const nowIso = new Date().toISOString();
+      const sitemapsXml = Array.from({ length: pageCount }, (_, i) => {
+        const pageNum = i + 1;
+        return `  <sitemap>\n    <loc>${escapeXml(`${origin}/sitemap-${pageNum}.xml`)}</loc>\n    <lastmod>${escapeXml(nowIso)}</lastmod>\n  </sitemap>`;
+      }).join("\n");
+      return res
+        .status(200)
+        .send(
+          `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapsXml}\n</sitemapindex>\n`
+        );
+    }
+
+    return res.status(200).send(renderSitemapUrlsetXml(allEntries));
+  });
+
+  app.get("/sitemap-:page.xml", async (req, res) => {
+    const rawPage = String(req.params.page || "");
+    if (!/^[1-9][0-9]*$/.test(rawPage)) {
+      return res.status(404).type("text/plain").send("Sitemap page not found.");
+    }
+    const pageNum = Number(rawPage);
+    const origin = resolveRequestAssetOrigin(req);
+    const allEntries = await collectAllPublicSitemapUrls(origin);
+    const start = (pageNum - 1) * MAX_URLS_PER_SITEMAP;
+    if (start >= allEntries.length) {
+      return res.status(404).type("text/plain").send("Sitemap page not found.");
+    }
+    const pageEntries = allEntries.slice(start, start + MAX_URLS_PER_SITEMAP);
+    return res
+      .status(200)
+      .setHeader("Content-Type", "application/xml; charset=utf-8")
+      .setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600")
+      .send(renderSitemapUrlsetXml(pageEntries));
   });
 
   if (serveFrontend && process.env.NODE_ENV !== "production") {
@@ -12961,7 +13115,16 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           String(req.params.slug || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        res.setHeader(
+          "X-Robots-Tag",
+          enriched.indexable
+            ? "index, follow, max-image-preview:large"
+            : "noindex, nofollow, noarchive"
+        );
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch (err) {
         next(err);
       }
@@ -12977,10 +13140,11 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           String(req.params.token || ""),
           req
         );
-        if (!enriched.indexable) {
-          res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        }
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch (err) {
         next(err);
       }
@@ -13054,7 +13218,16 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           String(req.params.slug || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        res.setHeader(
+          "X-Robots-Tag",
+          enriched.indexable
+            ? "index, follow, max-image-preview:large"
+            : "noindex, nofollow, noarchive"
+        );
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch {
         res.sendFile(indexPath);
       }
@@ -13069,10 +13242,11 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           String(req.params.token || ""),
           req
         );
-        if (!enriched.indexable) {
-          res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        }
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch {
         res.sendFile(indexPath);
       }
@@ -13098,9 +13272,22 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           String(req.params.slug || ""),
           req
         );
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+        res.setHeader(
+          "X-Robots-Tag",
+          enriched.indexable
+            ? "index, follow, max-image-preview:large"
+            : "noindex, nofollow, noarchive"
+        );
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch {
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+        res
+          .status(500)
+          .setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(applyUnavailablePublicationHead(resolveTemplateHtml()));
       }
     });
     app.get("/s/:token", async (req, res) => {
@@ -13112,12 +13299,17 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           String(req.params.token || ""),
           req
         );
-        if (!enriched.indexable) {
-          res.setHeader("X-Robots-Tag", "noindex, nofollow");
-        }
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched.html);
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+        res
+          .status(enriched.status)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
       } catch {
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+        res
+          .status(500)
+          .setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(applyUnavailablePublicationHead(resolveTemplateHtml()));
       }
     });
   }

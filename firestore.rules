@@ -3057,7 +3057,7 @@ service cloud.firestore {
         && data.allowEmbed is bool
         && (!('allowSearchIndexing' in data) || data.allowSearchIndexing is bool)
         && (
-          (data.visibility != 'private' && data.status != 'revoked') ||
+          (data.visibility == 'public' && data.status == 'published') ||
           !('allowSearchIndexing' in data) ||
           data.allowSearchIndexing == false
         )
@@ -3065,6 +3065,10 @@ service cloud.firestore {
           !('searchKeywords' in data) || (
             data.searchKeywords is list &&
             data.searchKeywords.size() <= 16 &&
+            (
+              (data.visibility == 'public' && data.status == 'published') ||
+              data.searchKeywords.size() == 0
+            ) &&
             (
               data.searchKeywords.size() == 0 ||
               (data.searchKeywords[0] is string && data.searchKeywords[0].size() >= 1 && data.searchKeywords[0].size() <= 48)
@@ -3107,26 +3111,33 @@ service cloud.firestore {
     }
 
     match /shared_publications/{routeKey} {
+      // Allow authenticated non-anonymous publishers to check non-existent route keys
+      // without exposing any existing private or foreign-owned records.
       allow get: if (
-          (isValidSlug(routeKey) || isValidShareTokenKey(routeKey)) &&
-          existing().status == 'published' && (
-            (existing().routeKind == 'slug' && existing().visibility == 'public') ||
-            (existing().routeKind == 'token' && (existing().visibility == 'unlisted' || existing().visibility == 'public'))
-          )
+          resource == null &&
+          isAccountPublisher() &&
+          (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
         ) || (
-          isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())
-        );
-      allow list: if (
-          resource.data.status == 'published' && (
-            (resource.data.visibility == 'public' && resource.data.routeKind == 'slug') ||
+          resource != null && (
             (
-              resource.data.visibility == 'unlisted' &&
-              resource.data.routeKind == 'token' &&
-              resource.data.allowSearchIndexing == true
+              (isValidSlug(routeKey) || isValidShareTokenKey(routeKey)) &&
+              existing().status == 'published' && (
+                (existing().routeKind == 'slug' && existing().visibility == 'public') ||
+                (existing().routeKind == 'token' && (existing().visibility == 'unlisted' || existing().visibility == 'public'))
+              )
+            ) || (
+              isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())
             )
           )
+        );
+      // Only published public Proscenium slug records are publicly listable.
+      // Unlisted /s/ capability tokens, drafts, private, and revoked records are strictly non-enumerable.
+      allow list: if (
+          resource.data.status == 'published' &&
+          resource.data.visibility == 'public' &&
+          resource.data.routeKind == 'slug'
         ) || (
-          isSignedIn() && resource.data.ownerId == request.auth.uid
+          isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin())
         );
       allow create: if isAccountPublisher()
         && isValidSharedPublication(incoming(), routeKey)

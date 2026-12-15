@@ -3,6 +3,7 @@ import { auth } from './firebase';
 import {
   publishSharedEditionToCloud,
   type CloudPublishResult,
+  type PublicationProgressStage,
 } from './sharedPublicationStore';
 import { assertReviewedPublicationSource } from '../utils/publicationSource';
 import { recordLiveEditionSynced } from '../utils/liveEditionSync';
@@ -17,12 +18,14 @@ export interface PublishConfirmedOptions {
   existingShareToken?: string;
   existingSlug?: string;
   rotateToken?: boolean;
+  onProgress?: (stage: PublicationProgressStage) => void;
 }
 
 /**
  * Publication is durably confirmed in Firestore `/shared_publications/{routeKey}`
- * (and mirrored to `/api/publications/publish` when a server publication store is active)
- * before callers update local visibility, push to Proscenium, or copy an external share link.
+ * (and mirrored to `/api/publications/publish` when a server publication store is active,
+ * including revocation to `private`) before callers update local visibility, push to
+ * Proscenium, or copy an external share link.
  */
 export async function publishConfirmedEdition(
   zine: ZineMetadata,
@@ -52,6 +55,9 @@ export async function publishConfirmedEdition(
     );
   }
 
+  // Strict privacy invariant: only published public Proscenium editions are indexable.
+  const effectiveAllowSearchIndexing = visibility === 'public';
+
   // Ensure the owner's issue record is synced in workspace records when available, without blocking
   // cloud publication if the zine originated in studio/local state before first issue sync.
   let sourceChangeId: string | undefined;
@@ -78,15 +84,19 @@ export async function publishConfirmedEdition(
   const cloudResult = await publishSharedEditionToCloud(
     { ...zine, userId: ownerId },
     visibility,
-    options
+    {
+      ...options,
+      allowSearchIndexing: effectiveAllowSearchIndexing,
+    }
   );
 
   if (auth.currentUser?.uid !== ownerId) {
     throw new Error('The account changed during publication. Check the original account before retrying.');
   }
 
-  // 2. Best-effort mirror to server publication control store when configured (e.g. dedicated backend/Admin SDK)
-  if (sourceChangeId) {
+  // 2. Mirror to server publication control store whenever configured, including private revocations
+  //    so no stale server mirror can remain active after a creator revokes a publication.
+  if (visibility === 'private' || sourceChangeId) {
     try {
       const response = await fetch('/api/publications/publish', {
         method: 'POST',
@@ -94,19 +104,19 @@ export async function publishConfirmedEdition(
         body: JSON.stringify({
           zine: { id: zine.id },
           visibility,
-          sourceChangeId,
+          ...(sourceChangeId ? { sourceChangeId } : {}),
           approvedForPublication: true,
           allowComments: options.allowComments,
           allowDownload: options.allowDownload ?? options.allowDownloadPdf,
-          allowEmbed: options.allowEmbed,
-          allowSearchIndexing: options.allowSearchIndexing,
+          allowEmbed: visibility === 'private' ? false : options.allowEmbed,
+          allowSearchIndexing: effectiveAllowSearchIndexing,
         }),
       });
       if (response.ok) {
         await response.json().catch(() => null);
       }
     } catch {
-      // Non-fatal: Firestore /shared_publications is already live and server.ts reads it via REST fallback.
+      // Non-fatal: Firestore /shared_publications is already authoritative and server.ts reads it via REST fallback.
     }
   }
 

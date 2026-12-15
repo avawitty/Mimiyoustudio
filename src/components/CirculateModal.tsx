@@ -15,6 +15,7 @@ import {
   Link2,
   Globe,
   ExternalLink,
+  RefreshCw,
   Share2,
   Smartphone,
 } from 'lucide-react';
@@ -50,32 +51,32 @@ const AUDIENCE_OPTIONS: Array<{
   {
     id: 'proscenium',
     code: '01',
-    title: 'Proscenium // Public',
-    subtitle: 'Public Stage & Indexed Link',
+    title: 'Published // Proscenium',
+    subtitle: 'Public Stage & Search-Indexed URL',
     description:
-      'Pushes this edition live onto the Proscenium stage with a search-indexed /z/… link for Pinterest, social cards, and outside readers (your /s/… link stays active too).',
+      'Publishes this edition live on the Proscenium stage with a permanent canonical /z/… URL, rich social previews, XML sitemap inclusion, and search engine indexing.',
     icon: <Globe size={15} className="text-[#109E6C]" />,
-    badge: 'PROSCENIUM PUBLIC',
+    badge: 'PUBLISHED · PROSCENIUM',
   },
   {
     id: 'unlisted',
     code: '02',
-    title: 'Unlisted // Searchable Link',
-    subtitle: 'Off-Stage · Indexed & Discoverable',
+    title: 'Unlisted // Circulation Link',
+    subtitle: 'Link-Only · Excluded from Search & Proscenium',
     description:
-      'Creates a permanent /s/… link anyone can open and search engines & Mimi search can index — kept off the curated Proscenium front stage. Switch to Private anytime to take down.',
+      'Creates a persistent /s/… link anyone can open without an account. Strictly excluded from Proscenium, public discovery, search engines (noindex, nofollow, noarchive), and sitemap.',
     icon: <Link2 size={15} className="text-blue-600" />,
-    badge: 'SEARCHABLE LINK',
+    badge: 'UNLISTED · CIRCULATION',
   },
   {
     id: 'private',
     code: '03',
-    title: 'Private // Take Down',
-    subtitle: 'Remove from Search & Proscenium',
+    title: 'Private // Revoke Links',
+    subtitle: 'Owner Only · Remove External Access',
     description:
-      'Immediately revokes all /z/ and /s/ links, sends noindex to search engines, and removes this edition from the sitemap, Proscenium, and search.',
+      'Immediately revokes all active /z/ and /s/ links, removes this edition from Proscenium and the sitemap, and restricts access to your account.',
     icon: <Lock size={15} className="text-nous-subtle" />,
-    badge: 'PRIVATE TAKEDOWN',
+    badge: 'PRIVATE · REVOKED',
   },
 ];
 
@@ -88,13 +89,10 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 }) => {
   const [selectedAudience, setSelectedAudience] = useState<CirculateMode>(() => {
     if (zine?.visibility === 'unlisted') return 'unlisted';
-    if (zine?.visibility === 'private' && zine?.isPublic === false) return 'proscenium';
+    if (zine?.visibility === 'public' || zine?.isPublic) return 'proscenium';
     return 'proscenium';
   });
   const [allowAnnotations, setAllowAnnotations] = useState(true);
-  const [allowSearchIndexing, setAllowSearchIndexing] = useState<boolean>(
-    () => getZinePublication(zine?.id)?.allowSearchIndexing !== false
-  );
   const [curatorialNote, setCuratorialNote] = useState('');
   const [publishedSnapshot, setPublishedSnapshot] = useState<CirculatedPublicationSnapshot | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -102,28 +100,38 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
   const [publishError, setPublishError] = useState('');
   const [isPublishing, setIsPublishing] = useState(false);
+  const [publishStage, setPublishStage] = useState<'preparing' | 'saving' | 'verifying' | 'revoking' | null>(null);
 
   if (!isOpen) return null;
 
-  const handlePublish = async () => {
+  const progressLabel =
+    publishStage === 'preparing'
+      ? 'Preparing edition…'
+      : publishStage === 'verifying'
+      ? 'Verifying link…'
+      : publishStage === 'revoking'
+      ? 'Revoking links…'
+      : 'Saving publication…';
+
+  const handlePublish = async (options: { rotateToken?: boolean } = {}) => {
     setIsPublishing(true);
+    setPublishStage(selectedAudience === 'private' ? 'revoking' : 'preparing');
     setPublishError('');
     try {
-      const effectiveAllowSearchIndexing =
-        selectedAudience === 'private'
-          ? false
-          : selectedAudience === 'unlisted'
-          ? allowSearchIndexing
-          : true;
+      const existingPub = getZinePublication(zine?.id);
       const snapshot = await circulateZineDraft(
         zine,
         selectedAudience as AudiencePermission | 'unlisted',
         {
           authorHandle,
           allowAnnotations,
-          allowSearchIndexing: effectiveAllowSearchIndexing,
+          allowSearchIndexing: selectedAudience === 'proscenium',
           curatorialNote: curatorialNote.trim() || undefined,
           sourceType: 'issue',
+          existingShareToken: publishedSnapshot?.shareToken || existingPub?.shareToken,
+          existingSlug: publishedSnapshot?.shareSlug || existingPub?.slug || zine?.slug,
+          rotateToken: Boolean(options.rotateToken),
+          onProgress: (stage) => setPublishStage(stage),
         }
       );
       setPublishedSnapshot(snapshot);
@@ -132,6 +140,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
       setPublishError(error instanceof Error ? error.message : 'Circulation was not confirmed.');
     } finally {
       setIsPublishing(false);
+      setPublishStage(null);
     }
   };
 
@@ -198,7 +207,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
               Circulate &amp; Push to Proscenium
             </h2>
             <p className="font-sans text-xs text-nous-subtle">
-              Publish or update live on Proscenium, circulate a searchable /s/ link, pin to Pinterest, or pull back to Private to remove from search.
+              Publish live on Proscenium for public discovery &amp; search indexing, generate a private unlisted /s/ circulation link, or revoke back to Private.
             </p>
           </div>
 
@@ -277,30 +286,6 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
         {/* Options */}
         <div className="space-y-4 pt-2 border-t border-nous-border/60">
-          {selectedAudience === 'unlisted' && (
-            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-zinc-800/60 border border-nous-border cursor-pointer">
-              <div className="space-y-0.5">
-                <span className="font-sans text-xs font-semibold text-nous-text block">
-                  Allow Search &amp; Discovery Indexing
-                </span>
-                <span className="font-sans text-[10px] text-nous-subtle block leading-relaxed">
-                  {allowSearchIndexing
-                    ? 'Indexed by search engines, /sitemap.xml, and Mimi discovery search (still kept off the curated Proscenium front stage).'
-                    : 'Direct /s/… link only — emits noindex, nofollow and stays hidden from search engines, sitemap, and Mimi search.'}
-                </span>
-              </div>
-              <input
-                type="checkbox"
-                data-testid="circulate-allow-search-indexing-toggle"
-                checked={allowSearchIndexing}
-                onChange={(e) => {
-                  setAllowSearchIndexing(e.target.checked);
-                  setPublishedSnapshot(null);
-                }}
-                className="accent-[#109E6C] w-4 h-4 cursor-pointer shrink-0"
-              />
-            </label>
-          )}
 
           <label className="flex items-center justify-between p-3 rounded-xl bg-white dark:bg-zinc-800/60 border border-nous-border cursor-pointer">
             <div className="space-y-0.5">
@@ -364,12 +349,10 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
             <p className="font-serif italic text-xs text-nous-text">
               {publishedSnapshot.visibility === 'private'
-                ? 'Taken down to Private: external /z/ and /s/ links are revoked and removed from search engines, sitemap, and Proscenium.'
+                ? 'Revoked to Private: all external /z/ and /s/ links are inactive and removed from Proscenium and the sitemap.'
                 : publishedSnapshot.visibility === 'unlisted'
-                ? publishedSnapshot.allowSearchIndexing === false
-                  ? 'Direct /s/ link is active (hidden from search engines, sitemap & Mimi discovery — noindex, nofollow). Private notes stay hidden.'
-                  : 'Searchable /s/ link is live and search-indexed across devices (kept off the curated Proscenium front stage). Private notes stay hidden.'
-                : 'Edition is live on Proscenium and search-indexed across devices. Private notes and Studio worktable states stay hidden.'}
+                ? 'Unlisted /s/ link is active across devices — excluded from Proscenium, public discovery, search engines (noindex, nofollow, noarchive), and sitemap. Private notes stay hidden.'
+                : 'Edition is live on Proscenium and independently indexable by search engines. Private notes and Studio worktable states stay hidden.'}
             </p>
 
             {publishedSnapshot.publishedUrl && (
@@ -395,7 +378,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                 {publishedSnapshot.visibility === 'public' && publishedSnapshot.unlistedUrl && (
                   <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/80 border border-[#109E6C]/20">
                     <span className="font-mono text-[9.5px] text-nous-subtle truncate">
-                      Searchable /s/ link (also active): {publishedSnapshot.unlistedUrl}
+                      Direct unlisted /s/ link (noindex · also active): {publishedSnapshot.unlistedUrl}
                     </span>
                     <button
                       type="button"
@@ -416,6 +399,17 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                     <span>Open Live Reader</span>
                     <ExternalLink size={10} />
                   </button>
+                  {publishedSnapshot.visibility === 'unlisted' && (
+                    <button
+                      type="button"
+                      disabled={isPublishing}
+                      onClick={() => void handlePublish({ rotateToken: true })}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-[#109E6C]/30 text-nous-text font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                    >
+                      <RefreshCw size={10} />
+                      <span>Regenerate Link</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -480,24 +474,20 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
             <button
               type="button"
               disabled={isPublishing}
-              onClick={handlePublish}
+              onClick={() => void handlePublish()}
               className="px-6 py-2.5 rounded-full bg-[#141413] text-white hover:bg-[#109E6C] font-mono text-[10px] uppercase tracking-[0.2em] font-semibold transition-colors cursor-pointer disabled:opacity-60"
             >
               {isPublishing
-                ? 'Publishing…'
+                ? progressLabel
                 : selectedAudience === 'proscenium'
                 ? zine?.visibility === 'public' || zine?.isPublic
                   ? 'Update Live Edition ↗'
-                  : 'Push to Proscenium ↗'
+                  : 'Publish to Proscenium ↗'
                 : selectedAudience === 'unlisted'
                 ? zine?.visibility === 'unlisted'
-                  ? allowSearchIndexing
-                    ? 'Update Searchable Link ↗'
-                    : 'Update Direct-Only Link ↗'
-                  : allowSearchIndexing
-                  ? 'Create Searchable Link ↗'
-                  : 'Create Direct-Only Link ↗'
-                : 'Take Down to Private'}
+                  ? 'Update Unlisted Link ↗'
+                  : 'Create Unlisted Link ↗'
+                : 'Set Private & Revoke'}
             </button>
           )}
         </div>

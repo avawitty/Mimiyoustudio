@@ -61,7 +61,7 @@ export interface ResolvedEditionShareMetadata {
   ogImageAlt: string;
   ogType: 'article';
   twitterCard: 'summary_large_image';
-  robots: 'index, follow' | 'noindex, nofollow';
+  robots: 'index, follow, max-image-preview:large' | 'noindex, nofollow, noarchive';
 }
 
 export function normalizeShareCardMode(raw?: unknown): ShareCardRenderMode {
@@ -411,8 +411,9 @@ export function resolveEditionShareMetadata(params: {
       : `${title} by ${creatorAttribution} — Mimi Studio`
     : GLOBAL_FALLBACK_OG_ALT;
 
-  const allowSearchIndexing =
-    publicationState === 'public' ? true : publication?.allowSearchIndexing !== false;
+  // Strictly enforce indexing architecture: ONLY public Proscenium (/z/) editions are indexable.
+  // Unlisted (/s/) editions preserve social sharing cards but are ALWAYS noindex, nofollow, noarchive.
+  const allowSearchIndexing = publicationState === 'public';
   const keywords = allowSearchIndexing
     ? Array.isArray(publication?.searchKeywords) && publication.searchKeywords.length > 0
       ? publication.searchKeywords.slice(0, 16)
@@ -447,7 +448,9 @@ export function resolveEditionShareMetadata(params: {
     ogImageAlt,
     ogType: 'article',
     twitterCard: 'summary_large_image',
-    robots: allowSearchIndexing ? 'index, follow' : 'noindex, nofollow',
+    robots: allowSearchIndexing
+      ? 'index, follow, max-image-preview:large'
+      : 'noindex, nofollow, noarchive',
   };
 }
 
@@ -472,7 +475,7 @@ function replaceOrInsertMeta(
 
 /**
  * Rewrites HTML `<head>` Open Graph, Twitter Card, Pinterest Rich Pin, title, description,
- * canonical, and robots tags for a resolved public or searchable unlisted edition.
+ * canonical (for public `/z/` only), and robots tags for a resolved edition.
  */
 export function applyShareMetadataToHtml(
   html: string,
@@ -488,17 +491,22 @@ export function applyShareMetadataToHtml(
     next = next.replace(/<\/head>/i, `    <title>${escapedTitle}</title>\n  </head>`);
   }
 
-  // Canonical link for both public (/z/{slug}) and searchable unlisted (/s/{token}) editions
-  const canonicalTag = `<link rel="canonical" href="${escapeHtmlAttribute(meta.canonicalUrl)}" />`;
-  if (/<link\s+rel=["']canonical["'][^>]*\/?>/i.test(next)) {
-    next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>/i, canonicalTag);
+  // Canonical link strictly for public Proscenium (/z/{slug}) editions; omit canonical on unlisted (/s/) links
+  if (meta.publicationState === 'public') {
+    const canonicalTag = `<link rel="canonical" href="${escapeHtmlAttribute(meta.canonicalUrl)}" />`;
+    if (/<link\s+rel=["']canonical["'][^>]*\/?>/i.test(next)) {
+      next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>/i, canonicalTag);
+    } else {
+      next = next.replace(/<\/head>/i, `    ${canonicalTag}\n  </head>`);
+    }
   } else {
-    next = next.replace(/<\/head>/i, `    ${canonicalTag}\n  </head>`);
+    next = next.replace(/<link\s+rel=["']canonical["'][^>]*\/?>\s*/gi, '');
   }
 
   next = replaceOrInsertMeta(next, 'name', 'description', meta.description);
   next = replaceOrInsertMeta(next, 'property', 'og:type', meta.ogType);
   next = replaceOrInsertMeta(next, 'property', 'og:site_name', 'Mimi::you');
+  next = replaceOrInsertMeta(next, 'property', 'og:locale', 'en_US');
   next = replaceOrInsertMeta(next, 'property', 'og:title', meta.ogTitle);
   next = replaceOrInsertMeta(next, 'property', 'og:description', meta.description);
   next = replaceOrInsertMeta(next, 'property', 'og:url', meta.canonicalUrl);
@@ -529,12 +537,20 @@ export function applyShareMetadataToHtml(
 
   if (meta.allowSearchIndexing && meta.keywords.length > 0) {
     next = replaceOrInsertMeta(next, 'name', 'keywords', meta.keywords.join(', '));
+  } else {
+    next = next.replace(/<meta\s+name=["']keywords["'][^>]*\/?>\s*/gi, '');
   }
   if (meta.allowSearchIndexing && meta.publishedAt) {
     next = replaceOrInsertMeta(next, 'property', 'article:published_time', meta.publishedAt);
+    next = replaceOrInsertMeta(next, 'property', 'article:modified_time', meta.publishedAt);
   }
 
-  next = replaceOrInsertMeta(next, 'name', 'robots', meta.robots || 'index, follow');
+  next = replaceOrInsertMeta(
+    next,
+    'name',
+    'robots',
+    meta.robots || (meta.allowSearchIndexing ? 'index, follow, max-image-preview:large' : 'noindex, nofollow, noarchive')
+  );
 
   const articleTags =
     meta.allowSearchIndexing && meta.keywords.length > 0
@@ -549,4 +565,150 @@ export function applyShareMetadataToHtml(
   }
 
   return next;
+}
+
+/**
+ * Ensures any HTML response for a missing, private, or revoked route carries explicit
+ * `noindex, nofollow, noarchive` directives and removes stale publication schema tags.
+ */
+export function applyUnavailablePublicationHead(html: string): string {
+  let next = html
+    .replace(/<script\s+id=["']mimi-publication-schema["'][\s\S]*?<\/script>\s*/gi, '')
+    .replace(/<link\s+rel=["']canonical["'][^>]*\/?>\s*/gi, '');
+  next = replaceOrInsertMeta(next, 'name', 'robots', 'noindex, nofollow, noarchive');
+  return next;
+}
+
+function escapeHtmlText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Builds a clean, semantic server-rendered editorial HTML snapshot for public Proscenium
+ * `/z/:slug` editions so search engine crawlers receive real editorial structure, prose,
+ * image alt text, author attribution, and internal navigation before client React mounts.
+ *
+ * Strictly projects through Public Aperture and escapes every interpolated string.
+ */
+export function buildServerRenderedEditorialHtml(
+  rawZine: ZineMetadata | Record<string, any>,
+  meta: ResolvedEditionShareMetadata
+): string {
+  const safeZine =
+    (rawZine as any)?.userId === 'public_edition'
+      ? (rawZine as ZineMetadata)
+      : projectPublicAperture(rawZine, { visibility: 'public' }).zine;
+
+  const subtitle = sanitizeShareText(safeZine.subtitle || '', 220);
+  const abstractText = sanitizeShareText(
+    safeZine.abstract ||
+      safeZine.content?.oracular_mirror ||
+      safeZine.content?.expanded_reflection ||
+      meta.description,
+    600
+  );
+  const reflectionText = sanitizeShareText(safeZine.content?.expanded_reflection || '', 1200);
+  const pages = Array.isArray(safeZine.content?.pages) ? safeZine.content.pages.slice(0, 24) : [];
+
+  const coverUrl =
+    meta.approvedCoverUrl && /^https?:\/\//i.test(meta.approvedCoverUrl)
+      ? meta.approvedCoverUrl
+      : meta.ogImageUrl;
+
+  const pageSections = pages
+    .map((page: any, idx: number) => {
+      const heading = sanitizeShareText(page?.heading || page?.title || '', 140);
+      const body = sanitizeShareText(page?.bodyCopy || page?.caption || '', 1000);
+      const pullQuote = sanitizeShareText(page?.pullQuote || '', 280);
+      const imgAlt = sanitizeShareText(
+        page?.imageCaption || heading || `${meta.title} — Plate ${idx + 1}`,
+        180
+      );
+      const rawImg = page?.imageUrl || page?.originalMediaUrl;
+      const safeImg =
+        typeof rawImg === 'string' && /^https?:\/\//i.test(rawImg.trim())
+          ? rawImg.trim()
+          : null;
+
+      if (!heading && !body && !pullQuote && !safeImg) return '';
+
+      return [
+        `<section data-mimi-ssr-plate="${idx + 1}">`,
+        heading ? `  <h2>${escapeHtmlText(heading)}</h2>` : '',
+        safeImg
+          ? `  <figure><img src="${escapeHtmlAttribute(safeImg)}" alt="${escapeHtmlAttribute(imgAlt)}" loading="lazy" />${
+              page?.imageCaption
+                ? `<figcaption>${escapeHtmlText(sanitizeShareText(page.imageCaption, 220))}</figcaption>`
+                : ''
+            }</figure>`
+          : '',
+        pullQuote ? `  <blockquote>${escapeHtmlText(pullQuote)}</blockquote>` : '',
+        body ? `  <p>${escapeHtmlText(body)}</p>` : '',
+        `</section>`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  const dateHtml = meta.publishedAt
+    ? `<time datetime="${escapeHtmlAttribute(meta.publishedAt)}">${escapeHtmlText(
+        meta.publishedAt.slice(0, 10)
+      )}</time>`
+    : '';
+
+  const tagsHtml =
+    meta.keywords.length > 0
+      ? `<ul aria-label="Editorial topics">${meta.keywords
+          .slice(0, 10)
+          .map((kw) => `<li>${escapeHtmlText(kw)}</li>`)
+          .join('')}</ul>`
+      : '';
+
+  return [
+    `<main data-mimi-ssr-edition="true" data-mimi-slug="${escapeHtmlAttribute(meta.routeKey)}">`,
+    `  <nav aria-label="Breadcrumb">`,
+    `    <a href="/">Mimi::you</a> / <a href="/explore">Proscenium</a> / <span>${escapeHtmlText(meta.title)}</span>`,
+    `  </nav>`,
+    `  <article itemscope itemtype="https://schema.org/Article">`,
+    `    <header>`,
+    `      <p>${escapeHtmlText(meta.editionLabel)} · ${escapeHtmlText(meta.provenanceLine)}</p>`,
+    `      <h1 itemprop="headline">${escapeHtmlText(meta.title)}</h1>`,
+    subtitle ? `      <p itemprop="alternativeHeadline">${escapeHtmlText(subtitle)}</p>` : '',
+    `      <p>By <span itemprop="author">${escapeHtmlText(meta.creatorAttribution)}</span>${dateHtml ? ` · ${dateHtml}` : ''}</p>`,
+    coverUrl
+      ? `      <figure><img itemprop="image" src="${escapeHtmlAttribute(coverUrl)}" alt="${escapeHtmlAttribute(meta.ogImageAlt)}" /></figure>`
+      : '',
+    abstractText ? `      <p itemprop="description">${escapeHtmlText(abstractText)}</p>` : '',
+    `    </header>`,
+    reflectionText && reflectionText !== abstractText
+      ? `    <section itemprop="articleBody"><p>${escapeHtmlText(reflectionText)}</p></section>`
+      : '',
+    pageSections,
+    tagsHtml ? `    <footer>${tagsHtml}</footer>` : '',
+    `  </article>`,
+    `  <footer>`,
+    `    <a href="/explore">Explore the Mimi::you Proscenium</a> · <a href="/about">About Mimi::you</a>`,
+    `  </footer>`,
+    `</main>`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * Injects the server-rendered editorial snapshot into `<div id="root">...</div>` so
+ * crawlers parse complete semantic HTML while React cleanly takes over on client mount.
+ */
+export function injectServerRenderedEditionIntoRoot(html: string, ssrContent: string): string {
+  if (!ssrContent) return html;
+  const rootPattern = /<div\s+id=["']root["']\s*>\s*(?:<noscript>[\s\S]*?<\/noscript>\s*)?<\/div>/i;
+  if (rootPattern.test(html)) {
+    return html.replace(rootPattern, `<div id="root">\n${ssrContent}\n</div>`);
+  }
+  return html;
 }

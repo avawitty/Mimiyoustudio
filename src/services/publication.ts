@@ -81,6 +81,10 @@ export const circulateZineDraft = async (
     allowSearchIndexing?: boolean;
     curatorialNote?: string;
     sourceType?: 'pocket' | 'studio' | 'issue';
+    existingShareToken?: string;
+    existingSlug?: string;
+    rotateToken?: boolean;
+    onProgress?: (stage: 'preparing' | 'saving' | 'verifying' | 'revoking') => void;
   } = {}
 ): Promise<CirculatedPublicationSnapshot> => {
   if (audience === 'clique' || audience === 'maison') {
@@ -93,12 +97,11 @@ export const circulateZineDraft = async (
   const confirmed = await publishConfirmedEdition(zine, targetVisibility, {
     allowComments: options.allowAnnotations,
     allowEmbed: targetVisibility !== 'private',
-    allowSearchIndexing:
-      targetVisibility === 'private'
-        ? false
-        : targetVisibility === 'public'
-        ? true
-        : options.allowSearchIndexing !== false,
+    allowSearchIndexing: targetVisibility === 'public',
+    existingShareToken: options.existingShareToken,
+    existingSlug: options.existingSlug,
+    rotateToken: options.rotateToken,
+    onProgress: options.onProgress,
   });
 
   const zineId = zine.id || `zine_${Date.now()}`;

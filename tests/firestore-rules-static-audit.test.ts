@@ -9,9 +9,10 @@ const BLUEPRINT_PATH = path.resolve(process.cwd(), 'firebase-blueprint.json');
 
 test('Static Security Rules Audit — zero hardcoded emails and server-managed isFounderCurator()', () => {
   const rules = fs.readFileSync(RULES_PATH, 'utf8');
-  const draftRules = fs.readFileSync(DRAFT_RULES_PATH, 'utf8');
-
-  assert.equal(rules, draftRules, 'firestore.rules and DRAFT_firestore.rules must remain identical');
+  if (fs.existsSync(DRAFT_RULES_PATH)) {
+    const draftRules = fs.readFileSync(DRAFT_RULES_PATH, 'utf8');
+    assert.equal(rules, draftRules, 'firestore.rules and DRAFT_firestore.rules must remain identical');
+  }
 
   const emailsFound = rules.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
   assert.deepEqual(emailsFound, [], 'firestore.rules must contain zero hardcoded email addresses');

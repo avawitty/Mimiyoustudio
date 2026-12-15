@@ -613,9 +613,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     editionPresentationTokens.presentation.readingMode,
   ]);
 
-  // Sync canonical PublicationIssue JSON-LD into document.head strictly for persisted public editions
+  // Sync canonical PublicationIssue JSON-LD into document.head strictly for persisted public /z/ editions
   useEffect(() => {
-    if (!zine || isEmbedMode) {
+    const isUnlistedRoute =
+      String(slugOrToken || '').startsWith('shr_') ||
+      (typeof window !== 'undefined' && window.location.pathname.startsWith('/s/'));
+    if (!zine || isEmbedMode || isUnlistedRoute) {
       syncPublicationJsonLdInDocumentHead(null);
       return;
     }
@@ -646,7 +649,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     return () => {
       syncPublicationJsonLdInDocumentHead(null);
     };
-  }, [zine, publication, isEmbedMode]);
+  }, [zine, publication, isEmbedMode, slugOrToken]);
 
   // Keep unlisted /s/ share links strictly non-indexable even on client-side navigation
   useEffect(() => {
@@ -664,9 +667,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       if (!existingMeta) {
         const meta = document.createElement('meta');
         meta.name = 'robots';
-        meta.content = 'noindex, nofollow';
+        meta.content = 'noindex, nofollow, noarchive';
         meta.setAttribute('data-mimi-unlisted', 'true');
         document.head.appendChild(meta);
+      } else {
+        existingMeta.content = 'noindex, nofollow, noarchive';
       }
     } else if (existingMeta) {
       existingMeta.remove();

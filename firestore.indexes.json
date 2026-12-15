@@ -71,6 +71,32 @@
         { "fieldPath": "visibility", "order": "ASCENDING" },
         { "fieldPath": "publishedAt", "order": "DESCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "shared_publications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "visibility", "order": "ASCENDING" },
+        { "fieldPath": "routeKind", "order": "ASCENDING" },
+        { "fieldPath": "publishedAtMs", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shared_publications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "publishedAtMs", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "shared_publications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "ownerId", "order": "ASCENDING" },
+        { "fieldPath": "zineId", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

@@ -180,16 +180,16 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   assert.equal(unlistedBody.zine.title, 'Proscenium Live Monograph');
   assert.equal(JSON.stringify(unlistedBody).includes('NEVER_EXPOSED'), false);
 
-  // 2. Model A: Live unlisted HTML route is search-indexed (index, follow + JSON-LD)
+  // 2. Live unlisted HTML route preserves social previews while strictly blocking search indexing (noindex, nofollow, noarchive + zero JSON-LD)
   const unlistedHtmlRes = await fetch(`${base}/s/${unlistedToken}`, {
     headers: { 'x-forwarded-host': 'ais-pre-sample.us-east1.run.app', 'x-forwarded-proto': 'https' },
   });
   assert.equal(unlistedHtmlRes.status, 200);
-  assert.equal(unlistedHtmlRes.headers.get('x-robots-tag'), null);
+  assert.equal(unlistedHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
   const unlistedHtml = await unlistedHtmlRes.text();
   assert.ok(unlistedHtml.includes('Proscenium Live Monograph'));
-  assert.ok(unlistedHtml.includes('content="index, follow"'));
-  assert.ok(unlistedHtml.includes('id="mimi-publication-schema"'));
+  assert.ok(unlistedHtml.includes('content="noindex, nofollow, noarchive"'));
+  assert.equal(unlistedHtml.includes('id="mimi-publication-schema"'), false);
 
   // 3. Public Proscenium slug resolves via /api/publications/:slug and /share-meta with Cloud Run preview host
   const publicRes = await fetch(`${base}/api/publications/${publicSlug}`);
@@ -205,11 +205,12 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   const shareMeta = await shareMetaRes.json();
   assert.ok(String(shareMeta.ogImageUrl).startsWith('https://ais-pre-sample.us-east1.run.app/'));
 
-  // 4. Revoked/private document is strictly denied (404 + noindex takedown on /s/ HTML)
+  // 4. Revoked/private document is strictly denied (404 + noindex, nofollow, noarchive takedown on /s/ HTML)
   const revokedRes = await fetch(`${base}/api/publications/revoked-edition`);
   assert.equal(revokedRes.status, 404);
   const revokedHtmlRes = await fetch(`${base}/s/shr_revokedtakedowntoken1234567890`);
-  assert.equal(revokedHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(revokedHtmlRes.status, 404);
+  assert.equal(revokedHtmlRes.headers.get('x-robots-tag'), 'noindex, nofollow, noarchive');
 
   // 5. Path traversal / malformed route keys never reach Firestore REST
   fetchedFirestoreKeys = [];
