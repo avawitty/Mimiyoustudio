@@ -112,132 +112,46 @@ export interface OverflowMigrationSummary {
   belowThresholdUnchanged: number;
 }
 
-const MAX_VERIFIED_ZINE_CACHE_ENTRIES = 24;
-const MAX_VERIFIED_ZINE_CACHE_BYTES = 24 * 1024 * 1024; // 24 MiB RAM budget
-const MAX_VERIFIED_REVISION_CACHE_ENTRIES = 16;
-const MAX_VERIFIED_REVISION_CACHE_BYTES = 12 * 1024 * 1024; // 12 MiB RAM budget
-
 /**
- * Bounded LRU in-memory cache of verified IndexedDB overflow records so synchronous readers
- * (`getLocalZines`, `getLocalZineRevisions`) immediately return full lossless payloads
- * without allowing V8 heap memory to grow unboundedly across large archives.
+ * In-memory cache of verified IndexedDB overflow records so synchronous readers
+ * (`getLocalZines`, `getLocalZineRevisions`) immediately return full lossless payloads.
  */
 const verifiedZineOverflowCache = new Map<
   string,
-  { payloadSha256: string; byteLength: number; record: ZineMetadata }
+  { payloadSha256: string; record: ZineMetadata }
 >();
-let verifiedZineOverflowCacheBytes = 0;
-
 const verifiedRevisionOverflowCache = new Map<
   string,
-  { payloadSha256: string; byteLength: number; record: ZineRevision }
+  { payloadSha256: string; record: ZineRevision }
 >();
-let verifiedRevisionOverflowCacheBytes = 0;
-
-function estimateRecordCacheBytes(record: unknown, explicitBytes?: number): number {
-  if (typeof explicitBytes === 'number' && Number.isFinite(explicitBytes) && explicitBytes > 0) {
-    return explicitBytes;
-  }
-  try {
-    return measureBytes(JSON.stringify(record) || '');
-  } catch {
-    return 64 * 1024;
-  }
-}
-
-function evictZineCacheToBudget(incomingBytes: number): void {
-  while (
-    verifiedZineOverflowCache.size > 0 &&
-    (verifiedZineOverflowCache.size >= MAX_VERIFIED_ZINE_CACHE_ENTRIES ||
-      verifiedZineOverflowCacheBytes + incomingBytes > MAX_VERIFIED_ZINE_CACHE_BYTES)
-  ) {
-    const oldestKey = verifiedZineOverflowCache.keys().next().value;
-    if (!oldestKey) break;
-    const evicted = verifiedZineOverflowCache.get(oldestKey);
-    verifiedZineOverflowCache.delete(oldestKey);
-    if (evicted) {
-      verifiedZineOverflowCacheBytes = Math.max(
-        0,
-        verifiedZineOverflowCacheBytes - evicted.byteLength
-      );
-    }
-  }
-}
-
-function evictRevisionCacheToBudget(incomingBytes: number): void {
-  while (
-    verifiedRevisionOverflowCache.size > 0 &&
-    (verifiedRevisionOverflowCache.size >= MAX_VERIFIED_REVISION_CACHE_ENTRIES ||
-      verifiedRevisionOverflowCacheBytes + incomingBytes > MAX_VERIFIED_REVISION_CACHE_BYTES)
-  ) {
-    const oldestKey = verifiedRevisionOverflowCache.keys().next().value;
-    if (!oldestKey) break;
-    const evicted = verifiedRevisionOverflowCache.get(oldestKey);
-    verifiedRevisionOverflowCache.delete(oldestKey);
-    if (evicted) {
-      verifiedRevisionOverflowCacheBytes = Math.max(
-        0,
-        verifiedRevisionOverflowCacheBytes - evicted.byteLength
-      );
-    }
-  }
-}
 
 export function clearVerifiedOverflowMemoryCache(): void {
   verifiedZineOverflowCache.clear();
-  verifiedZineOverflowCacheBytes = 0;
   verifiedRevisionOverflowCache.clear();
-  verifiedRevisionOverflowCacheBytes = 0;
 }
 
 export function cacheVerifiedZineRecord(
   record: ZineMetadata,
-  payloadSha256?: string,
-  cacheOpts?: { byteLength?: number; skipClone?: boolean }
+  payloadSha256?: string
 ): void {
   const cleanRecord = stripOverflowPointer(record);
   const sha = payloadSha256 || computeRecordSha256(cleanRecord);
-  const existing = verifiedZineOverflowCache.get(cleanRecord.id);
-  if (existing) {
-    verifiedZineOverflowCache.delete(cleanRecord.id);
-    verifiedZineOverflowCacheBytes = Math.max(
-      0,
-      verifiedZineOverflowCacheBytes - existing.byteLength
-    );
-  }
-  const byteLength = estimateRecordCacheBytes(cleanRecord, cacheOpts?.byteLength);
-  evictZineCacheToBudget(byteLength);
   verifiedZineOverflowCache.set(cleanRecord.id, {
     payloadSha256: sha,
-    byteLength,
-    record: cacheOpts?.skipClone ? cleanRecord : structuredClone(cleanRecord),
+    record: structuredClone(cleanRecord),
   });
-  verifiedZineOverflowCacheBytes += byteLength;
 }
 
 export function cacheVerifiedRevisionRecord(
   record: ZineRevision,
-  payloadSha256?: string,
-  cacheOpts?: { byteLength?: number; skipClone?: boolean }
+  payloadSha256?: string
 ): void {
   const cleanRecord = stripOverflowPointer(record);
   const sha = payloadSha256 || computeRecordSha256(cleanRecord);
-  const existing = verifiedRevisionOverflowCache.get(cleanRecord.id);
-  if (existing) {
-    verifiedRevisionOverflowCache.delete(cleanRecord.id);
-    verifiedRevisionOverflowCacheBytes = Math.max(
-      0,
-      verifiedRevisionOverflowCacheBytes - existing.byteLength
-    );
-  }
-  const byteLength = estimateRecordCacheBytes(cleanRecord, cacheOpts?.byteLength);
-  evictRevisionCacheToBudget(byteLength);
   verifiedRevisionOverflowCache.set(cleanRecord.id, {
     payloadSha256: sha,
-    byteLength,
-    record: cacheOpts?.skipClone ? cleanRecord : structuredClone(cleanRecord),
+    record: structuredClone(cleanRecord),
   });
-  verifiedRevisionOverflowCacheBytes += byteLength;
 }
 
 export function stripOverflowPointer<T extends object>(record: T): T {
@@ -350,9 +264,6 @@ export function resolveSynchronousZineRecord(rawItem: ZineMetadata): ZineMetadat
   const ptr = rawItem.__mimiIdbOverflowPointer;
   const cached = verifiedZineOverflowCache.get(ptr.recordId);
   if (cached && cached.payloadSha256 === ptr.payloadSha256) {
-    // Touch LRU position
-    verifiedZineOverflowCache.delete(ptr.recordId);
-    verifiedZineOverflowCache.set(ptr.recordId, cached);
     const hydrated = stripOverflowPointer(structuredClone(cached.record));
     return {
       ...hydrated,
@@ -385,8 +296,6 @@ export function resolveSynchronousRevisionRecord(rawRev: ZineRevision): ZineRevi
   const ptr = rawRev.__mimiIdbOverflowPointer;
   const cached = verifiedRevisionOverflowCache.get(ptr.recordId);
   if (cached && cached.payloadSha256 === ptr.payloadSha256) {
-    verifiedRevisionOverflowCache.delete(ptr.recordId);
-    verifiedRevisionOverflowCache.set(ptr.recordId, cached);
     return stripOverflowPointer(structuredClone(cached.record));
   }
   const marker: ColdBootStubMarker = {
@@ -924,14 +833,7 @@ export async function saveZineWithControlledOverflow(
       useCustomStorage
     );
     if (writeRes.ok) {
-      const removed = verifiedZineOverflowCache.get(cleanZine.id);
-      if (removed) {
-        verifiedZineOverflowCache.delete(cleanZine.id);
-        verifiedZineOverflowCacheBytes = Math.max(
-          0,
-          verifiedZineOverflowCacheBytes - removed.byteLength
-        );
-      }
+      verifiedZineOverflowCache.delete(cleanZine.id);
       return {
         ok: true,
         storageLocation: 'localStorage_inline',
@@ -1129,14 +1031,7 @@ export async function saveRevisionWithControlledOverflow(
       useCustomStorage
     );
     if (writeRes.ok) {
-      const removed = verifiedRevisionOverflowCache.get(cleanRev.id);
-      if (removed) {
-        verifiedRevisionOverflowCache.delete(cleanRev.id);
-        verifiedRevisionOverflowCacheBytes = Math.max(
-          0,
-          verifiedRevisionOverflowCacheBytes - removed.byteLength
-        );
-      }
+      verifiedRevisionOverflowCache.delete(cleanRev.id);
       return {
         ok: true,
         storageLocation: 'localStorage_inline',
@@ -1354,13 +1249,8 @@ export async function saveCheckpointWithControlledOverflow(
  * `revisions_v2_local` envelopes from `mimi_archive_idb_v1` into the synchronous memory
  * cache WITHOUT creating databases or modifying `localStorage`.
  */
-export interface HydrateOverflowVaultOptions extends VaultEnvironmentOptions {
-  /** Whether to also hydrate historical zine revisions into RAM (defaults to true; cold boot passes false). */
-  includeRevisions?: boolean;
-}
-
 export async function hydrateOverflowVaultIntoCache(
-  opts?: HydrateOverflowVaultOptions
+  opts?: VaultEnvironmentOptions
 ): Promise<{ hydratedZines: number; hydratedRevisions: number }> {
   const idb =
     opts && 'indexedDBRef' in opts
@@ -1391,77 +1281,38 @@ export async function hydrateOverflowVaultIntoCache(
   }
 
   const db = opened.data;
-  const includeRevisions = opts?.includeRevisions !== false;
   let hydratedZines = 0;
   let hydratedRevisions = 0;
   let cacheChanged = false;
 
   try {
-    // Hydrate zines sequentially before revisions to avoid doubling peak heap allocations.
-    // Sort newest-first so recent active zines stay inside the bounded RAM budget.
-    const zineEnvelopes = await idbGetAll<StoredVaultZineEnvelope>(
-      db,
-      IDB_VAULT_STORES.ZINES_V2_LOCAL
-    );
-    zineEnvelopes.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
+    const [zineEnvelopes, revEnvelopes] = await Promise.all([
+      idbGetAll<StoredVaultZineEnvelope>(db, IDB_VAULT_STORES.ZINES_V2_LOCAL),
+      idbGetAll<StoredVaultRevisionEnvelope>(db, IDB_VAULT_STORES.REVISIONS_V2_LOCAL),
+    ]);
 
-    let zineHydratedBytes = 0;
     for (const env of zineEnvelopes) {
       if (env && env.record && typeof env.payloadSha256 === 'string') {
-        const entryBytes = env.byteLength || 0;
-        if (
-          hydratedZines >= MAX_VERIFIED_ZINE_CACHE_ENTRIES ||
-          (hydratedZines > 0 && zineHydratedBytes + entryBytes > MAX_VERIFIED_ZINE_CACHE_BYTES)
-        ) {
-          break;
-        }
         const computed = computeRecordSha256(env.record);
         if (computed === env.payloadSha256) {
           if (verifiedZineOverflowCache.get(env.record.id)?.payloadSha256 !== env.payloadSha256) {
-            cacheVerifiedZineRecord(env.record, env.payloadSha256, {
-              byteLength: entryBytes,
-              skipClone: true,
-            });
+            cacheVerifiedZineRecord(env.record, env.payloadSha256);
             cacheChanged = true;
           }
-          zineHydratedBytes += entryBytes;
           hydratedZines += 1;
         }
       }
     }
 
-    if (includeRevisions) {
-      const revEnvelopes = await idbGetAll<StoredVaultRevisionEnvelope>(
-        db,
-        IDB_VAULT_STORES.REVISIONS_V2_LOCAL
-      );
-      revEnvelopes.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
-
-      let revHydratedBytes = 0;
-      for (const env of revEnvelopes) {
-        if (env && env.record && typeof env.payloadSha256 === 'string') {
-          const entryBytes = env.byteLength || 0;
-          if (
-            hydratedRevisions >= MAX_VERIFIED_REVISION_CACHE_ENTRIES ||
-            (hydratedRevisions > 0 &&
-              revHydratedBytes + entryBytes > MAX_VERIFIED_REVISION_CACHE_BYTES)
-          ) {
-            break;
+    for (const env of revEnvelopes) {
+      if (env && env.record && typeof env.payloadSha256 === 'string') {
+        const computed = computeRecordSha256(env.record);
+        if (computed === env.payloadSha256) {
+          if (verifiedRevisionOverflowCache.get(env.record.id)?.payloadSha256 !== env.payloadSha256) {
+            cacheVerifiedRevisionRecord(env.record, env.payloadSha256);
+            cacheChanged = true;
           }
-          const computed = computeRecordSha256(env.record);
-          if (computed === env.payloadSha256) {
-            if (
-              verifiedRevisionOverflowCache.get(env.record.id)?.payloadSha256 !== env.payloadSha256
-            ) {
-              cacheVerifiedRevisionRecord(env.record, env.payloadSha256, {
-                byteLength: entryBytes,
-                skipClone: true,
-              });
-              cacheChanged = true;
-            }
-            revHydratedBytes += entryBytes;
-            hydratedRevisions += 1;
-          }
+          hydratedRevisions += 1;
         }
       }
     }

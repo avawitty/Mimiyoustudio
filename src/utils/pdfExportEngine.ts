@@ -2182,11 +2182,6 @@ export function subscribePdfExportSheet(listener: PdfSheetListener): () => void 
 export function openPdfExportSheet(request: PdfDistributionRequest): void {
   activePdfSheetRequest = request;
   lastPdfDistributionRequest = request;
-  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    try {
-      window.dispatchEvent(new Event('mimi:pdf-export-sheet-open'));
-    } catch {}
-  }
   pdfSheetListeners.forEach((fn) => fn(activePdfSheetRequest));
 }
 

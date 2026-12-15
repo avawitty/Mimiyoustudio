@@ -857,11 +857,6 @@ export function subscribePngExportSheet(listener: SheetListener): () => void {
 export function openPngExportSheet(request: PngDistributionRequest): void {
   activeSheetRequest = request;
   lastExportedRequest = request;
-  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    try {
-      window.dispatchEvent(new Event('mimi:png-export-sheet-open'));
-    } catch {}
-  }
   sheetListeners.forEach((fn) => fn(activeSheetRequest));
 }
 

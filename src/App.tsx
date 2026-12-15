@@ -1,6 +1,7 @@
 import { RecordSaveStatus } from './components/RecordSaveStatus';
-import { LiveTranslationProvider, useLiveTranslation } from './contexts/LiveTranslationContext';
-import React, { Suspense, lazy, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { LiveTranslationProvider } from './contexts/LiveTranslationContext';
+import { LiveTranslationModal } from './components/LiveTranslationModal';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ScryInquiryContext } from './types/aestheticIntelligence';
 import { savePendingScryInquiryContext } from './utils/intelligencePrivacy';
 import {
@@ -44,14 +45,32 @@ import {
 import { isCloudUser, saveZineToProfile } from './services/firebase';
 import { hydrateSelectedSharedZineIfChunked } from './services/sharedPublicationStore';
 import { extractZineSemanticSignals } from './utils/scryTelemetryAndVectors';
+import { InputStudio } from './components/InputStudio';
+import { AnalysisDisplay } from './components/AnalysisDisplay';
 import { ElevatorLoader } from './components/ElevatorLoader';
 import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
-import type { ProsceniumTab } from './components/ProsceniumView';
+import { OnboardingModal } from './components/OnboardingModal';
+import { CliqueRadar } from './components/CliqueRadar';
+import { ProsceniumView, ProsceniumTab } from './components/ProsceniumView';
+import { ArchiveView } from './components/ArchiveView';
+import { UserProfileView } from './components/UserProfileView';
+import { ObsidianMirror } from './components/ObsidianMirror';
 import { ContinuumPrelude } from './components/ContinuumPrelude';
 import { ContinuumAdapter } from './utils/continuumAdapter';
+import { CuratorialSalon } from './components/CuratorialSalon';
+import { CuratorNote } from './components/CuratorNote';
+import { DarkroomView } from './components/DarkroomView';
+import { SovereignEscapeModal } from './components/SovereignEscapeModal';
+import { IdentityShareModal } from './components/IdentityShareModal';
+import { SystemManualModal } from './components/SystemManualModal';
+import { AddToHomeScreenModal } from './components/AddToHomeScreenModal';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
+import { PngExportSheet } from './components/PngExportSheet';
+import { PdfExportSheet } from './components/PdfExportSheet';
+import { FirstVisitInvitationModal } from './components/FirstVisitInvitationModal';
+import { MimiQueryModal } from './components/MimiQueryModal';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
 import {
   detectAuthoredZinesInStorage,
@@ -68,6 +87,9 @@ import {
 } from './utils/chamberRoutes';
 import { FolioHeader } from './components/FolioHeader';
 import { RibbonIndex } from './components/RibbonIndex';
+import { TailorChamber } from './components/TailorChamber';
+import { TasteGraphChamber } from './components/TasteGraphChamber';
+import { ScryChamber } from './components/ScryChamber';
 import {
   getLocalAnchors,
   getLocalPocket,
@@ -77,169 +99,21 @@ import {
   savePocketItemLocally,
 } from './services/localArchive';
 import { hydrateOverflowVaultIntoCache } from './services/controlledOverflow';
+import { AestheticDossier } from './components/AestheticDossier';
+import { TheEditChamber } from './components/TheEditChamber';
+import { WardrobeChamber } from './components/WardrobeChamber';
+import { StandaloneEmbedView } from './components/StandaloneEmbedView';
+import { PublishedZineReader } from './components/PublishedZineReader';
 import { SonicDecouplingPlayer } from './components/SonicDecouplingPlayer';
+import { ShadowMemoryView } from './components/ShadowMemoryView';
+import { ColophonChamber } from './components/ColophonChamber';
+import { TheLoomChamber } from './components/TheLoomChamber';
+import { FoundryChamber } from './components/FoundryChamber';
+import { MembershipUpgradeModal } from './components/MembershipUpgradeModal';
+import { ArchivistOracleModal } from './components/ArchivistOracleModal';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
 import { FocusPomodoroTimer } from './components/FocusPomodoroTimer';
-
-const InputStudio = lazy(() =>
-  import('./components/InputStudio').then((m) => ({ default: m.InputStudio }))
-);
-const AnalysisDisplay = lazy(() =>
-  import('./components/AnalysisDisplay').then((m) => ({ default: m.AnalysisDisplay }))
-);
-const PublishedZineReader = lazy(() =>
-  import('./components/PublishedZineReader').then((m) => ({ default: m.PublishedZineReader }))
-);
-const StandaloneEmbedView = lazy(() =>
-  import('./components/StandaloneEmbedView').then((m) => ({ default: m.StandaloneEmbedView }))
-);
-const ProsceniumView = lazy(() =>
-  import('./components/ProsceniumView').then((m) => ({ default: m.ProsceniumView }))
-);
-const ArchiveView = lazy(() =>
-  import('./components/ArchiveView').then((m) => ({ default: m.ArchiveView }))
-);
-const UserProfileView = lazy(() =>
-  import('./components/UserProfileView').then((m) => ({ default: m.UserProfileView }))
-);
-const ObsidianMirror = lazy(() =>
-  import('./components/ObsidianMirror').then((m) => ({ default: m.ObsidianMirror }))
-);
-const CuratorialSalon = lazy(() =>
-  import('./components/CuratorialSalon').then((m) => ({ default: m.CuratorialSalon }))
-);
-const DarkroomView = lazy(() =>
-  import('./components/DarkroomView').then((m) => ({ default: m.DarkroomView }))
-);
-const TailorChamber = lazy(() =>
-  import('./components/TailorChamber').then((m) => ({ default: m.TailorChamber }))
-);
-const TasteGraphChamber = lazy(() =>
-  import('./components/TasteGraphChamber').then((m) => ({ default: m.TasteGraphChamber }))
-);
-const ScryChamber = lazy(() =>
-  import('./components/ScryChamber').then((m) => ({ default: m.ScryChamber }))
-);
-const AestheticDossier = lazy(() =>
-  import('./components/AestheticDossier').then((m) => ({ default: m.AestheticDossier }))
-);
-const TheEditChamber = lazy(() =>
-  import('./components/TheEditChamber').then((m) => ({ default: m.TheEditChamber }))
-);
-const WardrobeChamber = lazy(() =>
-  import('./components/WardrobeChamber').then((m) => ({ default: m.WardrobeChamber }))
-);
-const ShadowMemoryView = lazy(() =>
-  import('./components/ShadowMemoryView').then((m) => ({ default: m.ShadowMemoryView }))
-);
-const ColophonChamber = lazy(() =>
-  import('./components/ColophonChamber').then((m) => ({ default: m.ColophonChamber }))
-);
-const TheLoomChamber = lazy(() =>
-  import('./components/TheLoomChamber').then((m) => ({ default: m.TheLoomChamber }))
-);
-const FoundryChamber = lazy(() =>
-  import('./components/FoundryChamber').then((m) => ({ default: m.FoundryChamber }))
-);
-const OnboardingModal = lazy(() =>
-  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
-);
-const CuratorNote = lazy(() =>
-  import('./components/CuratorNote').then((m) => ({ default: m.CuratorNote }))
-);
-const SovereignEscapeModal = lazy(() =>
-  import('./components/SovereignEscapeModal').then((m) => ({ default: m.SovereignEscapeModal }))
-);
-const IdentityShareModal = lazy(() =>
-  import('./components/IdentityShareModal').then((m) => ({ default: m.IdentityShareModal }))
-);
-const SystemManualModal = lazy(() =>
-  import('./components/SystemManualModal').then((m) => ({ default: m.SystemManualModal }))
-);
-const AddToHomeScreenModal = lazy(() =>
-  import('./components/AddToHomeScreenModal').then((m) => ({ default: m.AddToHomeScreenModal }))
-);
-const FirstVisitInvitationModal = lazy(() =>
-  import('./components/FirstVisitInvitationModal').then((m) => ({
-    default: m.FirstVisitInvitationModal,
-  }))
-);
-const MimiQueryModal = lazy(() =>
-  import('./components/MimiQueryModal').then((m) => ({ default: m.MimiQueryModal }))
-);
-const MembershipUpgradeModal = lazy(() =>
-  import('./components/MembershipUpgradeModal').then((m) => ({
-    default: m.MembershipUpgradeModal,
-  }))
-);
-const ArchivistOracleModal = lazy(() =>
-  import('./components/ArchivistOracleModal').then((m) => ({ default: m.ArchivistOracleModal }))
-);
-const LiveTranslationModal = lazy(() =>
-  import('./components/LiveTranslationModal').then((m) => ({ default: m.LiveTranslationModal }))
-);
-const PngExportSheet = lazy(() =>
-  import('./components/PngExportSheet').then((m) => ({ default: m.PngExportSheet }))
-);
-const PdfExportSheet = lazy(() =>
-  import('./components/PdfExportSheet').then((m) => ({ default: m.PdfExportSheet }))
-);
-
-const ChamberLoadingFallback: React.FC = () => (
-  <div className="max-w-5xl mx-auto px-6 py-16 flex items-center justify-center">
-    <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-nous-subtle animate-pulse">
-      Opening chamber…
-    </span>
-  </div>
-);
-
-const LazyLiveTranslationModalGate: React.FC = () => {
-  const { isModalOpen } = useLiveTranslation();
-  const [hasOpened, setHasOpened] = useState(false);
-
-  useEffect(() => {
-    if (isModalOpen) setHasOpened(true);
-  }, [isModalOpen]);
-
-  if (!hasOpened && !isModalOpen) return null;
-  return (
-    <Suspense fallback={null}>
-      <LiveTranslationModal />
-    </Suspense>
-  );
-};
-
-const LazyExportSheetsGate: React.FC = () => {
-  const [pngLoaded, setPngLoaded] = useState(false);
-  const [pdfLoaded, setPdfLoaded] = useState(false);
-
-  useEffect(() => {
-    const onPngOpen = () => setPngLoaded(true);
-    const onPdfOpen = () => setPdfLoaded(true);
-    window.addEventListener('mimi:png-export-sheet-open', onPngOpen);
-    window.addEventListener('mimi:pdf-export-sheet-open', onPdfOpen);
-    return () => {
-      window.removeEventListener('mimi:png-export-sheet-open', onPngOpen);
-      window.removeEventListener('mimi:pdf-export-sheet-open', onPdfOpen);
-    };
-  }, []);
-
-  return (
-    <>
-      {pngLoaded && (
-        <Suspense fallback={null}>
-          <PngExportSheet />
-        </Suspense>
-      )}
-      {pdfLoaded && (
-        <Suspense fallback={null}>
-          <PdfExportSheet />
-        </Suspense>
-      )}
-    </>
-  );
-};
 import {
   Sun,
   Moon,
@@ -566,9 +440,9 @@ const MainApp: React.FC<MainAppProps> = ({
     requestFocusStudioPrompt();
   }, []);
 
-  // Read-only startup hydration of recent verified IndexedDB overflow pointers (defers heavy historical revisions until opened)
+  // Read-only startup hydration of any pre-existing verified IndexedDB overflow pointers (never creates DB or auto-migrates localStorage)
   useEffect(() => {
-    hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
+    hydrateOverflowVaultIntoCache().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1045,8 +919,7 @@ const MainApp: React.FC<MainAppProps> = ({
   }, [uid, userLoading]);
 
   const commandVersions = isCommandOpen ? getLocalTasteVersions(uid).slice(0, 3) : [];
-  const globalSalonMetadata = useMemo<ZineMetadata | null>(() => {
-    if (!isArchivistOracleOpen) return null;
+  const globalSalonMetadata = useMemo<ZineMetadata>(() => {
     if (appState === AppState.REVEALED && zineMetadata) {
       return zineMetadata;
     }
@@ -1107,7 +980,7 @@ const MainApp: React.FC<MainAppProps> = ({
         },
       },
     };
-  }, [isArchivistOracleOpen, appState, zineMetadata, uid, viewMode, profile, navItems]);
+  }, [appState, zineMetadata, uid, viewMode, profile, navItems]);
 
   const filteredNavItems = navItems.filter(
     (item) =>
@@ -1150,94 +1023,62 @@ const MainApp: React.FC<MainAppProps> = ({
         onOpenCommand={() => setIsCommandOpen(true)}
       />
       <SonicDecouplingPlayer isActive={true} />
-      {isNoteOpen && (
-        <Suspense fallback={null}>
-          <CuratorNote isOpen={isNoteOpen} onClose={() => setIsNoteOpen(false)} />
-        </Suspense>
-      )}
-      {isIdentityShareOpen && (
-        <Suspense fallback={null}>
-          <IdentityShareModal
-            isOpen={isIdentityShareOpen}
-            onClose={() => setIsIdentityShareOpen(false)}
-            userHandle={profile?.handle || 'subject_01'}
-            isSwan={profile?.isSwan ?? true}
-            onOpenVault={() => {
-              setViewMode('profile');
-              setAppState(AppState.IDLE);
-            }}
-          />
-        </Suspense>
-      )}
-      {isSentinelOpen && (
-        <Suspense fallback={null}>
-          <SovereignEscapeModal
-            isOpen={isSentinelOpen}
-            onClose={() => setIsSentinelOpen(false)}
-            shareTitle={zineMetadata?.title}
-          />
-        </Suspense>
-      )}
-      {isSystemManualOpen && (
-        <Suspense fallback={null}>
-          <SystemManualModal
-            isOpen={isSystemManualOpen}
-            onClose={() => setIsSystemManualOpen(false)}
-          />
-        </Suspense>
-      )}
-      {isAddToHomeScreenOpen && (
-        <Suspense fallback={null}>
-          <AddToHomeScreenModal
-            isOpen={isAddToHomeScreenOpen}
-            onClose={() => setIsAddToHomeScreenOpen(false)}
-          />
-        </Suspense>
-      )}
-      {isFirstVisitOpen && !isOnboardingOpen && !isSentinelOpen && (
-        <Suspense fallback={null}>
-          <FirstVisitInvitationModal
-            isOpen={true}
-            onStartEdition={handleStartFirstEdition}
-            onDismissLater={handleDismissFirstVisit}
-            onOpenCalibration={() => {
-              handleDismissFirstVisit();
-              setViewMode('tailor');
-              setAppState(AppState.IDLE);
-            }}
-          />
-        </Suspense>
-      )}
-      {isOnboardingOpen && (
-        <Suspense fallback={null}>
-          <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />
-        </Suspense>
-      )}
+      <CuratorNote isOpen={isNoteOpen} onClose={() => setIsNoteOpen(false)} />
+      <IdentityShareModal
+        isOpen={isIdentityShareOpen}
+        onClose={() => setIsIdentityShareOpen(false)}
+        userHandle={profile?.handle || 'subject_01'}
+        isSwan={profile?.isSwan ?? true}
+        onOpenVault={() => {
+          setViewMode('profile');
+          setAppState(AppState.IDLE);
+        }}
+      />
+      <SovereignEscapeModal
+        isOpen={isSentinelOpen}
+        onClose={() => setIsSentinelOpen(false)}
+        shareTitle={zineMetadata?.title}
+      />
+      <SystemManualModal
+        isOpen={isSystemManualOpen}
+        onClose={() => setIsSystemManualOpen(false)}
+      />
+      <AddToHomeScreenModal
+        isOpen={isAddToHomeScreenOpen}
+        onClose={() => setIsAddToHomeScreenOpen(false)}
+      />
+      <FirstVisitInvitationModal
+        isOpen={isFirstVisitOpen && !isOnboardingOpen && !isSentinelOpen}
+        onStartEdition={handleStartFirstEdition}
+        onDismissLater={handleDismissFirstVisit}
+        onOpenCalibration={() => {
+          handleDismissFirstVisit();
+          setViewMode('tailor');
+          setAppState(AppState.IDLE);
+        }}
+      />
+      {isOnboardingOpen && <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />}
       {appState === AppState.THINKING && <ElevatorLoader />}
 
       {/* Mimi Query Intelligence v1 — Global Command & Cross-Chamber Query Bar (Cmd+K) */}
-      {isCommandOpen && (
-        <Suspense fallback={null}>
-          <MimiQueryModal
-            isOpen={isCommandOpen}
-            onClose={() => setIsCommandOpen(false)}
-            uid={uid}
-            query={commandQuery}
-            onQueryChange={setCommandQuery}
-            viewMode={viewMode}
-            isFocusMode={isFocusMode}
-            onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
-            navItems={navItems}
-            onSelectChamber={(id) => {
-              setViewMode(id);
-              setAppState(AppState.IDLE);
-            }}
-            onLaunchScryWithSeed={handleLaunchScryWithSeed}
-            commandAnchors={commandAnchors}
-            commandVersions={commandVersions}
-          />
-        </Suspense>
-      )}
+      <MimiQueryModal
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        uid={uid}
+        query={commandQuery}
+        onQueryChange={setCommandQuery}
+        viewMode={viewMode}
+        isFocusMode={isFocusMode}
+        onToggleFocusMode={() => setIsFocusMode((prev) => !prev)}
+        navItems={navItems}
+        onSelectChamber={(id) => {
+          setViewMode(id);
+          setAppState(AppState.IDLE);
+        }}
+        onLaunchScryWithSeed={handleLaunchScryWithSeed}
+        commandAnchors={commandAnchors}
+        commandVersions={commandVersions}
+      />
 
       {/* Folio Editorial Navigation Header */}
       <div
@@ -1398,63 +1239,60 @@ const MainApp: React.FC<MainAppProps> = ({
                 </div>
               </div>
             )}
-            <Suspense fallback={<ChamberLoadingFallback />}>
-              <AnalysisDisplay
-                key={zineMetadata.id}
-                metadata={zineMetadata}
-                previousVariant={previousZineVariant}
-                onReset={() => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  } else {
-                    setAppState(AppState.IDLE);
-                  }
-                }}
-                onRefineInStudio={(z) => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  }
-                  handleRefineInStudio(z);
-                }}
-                onRegenerateZine={handleRegenerateZine}
-                onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
-                onBeginContinuum={(prompt, parentZine) => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  }
-                  handleBeginContinuum(prompt, parentZine);
-                }}
-                onLaunchScry={(seed) => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  }
-                  handleLaunchScryWithSeed(seed);
-                }}
-                onSendToLoom={(zine) => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  }
-                  setPendingLoomZineHandoff(zine);
+            <AnalysisDisplay
+              key={zineMetadata.id}
+              metadata={zineMetadata}
+              previousVariant={previousZineVariant}
+              onReset={() => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                } else {
                   setAppState(AppState.IDLE);
-                  setViewMode('the_loom');
-                }}
-                onOpenFoundry={() => {
-                  if (onExitSharedZine) {
-                    onExitSharedZine();
-                  }
-                  setAppState(AppState.IDLE);
-                  setViewMode('foundry');
-                }}
-                generationError={generationError}
-                onRetryGeneration={handleRetryGeneration}
-                onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
-                onDismissGenerationError={() => setGenerationError(null)}
-              />
-            </Suspense>
+                }
+              }}
+              onRefineInStudio={(z) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleRefineInStudio(z);
+              }}
+              onRegenerateZine={handleRegenerateZine}
+              onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
+              onBeginContinuum={(prompt, parentZine) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleBeginContinuum(prompt, parentZine);
+              }}
+              onLaunchScry={(seed) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleLaunchScryWithSeed(seed);
+              }}
+              onSendToLoom={(zine) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                setPendingLoomZineHandoff(zine);
+                setAppState(AppState.IDLE);
+                setViewMode('the_loom');
+              }}
+              onOpenFoundry={() => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                setAppState(AppState.IDLE);
+                setViewMode('foundry');
+              }}
+              generationError={generationError}
+              onRetryGeneration={handleRetryGeneration}
+              onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
+              onDismissGenerationError={() => setGenerationError(null)}
+            />
           </div>
         ) : (
-          <Suspense fallback={<ChamberLoadingFallback />}>
-            <div>
+          <div>
             {viewMode === 'dossier' && (
               <AestheticDossier
                 onApplyToStudio={() => {
@@ -1829,8 +1667,7 @@ const MainApp: React.FC<MainAppProps> = ({
                 }
               />
             )}
-            </div>
-          </Suspense>
+          </div>
         )}
         </div>
       </main>
@@ -2090,57 +1927,49 @@ const MainApp: React.FC<MainAppProps> = ({
       )}
 
       {/* Patronage, Proscenium & Mimi Key Modal */}
-      {patronageModalState.open && (
-        <Suspense fallback={null}>
-          <MembershipUpgradeModal
-            isOpen={patronageModalState.open}
-            initialTab={patronageModalState.tab}
-            onClose={() => setPatronageModalState((prev) => ({ ...prev, open: false }))}
-            onOpenKeyVault={() => {
-              setViewMode('profile');
-              setAppState(AppState.IDLE);
-            }}
-          />
-        </Suspense>
-      )}
+      <MembershipUpgradeModal
+        isOpen={patronageModalState.open}
+        initialTab={patronageModalState.tab}
+        onClose={() => setPatronageModalState((prev) => ({ ...prev, open: false }))}
+        onOpenKeyVault={() => {
+          setViewMode('profile');
+          setAppState(AppState.IDLE);
+        }}
+      />
 
       {/* Global Header-Accessible Archivist & Oracle Salon Modal */}
-      {isArchivistOracleOpen && globalSalonMetadata && (
-        <Suspense fallback={null}>
-          <ArchivistOracleModal
-            isOpen={isArchivistOracleOpen}
-            onClose={() => setIsArchivistOracleOpen(false)}
-            metadata={globalSalonMetadata}
-            standaloneMode={!(appState === AppState.REVEALED && zineMetadata)}
-            onSaveSynthesisToEdition={
-              appState === AppState.REVEALED && zineMetadata
-                ? (synthesis) => {
-                    setZineMetadata((prev) => {
-                      if (!prev) return prev;
-                      const existing = Array.isArray(prev.content.archivistOracleSyntheses)
-                        ? prev.content.archivistOracleSyntheses
-                        : [];
-                      return {
-                        ...prev,
-                        content: {
-                          ...prev.content,
-                          archivistOracleSyntheses: [
-                            synthesis,
-                            ...existing.filter((item) => item.id !== synthesis.id),
-                          ].slice(0, 12),
-                        },
-                      };
-                    });
-                  }
-                : undefined
-            }
-            onFeedToContinuum={(continuumPrompt) => {
-              setIsArchivistOracleOpen(false);
-              handleBeginContinuum(continuumPrompt, globalSalonMetadata.tone || 'Chic');
-            }}
-          />
-        </Suspense>
-      )}
+      <ArchivistOracleModal
+        isOpen={isArchivistOracleOpen}
+        onClose={() => setIsArchivistOracleOpen(false)}
+        metadata={globalSalonMetadata}
+        standaloneMode={!(appState === AppState.REVEALED && zineMetadata)}
+        onSaveSynthesisToEdition={
+          appState === AppState.REVEALED && zineMetadata
+            ? (synthesis) => {
+                setZineMetadata((prev) => {
+                  if (!prev) return prev;
+                  const existing = Array.isArray(prev.content.archivistOracleSyntheses)
+                    ? prev.content.archivistOracleSyntheses
+                    : [];
+                  return {
+                    ...prev,
+                    content: {
+                      ...prev.content,
+                      archivistOracleSyntheses: [
+                        synthesis,
+                        ...existing.filter((item) => item.id !== synthesis.id),
+                      ].slice(0, 12),
+                    },
+                  };
+                });
+              }
+            : undefined
+        }
+        onFeedToContinuum={(continuumPrompt) => {
+          setIsArchivistOracleOpen(false);
+          handleBeginContinuum(continuumPrompt, globalSalonMetadata.tone || 'Chic');
+        }}
+      />
 
       {/* Navigation Directory Drawer (Absolute Top-Level Overlay) */}
       <NavigationMenu
@@ -2222,11 +2051,7 @@ const AppRoutes: React.FC = () => {
 
   if (pathname.startsWith('/embed/edit/')) {
     const token = pathname.replace('/embed/edit/', '').split('/')[0] || '';
-    return (
-      <Suspense fallback={<ChamberLoadingFallback />}>
-        <StandaloneEmbedView token={token} />
-      </Suspense>
-    );
+    return <StandaloneEmbedView token={token} />;
   }
 
   const publishedToken =
@@ -2286,70 +2111,68 @@ const AppRoutes: React.FC = () => {
     }
 
     return (
-      <Suspense fallback={<ChamberLoadingFallback />}>
-        <PublishedZineReader
-          slugOrToken={publishedToken}
-          autoOpenInZineReader={shouldAutoOpenZineReader}
-          onOpenInZineReader={(resolvedZine) => {
-            setForcedMonographToken(null);
-            setSharedZineInApp({
-              token: publishedToken,
-              zine: resolvedZine,
-              sharePath: pathname || `/s/${publishedToken}`,
-            });
-          }}
-          onNavigateToSlug={(slug) => {
-            setSharedZineInApp(null);
-            setForcedMonographToken(null);
-            if (typeof window !== 'undefined') {
-              window.location.hash = '';
-              window.history.pushState({}, '', buildCanonicalZinePath(slug));
-              window.dispatchEvent(new PopStateEvent('popstate'));
+      <PublishedZineReader
+        slugOrToken={publishedToken}
+        autoOpenInZineReader={shouldAutoOpenZineReader}
+        onOpenInZineReader={(resolvedZine) => {
+          setForcedMonographToken(null);
+          setSharedZineInApp({
+            token: publishedToken,
+            zine: resolvedZine,
+            sharePath: pathname || `/s/${publishedToken}`,
+          });
+        }}
+        onNavigateToSlug={(slug) => {
+          setSharedZineInApp(null);
+          setForcedMonographToken(null);
+          if (typeof window !== 'undefined') {
+            window.location.hash = '';
+            window.history.pushState({}, '', buildCanonicalZinePath(slug));
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          }
+        }}
+        onOpenFieldGuide={(suiteSlug) => {
+          setSharedZineInApp(null);
+          if (typeof window !== 'undefined') {
+            window.location.hash = '';
+            const target = suiteSlug
+              ? `/field-guide?suite=${encodeURIComponent(suiteSlug)}`
+              : '/field-guide';
+            window.history.pushState({}, '', target);
+            setPathname('/field-guide');
+            setSearchQuery(suiteSlug ? `?suite=${encodeURIComponent(suiteSlug)}` : '');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          }
+        }}
+        onNavigateToChamber={(action) => {
+          setSharedZineInApp(null);
+          if (typeof window !== 'undefined') {
+            const targetPath =
+              action === 'open_doll_passport'
+                ? '/profile'
+                : action === 'open_edit_plates'
+                ? '/studio'
+                : action === 'review_edition'
+                ? '/proscenium'
+                : action === 'open_darkroom'
+                ? '/darkroom'
+                : '/foundry';
+            window.location.hash = '';
+            window.history.pushState({}, '', targetPath);
+            setPathname(targetPath);
+            setHashRoute('');
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            if (action === 'open_doll_passport') {
+              window.setTimeout(() => {
+                window.dispatchEvent(
+                  new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
+                );
+              }, 120);
             }
-          }}
-          onOpenFieldGuide={(suiteSlug) => {
-            setSharedZineInApp(null);
-            if (typeof window !== 'undefined') {
-              window.location.hash = '';
-              const target = suiteSlug
-                ? `/field-guide?suite=${encodeURIComponent(suiteSlug)}`
-                : '/field-guide';
-              window.history.pushState({}, '', target);
-              setPathname('/field-guide');
-              setSearchQuery(suiteSlug ? `?suite=${encodeURIComponent(suiteSlug)}` : '');
-              window.dispatchEvent(new PopStateEvent('popstate'));
-            }
-          }}
-          onNavigateToChamber={(action) => {
-            setSharedZineInApp(null);
-            if (typeof window !== 'undefined') {
-              const targetPath =
-                action === 'open_doll_passport'
-                  ? '/profile'
-                  : action === 'open_edit_plates'
-                  ? '/studio'
-                  : action === 'review_edition'
-                  ? '/proscenium'
-                  : action === 'open_darkroom'
-                  ? '/darkroom'
-                  : '/foundry';
-              window.location.hash = '';
-              window.history.pushState({}, '', targetPath);
-              setPathname(targetPath);
-              setHashRoute('');
-              window.dispatchEvent(new PopStateEvent('popstate'));
-              if (action === 'open_doll_passport') {
-                window.setTimeout(() => {
-                  window.dispatchEvent(
-                    new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
-                  );
-                }, 120);
-              }
-            }
-          }}
-          onExitReader={handleExitSharedRoute}
-        />
-      </Suspense>
+          }
+        }}
+        onExitReader={handleExitSharedRoute}
+      />
     );
   }
 
@@ -2362,8 +2185,9 @@ export default function App() {
       <UserProvider>
         <LiveTranslationProvider>
           <AppRoutes />
-          <LazyLiveTranslationModalGate />
-          <LazyExportSheetsGate />
+          <LiveTranslationModal />
+          <PngExportSheet />
+          <PdfExportSheet />
         </LiveTranslationProvider>
       </UserProvider>
     </ThemeProvider>

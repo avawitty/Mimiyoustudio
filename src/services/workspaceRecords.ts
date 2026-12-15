@@ -64,11 +64,7 @@ export const workspaceFamilies: RecordFamily[] = [
   'dolls',
 ];
 export async function retryWorkspaceSync(uid: string) {
-  const BATCH_SIZE = 3;
-  for (let i = 0; i < workspaceFamilies.length; i += BATCH_SIZE) {
-    const batch = workspaceFamilies.slice(i, i + BATCH_SIZE);
-    await Promise.all(batch.map(family => workspaceRecords.retry(uid, family)));
-  }
+  await Promise.all(workspaceFamilies.map(family => workspaceRecords.retry(uid, family)));
 }
 export async function saveWorkspaceRecord<T extends { id: string }>(uid: string, family: RecordFamily, value: T, options?: RecordSaveOptions): Promise<T> {
   const saved = await workspaceRecords.save(uid, family, await preserveRecordMedia(value), false, options);
@@ -84,9 +80,7 @@ export async function fetchCompleteIssues(uid: string, legacyCloud: ZineMetadata
   const combined = new Map(legacyCloud.map(value => [value.id, { ...value, __mimiLegacySummary: true } as ZineMetadata]));
   local.forEach(value => combined.set(value.id, value));
   const issues = await workspaceRecords.list<ZineMetadata>(uid, 'issues', [...combined.values()]);
-  for (const issue of issues) {
-    await saveZineWithControlledOverflow(issue, uid);
-  }
+  await Promise.all(issues.map(issue => saveZineWithControlledOverflow(issue, uid)));
   return issues;
 }
 export async function saveCompletePocketItem(uid: string, item: PocketItem): Promise<PocketItem> {
