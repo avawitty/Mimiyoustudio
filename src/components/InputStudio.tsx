@@ -5326,7 +5326,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   aria-expanded={isAttachmentMenuOpen}
                   title="Attach external files, PDFs, SVGs, audio, video, or URLs"
                   aria-label="Attach external material"
-                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 sm:gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
+                    studioMediaItems.length > 0
+                      ? 'px-2.5 sm:px-2'
+                      : 'w-10 sm:w-8 px-0'
+                  } rounded-xl sm:rounded-lg border flex items-center justify-center gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                     isAttachmentMenuOpen
                       ? 'bg-[#109E6C] text-white border-[#109E6C]'
                       : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
@@ -5337,16 +5341,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     animate={prefersReducedMotion ? undefined : { rotate: isAttachmentMenuOpen ? 45 : 0 }}
                     transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
                   >
-                    <Plus size={13} />
+                    <Plus size={14} />
                   </motion.span>
-                  <span>Attach</span>
                   {studioMediaItems.length > 0 && (
                     <span
-                      className={`ml-0.5 font-semibold tabular-nums ${
+                      className={`font-semibold tabular-nums ${
                         isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
                       }`}
                     >
-                      ({studioMediaItems.length})
+                      {studioMediaItems.length}
                     </span>
                   )}
                 </motion.button>
