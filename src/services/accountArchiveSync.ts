@@ -957,24 +957,23 @@ export async function syncFullAccountArchive(
       }
     };
 
-    const [
-      issues,
-      pocket,
-      folders,
-      treatments,
-      slips,
-      wardrobeSnapshot,
-      editReports,
-    ] = await Promise.all([
+    // Hydrate collections in small sequential batches (max 3 concurrent) to keep peak heap memory low
+    const [issues, pocket, folders] = await Promise.all([
       runSafe('issues', () => fetchCompleteIssues(uid), []),
       runSafe('pocket', () => fetchCompletePocket(uid), []),
       runSafe('folders', () => fetchCompleteFolders(uid), []),
+    ]);
+    const [treatments, slips, wardrobeSnapshot] = await Promise.all([
       runSafe('treatmentRecipes', () => fetchCompleteTreatmentRecipes(uid), []),
       runSafe('semioticSlips', () => fetchCompleteSemioticSlips(uid), []),
       runSafe('wardrobe', () => fetchWardrobeSnapshot(uid), { items: [], capsules: [], looks: [] }),
+    ]);
+    const [editReports] = await Promise.all([
       runSafe('editReports', () => fetchAuthoredCollection(uid, 'editReports'), []),
       runSafe('idiolect', () => fetchCompleteIdiolect(uid), null),
       runSafe('editObjects', () => fetchAuthoredCollection(uid, 'editObjects'), []),
+    ]);
+    await Promise.all([
       runSafe('editCompilations', () => fetchAuthoredCollection(uid, 'editCompilations'), []),
       runSafe('editObservations', () => fetchAuthoredCollection(uid, 'editObservations'), []),
       runSafe('worktable', () => fetchCompleteDrafts(uid), []),

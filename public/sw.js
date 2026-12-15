@@ -61,6 +61,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  const MAX_RUNTIME_CACHE_BYTES = 1_500_000;
   if (
     APP_SHELL_ASSETS.includes(url.pathname) ||
     /\.(?:png|svg|ico|woff2?)$/i.test(url.pathname)
@@ -70,7 +71,11 @@ self.addEventListener('fetch', (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.ok) {
+            const contentLength = Number(response.headers.get('content-length') || '0');
+            const withinSizeBudget =
+              APP_SHELL_ASSETS.includes(url.pathname) ||
+              (Number.isFinite(contentLength) && contentLength > 0 && contentLength <= MAX_RUNTIME_CACHE_BYTES);
+            if (response.ok && withinSizeBudget) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
             }
