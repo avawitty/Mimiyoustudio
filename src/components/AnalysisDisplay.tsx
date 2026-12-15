@@ -66,6 +66,8 @@ import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 import { ContextColophonCard } from './ContextColophonCard';
 import { ShareZineModal } from './ShareZineModal';
 import { ZineCommentSection } from './ZineCommentSection';
+import { ZineFeaturedLinksSection } from './ZineFeaturedLinksSection';
+import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 import { isZineEligibleForComments } from '../utils/zineComments';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
@@ -6104,6 +6106,19 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               </div>
             </section>
+          );
+        })()}
+
+        {/* CREATOR-DROPPED FEATURED LINKS & PROMO DISPATCH */}
+        {(() => {
+          const featuredCreatorLinks = resolveZineFeaturedLinks(metadata);
+          if (featuredCreatorLinks.length === 0) return null;
+          return (
+            <ZineFeaturedLinksSection
+              links={featuredCreatorLinks}
+              variant="zine"
+              authorHandle={metadata.userHandle}
+            />
           );
         })()}
 

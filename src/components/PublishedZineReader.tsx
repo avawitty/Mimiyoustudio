@@ -164,9 +164,13 @@ import {
   buildZineSocialShareSpec,
   openSocialShareCard9x16,
 } from '../utils/socialShareCard9x16';
+import { ZineFeaturedLinksSection } from './ZineFeaturedLinksSection';
+import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 
 interface PublishedZineReaderProps {
   slugOrToken: string;
+  autoOpenInZineReader?: boolean;
+  onOpenInZineReader?: (zine: ZineMetadata) => void;
   onExitReader?: () => void;
   onOpenFieldGuide?: (suiteSlug?: string) => void;
   onNavigateToSlug?: (slug: string) => void;
@@ -175,6 +179,8 @@ interface PublishedZineReaderProps {
 
 export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   slugOrToken,
+  autoOpenInZineReader = false,
+  onOpenInZineReader,
   onExitReader,
   onOpenFieldGuide,
   onNavigateToSlug,
@@ -395,6 +401,22 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const zine = publicAperture?.zine || null;
   const editionFootnotes = useMemo(() => buildEditionFootnotes(zine), [zine]);
   const apertureReport = publicAperture?.apertureReport || null;
+  const autoOpenedForKeyRef = React.useRef<string | null>(null);
+
+  const handleOpenInZineReadView = React.useCallback(() => {
+    if (!onOpenInZineReader || !zine) return;
+    const isAuthorOwner = Boolean(
+      rawZine && user && !user.isAnonymous && rawZine.userId && rawZine.userId === user.uid
+    );
+    onOpenInZineReader(isAuthorOwner && rawZine ? rawZine : zine);
+  }, [onOpenInZineReader, rawZine, user, zine]);
+
+  useEffect(() => {
+    if (!autoOpenInZineReader || isEmbedMode || !onOpenInZineReader || !zine) return;
+    if (autoOpenedForKeyRef.current === slugOrToken) return;
+    autoOpenedForKeyRef.current = slugOrToken;
+    handleOpenInZineReadView();
+  }, [autoOpenInZineReader, handleOpenInZineReadView, isEmbedMode, onOpenInZineReader, slugOrToken, zine]);
 
   const isFoundationalOrCoverComposite = Boolean(
     zine?.edition === 'foundational' || zine?.edition === 'staple' || zine?.content?.coverComposite
@@ -559,8 +581,6 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [viewStyle, setViewStyle] = useState<'composite' | 'monograph' | 'spread' | 'lightbox'>(
     isEmbedMode
       ? 'lightbox'
-      : isFoundationalOrCoverComposite
-      ? 'composite'
       : editionPresentationTokens.presentation.readingMode === 'spread'
       ? 'spread'
       : 'monograph'
@@ -1531,6 +1551,19 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </button>
             </div>
 
+            {onOpenInZineReader && (
+              <button
+                type="button"
+                data-testid="reader-open-zine-view-btn"
+                onClick={handleOpenInZineReadView}
+                title="Open in full interactive Zine Read View"
+                className="px-2.5 py-1 sm:py-1.5 border border-[#0D7A53]/50 bg-[#E6F7F0] hover:bg-[#0D7A53] text-[#0D7A53] hover:text-white font-mono text-[9px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Sparkles size={11} />
+                <span>Zine View</span>
+              </button>
+            )}
+
             {/* Group 2: Presentation Grammar + Live Optical Scale & Margins */}
             <div className="hidden sm:flex items-center gap-1.5">
               <div
@@ -2159,22 +2192,18 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 </div>
               )}
 
-              {manifest.externalLinks && manifest.externalLinks.length > 0 && (
-                <div className="flex flex-wrap gap-2.5 pt-2">
-                  {manifest.externalLinks.map((link) => (
-                    <a
-                      key={link.url}
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
-                    >
-                      <span>{link.label}</span>
-                      <ExternalLink size={12} />
-                    </a>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const compositeLinks = resolveZineFeaturedLinks(zine, manifest.externalLinks);
+                if (compositeLinks.length === 0) return null;
+                return (
+                  <ZineFeaturedLinksSection
+                    links={compositeLinks}
+                    variant="monograph"
+                    authorHandle={zine.userHandle}
+                    compact
+                  />
+                );
+              })()}
 
               <SonicColophonBar
                 spec={manifest.sonicSignature}
@@ -2193,6 +2222,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 >
                   Read Full Monograph ({manifest.plates.length} Plates)
                 </button>
+                {onOpenInZineReader && (
+                  <button
+                    type="button"
+                    onClick={handleOpenInZineReadView}
+                    className="px-5 py-2.5 border border-[#0D7A53] bg-[#E6F7F0] text-[#0D7A53] hover:bg-[#0D7A53] hover:text-white font-mono text-[10px] uppercase tracking-widest font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <Sparkles size={12} />
+                    <span>Open in Zine Read View</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="reader-hero-save-pocket"
@@ -2712,24 +2751,31 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             />
           ) : (
             <>
-              {/* Edition Masthead */}
+              {/* Edition Masthead + Cover Hero Showcase (Zine Editorial Glamour) */}
               <section
-                className={`space-y-6 border-b border-[#D8D3CA] pb-10 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
+                className={`space-y-8 border-b border-[#D8D3CA] pb-12 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
               >
-                <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
-                  <span>
-                    {zine.content.episodeCode ||
-                      zine.content.tombstone?.accession_note ||
-                      'MIMI PUBLISHED MONOGRAPH'}
-                    {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
-                  </span>
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span>
+                      {zine.content.episodeCode ||
+                        zine.content.tombstone?.accession_note ||
+                        'MIMI EDITORIAL EDITION'}
+                      {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
+                    </span>
+                    {zine.userHandle && (
+                      <span className="text-[#141413] font-semibold">
+                        · @{zine.userHandle.replace(/^@/, '')}
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[#0D7A53] font-semibold">
                     {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
-                    {manifest.plates.length} PLATES
+                    {manifest.plates.length} {manifest.plates.length === 1 ? 'PLATE' : 'PLATES'}
                   </span>
                 </div>
 
-                <div className="space-y-2 w-full max-w-4xl">
+                <div className="space-y-3 w-full max-w-4xl">
                   <EditorialZineMasthead
                     title={zine.title}
                     subtitle={manifest.subtitle || zine.subtitle}
@@ -2750,46 +2796,78 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   />
                 </div>
 
+                {/* Editorial Cover Artwork Showcase (Intro -> Cover -> Essay -> Screenwrite -> Acts) */}
+                {(() => {
+                  const heroCoverImage =
+                    customCoverUrl || manifest.coverMediaUrl || zine.coverImageUrl || null;
+                  if (!heroCoverImage) return null;
+                  return (
+                    <figure
+                      data-testid="monograph-cover-hero"
+                      className="w-full max-w-2xl mx-auto space-y-3 pt-2"
+                    >
+                      <div className="relative overflow-hidden rounded-[16px] border border-[#D8D3CA] bg-[#121214] shadow-[0_24px_60px_-32px_rgba(20,20,19,0.55)] aspect-[4/5] sm:aspect-[3/4]">
+                        <img
+                          src={heroCoverImage}
+                          alt={`${zine.title} cover plate`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top"
+                        />
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
+                        <div className="absolute bottom-4 inset-x-5 flex items-end justify-between gap-3 text-white">
+                          <div className="space-y-0.5 min-w-0">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.26em] text-white/75">
+                              COVER PLATE · {manifest.provenanceCode}
+                            </span>
+                            <span className="block font-serif italic text-base sm:text-lg text-white/95 truncate">
+                              {toEditorialTitleCase(zine.title)}
+                            </span>
+                          </div>
+                          {zine.tone && (
+                            <span className="shrink-0 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 font-mono text-[9px] uppercase tracking-[0.18em] text-white">
+                              {String(zine.tone)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </figure>
+                  );
+                })()}
+
                 {(manifest.abstract || zine.abstract) && (
                   <p
                     style={{ fontFamily: editionPresentationTokens.fonts.body }}
-                    className={`${editionPresentationTokens.fonts.bodyClass} text-base text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+                    className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                   >
                     {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
                   </p>
                 )}
 
-                <blockquote
-                  data-testid="reader-threshold-quote"
-                  style={{ fontFamily: editionPresentationTokens.fonts.heading }}
-                  className={`${editionPresentationTokens.fonts.headingClass} text-xl sm:text-2xl text-[#3E3B36] leading-relaxed border-y border-[#D8D3CA] py-5 max-w-2xl`}
-                >
-                  “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
-                </blockquote>
-
-                {manifest.externalLinks && manifest.externalLinks.length > 0 && (
-                  <div className="flex flex-wrap gap-2.5 pt-2">
-                    {manifest.externalLinks.map((link) => (
-                      <a
-                        key={link.url}
-                        href={link.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="px-4 py-2 border border-[#109E6C]/50 bg-white text-[#0D7A53] hover:bg-[#E6F7F0] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors"
-                      >
-                        <span>{link.label}</span>
-                        <ExternalLink size={12} />
-                      </a>
-                    ))}
-                  </div>
+                {zine.content.oracular_mirror && (
+                  <blockquote
+                    data-testid="reader-threshold-quote"
+                    style={{ fontFamily: editionPresentationTokens.fonts.heading }}
+                    className={`${editionPresentationTokens.fonts.headingClass} text-xl sm:text-2xl md:text-[26px] text-[#2C2A27] leading-relaxed border-y border-[#D8D3CA] py-6 max-w-2xl`}
+                  >
+                    “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
+                  </blockquote>
                 )}
+
+                <SonicColophonBar
+                  spec={manifest.sonicSignature}
+                  editionCode={manifest.provenanceCode}
+                  audioUrl={effectiveAudioUrl}
+                  isPlaying={isPlayingTrack}
+                  onTogglePlay={handleToggleTrackAudio}
+                  variant="monograph"
+                />
               </section>
 
               {/* Fiction / Opening Narrative Essay (when authored with multi-sentence prose) */}
               {zine.content.expanded_reflection && zine.content.expanded_reflection.trim().length > 0 && (
                 <section
                   data-testid="reader-narrative-essay"
-                  className="max-w-2xl mx-auto space-y-5 py-2"
+                  className="max-w-2xl mx-auto space-y-5 py-4"
                 >
                   <div className="flex items-center justify-between border-b border-[#E5E0D8] pb-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63]">
                     <span>{zine.content.narrativeHeading || 'Editorial Essay'}</span>
@@ -2823,10 +2901,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           {screenwritePlate && (screenwritePlate.sceneHeading || screenwritePlate.action) && (
             <section
               data-testid="reader-screenwrite-plate"
-              className="rounded-[15px] border border-[#D8D3CA] bg-white p-6 sm:p-8 space-y-5"
+              className="border-t border-[#D8D3CA] pt-10 sm:pt-12 space-y-6"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E5E0D8] pb-3">
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2">
+                <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-semibold">
                   SCREENWRITE · OPENING SCENE
                 </span>
                 {screenwritePlate.sensoryAtmosphere && (
@@ -2835,54 +2913,59 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   </span>
                 )}
               </div>
-              {screenwritePlate.sceneHeading && (
-                <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
-                  {sanitizeEditorialCopy(screenwritePlate.sceneHeading)}
-                </h3>
-              )}
-              {screenwritePlate.setting && (
-                <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#6E6A63]">
-                  {sanitizeEditorialCopy(screenwritePlate.setting)}
-                </p>
-              )}
-              {screenwritePlate.imageUrl && (
-                <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
-                  <img
-                    src={screenwritePlate.imageUrl}
-                    alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              )}
-              {screenwritePlate.action && (
-                <p className="font-serif text-base sm:text-[17px] text-[#262523] leading-[1.8] whitespace-pre-wrap">
-                  {sanitizeEditorialCopy(screenwritePlate.action)}
-                </p>
-              )}
-              {Array.isArray(screenwritePlate.dialogue) && screenwritePlate.dialogue.length > 0 && (
-                <div className="space-y-3 pt-2 border-t border-[#E5E0D8]/70">
-                  {screenwritePlate.dialogue.map((d, idx) => (
-                    <div key={idx} className="pl-4 border-l-2 border-[#0D7A53]/40 space-y-0.5">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold block">
-                        {d.character}
-                        {d.parenthetical ? ` (${d.parenthetical})` : ''}
-                      </span>
-                      <p className="font-serif italic text-base text-[#141413] leading-relaxed">
-                        “{sanitizeEditorialCopy(d.line)}”
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
+              <div className="rounded-[15px] border border-[#D8D3CA]/80 bg-white/80 p-6 sm:p-10 space-y-6 shadow-[0_14px_36px_-28px_rgba(20,20,19,0.28)]">
+                {screenwritePlate.sceneHeading && (
+                  <h3 className="font-serif italic text-2xl sm:text-3xl md:text-4xl text-[#141413] leading-tight">
+                    {sanitizeEditorialCopy(screenwritePlate.sceneHeading)}
+                  </h3>
+                )}
+                {screenwritePlate.setting && (
+                  <p className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#6E6A63]">
+                    {sanitizeEditorialCopy(screenwritePlate.setting)}
+                  </p>
+                )}
+                {screenwritePlate.imageUrl && (
+                  <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                    <img
+                      src={screenwritePlate.imageUrl}
+                      alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                {screenwritePlate.action && (
+                  <p className="font-serif text-base sm:text-[17px] text-[#262523] leading-[1.85] whitespace-pre-wrap max-w-3xl">
+                    {sanitizeEditorialCopy(screenwritePlate.action)}
+                  </p>
+                )}
+                {Array.isArray(screenwritePlate.dialogue) && screenwritePlate.dialogue.length > 0 && (
+                  <div className="space-y-4 pt-4 border-t border-[#E5E0D8]/80 max-w-2xl">
+                    {screenwritePlate.dialogue.map((d, idx) => (
+                      <div key={idx} className="pl-5 border-l-2 border-[#0D7A53]/50 space-y-1">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold block">
+                          {d.character}
+                          {d.parenthetical ? ` (${d.parenthetical})` : ''}
+                        </span>
+                        <p className="font-serif italic text-base sm:text-lg text-[#141413] leading-relaxed">
+                          “{sanitizeEditorialCopy(d.line)}”
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </section>
           )}
 
-          {/* All Compiled Plates (Acts 1–4) in Adaptive Editorial Sequence */}
-          <div className={editionPresentationTokens.spacing.sectionGapClass}>
+          {/* All Compiled Plates (Acts I–IV) in Full Zine Editorial Spread Choreography */}
+          <div className="space-y-14 sm:space-y-20">
             {manifest.plates.map((plate, plateIdx) => {
               const plateGrid = editionPresentationTokens.getPlateGridSpans(plateIdx);
               const isSplit = !plateGrid.isFullPlate;
+              const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+              const actRoman = romanNumerals[plateIdx] || String(plateIdx + 1);
+              const flipSplitOrder = isSplit && plateIdx % 2 === 1;
 
               return (
                 <ScrollRevealPlate
@@ -2895,17 +2978,23 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     data-optical-scale={editionPresentationTokens.optical.scalePct}
                     data-margin-preset={editionPresentationTokens.margins.preset}
                     style={editionPresentationTokens.margins.platePaddingStyle}
-                    className="rounded-[15px] border border-[#D8D3CA] bg-white space-y-6 transition-[padding] duration-300"
+                    className="border-t border-[#D8D3CA] pt-10 sm:pt-12 space-y-8 transition-[padding] duration-300"
                   >
                     <div
                       style={editionPresentationTokens.optical.kickerStyle}
-                      className="flex items-center justify-between font-mono uppercase text-[#6E6A63] border-b border-[#E5E0D8] pb-3 tabular-nums"
+                      className="flex flex-wrap items-baseline justify-between gap-2 font-mono uppercase text-[#6E6A63] pb-1 tabular-nums"
                     >
-                      <span className="text-[#0D7A53] font-bold">
-                        {plate.subhead || `EDITION PLATE ${plate.plateNumber}`}
-                      </span>
-                      <span>
-                        {plate.plateCode} · {plate.plateNumber}/{manifest.plates.length}
+                      <div className="flex items-center gap-3">
+                        <span className="font-serif italic text-lg sm:text-xl text-[#141413] normal-case tracking-normal">
+                          Act {actRoman}
+                        </span>
+                        <span className="w-6 h-px bg-[#D8D3CA]" aria-hidden="true" />
+                        <span className="text-[#0D7A53] font-semibold tracking-[0.2em]">
+                          {plate.subhead || `EDITION PLATE ${plate.plateNumber}`}
+                        </span>
+                      </div>
+                      <span className="tracking-[0.18em]">
+                        {plate.plateCode} · {String(plate.plateNumber).padStart(2, '0')}/{String(manifest.plates.length).padStart(2, '0')}
                       </span>
                     </div>
 
@@ -2955,10 +3044,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                         ))}
                       </div>
                     ) : isSplit && plate.imageUrl ? (
-                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-                        <figure className={`${plateGrid.lgMediaColClass} space-y-2`}>
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+                        <figure
+                          className={`${plateGrid.lgMediaColClass} ${
+                            flipSplitOrder ? 'lg:order-2' : ''
+                          } space-y-2.5`}
+                        >
                           <div
-                            className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
+                            className={`overflow-hidden rounded-[15px] border border-[#D8D3CA] bg-[#121214] shadow-[0_18px_45px_-28px_rgba(20,20,19,0.45)] ${
                               plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
                             }`}
                           >
@@ -2971,19 +3064,26 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           </div>
                           <figcaption
                             style={editionPresentationTokens.optical.captionStyle}
-                            className="font-serif italic text-[#6E6A63]"
+                            className="font-serif italic text-[#6E6A63] flex items-center justify-between gap-2 pt-0.5"
                           >
-                            Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
-                            {plate.subhead || plate.plateCode}
+                            <span>
+                              Fig. {String(plate.plateNumber).padStart(2, '0')} —{' '}
+                              {plate.subhead || plate.plateCode}
+                            </span>
+                            <span className="font-mono not-italic text-[9px] uppercase tracking-[0.16em] text-[#8A857D]">
+                              Plate {plate.plateNumber}
+                            </span>
                           </figcaption>
                         </figure>
 
                         <div
-                          className={`${plateGrid.lgProseColClass} space-y-4 flex flex-col ${plateGrid.proseAlignClass}`}
+                          className={`${plateGrid.lgProseColClass} ${
+                            flipSplitOrder ? 'lg:order-1' : ''
+                          } space-y-5 flex flex-col ${plateGrid.proseAlignClass}`}
                         >
                           <h2
                             style={editionPresentationTokens.optical.plateHeadlineStyle}
-                            className={`${editionPresentationTokens.fonts.headingClass} text-[#141413]`}
+                            className={`${editionPresentationTokens.fonts.headingClass} text-[#141413] leading-tight`}
                           >
                             {toEditorialTitleCase(sanitizeEditorialCopy(plate.headline))}
                           </h2>
@@ -2997,8 +3097,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             bodyStyle={editionPresentationTokens.optical.bodyStyle}
                             bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
                             dropCapClassName={
-                              plateIdx === 0 && !plateGrid.proseAlignClass.includes('center')
-                                ? `first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82]`
+                              !plateGrid.proseAlignClass.includes('center')
+                                ? `first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-3 first-letter:leading-[0.82] first-letter:text-[#141413]`
                                 : ''
                             }
                             onSaveFootnoteToPocket={handleSaveReaderFootnote}
@@ -3536,30 +3636,45 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             />
           )}
 
+          {/* Creator-Dropped Featured Links & Dispatch (Promotions / References) */}
+          {(() => {
+            const monographLinks = resolveZineFeaturedLinks(zine, manifest.externalLinks);
+            if (monographLinks.length === 0) return null;
+            return (
+              <ZineFeaturedLinksSection
+                links={monographLinks}
+                variant="monograph"
+                authorHandle={zine.userHandle}
+              />
+            );
+          })()}
+
           {/* Closing Specification (after Semiotic Touchpoints & Special Plates) */}
           {conclusionPlate && (conclusionPlate.finalEditorialObservation || zine.content.structuralConclusion) && (
             <section
               data-testid="reader-closing-specification"
-              className="rounded-[15px] border border-[#109E6C]/35 bg-white p-6 sm:p-8 space-y-4"
+              className="border-t border-[#D8D3CA] pt-10 space-y-5"
             >
-              <div className="border-b border-[#109E6C]/20 pb-3 space-y-1">
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
-                  CLOSING SPECIFICATION
-                </span>
-                <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
-                  {sanitizeEditorialCopy(conclusionPlate.title || 'Structural Conclusion')}
-                </h3>
-              </div>
-              <p className="font-serif italic text-lg text-[#171413] leading-relaxed">
-                {sanitizeEditorialCopy(
-                  zine.content.structuralConclusion || conclusionPlate.finalEditorialObservation
-                )}
-              </p>
-              {conclusionPlate.centralQuestionRevisited && (
-                <p className="font-serif text-sm sm:text-base text-[#3E3B36] leading-relaxed pt-2 border-t border-[#E5E0D8]">
-                  {sanitizeEditorialCopy(conclusionPlate.centralQuestionRevisited)}
+              <div className="rounded-[15px] border border-[#109E6C]/35 bg-white/90 p-7 sm:p-10 space-y-5 shadow-[0_14px_38px_-28px_rgba(13,122,83,0.22)]">
+                <div className="border-b border-[#109E6C]/20 pb-3.5 space-y-1">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-semibold block">
+                    CLOSING SPECIFICATION
+                  </span>
+                  <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
+                    {sanitizeEditorialCopy(conclusionPlate.title || 'Structural Conclusion')}
+                  </h3>
+                </div>
+                <p className="font-serif italic text-lg sm:text-xl text-[#171413] leading-relaxed">
+                  {sanitizeEditorialCopy(
+                    zine.content.structuralConclusion || conclusionPlate.finalEditorialObservation
+                  )}
                 </p>
-              )}
+                {conclusionPlate.centralQuestionRevisited && (
+                  <p className="font-serif text-sm sm:text-base text-[#3E3B36] leading-relaxed pt-3 border-t border-[#E5E0D8]">
+                    {sanitizeEditorialCopy(conclusionPlate.centralQuestionRevisited)}
+                  </p>
+                )}
+              </div>
             </section>
           )}
 
@@ -3567,12 +3682,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           {zine?.content?.provocation && (
             <section
               data-testid="reader-editorial-provocation"
-              className="py-8 border-y border-[#D8D3CA] max-w-2xl mx-auto text-center space-y-2.5"
+              className="py-10 sm:py-14 border-y border-[#D8D3CA] max-w-2xl mx-auto text-center space-y-3"
             >
-              <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#8B1E24] font-semibold block">
+              <span className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#8B1E24] font-semibold block">
                 MIMI’S PROVOCATION
               </span>
-              <p className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-snug">
+              <p className="font-serif italic text-2xl sm:text-3xl md:text-4xl text-[#141413] leading-snug">
                 “{zine.content.provocation}”
               </p>
             </section>
@@ -3582,7 +3697,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           {zine?.content?.seedPrompt && zine.content.seedPrompt.trim().length > 0 && (
             <section
               data-testid="reader-full-source-prompt"
-              className="rounded-[15px] border border-[#D8D3CA] bg-[#FAF8F5] p-6 sm:p-8 space-y-3"
+              className="rounded-[15px] border border-[#D8D3CA] bg-[#F4F1EA]/70 p-6 sm:p-8 space-y-3"
             >
               <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold block">
                 FULL SOURCE PROMPT

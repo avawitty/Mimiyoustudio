@@ -1,3 +1,4 @@
+import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 import {
   Anchor,
   ApprovalState,
@@ -2320,7 +2321,7 @@ export const buildEditionManifestFromZine = (
     conceptualThesis: zine.conceptualThesis,
     publicationDate: zine.publicationDate,
     relatedPublicationIds: zine.relatedPublicationIds,
-    externalLinks: zine.externalLinks,
+    externalLinks: resolveZineFeaturedLinks(zine),
     coverMediaUrl: coverImage,
     soundtrackUrl: safeContent?.soundtrackUrl,
     sonicSignature:

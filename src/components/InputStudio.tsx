@@ -7,6 +7,7 @@ import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
 import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialSeed';
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
+import { extractStudioCreatorLinks } from '../utils/zineFeaturedLinks';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { mimiIcons } from '../constants/mimiIcons';
@@ -3893,9 +3894,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       window.dispatchEvent(new CustomEvent('mimi:meaningful-creation'));
     }
 
+    const creatorExternalLinks = extractStudioCreatorLinks({
+      promptText: input,
+      referenceMediaItems,
+      studioMediaItems,
+    });
+
     try {
       await onRefine(finalPromptWithDirective, [...combinedFiles, ...pocketContext.mediaFiles], selectedTone, {
         editorialBaton: pocketContext.packet,
+        ...(creatorExternalLinks.length > 0 ? { externalLinks: creatorExternalLinks } : {}),
         useSearch,
         useMaps,
         deepThinking,

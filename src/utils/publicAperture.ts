@@ -444,20 +444,41 @@ export function projectPublicAperture(
       return cleanPage;
     });
 
-  // External links explicitly authored for public audience
-  const rawExternalLinks = Array.isArray(zineAny.externalLinks) ? zineAny.externalLinks : [];
+  // External links explicitly authored or dropped in Studio for the public/unlisted audience
+  const rawTopExternalLinks = Array.isArray(zineAny.externalLinks) ? zineAny.externalLinks : [];
+  const rawContentExternalLinks = Array.isArray(zineAny.content?.externalLinks)
+    ? zineAny.content.externalLinks
+    : [];
+  const rawExternalLinks = [...rawTopExternalLinks, ...rawContentExternalLinks];
+  const seenExternalUrl = new Set<string>();
   const publicExternalLinks = rawExternalLinks.length > 0
     ? rawExternalLinks
         .filter((l: any) => {
           if (!l || typeof l.url !== 'string') return false;
+          if (!/^https?:\/\//i.test(l.url.trim())) return false;
           if (isExplicitlyPrivateItem(l)) {
             withheldCount += 1;
             redactedCategories.add('unapproved_references');
             return false;
           }
+          const key = l.url.trim().toLowerCase();
+          if (seenExternalUrl.has(key)) return false;
+          seenExternalUrl.add(key);
           return true;
         })
-        .map((l: any) => ({ label: String(l.label || l.url), url: String(l.url) }))
+        .map((l: any) => ({
+          label: String(l.label || l.url),
+          url: String(l.url).trim(),
+          ...(l.kind ? { kind: l.kind } : {}),
+          ...(typeof l.domain === 'string' && l.domain.trim() ? { domain: l.domain.trim() } : {}),
+          ...(typeof l.description === 'string' && l.description.trim()
+            ? { description: l.description.trim().slice(0, 220) }
+            : {}),
+          ...(typeof l.thumbnailUrl === 'string' && /^https?:\/\//i.test(l.thumbnailUrl.trim())
+            ? { thumbnailUrl: l.thumbnailUrl.trim() }
+            : {}),
+          ...(l.source ? { source: l.source } : {}),
+        }))
     : undefined;
 
   if (publicExternalLinks) {

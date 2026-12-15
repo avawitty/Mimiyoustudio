@@ -20,6 +20,10 @@ export function prepareZineSave(
   if (previous && previous.userId !== uid) throw new Error('Only the author can edit this issue.');
   const validatedInquiryId = options.validatedInquiryId || previous?.validatedInquiryId;
   const editorialPresentation = content.editorialPresentation || previous?.editorialPresentation;
+  const externalLinks =
+    (Array.isArray(content.externalLinks) && content.externalLinks.length > 0
+      ? content.externalLinks
+      : previous?.externalLinks) || undefined;
   return {
     ...previous,
     id: sanitizeId(options.existingId || previous?.id || `${uid.startsWith('ghost_') ? 'local' : `zine_${sanitizeId(uid)}`}_${Date.now()}`),
@@ -46,6 +50,7 @@ export function prepareZineSave(
     parentZineId: options.parentZineId ?? previous?.parentZineId ?? null,
     branchLabel: options.branchLabel || previous?.branchLabel,
     ...(editorialPresentation ? { editorialPresentation } : {}),
+    ...(externalLinks && externalLinks.length > 0 ? { externalLinks } : {}),
     ...(validatedInquiryId ? { validatedInquiryId } : {}),
   };
 }

@@ -141,7 +141,19 @@ import {
   Stamp,
 } from 'lucide-react';
 
-const MainApp: React.FC = () => {
+interface MainAppProps {
+  initialSharedZine?: ZineMetadata | null;
+  sharedZineSharePath?: string;
+  onSwitchSharedToMonograph?: () => void;
+  onExitSharedZine?: () => void;
+}
+
+const MainApp: React.FC<MainAppProps> = ({
+  initialSharedZine = null,
+  sharedZineSharePath,
+  onSwitchSharedToMonograph,
+  onExitSharedZine,
+}) => {
   const {
     user,
     profile,
@@ -156,7 +168,9 @@ const MainApp: React.FC = () => {
   const { toggleTheme, theme, currentPalette, applyPalette } = useTheme();
   const [pocketPickerRequested, setPocketPickerRequested] = useState(false);
   const [activePocketHandoff, setActivePocketHandoff] = useState<PocketObjectHandoff | null>(null);
-  const [appState, setAppState] = useState<AppState>(AppState.IDLE);
+  const [appState, setAppState] = useState<AppState>(
+    initialSharedZine ? AppState.REVEALED : AppState.IDLE
+  );
 
   useEffect(() => {
     setActivePocketHandoff(null);
@@ -177,8 +191,15 @@ const MainApp: React.FC = () => {
   });
   const [scrySeed, setScrySeed] = useState<string>('');
   const [scryContext, setScryContext] = useState<ScryInquiryContext | null>(null);
-  const [zineMetadata, setZineMetadata] = useState<ZineMetadata | null>(null);
+  const [zineMetadata, setZineMetadata] = useState<ZineMetadata | null>(initialSharedZine);
   const [previousZineVariant, setPreviousZineVariant] = useState<ZineMetadata | null>(null);
+
+  useEffect(() => {
+    if (initialSharedZine) {
+      setZineMetadata(initialSharedZine);
+      setAppState(AppState.REVEALED);
+    }
+  }, [initialSharedZine]);
   const [pendingLoomZineHandoff, setPendingLoomZineHandoff] = useState<ZineMetadata | null>(null);
   const [lastStudioInvocation, setLastStudioInvocation] =
     useState<StudioInvocationRecord<MediaFile> | null>(null);
@@ -504,6 +525,7 @@ const MainApp: React.FC = () => {
         validatedInquiryId?: string;
         autoRevealImagesOnOpen?: boolean;
         liveCulturalContext?: import('./types').StudioCulturalContextBrief;
+        externalLinks?: ZineMetadata['externalLinks'];
       }
     ) => {
       setGenerationError(null);
@@ -559,6 +581,9 @@ const MainApp: React.FC = () => {
           ...(options.gatewayPacket || rawContent.gatewayPacket
             ? { gatewayPacket: options.gatewayPacket || rawContent.gatewayPacket }
             : {}),
+          ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
+            ? { externalLinks: options.externalLinks }
+            : {}),
           autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? true,
           editorialPresentation: resolvedPresentation,
         };
@@ -590,6 +615,9 @@ const MainApp: React.FC = () => {
           lifecycleState: 'composing',
           revisionNumber: 1,
           editorialPresentation: resolvedPresentation,
+          ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
+            ? { externalLinks: options.externalLinks }
+            : {}),
           content,
           isDeepThinking: options.deepThinking,
           isPublic: false,
@@ -672,8 +700,13 @@ const MainApp: React.FC = () => {
             currentZine.content.editorialPresentation ||
             loadTailorPresentationDefault(ownerId)
         );
+        const preservedExternalLinks =
+          currentZine.externalLinks || currentZine.content.externalLinks || resolvedOptions.externalLinks;
         const content = {
           ...rawContent,
+          ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
+            ? { externalLinks: preservedExternalLinks }
+            : {}),
           autoRevealImagesOnOpen: resolvedOptions.autoRevealImagesOnOpen ?? true,
           editorialPresentation: preservedPresentation,
         };
@@ -702,6 +735,9 @@ const MainApp: React.FC = () => {
           lifecycleState: 'composing',
           revisionNumber: (currentZine.revisionNumber || 1) + 1,
           editorialPresentation: preservedPresentation,
+          ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
+            ? { externalLinks: preservedExternalLinks }
+            : {}),
           content,
           isDeepThinking: resolvedOptions.deepThinking,
           isPublic: false,
@@ -1143,30 +1179,93 @@ const MainApp: React.FC = () => {
             />
           </div>
         ) : appState === AppState.REVEALED && zineMetadata ? (
-          <AnalysisDisplay
-            key={zineMetadata.id}
-            metadata={zineMetadata}
-            previousVariant={previousZineVariant}
-            onReset={() => setAppState(AppState.IDLE)}
-            onRefineInStudio={handleRefineInStudio}
-            onRegenerateZine={handleRegenerateZine}
-            onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
-            onBeginContinuum={handleBeginContinuum}
-            onLaunchScry={handleLaunchScryWithSeed}
-            onSendToLoom={(zine) => {
-              setPendingLoomZineHandoff(zine);
-              setAppState(AppState.IDLE);
-              setViewMode('the_loom');
-            }}
-            onOpenFoundry={() => {
-              setAppState(AppState.IDLE);
-              setViewMode('foundry');
-            }}
-            generationError={generationError}
-            onRetryGeneration={handleRetryGeneration}
-            onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
-            onDismissGenerationError={() => setGenerationError(null)}
-          />
+          <div className="w-full">
+            {initialSharedZine && onSwitchSharedToMonograph && (
+              <div
+                data-testid="shared-zine-reader-mode-bar"
+                className="no-print max-w-6xl mx-auto px-4 sm:px-6 md:px-10 pt-3 pb-1 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#0D7A53]" />
+                  <span>
+                    Shared Edition · Zine Read View
+                    {sharedZineSharePath ? ` · ${sharedZineSharePath}` : ''}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="switch-to-monograph-view-btn"
+                    onClick={onSwitchSharedToMonograph}
+                    className="px-3 py-1.5 rounded-full border border-nous-border bg-white/85 dark:bg-zinc-900 hover:border-nous-text text-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <BookOpen size={11} className="text-[#0D7A53]" />
+                    <span>Monograph View</span>
+                  </button>
+                  {onExitSharedZine && (
+                    <button
+                      type="button"
+                      onClick={onExitSharedZine}
+                      className="px-3 py-1.5 rounded-full border border-nous-border/70 bg-transparent hover:border-nous-text text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-[0.16em] transition-colors cursor-pointer"
+                    >
+                      Open Studio
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            <AnalysisDisplay
+              key={zineMetadata.id}
+              metadata={zineMetadata}
+              previousVariant={previousZineVariant}
+              onReset={() => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                } else {
+                  setAppState(AppState.IDLE);
+                }
+              }}
+              onRefineInStudio={(z) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleRefineInStudio(z);
+              }}
+              onRegenerateZine={handleRegenerateZine}
+              onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
+              onBeginContinuum={(prompt, parentZine) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleBeginContinuum(prompt, parentZine);
+              }}
+              onLaunchScry={(seed) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                handleLaunchScryWithSeed(seed);
+              }}
+              onSendToLoom={(zine) => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                setPendingLoomZineHandoff(zine);
+                setAppState(AppState.IDLE);
+                setViewMode('the_loom');
+              }}
+              onOpenFoundry={() => {
+                if (onExitSharedZine) {
+                  onExitSharedZine();
+                }
+                setAppState(AppState.IDLE);
+                setViewMode('foundry');
+              }}
+              generationError={generationError}
+              onRetryGeneration={handleRetryGeneration}
+              onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
+              onDismissGenerationError={() => setGenerationError(null)}
+            />
+          </div>
         ) : (
           <div>
             {viewMode === 'dossier' && (
@@ -1873,6 +1972,7 @@ const MainApp: React.FC = () => {
 };
 
 const AppRoutes: React.FC = () => {
+  const { user } = useUser();
   const [hashRoute, setHashRoute] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.hash : ''
   );
@@ -1882,6 +1982,12 @@ const AppRoutes: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.search : ''
   );
+  const [sharedZineInApp, setSharedZineInApp] = useState<{
+    token: string;
+    zine: ZineMetadata;
+    sharePath: string;
+  } | null>(null);
+  const [forcedMonographToken, setForcedMonographToken] = useState<string | null>(null);
 
   useEffect(() => {
     const syncLocation = () => {
@@ -1900,6 +2006,24 @@ const AppRoutes: React.FC = () => {
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(searchQuery) : null;
 
+  const hasMimiAppPresence = useMemo(() => {
+    if (user && !user.isAnonymous) return true;
+    if (typeof window === 'undefined') return false;
+    const isStandaloneApp =
+      window.matchMedia?.('(display-mode: standalone)')?.matches ||
+      (window.navigator as Navigator & { standalone?: boolean })?.standalone === true;
+    if (isStandaloneApp) return true;
+    try {
+      return Boolean(
+        window.localStorage.getItem('mimi_ghost_handle') ||
+          window.localStorage.getItem('mimi_user_profile') ||
+          window.localStorage.getItem('mimi_local_zines')
+      );
+    } catch {
+      return false;
+    }
+  }, [user]);
+
   if (pathname.startsWith('/embed/edit/')) {
     const token = pathname.replace('/embed/edit/', '').split('/')[0] || '';
     return <StandaloneEmbedView token={token} />;
@@ -1914,11 +2038,68 @@ const AppRoutes: React.FC = () => {
       ? hashRoute.replace('#zine/', '').split('?')[0]
       : searchParams?.get('zine') || '';
 
+  const requestedViewParam = (searchParams?.get('view') || '').toLowerCase();
+  const isEmbedRequest =
+    searchParams?.get('embed') === '1' || searchParams?.get('embed') === 'true';
+
+  const shouldAutoOpenZineReader = Boolean(
+    publishedToken &&
+      !isEmbedRequest &&
+      forcedMonographToken !== publishedToken &&
+      requestedViewParam !== 'monograph' &&
+      (requestedViewParam === 'zine' || hasMimiAppPresence)
+  );
+
+  const handleExitSharedRoute = useCallback(() => {
+    setSharedZineInApp(null);
+    setForcedMonographToken(null);
+    if (typeof window !== 'undefined') {
+      window.location.hash = '';
+      if (pathname.startsWith('/z/') || pathname.startsWith('/s/')) {
+        window.history.pushState({}, '', '/');
+      } else if (searchParams?.has('zine')) {
+        const nextParams = new URLSearchParams(window.location.search);
+        nextParams.delete('zine');
+        nextParams.delete('view');
+        const nextSearch = nextParams.toString();
+        window.history.pushState({}, '', nextSearch ? `/?${nextSearch}` : '/');
+      }
+      setPathname('/');
+      setHashRoute('');
+      setSearchQuery('');
+    }
+  }, [pathname, searchParams]);
+
   if (publishedToken) {
+    if (sharedZineInApp && sharedZineInApp.token === publishedToken) {
+      return (
+        <MainApp
+          initialSharedZine={sharedZineInApp.zine}
+          sharedZineSharePath={sharedZineInApp.sharePath}
+          onSwitchSharedToMonograph={() => {
+            setForcedMonographToken(publishedToken);
+            setSharedZineInApp(null);
+          }}
+          onExitSharedZine={handleExitSharedRoute}
+        />
+      );
+    }
+
     return (
       <PublishedZineReader
         slugOrToken={publishedToken}
+        autoOpenInZineReader={shouldAutoOpenZineReader}
+        onOpenInZineReader={(resolvedZine) => {
+          setForcedMonographToken(null);
+          setSharedZineInApp({
+            token: publishedToken,
+            zine: resolvedZine,
+            sharePath: pathname || `/s/${publishedToken}`,
+          });
+        }}
         onNavigateToSlug={(slug) => {
+          setSharedZineInApp(null);
+          setForcedMonographToken(null);
           if (typeof window !== 'undefined') {
             window.location.hash = '';
             window.history.pushState({}, '', buildCanonicalZinePath(slug));
@@ -1926,6 +2107,7 @@ const AppRoutes: React.FC = () => {
           }
         }}
         onOpenFieldGuide={(suiteSlug) => {
+          setSharedZineInApp(null);
           if (typeof window !== 'undefined') {
             window.location.hash = '';
             const target = suiteSlug
@@ -1938,6 +2120,7 @@ const AppRoutes: React.FC = () => {
           }
         }}
         onNavigateToChamber={(action) => {
+          setSharedZineInApp(null);
           if (typeof window !== 'undefined') {
             const targetPath =
               action === 'open_doll_passport'
@@ -1963,16 +2146,7 @@ const AppRoutes: React.FC = () => {
             }
           }
         }}
-        onExitReader={() => {
-          if (typeof window !== 'undefined') {
-            window.location.hash = '';
-            if (pathname.startsWith('/z/') || pathname.startsWith('/s/')) {
-              window.history.pushState({}, '', '/');
-            }
-            setPathname('/');
-            setHashRoute('');
-          }
-        }}
+        onExitReader={handleExitSharedRoute}
       />
     );
   }

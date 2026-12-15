@@ -485,6 +485,19 @@ export interface ZineContent {
   assetProvenance?: ProcessedAssetProvenance[];
   sonicSignature?: SonicColophonSpec | null;
   editorialPresentation?: EditorialPresentation;
+  /** Creator-dropped external links (e.g. from Studio Link desk or prompt URLs) featured in the zine */
+  externalLinks?: Array<{
+    label: string;
+    url: string;
+    kind?: 'website' | 'video' | 'audio' | 'archive';
+    domain?: string;
+    description?: string;
+    thumbnailUrl?: string;
+    source?: 'studio_link' | 'prompt' | 'curated';
+    approvedForPublic?: boolean;
+    visibility?: 'public' | 'private';
+    isPrivate?: boolean;
+  }>;
   /** Frozen Wardrobe & Edit material references authorized for this edition */
   materialReferences?: MaterialReference[];
   /** Immutable Material Index attribution ledger ("Objects in this edition") */
@@ -994,6 +1007,10 @@ export interface ZineMetadata {
     label: string;
     url: string;
     kind?: 'website' | 'video' | 'audio' | 'archive';
+    domain?: string;
+    description?: string;
+    thumbnailUrl?: string;
+    source?: 'studio_link' | 'prompt' | 'curated';
     approvedForPublic?: boolean;
     visibility?: 'public' | 'private';
     isPrivate?: boolean;
@@ -2192,6 +2209,10 @@ export interface PublicationEditionManifest {
     label: string;
     url: string;
     kind?: 'website' | 'video' | 'audio' | 'archive';
+    domain?: string;
+    description?: string;
+    thumbnailUrl?: string;
+    source?: 'studio_link' | 'prompt' | 'curated';
   }>;
   coverComposite?: CoverCompositeMonograph;
   coverMediaUrl?: string;
