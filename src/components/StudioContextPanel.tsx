@@ -901,12 +901,6 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                             active: s.intelligence.linguisticSignature,
                           },
                           {
-                            key: 'tasteGraph',
-                            title: 'Taste Graph Signals',
-                            detail: 'Approved motif nodes & lineages',
-                            active: s.intelligence.tasteGraph,
-                          },
-                          {
                             key: 'aestheticDossier',
                             title: 'Aesthetic Dossier Rules',
                             detail: 'Living taste rules & anti-drift bounds',

@@ -72,14 +72,6 @@ export const CHAPTERS_REGISTRY: ChapterItem[] = [
     phase: 'Reflect',
   },
   {
-    id: 'graph',
-    code: '04',
-    title: 'Taste Graph',
-    subtitle: '3D Constellation & Semantic Radar',
-    icon: <Network size={13} />,
-    phase: 'Reflect',
-  },
-  {
     id: 'archive',
     code: '05',
     title: 'Stands & Pocket',
@@ -182,7 +174,7 @@ const CHAPTER_GROUPS: {
   {
     code: '02',
     label: 'Discover & Map',
-    ids: ['scry', 'graph', 'mirror', 'clique', 'salon'],
+    ids: ['scry', 'mirror', 'clique', 'salon'],
   },
   {
     code: '03',

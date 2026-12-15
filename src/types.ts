@@ -2292,11 +2292,23 @@ export type CompositionalEpistemicPosture =
 
 export type CompositionalStructuralLogic =
   | 'adaptive'
+  | 'query_native'
   | 'thesis_evidence_synthesis'
   | 'episodic_narrative'
   | 'dialectical_counterpoint'
   | 'constellation_fragments'
   | 'dramatic_scene_led';
+
+export type CompositionalStructureFreedom =
+  | 'query_led'
+  | 'balanced'
+  | 'structured_arc';
+
+export type CompositionalAxisInfluence =
+  | 'off'
+  | 'whisper'
+  | 'balanced'
+  | 'anchored';
 
 export type GatewaySpecificationSource = 'explicit_user' | 'inferred_adaptive';
 
@@ -2315,6 +2327,10 @@ export interface CompositionalIntentInput {
   epistemicPosture?: CompositionalEpistemicPosture;
   /** Optional progressive-disclosure structural logic override ('adaptive' by default). */
   structuralLogic?: CompositionalStructuralLogic;
+  /** Controls how freely Acts & Plates follow the user's query/intent vs. classic editorial templates. */
+  structureFreedom?: CompositionalStructureFreedom;
+  /** Controls how much the Axis / Personal Tailor calibration shapes this edition vs. pure query/intent. */
+  axisInfluence?: CompositionalAxisInfluence;
   /** Optional explicit user compositional constraints taking precedence over inferred preferences. */
   explicitConstraints?: string;
   /** Tracks lossless migration when hydrated from legacy binary CreativeDirectionMode. */
@@ -2358,6 +2374,16 @@ export interface CompositionalGatewayPacket {
     mode: Exclude<CompositionalStructuralLogic, 'adaptive'>;
     label: string;
     progressionGuidance: string;
+  }>;
+  structureFreedom?: GatewaySpecificationField<{
+    mode: CompositionalStructureFreedom;
+    label: string;
+    directive: string;
+  }>;
+  axisInfluence?: GatewaySpecificationField<{
+    mode: CompositionalAxisInfluence;
+    label: string;
+    directive: string;
   }>;
   tone: {
     selectedTone: ToneTag;

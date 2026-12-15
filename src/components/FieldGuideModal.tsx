@@ -95,9 +95,9 @@ export const FieldGuideModal: React.FC<FieldGuideModalProps> = ({ isOpen, onClos
                   </p>
                 </div>
                 <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">
-                  <div className="font-mono text-xs uppercase text-emerald-400 font-bold">Semantic Taste Graph</div>
+                  <div className="font-mono text-xs uppercase text-emerald-400 font-bold">Aesthetic Dossier & Scry</div>
                   <p className="font-sans text-xs text-neutral-400">
-                    A live neural constellation mapping your aesthetic identity, approved DNA, proposed queue, and excluded boundaries.
+                    A living taste monograph paired with six-mode cultural discovery to trace lineages, dialectics, and explicit creative boundaries.
                   </p>
                 </div>
                 <div className="p-5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2">

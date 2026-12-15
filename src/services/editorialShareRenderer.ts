@@ -13,7 +13,16 @@ import {
 const MAX_COVER_BYTES = 10 * 1024 * 1024; // 10 MB hard cap
 const FETCH_TIMEOUT_MS = 6000;
 const MAX_REDIRECT_HOPS = 2;
-const MAX_CACHE_ENTRIES = 64;
+const MAX_CACHE_ENTRIES = 20;
+const MAX_CACHE_BYTES = 16 * 1024 * 1024; // 16 MB hard RAM cap for cached share cards
+
+// Bound native libvips memory and worker threads to avoid container OOM spikes
+try {
+  sharp.cache({ memory: 24, files: 0, items: 16 });
+  sharp.concurrency(2);
+} catch {
+  // Ignore if sharp configuration is unavailable in test mocks
+}
 
 export interface RenderedShareCard {
   buffer: Buffer;
@@ -28,6 +37,7 @@ export interface RenderedShareCard {
 }
 
 const renderCache = new Map<string, Omit<RenderedShareCard, 'cacheHit'>>();
+let renderCacheBytes = 0;
 let cachedWordmarkInnerPath: string | null = null;
 
 function getWordmarkPathSvg(publicDir: string): string {
@@ -279,18 +289,34 @@ export async function loadApprovedCoverBuffer(
 }
 
 function setCachedRender(key: string, value: Omit<RenderedShareCard, 'cacheHit'>): void {
-  if (renderCache.has(key)) {
+  const existing = renderCache.get(key);
+  if (existing) {
     renderCache.delete(key);
+    renderCacheBytes = Math.max(0, renderCacheBytes - (existing.buffer?.byteLength || 0));
+  }
+  const incomingBytes = value.buffer?.byteLength || 0;
+  if (incomingBytes > MAX_CACHE_BYTES) {
+    return;
+  }
+  while (
+    renderCache.size > 0 &&
+    (renderCache.size >= MAX_CACHE_ENTRIES || renderCacheBytes + incomingBytes > MAX_CACHE_BYTES)
+  ) {
+    const oldestKey = renderCache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = renderCache.get(oldestKey);
+    renderCache.delete(oldestKey);
+    if (evicted) {
+      renderCacheBytes = Math.max(0, renderCacheBytes - (evicted.buffer?.byteLength || 0));
+    }
   }
   renderCache.set(key, value);
-  if (renderCache.size > MAX_CACHE_ENTRIES) {
-    const oldestKey = renderCache.keys().next().value;
-    if (oldestKey) renderCache.delete(oldestKey);
-  }
+  renderCacheBytes += incomingBytes;
 }
 
 export function clearEditorialShareCardCache(): void {
   renderCache.clear();
+  renderCacheBytes = 0;
 }
 
 /**
@@ -625,6 +651,8 @@ export async function renderEditorialShareCard(params: {
   const cacheKey = `${params.meta.editionId}:${params.meta.coverVersion}:${mode}:${aspect}`;
   const cached = renderCache.get(cacheKey);
   if (cached) {
+    renderCache.delete(cacheKey);
+    renderCache.set(cacheKey, cached);
     return { ...cached, cacheHit: true };
   }
 

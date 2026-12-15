@@ -152,7 +152,7 @@ export const COLOPHON_PRACTICE_CYCLE: ColophonPracticeStep[] = [
     verb: 'Research & Trace',
     title: 'Investigate lineages, tensions, and context',
     summary:
-      'Bring a motif or question into Scry Engine and Taste Graph to examine historical origins, dialectical counterpoints, and conceptual relationships.',
+      'Bring a motif or question into Scry Engine and Aesthetic Dossier to examine historical origins, dialectical counterpoints, and conceptual relationships.',
     primaryChamber: 'scry',
     primaryChamberLabel: 'Scry Engine',
   },
@@ -223,7 +223,7 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
       'Review each finding’s provenance, save resonant fragments to The Pocket, or seed a finding directly into The Studio as a research prompt.',
     ],
     connectedTo: [
-      { view: 'graph', label: 'Taste Graph' },
+      { view: 'dossier', label: 'Aesthetic Dossier' },
       { view: 'studio', label: 'The Studio' },
       { view: 'archive', label: 'Stands & Pocket' },
     ],
@@ -288,26 +288,6 @@ export const COLOPHON_CHAMBERS: ColophonChamberGuide[] = [
       { view: 'tailor', label: 'The Tailor' },
       { view: 'scry', label: 'Scry Engine' },
       { view: 'studio', label: 'The Studio' },
-    ],
-  },
-  {
-    id: 'graph',
-    code: '04',
-    title: 'Taste Graph',
-    phase: 'discovery',
-    phaseLabel: 'Discovery & Reflection',
-    purpose:
-      'A spatial 3D constellation, 2D cartographic map, and tabular ledger visualizing how your approved motifs, proposed hypotheses, and excluded boundaries relate to one another.',
-    intention:
-      'To reveal structural bridges, clusters, and productive tensions across seemingly distant domains—film, architecture, literature, dress, and sound.',
-    howToUtilize: [
-      'Switch between the 3D orbital constellation, 2D planar map, and structured list view to inspect nodes by status and domain.',
-      'Select any node to read its relationship edges, origin, and confidence weight, then approve, archive, or exclude proposed connections.',
-      'Click Explore in Scry on any node or cluster bridge to investigate the cultural lineage linking two references.',
-    ],
-    connectedTo: [
-      { view: 'scry', label: 'Scry Engine' },
-      { view: 'dossier', label: 'Aesthetic Dossier' },
     ],
   },
   {
@@ -737,14 +717,6 @@ export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = 
     definition:
       'Your explicit aesthetic calibration desk housing Personal Tailor Style DNA and optional Brand Likeness guidelines across visual, chromatic, material, and typographic axes.',
     distinction: 'Nothing inferred becomes active until you review and approve a revision.',
-  },
-  {
-    term: 'Taste Graph',
-    partOfSpeech: 'noun',
-    chamber: 'Taste Graph',
-    definition:
-      'A relational observatory mapping approved influences, proposed discoveries, and explicitly excluded boundaries across your workspace.',
-    distinction: 'Proposed nodes never alter generation until explicitly approved.',
   },
   {
     term: 'Scry',

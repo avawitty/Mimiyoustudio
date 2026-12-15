@@ -243,3 +243,86 @@ test('4. Legacy Editorial and Fiction & Concept values migrate losslessly withou
     /Combine editorial, fictional, conceptual and other creative approaches, or define your own\./
   );
 });
+
+test('5. Query-led structure freedom and configurable Axis influence keep Acts & Plates open and query-native', async () => {
+  const {
+    compileIntelligenceToCompositionPrompt,
+    compileStage1IntelligencePrompt,
+    deriveInquiryResearchAgenda,
+    synthesizeDeterministicResearchIntelligence,
+  } = await import('../src/utils/zineResearchIntelligence');
+
+  // Default adaptive intent favors query_led open form, subtle Axis accent, and query_native structure
+  const defaultPacket = compileCompositionalGatewayPacket({
+    inquiryText: 'Late-night ramen counters in Sapporo during snowstorms.',
+    intent: createDefaultCompositionalIntent(),
+    tone: 'Warm',
+    effortMode: 'normal',
+  });
+  assert.equal(defaultPacket.structureFreedom?.value.mode, 'query_led');
+  assert.equal(defaultPacket.axisInfluence?.value.mode, 'whisper');
+  assert.equal(defaultPacket.structure.value.mode, 'query_native');
+
+  const defaultPrompt = formatGatewayPacketPromptBlock(defaultPacket);
+  assert.match(defaultPrompt, /ACT & PLATE FREEDOM \+ AXIS PRECEDENCE:/);
+  assert.match(defaultPrompt, /QUERY-LED OPEN FORM/);
+  assert.match(defaultPrompt, /AXIS & TAILOR SUBTLE ACCENT/);
+
+  // User can explicitly bypass Axis completely or lock Classic Monograph structure
+  const pureQueryPacket = compileCompositionalGatewayPacket({
+    inquiryText: 'A manifesto for hand-printed neighborhood newspapers.',
+    intent: {
+      verbatimDirective: 'Write as 4 numbered manifesto broadsides.',
+      descriptors: ['manifesto'],
+      structureFreedom: 'query_led',
+      axisInfluence: 'off',
+    },
+    tone: 'Brutalist',
+    effortMode: 'normal',
+  });
+  assert.equal(pureQueryPacket.axisInfluence?.value.mode, 'off');
+  assert.equal(pureQueryPacket.axisInfluence?.source, 'explicit_user');
+  assert.match(formatGatewayPacketPromptBlock(pureQueryPacket), /AXIS & TAILOR BYPASSED/);
+
+  const monographPacket = compileCompositionalGatewayPacket({
+    inquiryText: 'The architecture of municipal water towers.',
+    intent: {
+      verbatimDirective: '',
+      descriptors: [],
+      structureFreedom: 'structured_arc',
+      axisInfluence: 'anchored',
+    },
+    tone: 'Editorial',
+    effortMode: 'deep',
+  });
+  assert.equal(monographPacket.structureFreedom?.value.mode, 'structured_arc');
+  assert.equal(monographPacket.structure.value.mode, 'thesis_evidence_synthesis');
+  assert.equal(monographPacket.axisInfluence?.value.mode, 'anchored');
+
+  // Stage 1 and Stage 2 intelligence prompts receive Intent & Form and loosen hardcoded academic Act labels
+  const agenda = deriveInquiryResearchAgenda({
+    rawText: 'A manifesto for hand-printed neighborhood newspapers.',
+    tone: 'Brutalist',
+    outputType: 'zine',
+    compositionMode: 'standard',
+  });
+  const stage1Prompt = compileStage1IntelligencePrompt(agenda, '', 'standard', {
+    verbatimDirective: 'Write as 4 numbered manifesto broadsides.',
+    activeDescriptors: ['manifesto'],
+    structureFreedom: 'Query-Led · Open Form',
+  });
+  assert.match(stage1Prompt, /AUTHOR COMPOSITIONAL INTENT & FORM/);
+  assert.match(stage1Prompt, /Write as 4 numbered manifesto broadsides\./);
+
+  const intel = synthesizeDeterministicResearchIntelligence({
+    rawText: 'A manifesto for hand-printed neighborhood newspapers.',
+    tone: 'Brutalist',
+    outputType: 'zine',
+    compositionMode: 'standard',
+  });
+  const stage2Prompt = compileIntelligenceToCompositionPrompt(intel, {
+    structureFreedom: 'query_led',
+  });
+  assert.match(stage2Prompt, /QUERY- & INTENT-LED FLEXIBILITY/);
+  assert.doesNotMatch(stage2Prompt, /Institutional Codification & Mechanism/);
+});

@@ -118,12 +118,6 @@ export const StudioInstrumentDrawer: React.FC<StudioInstrumentDrawerProps> = ({
             : 'Off',
           toggleable: true,
         };
-      case 'intel_taste_graph':
-        return {
-          active: s.intelligence.tasteGraph && !s.governance.rawMode,
-          statusText: s.intelligence.tasteGraph ? 'Bound' : 'Off',
-          toggleable: true,
-        };
       case 'intel_aesthetic_dossier':
         return {
           active: s.intelligence.aestheticDossier && !s.governance.rawMode,

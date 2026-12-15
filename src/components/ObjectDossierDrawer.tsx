@@ -720,10 +720,10 @@ export const ObjectDossierDrawer: React.FC<ObjectDossierDrawerProps> = ({
 
               <div className="p-3.5 rounded-lg bg-nous-base/40 border border-nous-border space-y-2 text-xs">
                 <span className="text-[10px] font-mono text-nous-subtle block uppercase">
-                  Taste Graph Relationship
+                  Aesthetic Dossier Alignment
                 </span>
                 <p className="text-nous-subtle leading-relaxed">
-                  Correlates with Mimi's central taste graph via {object.semioticTags.length} active semiotic coordinate(s). When approved in Stage 03, these observations write back to enrich personalized recommendations.
+                  Aligns with your Aesthetic Dossier and Scry research via {object.semioticTags.length} active semiotic coordinate(s).
                 </p>
               </div>
             </div>

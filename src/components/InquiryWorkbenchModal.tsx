@@ -646,7 +646,7 @@ export const InquiryWorkbenchModal: React.FC<InquiryWorkbenchModalProps> = ({
                     04. Attach Supporting Context
                   </h3>
                   <span className="font-mono text-[11px] text-nous-subtle tabular-nums">
-                    {includedContextCount} of {draft.supportingContext.length} archive matches included · Excluded Taste Graph boundaries withheld
+                    {includedContextCount} of {draft.supportingContext.length} archive matches included · Excluded Dossier boundaries withheld
                   </span>
                 </div>
 

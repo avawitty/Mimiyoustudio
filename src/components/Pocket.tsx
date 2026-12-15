@@ -145,7 +145,6 @@ export const Pocket: React.FC<{
   onSelectZine: (zine: ZineMetadata) => void;
   onComposeInStudio?: () => void;
   onDevelopInDarkroom?: (item?: PocketItem) => void;
-  onInspectInTasteGraph?: (item?: PocketItem) => void;
   onCalibrateInTailor?: (item?: PocketItem) => void;
   activeTab?: string;
   onChangeTab?: (tab: any) => void;
@@ -153,7 +152,6 @@ export const Pocket: React.FC<{
   onSelectZine,
   onComposeInStudio,
   onDevelopInDarkroom,
-  onInspectInTasteGraph,
   onCalibrateInTailor,
   onChangeTab,
 }) => {
@@ -971,19 +969,6 @@ export const Pocket: React.FC<{
             onDevelopInDarkroom(item);
           } else {
             setStatusNotice('Open The Darkroom from the navigation bar to develop visual derivatives.');
-          }
-        },
-      },
-      {
-        id: 'relationships',
-        label: 'Inspect relationships',
-        subtitle: 'Explore its aesthetic connections',
-        icon: Network,
-        onClick: () => {
-          if (onInspectInTasteGraph) {
-            onInspectInTasteGraph(item);
-          } else {
-            setStatusNotice('Open Taste Graph to inspect aesthetic connections for this reference.');
           }
         },
       },

@@ -171,14 +171,12 @@ const SCRY_MODES: {
 interface ScryChamberProps {
   initialQuery?: string;
   incomingContext?: ScryInquiryContext | null;
-  onOpenTasteGraph?: () => void;
   onSeedStudioPrompt?: (promptText: string) => void;
 }
 
 export const ScryChamber: React.FC<ScryChamberProps> = ({
   initialQuery = '',
   incomingContext = null,
-  onOpenTasteGraph,
   onSeedStudioPrompt,
 }) => {
   const { user, profile } = useUser();
@@ -998,7 +996,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
 
     setArchiveTick((t) => t + 1);
     setStatusMessage(
-      `Approved “${finding.title}” — added +1.15 positive attractor weight to your Taste Vector and anchored to your Taste Graph.`
+      `Approved “${finding.title}” — added +1.15 positive attractor weight to your Taste Vector and Aesthetic Dossier.`
     );
   };
 
@@ -1133,17 +1131,6 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               {isSyncingEmbeddings ? 'Syncing Vectors...' : 'Sync Embeddings'}
             </span>
           </button>
-
-          {onOpenTasteGraph && (
-            <button
-              type="button"
-              onClick={onOpenTasteGraph}
-              className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface font-sans text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-            >
-              <Network size={13} className="text-[#109E6C] shrink-0" />
-              <span>Inspect in Taste Graph</span>
-            </button>
-          )}
         </div>
       </header>
 
@@ -1183,7 +1170,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           <div className="space-y-1">
             <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300">
               {scryInquiry.activeContext.origin === 'taste_graph'
-                ? 'Continued from Taste Graph'
+                ? 'Continued from Aesthetic Dossier'
                 : scryInquiry.activeContext.origin === 'project'
                 ? 'Active project context'
                 : 'Contextual inquiry'}

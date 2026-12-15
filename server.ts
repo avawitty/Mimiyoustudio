@@ -2822,14 +2822,19 @@ ${wiki.summary ? `Reference Notes:\n${wiki.summary}\n` : ""}Return strict JSON w
             }\n`
           : "";
 
+      const guestFreedomMode =
+        guestGatewayPacket?.structureFreedom?.value?.mode ||
+        rawGuestIntent?.structureFreedom ||
+        "query_led";
+
       const { response, modelUsed } = await callGuestTextModel(
         `${guestCompositionDirective}${langLine}${guestGroundingBlock}
 
-FORMAT: Concise, sharp 3-act zine monograph (Lite Guest Preview).
+FORMAT: Concise, sharp zine issue (Lite Guest Preview · ${guestFreedomMode.toUpperCase()} structure).
 Requirements:
 - Return strictly valid JSON matching the schema.
 - Provide a vivid, specific "coverImagePrompt" depicting the zine's cover composition.
-- Produce 3 rich, distinct acts in "pages" (pageNumber 1, 2, 3) with original headlines, subheads, substantive bodyCopy, and concrete, query-faithful art-direction imagePrompts.
+- Produce 3 distinct, query-native movements/acts in "pages" (pageNumber 1, 2, 3) with original headlines, subheads, substantive bodyCopy, varied layoutType ("editorial-spread", "full-bleed", "split-visual", "typographic-plate", "pull-quote-focus", "annotated-archive"), and concrete, query-faithful art-direction imagePrompts. Let the user's query and Intent & Form dictate the structure and voice of each plate—never force a stiff academic template.
 - Provide a unique, Continuum-ready "provocation" tied directly to THIS edition's specific subject and tension so a reader can launch a sequel piece from it.
 - For semioticTouchpoints, always provide culturally current (2020s–2026) living or emerging references: (1) object: 1 concrete contemporary item/edition to buy or observe, (2) lexicon: 1 precise word to learn, (3) inquiry: 1 current concept or living design/art discourse to explore.
 ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a descriptive living-sign reading.\n` : ""}${guestObsidianEnabled ? `- Populate mirrorSpecimenPlate with an Obsidian Mirror reflective specimen reading.\n` : ""}- Provide cohesive analysis, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection.`,
@@ -3409,12 +3414,55 @@ Write one complete, articulate editorial paragraph per plate.
       const isRawMode = Boolean(
         options.rawModeActive || req.body.rawModeActive || studioConfig?.studio?.governance?.rawMode
       );
+
+      // Resolve Compositional Intent & Axis/Structure Freedom early so BOTH Stage 1 & Axis/Tailor obey them
+      const incomingIntentRaw =
+        options.compositionalIntent ||
+        req.body?.compositionalIntent ||
+        studioConfig?.studio?.generation?.compositionalIntent ||
+        null;
+      const incomingLegacyMode =
+        options.creativeMode ||
+        req.body?.creativeMode ||
+        studioConfig?.studio?.generation?.creativeMode ||
+        null;
+      const resolvedCompositionalIntent =
+        incomingIntentRaw && typeof incomingIntentRaw === "object" && !isCompositionalIntentAdaptiveEmpty(incomingIntentRaw)
+          ? normalizeCompositionalIntent(incomingIntentRaw)
+          : incomingLegacyMode
+          ? migrateLegacyCreativeModeToIntent(incomingLegacyMode, incomingIntentRaw)
+          : incomingIntentRaw && typeof incomingIntentRaw === "object"
+          ? normalizeCompositionalIntent(incomingIntentRaw)
+          : null;
+
+      const incomingGatewayPacket =
+        options.gatewayPacket ||
+        req.body?.gatewayPacket ||
+        studioConfig?.studio?.generation?.gatewayPacket ||
+        null;
+      const effectiveStructureFreedom: "query_led" | "balanced" | "structured_arc" =
+        resolvedCompositionalIntent?.structureFreedom ||
+        incomingGatewayPacket?.structureFreedom?.value?.mode ||
+        "query_led";
+      const effectiveAxisInfluence: "off" | "whisper" | "balanced" | "anchored" = isRawMode
+        ? "off"
+        : resolvedCompositionalIntent?.axisInfluence ||
+          incomingGatewayPacket?.axisInfluence?.value?.mode ||
+          "whisper";
+      const bypassAxisAndTailor = isRawMode || effectiveAxisInfluence === "off";
+
       const calibrationDirective = isRawMode
         ? `RAW DEFAULT MODE ACTIVE (🫧 CLEAR STATE): All background account data, user taste profiles, and Tailor constraints are CLEARED. Generate an unconstrained default LLM Zine created purely from the user's explicit text input and uploaded media files.`
-        : `User Calibration: Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`;
+        : effectiveAxisInfluence === "off"
+        ? `AXIS & PROFILE CALIBRATION BYPASSED (PURE QUERY & INTENT MODE): Do NOT impose background profile Season, Processing Mode, Core Need, or Taste Inspirations onto this issue. Let the user's query and Compositional Intent lead 100%.`
+        : effectiveAxisInfluence === "whisper"
+        ? `User Axis Calibration (SUBTLE BACKGROUND ACCENT ONLY — NEVER constrain Act structure, Plate format, or subject): Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`
+        : effectiveAxisInfluence === "balanced"
+        ? `User Axis Calibration (BALANCED TASTE LENS — Query & Intent still govern structure): Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`
+        : `User Axis Calibration (ANCHORED SIGNATURE): Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`;
 
       const resolvedBrandLikeness = resolveBrandLikenessOverlay({
-        rawModeActive: isRawMode,
+        rawModeActive: bypassAxisAndTailor,
         brandLikeness:
           typeof options.brandLikeness === "boolean"
             ? options.brandLikeness
@@ -3427,9 +3475,23 @@ Write one complete, articulate editorial paragraph per plate.
         studioConfig: studioConfig ?? null,
       });
 
+      const scaledTailorWeight =
+        typeof options.tailorGuide?.weight === "number"
+          ? effectiveAxisInfluence === "whisper"
+            ? Math.min(options.tailorGuide.weight, 0.35)
+            : effectiveAxisInfluence === "balanced"
+            ? Math.min(options.tailorGuide.weight, 0.6)
+            : options.tailorGuide.weight
+          : effectiveAxisInfluence === "whisper"
+          ? 0.25
+          : effectiveAxisInfluence === "balanced"
+          ? 0.5
+          : 0.8;
+
       const effectiveTailorGuideForPrompt = options.tailorGuide
         ? {
             ...options.tailorGuide,
+            weight: scaledTailorWeight,
             applyBrandLikeness: resolvedBrandLikeness.enabled,
           }
         : options.tailorGuide;
@@ -3447,11 +3509,11 @@ Write one complete, articulate editorial paragraph per plate.
           effectiveTailorGuideForPrompt?.semioticGuidanceCue ||
           "",
       });
-      const compiledTailorBlocks = isRawMode
+      const compiledTailorBlocks = bypassAxisAndTailor
         ? { combinedBlock: "", brandLikenessDirective: "" }
         : compileTailorGuidePromptBlocks(effectiveTailorGuideForPrompt);
       const standaloneBrandLikenessDirective =
-        !isRawMode &&
+        !bypassAxisAndTailor &&
         resolvedBrandLikeness.enabled &&
         !compiledTailorBlocks.brandLikenessDirective
           ? buildBrandLikenessDirective(resolvedBrandLikeness.overlay)
@@ -3525,7 +3587,7 @@ Write one complete, articulate editorial paragraph per plate.
               resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
                 ? `(${resolvedBrandLikeness.overlay.brandName})`
                 : ""
-            }, IdiolectLinguisticSignature=${Boolean(intelFlags.linguisticSignature)}, TasteGraph=${Boolean(intelFlags.tasteGraph)}, AestheticDossier=${Boolean(intelFlags.aestheticDossier)}, PaletteMateriality=${Boolean(intelFlags.paletteMateriality)}, VisualGrammar=${Boolean(intelFlags.visualGrammar)}.`
+            }, IdiolectLinguisticSignature=${Boolean(intelFlags.linguisticSignature)}, AestheticDossier=${Boolean(intelFlags.aestheticDossier)}, PaletteMateriality=${Boolean(intelFlags.paletteMateriality)}, VisualGrammar=${Boolean(intelFlags.visualGrammar)}.`
           : `INTELLIGENCE MODULES: BrandLikeness=${resolvedBrandLikeness.enabled}${
               resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
                 ? `(${resolvedBrandLikeness.overlay.brandName})`
@@ -3775,6 +3837,42 @@ Summarize documented current facts, dates, named actors/institutions, and points
       };
       const fullAgenda = deriveInquiryResearchAgenda(stage1Input);
 
+      const resolvedGatewayPacket =
+        incomingGatewayPacket &&
+        typeof incomingGatewayPacket === "object" &&
+        incomingGatewayPacket.schemaVersion === "1.0"
+          ? incomingGatewayPacket
+          : compileCompositionalGatewayPacket({
+              inquiryText: fullAgenda.cleanInquiry,
+              intent: resolvedCompositionalIntent,
+              legacyCreativeMode: incomingLegacyMode,
+              tone: (tone || "Editorial") as any,
+              effortMode:
+                compositionMode === "lite"
+                  ? "lite"
+                  : compositionMode === "deep"
+                  ? "deep"
+                  : "normal",
+              groundingEnabled: Boolean(options.useSearch || studioConfig?.studio?.grounding?.enabled),
+              requireCitations: Boolean(studioConfig?.studio?.grounding?.requireCitations),
+              rawMode: Boolean(options.rawModeActive || studioConfig?.studio?.governance?.rawMode),
+              brandLikenessApplied: Boolean(resolvedBrandLikeness.enabled),
+              brandHouseName: resolvedBrandLikeness.overlay?.brandName || null,
+              darkroomTreatmentId: options.activeTreatment?.id || null,
+              darkroomTreatmentName: options.activeTreatment?.name || null,
+            });
+
+      const stage1IntentContext = {
+        verbatimDirective: resolvedGatewayPacket?.verbatimDirective || "",
+        activeDescriptors:
+          resolvedGatewayPacket?.explicitDescriptors?.length > 0
+            ? resolvedGatewayPacket.explicitDescriptors
+            : resolvedGatewayPacket?.inferredDescriptors || [],
+        structureFreedom: resolvedGatewayPacket?.structureFreedom?.value?.label || effectiveStructureFreedom,
+        structuralLogicLabel: resolvedGatewayPacket?.structure?.value?.label || "",
+        epistemicPostureLabel: resolvedGatewayPacket?.epistemicPosture?.value?.label || "",
+      };
+
       let researchIntelligence = synthesizeDeterministicResearchIntelligence(stage1Input);
       // In Lite mode, use deterministic Stage 1 intelligence directly so we do not burn
       // two consecutive flash-lite calls & double input tokens on a single generation.
@@ -3793,7 +3891,8 @@ Summarize documented current facts, dates, named actors/institutions, and points
             contents: compileStage1IntelligencePrompt(
               fullAgenda,
               groundedSummaryText,
-              compositionMode
+              compositionMode,
+              stage1IntentContext
             ),
             config: stage1Config,
           });
@@ -3820,57 +3919,6 @@ Summarize documented current facts, dates, named actors/institutions, and points
       // =========================================================================
       // STAGE 2: ZINE INSTRUMENT COMPOSITION FROM SHARED INTELLIGENCE PACKET
       // =========================================================================
-      const incomingIntentRaw =
-        options.compositionalIntent ||
-        req.body?.compositionalIntent ||
-        studioConfig?.studio?.generation?.compositionalIntent ||
-        null;
-      const incomingLegacyMode =
-        options.creativeMode ||
-        req.body?.creativeMode ||
-        studioConfig?.studio?.generation?.creativeMode ||
-        null;
-      const resolvedCompositionalIntent =
-        incomingIntentRaw && typeof incomingIntentRaw === "object" && !isCompositionalIntentAdaptiveEmpty(incomingIntentRaw)
-          ? normalizeCompositionalIntent(incomingIntentRaw)
-          : incomingLegacyMode
-          ? migrateLegacyCreativeModeToIntent(incomingLegacyMode, incomingIntentRaw)
-          : incomingIntentRaw && typeof incomingIntentRaw === "object"
-          ? normalizeCompositionalIntent(incomingIntentRaw)
-          : null;
-
-      const incomingGatewayPacket =
-        options.gatewayPacket ||
-        req.body?.gatewayPacket ||
-        studioConfig?.studio?.generation?.gatewayPacket ||
-        null;
-      const resolvedGatewayPacket =
-        incomingGatewayPacket &&
-        typeof incomingGatewayPacket === "object" &&
-        incomingGatewayPacket.schemaVersion === "1.0"
-          ? incomingGatewayPacket
-          : resolvedCompositionalIntent
-          ? compileCompositionalGatewayPacket({
-              inquiryText: fullAgenda.cleanInquiry,
-              intent: resolvedCompositionalIntent,
-              legacyCreativeMode: incomingLegacyMode,
-              tone: (tone || "Editorial") as any,
-              effortMode:
-                compositionMode === "lite"
-                  ? "lite"
-                  : compositionMode === "deep"
-                  ? "deep"
-                  : "normal",
-              groundingEnabled: Boolean(options.useSearch || studioConfig?.studio?.grounding?.enabled),
-              requireCitations: Boolean(studioConfig?.studio?.grounding?.requireCitations),
-              rawMode: Boolean(options.rawModeActive || studioConfig?.studio?.governance?.rawMode),
-              brandLikenessApplied: Boolean(resolvedBrandLikeness.enabled),
-              brandHouseName: resolvedBrandLikeness.overlay?.brandName || null,
-              darkroomTreatmentId: options.activeTreatment?.id || null,
-              darkroomTreatmentName: options.activeTreatment?.name || null,
-            })
-          : null;
-
       const creativeMode = resolvedCompositionalIntent
         ? deriveLegacyCreativeModeFromIntent(resolvedCompositionalIntent, incomingLegacyMode)
         : normalizeCreativeDirectionMode(incomingLegacyMode);
@@ -3888,13 +3936,27 @@ Summarize documented current facts, dates, named actors/institutions, and points
         gatewayPacket: resolvedGatewayPacket,
       });
       const targetActCount = researchIntelligence.blueprint.actCount;
-      const intelligenceCompositionBlock = compileIntelligenceToCompositionPrompt(researchIntelligence);
+      const intelligenceCompositionBlock = compileIntelligenceToCompositionPrompt(researchIntelligence, {
+        structureFreedom: effectiveStructureFreedom,
+      });
+
+      const actStructureMandate =
+        effectiveStructureFreedom === "query_led"
+          ? `ORGANIC QUERY- & INTENT-LED ACTS & PLATES: Aim for around ${targetActCount} substantive Acts/Plates (freely flex between 2 and 5 movements if the user's query or Intent & Form calls for it). Let the query and Intent & Form dictate the Act rhythm, naming convention, prose cadence, and visual framing—NEVER stamp every zine into a repetitive academic essay outline. Vary each plate's layoutType across the issue ("editorial-spread", "full-bleed", "split-visual", "typographic-plate", "pull-quote-focus", "annotated-archive") so the visual architecture feels custom-designed for THIS query.`
+          : effectiveStructureFreedom === "balanced"
+          ? `GUIDED QUERY-RESPONSIVE ACTS & PLATES: Compose ${targetActCount} cohesive Acts/Plates where the user's query and Intent & Form drive every headline, voice shift, layoutType choice ("editorial-spread", "full-bleed", "split-visual", "typographic-plate", "pull-quote-focus", "annotated-archive"), and visual concept while preserving a clean curatorial arc.`
+          : `STRUCTURED MONOGRAPH ACTS: Compose ${targetActCount} substantive, disciplined editorial Acts in pages (NEVER padded artificially), varying layoutType thoughtfully across plates.`;
 
       const parts: any[] = [
         {
           text: `${compositionDirectiveBlock}
 
-Tone Vibe Tag: ${tone}
+SOVEREIGN PRECEDENCE HIERARCHY:
+1. User Query ("${fullAgenda.cleanInquiry}") — absolute subject, format, and specificity authority.
+2. Compositional Intent & Form (${resolvedGatewayPacket?.isAdaptive ? "Adaptive" : "Author-Directed"} · Structure: ${effectiveStructureFreedom} · Axis Weight: ${effectiveAxisInfluence}) — governs creative form, Act/Plate freedom, and epistemic posture.
+3. Tone Vibe Tag (${tone}) — atmospheric cadence & visual temperature only.
+4. Axis / Tailor / Research Intelligence — supportive lens scaled strictly to the configured Axis Weight (${effectiveAxisInfluence}).
+
 Analytical Latitude: ${driftLevel}% (${
             isHybridEpistemic
               ? "Hybrid · Grounded Evidence + Explicit Invention"
@@ -3905,28 +3967,29 @@ Analytical Latitude: ${driftLevel}% (${
               : "Empirical & Documentary"
           })
 Edition Entropy Seed: ${entropySeed}
-${calibrationDirective}
 ${anchorContext}
 ${continuumContext}
 ${bindingsContext}
-${tailorBlock}
-${lensesDirective}
-${treatmentDirective}
 ${suppliedMediaDescriptorsBlock}
-${intelligenceDirective}
+${treatmentDirective}
 ${outputTypeDirective}
 ${languageDirective}
+${calibrationDirective}
+${tailorBlock}
+${lensesDirective}
+${intelligenceDirective}
 
 ${proseDirective}
 ${
-  isFictionalConceptual
-    ? `SECONDARY THEMATIC NOTES (Use only as loose inspiration; prioritize the user's literal creative query and imaginative world-building above documentary taxonomy):\n${intelligenceCompositionBlock}`
+  isFictionalConceptual || effectiveStructureFreedom === "query_led"
+    ? `SUPPORTING RESEARCH & THEMATIC NOTES (Subordinate to the User Query and Intent & Form above—draw selectively from these clusters and stacks without letting them force a rigid academic template):\n${intelligenceCompositionBlock}`
     : intelligenceCompositionBlock
 }
 ${groundedSummaryText ? `\nVERIFIED EXTERNAL GROUNDING SUMMARY:\n${groundedSummaryText}\n` : ""}${groundingSources.length > 0 ? `\nVERIFIED GROUNDING SOURCES (assign exact URLs to semioticTouchpoints.object.sourceUri, lexicon.sourceUri, or inquiry.sourceUri/searchGroundingSources ONLY when directly relevant—never invent URLs):\n${groundingSources.slice(0, 8).map((s, idx) => `[${idx + 1}] ${s.title} — ${s.uri}`).join("\n")}\n` : ""}
 
 COMPOSITIONAL MANDATES:
-- QUERY FIDELITY FIRST: Every plate, headline, imagePrompt, coverImagePrompt, screenwrite scene, and closing provocation must clearly and directly follow the user's query ("${fullAgenda.cleanInquiry}"). Use the "${tone}" tone tag to guide the mood, voice, and texture—not to change the subject.
+- QUERY & INTENT FIDELITY FIRST: Every plate, headline, subhead, imagePrompt, coverImagePrompt, screenwrite scene, and closing provocation must directly inhabit the user's query ("${fullAgenda.cleanInquiry}") and Intent & Form. Use the "${tone}" tone tag to guide mood, voice, and texture—never to change the subject.
+- ${actStructureMandate}
 - ${
   isHybridEpistemic
     ? "THREE-TIER EPISTEMIC BOUNDARY (FACT · INTERPRETATION · INVENTION): Keep all real-world facts, bound specimens, and verified grounding sources strictly accurate (never attach fabricated citations to invented elements); frame analytical claims clearly as interpretation; and stage fictional or speculative passages openly as deliberate invention."
@@ -3934,13 +3997,13 @@ COMPOSITIONAL MANDATES:
     ? "FICTIONAL & CONCEPTUAL DEPTH: Embrace imaginative storytelling, invented settings, speculative objects, surreal visual art direction, and poetic prose across both text and image prompts while never fabricating fake academic URLs."
     : "EVIDENCE vs. INTERPRETATION: Treat supplied materials, media files, bound specimens, and Stage 1 Information Stacks as your shared evidentiary foundation. Clearly distinguish documented facts from analytical inference and never fabricate citations."
 }
-- INSTRUMENT SEPARATION: Compose ${targetActCount} substantive Acts in pages (NEVER padded artificially), Semiotic Touchpoints with 3 concrete, culturally current touchpoints tied directly to this zine: (1) object = 1 concrete item to buy or observe (favoring living designers, independent studios, or recent editions when aligned with the semiotic currency directive), (2) lexicon = 1 precise word to learn with etymology and contextual usage, (3) inquiry = 1 living or contemporary concept/exhibition/discourse to explore with guiding question and scry query. Screenwriter dramatizes the core tension with a concrete visualPrompt, and Conclusion revisits the central inquiry alongside open questions.
+- INSTRUMENT SEPARATION: Pair the query-shaped Acts/Plates with Semiotic Touchpoints (3 concrete, culturally current touchpoints tied directly to this zine: object, lexicon, inquiry), a bespoke Screenwriter plate with concrete visualPrompt, and a Conclusion plate revisiting the central inquiry alongside open questions.
 - UNIQUE CONTINUUM PROVOCATION: Write a bespoke "provocation" tailored exclusively to this zine's exact thesis, world, or unresolved tension—explicitly crafted to inspire writing a brand-new Continuum sequel piece.
 ${biosemioticsBlock}
 ${obsidianMirrorBlock}
 - ZERO TEMPLATE REPETITION: Never echo internal metadata markers ("--- [MIMI EDITORIAL INTELLIGENCE // BOUNDED CONTEXT BUNDLE] ---", "WORKTABLE DRAFT:", "EDITORIAL POSITION:"). Never reuse stock clichés ("The Velvet Gag", "The Taxonomy of Static", "travertine", "silver halide", "Soft Brutalism", "Quiet Luxury") unless directly grounded in the user's query.
 - TYPOGRAPHIC & EDITORIAL MATURITY: Formulate an original, evocative Title-Case title (never ALL-CAPS, never a raw copy-paste of the user prompt). Write all bodyCopy, expanded_reflection, oracular_mirror, provocation, and structuralConclusion in lucid sentence case.
-- REQUIRED FIELDS: Include title, coverImagePrompt, provocation, tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, ${targetActCount} Acts in pages (each with concrete imagePrompt), a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection${obsidianMirrorEnabled ? ", plus mirrorSpecimenPlate" : ""}${biosemioticsEnabled ? ", plus biosemioticsPlate" : ""}.`,
+- REQUIRED FIELDS: Include title, coverImagePrompt, provocation, tombstone metadata with accession_note ("ISSUE_ID // ${String(entropySeed).slice(-8)}") and domain-accurate materials, 1-2 sentence epigraph in oracular_mirror, expanded_reflection, query-shaped Acts in pages (each with concrete imagePrompt and varied layoutType), a 2-sentence structuralConclusion, semioticTouchpoints, screenwritePlate (with visualPrompt), conclusionPlate, voiceoverScript, and ambientDirection${obsidianMirrorEnabled ? ", plus mirrorSpecimenPlate" : ""}${biosemioticsEnabled ? ", plus biosemioticsPlate" : ""}.`,
         },
         ...sanitizedMedia.inlineParts,
       ];

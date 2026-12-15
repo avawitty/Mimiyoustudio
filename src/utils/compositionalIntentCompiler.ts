@@ -1,8 +1,10 @@
 import type {
+  CompositionalAxisInfluence,
   CompositionalDescriptorId,
   CompositionalEpistemicPosture,
   CompositionalGatewayPacket,
   CompositionalIntentInput,
+  CompositionalStructureFreedom,
   CompositionalStructuralLogic,
   CreativeDirectionMode,
   GatewayDirectiveConflict,
@@ -205,6 +207,15 @@ export const STRUCTURAL_LOGIC_OPTIONS: readonly StructuralLogicOptionMeta[] = [
     progressionGuidance: '',
   },
   {
+    id: 'query_native',
+    label: 'Query-Native · Organic Form',
+    shortLabel: 'Query-Native',
+    description:
+      'Invents a bespoke Act & Plate rhythm directly from your query and Intent — no pre-baked essay formula.',
+    progressionGuidance:
+      'Invent the Act titles, movement pacing, plate visual grammar, and transitions organically from the user’s query and Intent & Form. Do NOT force a stock academic "Premise → Codification → Counter-Evidence → Synthesis" sequence; let the subject determine whether the Acts behave like chapters, catalog plates, manifesto axioms, field dispatches, scenes, intimate notes, or conceptual shifts.',
+  },
+  {
     id: 'thesis_evidence_synthesis',
     label: 'Thesis · Evidence · Synthesis',
     shortLabel: 'Thesis → Synthesis',
@@ -246,6 +257,91 @@ export const STRUCTURAL_LOGIC_OPTIONS: readonly StructuralLogicOptionMeta[] = [
   },
 ] as const;
 
+export interface StructureFreedomOptionMeta {
+  id: CompositionalStructureFreedom;
+  label: string;
+  shortLabel: string;
+  description: string;
+  directive: string;
+}
+
+export const STRUCTURE_FREEDOM_OPTIONS: readonly StructureFreedomOptionMeta[] = [
+  {
+    id: 'query_led',
+    label: 'Query-Led · Open Form',
+    shortLabel: 'Query-Led',
+    description:
+      'Your query and Intent & Form freely dictate how Acts, Plates, headlines, and layouts unfold without rigid academic templates.',
+    directive:
+      'QUERY-LED OPEN FORM: Give the user’s query and Intent & Form sovereign command over Act architecture, section cadence, plate layouts, and voice. Break out of formulaic "Premise → Institutional Codification → Counter-Evidence → Synthesis" blueprints—shape every Act and Plate natively around what this specific query wants to be (e.g., manifesto, catalog, diary, worldbuilding dossier, visual report, dialogue, meditation, or hybrid).',
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced · Guided Arc',
+    shortLabel: 'Balanced Arc',
+    description:
+      'Keeps Acts and Plates responsive to your query while maintaining a clear curatorial progression.',
+    directive:
+      'BALANCED GUIDED ARC: Let the user’s query and Intent & Form define each Act’s voice, subject angles, and plate visuals while preserving a coherent editorial arc from opening threshold to closing resonance.',
+  },
+  {
+    id: 'structured_arc',
+    label: 'Structured Monograph',
+    shortLabel: 'Monograph',
+    description:
+      'Applies Mimi’s classic disciplined multi-act editorial & analytical architecture.',
+    directive:
+      'STRUCTURED MONOGRAPH: Follow a disciplined multi-act editorial architecture with crisp thematic progression, analytical tension, and formal curatorial rigor tailored to the user’s inquiry.',
+  },
+] as const;
+
+export interface AxisInfluenceOptionMeta {
+  id: CompositionalAxisInfluence;
+  label: string;
+  shortLabel: string;
+  description: string;
+  directive: string;
+}
+
+export const AXIS_INFLUENCE_OPTIONS: readonly AxisInfluenceOptionMeta[] = [
+  {
+    id: 'off',
+    label: 'Off · Pure Query',
+    shortLabel: 'Axis Off',
+    description:
+      'Bypass Axis & Tailor calibration completely so 100% of structure, taste, and imagery comes from this query and Intent.',
+    directive:
+      'AXIS & TAILOR BYPASSED (0%): Ignore background Axis calibration and profile taste heuristics. Derive 100% of the structural architecture, prose voice, visual vocabulary, and plate staging directly from the user’s query, uploaded media, and Intent & Form.',
+  },
+  {
+    id: 'whisper',
+    label: 'Subtle Accent',
+    shortLabel: 'Axis Subtle',
+    description:
+      'Query and Intent lead ~90% of Acts & Plates; Axis & Tailor act only as a faint atmospheric undertone.',
+    directive:
+      'AXIS & TAILOR SUBTLE ACCENT (~15%): Let the user’s query and Intent & Form own Act structure, subject framing, and plate concepts completely. Treat Axis/Tailor cues strictly as a light atmospheric finishing glaze—never let Axis override format, vocabulary, or creative freshness.',
+  },
+  {
+    id: 'balanced',
+    label: 'Balanced Lens',
+    shortLabel: 'Axis Balanced',
+    description:
+      'Query and Intent lead the structure while Axis & Tailor filter editorial taste and visual palette smoothly.',
+    directive:
+      'AXIS & TAILOR BALANCED LENS (~45%): Keep the user’s query and Intent & Form in command of subject and Act structure, while filtering cadence, curatorial taste, and visual palette smoothly through the user’s Axis & Tailor calibration.',
+  },
+  {
+    id: 'anchored',
+    label: 'Anchored Signature',
+    shortLabel: 'Axis Anchored',
+    description:
+      'Apply strong Axis & Tailor calibration across editorial voice, palette, and curatorial framing.',
+    directive:
+      'AXIS & TAILOR ANCHORED SIGNATURE (~80%): Honor the user’s literal query and Intent & Form while strongly inflecting prose cadence, palette, materiality, and curatorial perspective through the user’s Axis & Tailor calibration.',
+  },
+] as const;
+
 export const COMPOSITIONAL_INTENT_UI_COPY = {
   heading: 'Intent & Form',
   description:
@@ -260,6 +356,8 @@ export function createDefaultCompositionalIntent(): CompositionalIntentInput {
     descriptors: [],
     epistemicPosture: 'adaptive',
     structuralLogic: 'adaptive',
+    structureFreedom: 'query_led',
+    axisInfluence: 'whisper',
     explicitConstraints: '',
     migratedFromLegacyMode: null,
   };
@@ -318,6 +416,7 @@ export function normalizeCompositionalIntent(
 
   const validStructures: CompositionalStructuralLogic[] = [
     'adaptive',
+    'query_native',
     'thesis_evidence_synthesis',
     'episodic_narrative',
     'dialectical_counterpoint',
@@ -330,6 +429,29 @@ export function normalizeCompositionalIntent(
     ? (raw.structuralLogic as CompositionalStructuralLogic)
     : 'adaptive';
 
+  const validFreedoms: CompositionalStructureFreedom[] = [
+    'query_led',
+    'balanced',
+    'structured_arc',
+  ];
+  const structureFreedom: CompositionalStructureFreedom = validFreedoms.includes(
+    raw.structureFreedom as CompositionalStructureFreedom
+  )
+    ? (raw.structureFreedom as CompositionalStructureFreedom)
+    : 'query_led';
+
+  const validAxisInfluences: CompositionalAxisInfluence[] = [
+    'off',
+    'whisper',
+    'balanced',
+    'anchored',
+  ];
+  const axisInfluence: CompositionalAxisInfluence = validAxisInfluences.includes(
+    raw.axisInfluence as CompositionalAxisInfluence
+  )
+    ? (raw.axisInfluence as CompositionalAxisInfluence)
+    : 'whisper';
+
   const explicitConstraints =
     typeof raw.explicitConstraints === 'string' ? raw.explicitConstraints : '';
 
@@ -338,6 +460,8 @@ export function normalizeCompositionalIntent(
     descriptors,
     epistemicPosture,
     structuralLogic,
+    structureFreedom,
+    axisInfluence,
     explicitConstraints,
     migratedFromLegacyMode: raw.migratedFromLegacyMode ?? null,
   };
@@ -352,6 +476,8 @@ export function isCompositionalIntentAdaptiveEmpty(
     norm.descriptors.length === 0 &&
     (norm.epistemicPosture || 'adaptive') === 'adaptive' &&
     (norm.structuralLogic || 'adaptive') === 'adaptive' &&
+    (norm.structureFreedom || 'query_led') === 'query_led' &&
+    (norm.axisInfluence || 'whisper') === 'whisper' &&
     (norm.explicitConstraints || '').trim().length === 0
   );
 }
@@ -525,6 +651,15 @@ export function formatCompositionalIntentShortSummary(
   } else if (resolved.structuralLogic && resolved.structuralLogic !== 'adaptive' && parts.length === 0) {
     const s = STRUCTURAL_LOGIC_OPTIONS.find((o) => o.id === resolved.structuralLogic);
     if (s) parts.push(s.shortLabel);
+  }
+
+  if (resolved.structureFreedom && resolved.structureFreedom !== 'query_led' && parts.length < 2) {
+    const f = STRUCTURE_FREEDOM_OPTIONS.find((o) => o.id === resolved.structureFreedom);
+    if (f) parts.push(f.shortLabel);
+  }
+  if (resolved.axisInfluence && resolved.axisInfluence !== 'whisper' && parts.length < 2) {
+    const a = AXIS_INFLUENCE_OPTIONS.find((o) => o.id === resolved.axisInfluence);
+    if (a) parts.push(a.shortLabel);
   }
 
   if (parts.length === 0 && resolved.explicitConstraints?.trim()) {
@@ -892,7 +1027,56 @@ export function compileCompositionalGatewayPacket(
         : 'Adaptively calibrated to preserve the boundary between factual evidence, interpretation, and fictional invention.',
   };
 
-  // 4. Structural Logic
+  // 4. Structural Logic + Structure Freedom + Axis Influence
+  const hasExplicitStructureFreedom = Boolean(
+    input.intent &&
+      typeof input.intent === 'object' &&
+      input.intent.structureFreedom &&
+      input.intent.structureFreedom !== 'query_led'
+  );
+  const resolvedFreedomMode: CompositionalStructureFreedom =
+    normalizedIntent.structureFreedom || 'query_led';
+  const freedomMeta =
+    STRUCTURE_FREEDOM_OPTIONS.find((o) => o.id === resolvedFreedomMode) ||
+    STRUCTURE_FREEDOM_OPTIONS[0];
+  const structureFreedomField: NonNullable<CompositionalGatewayPacket['structureFreedom']> = {
+    value: {
+      mode: resolvedFreedomMode,
+      label: freedomMeta.label,
+      directive: freedomMeta.directive,
+    },
+    source: hasExplicitStructureFreedom ? 'explicit_user' : 'inferred_adaptive',
+    rationale: hasExplicitStructureFreedom
+      ? 'Explicitly configured in Intent & Form Structure & Pacing.'
+      : 'Defaults to Query-Led Open Form so Acts & Plates emerge directly from your inquiry and intent.',
+  };
+
+  const hasExplicitAxisInfluence = Boolean(
+    input.intent &&
+      typeof input.intent === 'object' &&
+      input.intent.axisInfluence &&
+      input.intent.axisInfluence !== 'whisper'
+  );
+  const resolvedAxisMode: CompositionalAxisInfluence = input.rawMode
+    ? 'off'
+    : normalizedIntent.axisInfluence || 'whisper';
+  const axisMeta =
+    AXIS_INFLUENCE_OPTIONS.find((o) => o.id === resolvedAxisMode) ||
+    AXIS_INFLUENCE_OPTIONS[1];
+  const axisInfluenceField: NonNullable<CompositionalGatewayPacket['axisInfluence']> = {
+    value: {
+      mode: resolvedAxisMode,
+      label: axisMeta.label,
+      directive: axisMeta.directive,
+    },
+    source: hasExplicitAxisInfluence || input.rawMode ? 'explicit_user' : 'inferred_adaptive',
+    rationale: input.rawMode
+      ? 'Raw Mode active: Axis & Tailor bypassed.'
+      : hasExplicitAxisInfluence
+      ? 'Explicitly configured in Intent & Form Axis & Tailor Weight.'
+      : 'Defaults to Subtle Accent so your query and Intent & Form stay in command.',
+  };
+
   let resolvedStructureMode: Exclude<CompositionalStructuralLogic, 'adaptive'>;
   let structureSource: 'explicit_user' | 'inferred_adaptive';
 
@@ -909,8 +1093,10 @@ export function compileCompositionalGatewayPacket(
       resolvedStructureMode = 'dialectical_counterpoint';
     } else if (activeDescriptors.includes('poetic') || activeDescriptors.includes('archival')) {
       resolvedStructureMode = 'constellation_fragments';
-    } else {
+    } else if (resolvedFreedomMode === 'structured_arc' || activeDescriptors.includes('critical_essay')) {
       resolvedStructureMode = 'thesis_evidence_synthesis';
+    } else {
+      resolvedStructureMode = 'query_native';
     }
   }
 
@@ -948,9 +1134,9 @@ export function compileCompositionalGatewayPacket(
     `Apply "${input.tone}" strictly as prose cadence and visual atmosphere without overriding subject or explicit constraints.`,
   ];
   if (input.effortMode === 'lite') {
-    inferredPreferencesList.push('Target concise 3-act structural economy appropriate to Lite effort.');
+    inferredPreferencesList.push('Target concise structural economy appropriate to Lite effort.');
   } else if (input.effortMode === 'deep') {
-    inferredPreferencesList.push('Develop extended multi-act analytical and visual depth appropriate to Deep effort.');
+    inferredPreferencesList.push('Develop extended multi-movement analytical and visual depth appropriate to Deep effort.');
   }
 
   const conflicts = detectCompositionalIntentConflicts({
@@ -970,6 +1156,8 @@ export function compileCompositionalGatewayPacket(
     narrativeApproach: narrativeApproachField,
     epistemicPosture: epistemicPostureField,
     structure: structureField,
+    structureFreedom: structureFreedomField,
+    axisInfluence: axisInfluenceField,
     tone: {
       selectedTone: input.tone,
       conditioningRole: 'mood_cadence_and_atmosphere_only',
@@ -1063,6 +1251,22 @@ export function formatGatewayPacketPromptBlock(packet: CompositionalGatewayPacke
   }
   for (const inf of packet.constraints.inferred) {
     lines.push(`- Inferred Preference: ${inf}`);
+  }
+
+  // Section B-2: Structure Freedom & Axis Calibration Precedence
+  if (packet.structureFreedom || packet.axisInfluence) {
+    lines.push('');
+    lines.push('ACT & PLATE FREEDOM + AXIS PRECEDENCE:');
+    if (packet.structureFreedom) {
+      lines.push(
+        `- Structure & Pacing (${packet.structureFreedom.value.label}): ${packet.structureFreedom.value.directive}`
+      );
+    }
+    if (packet.axisInfluence) {
+      lines.push(
+        `- Axis & Tailor Calibration (${packet.axisInfluence.value.label}): ${packet.axisInfluence.value.directive}`
+      );
+    }
   }
 
   // Section C: Mandatory Three-Tier Epistemic Integrity Contract

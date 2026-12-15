@@ -102,7 +102,7 @@ const BUILTIN_CONCORDANCE_TOKENS = [
   '@Commencer',
   '@Tailor',
   '@BrandDoctrine',
-  '@TasteGraph',
+  '@Dossier',
   '@Studio',
   '@Darkroom',
   '@Pocket',

@@ -62,7 +62,6 @@ import {
 interface ArchiveViewProps {
   onComposeInStudio?: () => void;
   onDevelopInDarkroom?: (item?: PocketItem) => void;
-  onInspectInTasteGraph?: (item?: PocketItem) => void;
   onCalibrateInTailor?: (item?: PocketItem) => void;
   onSelectZine: (zine: ZineMetadata) => void;
   onLaunchScry?: (seed: string) => void;
@@ -84,7 +83,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   onLaunchScry,
   onComposeInStudio,
   onDevelopInDarkroom,
-  onInspectInTasteGraph,
   onCalibrateInTailor,
 }) => {
   const { user, profile } = useUser();
@@ -603,7 +601,6 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         <Pocket
           onComposeInStudio={onComposeInStudio}
           onDevelopInDarkroom={onDevelopInDarkroom}
-          onInspectInTasteGraph={onInspectInTasteGraph}
           onCalibrateInTailor={onCalibrateInTailor}
           onSelectZine={onSelectZine}
           activeTab={activeTab}

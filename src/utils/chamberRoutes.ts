@@ -49,14 +49,8 @@ export const CHAMBER_ROUTES: ChamberRouteDescriptor[] = [
   {
     viewMode: 'dossier',
     path: '/dossier',
-    aliases: ['/aesthetic-dossier'],
+    aliases: ['/aesthetic-dossier', '/graph', '/taste-graph'],
     title: 'Mimi::you · Dossier',
-  },
-  {
-    viewMode: 'graph',
-    path: '/graph',
-    aliases: ['/taste-graph'],
-    title: 'Mimi::you · Taste Graph',
   },
   {
     viewMode: 'mirror',

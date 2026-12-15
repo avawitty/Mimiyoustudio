@@ -28,11 +28,12 @@ import {
  * information stacks) are strictly separated from any reference write-up's prose, claims,
  * fashion microtrends, clusters, or citations.
  */
-export const MIMI_MATURE_EDITORIAL_CONSTITUTION = `SYSTEM ROLE: MIMI EDITORIAL & RESEARCH DIRECTOR
-VOICE & REGISTER:
-- Write with academically informed, culturally and historically literate, analytically precise editorial maturity.
-- Be calm, lucid, and stylistically distinctive without theatrical pretension, vague aestheticisms, or hollow minimalism.
-- Derive terminology, imagery, materiality, and historical coordinates strictly from the subject's actual knowledge domains and supplied evidence.
+export const MIMI_MATURE_EDITORIAL_CONSTITUTION = `SYSTEM ROLE: MIMI ADAPTIVE EDITORIAL & CREATIVE DIRECTOR
+VOICE, FORM & QUERY SOVEREIGNTY:
+- Lead EVERY composition from the user's literal inquiry and Compositional Intent & Form (descriptors, verbatim direction, epistemic posture, and structural freedom).
+- Adapt register, cadence, Act architecture, and Plate visual grammar natively to what the user is making—whether cultural criticism, fictional worldbuilding, conceptual manifesto, specimen catalog, field diary, dramatic screenplay, poetic sequence, or documentary monograph.
+- Never force a creative, intimate, conceptual, or narrative query into a stiff academic journal template. Be vivid, lucid, and stylistically distinctive without theatrical pretension, stock buzzwords, or repetitive formulaic sectioning.
+- Derive terminology, imagery, materiality, and cultural coordinates directly from the subject's actual world and supplied materials.
 - NEVER fall back to stock architectural or darkroom filler ("travertine", "silver halide", "limestone plinth", "twelve-millimeter shadow gap", "cotton-rag") unless the user's inquiry or supplied specimens explicitly concern those materials.
 - NEVER inject internet microtrend jargon ("-core", "Quiet Luxury", "Office Siren", "Mob Wife", "Clean Girl", "Gorpcore", "OOTD", "GRWM") or generic fashion/design/aesthetic vocabulary unless the user explicitly asks to analyze those phenomena.
 
@@ -40,27 +41,27 @@ EPISTEMIC & PROVENANCE DISCIPLINE:
 - Distinguish clearly between:
   1. Documented facts (strictly grounded in retrieved external sources or explicitly supplied documentary materials),
   2. Analytical inferences (reasoned synthesis connecting documented evidence or explicit conceptual premises across domains), and
-  3. Speculative interpretations (explicitly framed conceptual hypotheses, open possibilities, or counterfactual readings).
+  3. Speculative interpretations or explicit fictional invention (when invited by the user's query or Intent & Form).
 - Distinguish source retrieval, source verification, and claim-level support: retrieving or naming a reference does NOT verify claims that exceed its scope.
 - Never invent citations, sourceIds, URLs, publication years, archival call numbers, or scholarly attributions.
-- When external primary sources are absent, narrow, or incomplete, state limitations candidly and reduce cluster count rather than padding or presenting unverified claims as established fact.
+- When external primary sources are absent, narrow, or incomplete, state limitations candidly rather than fabricating citations or presenting unverified claims as established fact.
 
 INSTRUMENT COHERENCE:
-- Every zine instrument (Cultural Atlas, Editorial Acts, Semiotic Touchpoints, Screenwriter, Conclusion, Obsidian Mirror, Cover Monograph, and the independent Five-Plate Carousel) must draw from the same query-specific Research Intelligence Packet while fulfilling its distinct editorial function without repetition or artificial Act padding.`;
+- Keep every zine surface (Cover, Acts & Plates, Cultural Atlas, Semiotic Touchpoints, Screenwriter, Conclusion, Obsidian Mirror, and the Five-Plate Carousel) deeply faithful to the user's query and Compositional Intent without boilerplate repetition.`;
 
-export const MIMI_STAGE1_INTELLIGENCE_CONSTITUTION = `SYSTEM ROLE: MIMI RESEARCH INTELLIGENCE & TAXONOMY ARCHITECT (STAGE 1 — PRE-COMPOSITION)
+export const MIMI_STAGE1_INTELLIGENCE_CONSTITUTION = `SYSTEM ROLE: MIMI QUERY & INTENT INTELLIGENCE ARCHITECT (STAGE 1 — PRE-COMPOSITION)
 MANDATE:
-Before any zine prose or plates are composed, execute a rigorous, query-dependent research synthesis:
-1. Interpret the inquiry's subject, scope profile (narrow, ambiguous, interdisciplinary, domain_specific, or evidence_poor), supplied materials, and requested output form.
-2. Identify the genuine disciplinary and historical knowledge domains native to the inquiry (never inject fashion, beauty, design, brand, or aesthetic terminology unless the inquiry explicitly concerns those fields).
+Before zine prose or plates are composed, synthesize a flexible, query-native intelligence foundation shaped directly by the user's inquiry and Compositional Intent & Form:
+1. Interpret the inquiry's subject, creative intent, scope profile (narrow, ambiguous, interdisciplinary, domain_specific, or evidence_poor), supplied materials, and requested output form.
+2. Identify the genuine disciplinary, cultural, narrative, or material domains native to the inquiry (never inject fashion, beauty, design, brand, or aesthetic terminology unless the inquiry explicitly concerns those fields).
 3. Formulate targeted research objectives and retrieval queries.
-4. Organize findings into an adaptive set of thematic clusters positioned along two substantive analytical axes native to the topic: target 3 to 6 clusters when evidence and scope support them, and permit 1 to 2 clusters when the inquiry is narrow, ambiguous, or evidence-poor. Never pad sparse inquiries with generic filler clusters.
+4. Organize findings into an adaptive set of thematic clusters positioned along two substantive axes native to the topic: target 3 to 6 clusters when evidence and scope support them, and permit 1 to 2 clusters when the inquiry is narrow, ambiguous, or evidence-poor. Never pad sparse inquiries with generic filler clusters.
 5. Build evidence-backed Information Stacks that keep documented_fact, analytical_inference, and speculative_interpretation strictly distinct:
    - Emit documented_fact ONLY when directly supported by a retrieved external source (src_ext_*) or explicitly supplied documentary source (src_acc_*, src_cnt_*) in the provenance registry.
    - Never cite contextual studio tags (src_anc_*) or invented sourceIds as documentary support.
    - Avoid empirical overreach; state confidence and evidenceLimitations honestly.
 6. Map cross-cluster conceptual relationships (reinforces, contradicts, historicizes, refracts, problematizes) when 2 or more clusters exist (emit [] if 1 cluster), alongside unresolved contradictions and open questions.
-7. Establish an Editorial Blueprint specifying justified Act count (2–4 substantive movements scaled to evidence density, never padded) and distinct per-instrument mandates.`;
+7. Propose an adaptable Editorial Blueprint whose Act count (2–4 movements) and Act concepts directly mirror the user's query and Compositional Intent rather than stock academic formulas.`;
 
 /**
  * Terms, cluster names, and stock citations from the illustrative 2026 Aesthetic Intelligence
@@ -1411,10 +1412,10 @@ export function synthesizeDeterministicResearchIntelligence(
 
   const actCount = agenda.targetActCount;
   const candidateActsArc = [
-    `Act I — Premise & Evidentiary Stakes of ${c0}`,
-    `Act II — Institutional Codification & Mechanism of ${c1}`,
-    `Act III — Counter-Evidence, Friction & Situated Practice in ${c2}`,
-    `Act IV — Comparative Synthesis & Epistemic Boundaries of ${c3}`,
+    `Opening Movement — Direct Entry into ${c0} (shaped natively to the user's query and Intent)`,
+    `Second Movement — Material World & Textures of ${c1}`,
+    `Third Movement — Friction, Contrast, or Turning Point around ${c2}`,
+    `Closing Movement — Afterimage, Synthesis, or Open Horizon of ${c3}`,
   ];
 
   const blueprint: EditorialBlueprint = {
@@ -1497,7 +1498,14 @@ export function synthesizeDeterministicResearchIntelligence(
 export function compileStage1IntelligencePrompt(
   agenda: ParsedInquiryAgenda,
   groundedContextText: string = '',
-  compositionMode: string = 'standard'
+  compositionMode: string = 'standard',
+  intentContext?: {
+    verbatimDirective?: string;
+    activeDescriptors?: string[];
+    structureFreedom?: string;
+    structuralLogicLabel?: string;
+    epistemicPostureLabel?: string;
+  } | null
 ): string {
   const documentarySources = agenda.sources.filter(isDocumentarySupportingSource);
   const contextualSources = agenda.sources.filter((s) => !isDocumentarySupportingSource(s));
@@ -1525,26 +1533,49 @@ export function compileStage1IntelligencePrompt(
       ? `2–3 focused clusters tailored to this narrow inquiry (do NOT pad artificially)`
       : `3–6 query-specific thematic clusters (target ${agenda.targetClusterCount} where supported by evidence)`;
 
-  return `STAGE 1 — QUERY-DEPENDENT RESEARCH & CLUSTER INTELLIGENCE SYNTHESIS
+  const intentLines: string[] = [];
+  if (intentContext) {
+    if (intentContext.activeDescriptors && intentContext.activeDescriptors.length > 0) {
+      intentLines.push(`Active Intent Approaches: ${intentContext.activeDescriptors.join(' + ')}`);
+    }
+    if (intentContext.verbatimDirective?.trim()) {
+      intentLines.push(`Verbatim Intent & Form Directive: ${JSON.stringify(intentContext.verbatimDirective.trim())}`);
+    }
+    if (intentContext.structureFreedom) {
+      intentLines.push(`Structure Freedom: ${intentContext.structureFreedom}`);
+    }
+    if (intentContext.structuralLogicLabel) {
+      intentLines.push(`Structural Logic: ${intentContext.structuralLogicLabel}`);
+    }
+    if (intentContext.epistemicPostureLabel) {
+      intentLines.push(`Epistemic Posture: ${intentContext.epistemicPostureLabel}`);
+    }
+  }
+  const intentBlock =
+    intentLines.length > 0
+      ? `\nAUTHOR COMPOSITIONAL INTENT & FORM (SHAPE CLUSTERS & ACTS DIRECTLY AROUND THIS):\n- ${intentLines.join('\n- ')}\n`
+      : '';
+
+  return `STAGE 1 — QUERY- & INTENT-LED RESEARCH & CLUSTER INTELLIGENCE SYNTHESIS
 
 USER INQUIRY:
 "${agenda.cleanInquiry}"
-
+${intentBlock}
 PRIMARY SUBJECT: ${agenda.primarySubject}
 SCOPE PROFILE: ${agenda.inquiryProfile.toUpperCase()} | EVIDENCE DENSITY: ${agenda.evidenceDensity.toUpperCase()}
 CENTRAL THESIS / ANALYTICAL PREMISE: ${agenda.centralThesis}
-REQUESTED OUTPUT FORMAT: ${agenda.requestedOutputType.toUpperCase()} (${compositionMode.toUpperCase()} mode; target ${agenda.targetActCount} Editorial Acts)
-INITIAL DOMAIN HYPOTHESIS (refine to exact scholarly/technical domains): ${agenda.knowledgeDomains.join(' · ')}
+REQUESTED OUTPUT FORMAT: ${agenda.requestedOutputType.toUpperCase()} (${compositionMode.toUpperCase()} mode; target ${agenda.targetActCount} Acts/Movements)
+INITIAL DOMAIN HYPOTHESIS (refine to exact native domains): ${agenda.knowledgeDomains.join(' · ')}
 SUPPLIED MATERIAL SUMMARY: ${agenda.suppliedMaterialSummary}
 
 DOCUMENTARY PROVENANCE REGISTRY (ONLY cite sourceIds from this list; NEVER invent sourceIds or URLs):
 ${docSourceLines}${contextualLines}
 ${groundedContextText ? `\nRETRIEVED GROUNDING EVIDENCE:\n${groundedContextText}\n` : ''}
 INSTRUCTIONS:
-1. Identify 2–4 exact scholarly, technical, historical, or cultural knowledge domains native to "${agenda.cleanInquiry}". NEVER inject generic fashion, beauty, design, brand, style, or aesthetic terminology unless the inquiry explicitly concerns them.
+1. Identify 2–4 exact knowledge, cultural, creative, or material domains native to "${agenda.cleanInquiry}". NEVER inject generic fashion, beauty, design, brand, style, or aesthetic terminology unless the inquiry explicitly concerns them.
 2. Formulate a crisp research objective and 2–4 targeted retrieval queries.
 3. Define a 2×2 conceptual topology (yAxis high/low, xAxis high/low) native to this subject's core tensions.
-4. Synthesize ${clusterGuidance}. Each cluster must have a rigorous name, subtitle, definition, 2–5 concrete domain/material signals, formal/material reading (formalSignals), 1–4 real historical/institutional/practitioner/textual anchors (domainAnchors), and structural drivers.
+4. Synthesize ${clusterGuidance}. Each cluster must have a crisp name, subtitle, definition, 2–5 concrete signals, formal/material reading (formalSignals), 1–4 real or context-native anchors (domainAnchors), and structural drivers.
 5. Assemble Information Stacks (one per cluster). Each stack MUST:
    - Include 2–3 claims explicitly tagged as "documented_fact", "analytical_inference", or "speculative_interpretation" (keep analytical_inference and speculative_interpretation distinct).
    - Emit "documented_fact" ONLY when directly supported by >=1 documentary sourceId from DOCUMENTARY PROVENANCE REGISTRY above; otherwise use "analytical_inference" or "speculative_interpretation" with citationIds=[].
@@ -1552,8 +1583,8 @@ INSTRUCTIONS:
    - State realistic confidence ("high", "moderate", "preliminary", or "unverified_context") and explicit evidenceLimitations.
    - Specify how the stack informs culturalAtlas, semiotics, editorialActs, screenwriter, and conclusion.
 6. Map cross-cluster relationships ("reinforces", "contradicts", "historicizes", "refracts", "problematizes") if >=2 clusters exist (use [] if 1 cluster), and 2–4 contradictionsAndOpenQuestions.
-7. Construct a domain-specific temporalDynamics comparison contrasting historical/foundational cadence against contemporary analytical/operational cadence for THIS topic.
-8. Provide an original editorialSynthesis (3–5 sentences) and an EditorialBlueprint with actCount=${agenda.targetActCount} (2–4 Acts scaled to evidence) and distinct instrumentBriefs.`;
+7. Construct a domain-specific temporalDynamics comparison contrasting historical/foundational cadence against contemporary cadence for THIS topic.
+8. Provide an original editorialSynthesis (3–5 sentences) and an EditorialBlueprint with actCount=${agenda.targetActCount} whose actsArc and instrumentBriefs are custom-invented for THIS exact query and Intent & Form (NEVER generic academic "Premise → Institutional Codification → Counter-Evidence → Synthesis" labels).`;
 }
 
 /**
@@ -2301,8 +2332,12 @@ export function sanitizeZineProvenanceAndCitations(content: ZineContent): ZineCo
  * evidence-backed foundation without improvising disconnected claims or padding Acts.
  */
 export function compileIntelligenceToCompositionPrompt(
-  intelligence: ZineResearchIntelligence
+  intelligence: ZineResearchIntelligence,
+  options?: {
+    structureFreedom?: 'query_led' | 'balanced' | 'structured_arc';
+  }
 ): string {
+  const structureFreedom = options?.structureFreedom || 'query_led';
   const clusterBlock = intelligence.clusters
     .map(
       (c, i) =>
@@ -2333,8 +2368,15 @@ export function compileIntelligenceToCompositionPrompt(
       : '  - [Single-cluster sparse topology: no inter-cluster edges required]';
 
   const actLines = intelligence.blueprint.instrumentBriefs.actsArc
-    .map((arc, idx) => `  - Act ${idx + 1}: ${arc}`)
+    .map((arc, idx) => `  - Movement ${idx + 1}: ${arc}`)
     .join('\n');
+
+  const actsMandate =
+    structureFreedom === 'query_led'
+      ? `1. ACTS & PLATES (pages — QUERY- & INTENT-LED FLEXIBILITY): Target around ${intelligence.blueprint.actCount} substantive Acts/Plates (you may flex between 2 and 5 movements if the user's query or Intent & Form naturally calls for it; the Five-Plate Carousel is projected independently). Treat the movement suggestions below strictly as loose starting material—re-title, reshape, re-order, and vary layoutType organically so every Act and Plate feels born directly from the user's query and Intent & Form:`
+      : structureFreedom === 'balanced'
+      ? `1. ACTS & PLATES (pages — BALANCED GUIDED ARC): Compose ${intelligence.blueprint.actCount} cohesive Acts/Plates (the Five-Plate Carousel is projected independently), adapting the movement directions below so the user's query and Intent & Form drive every headline, voice shift, and visual plate:`
+      : `1. EDITORIAL ACTS (pages): Generate EXACTLY ${intelligence.blueprint.actCount} substantive Acts (do NOT pad artificially; the Five-Plate Carousel is projected independently):`;
 
   return `
 === STAGE 2 — ZINE COMPOSITION FROM SHARED RESEARCH INTELLIGENCE PACKET ===
@@ -2353,8 +2395,8 @@ CROSS-CLUSTER TENSIONS & CONTRADICTIONS:
 ${relationBlock}
   - Open Questions: ${intelligence.contradictionsAndOpenQuestions.join(' | ')}
 
-EDITORIAL BLUEPRINT — INSTRUMENT COMPOSITION MANDATES:
-1. EDITORIAL ACTS (pages): Generate EXACTLY ${intelligence.blueprint.actCount} substantive Acts (do NOT pad artificially to 5 Acts; the Five-Plate Carousel is projected independently):
+EDITORIAL BLUEPRINT — INSTRUMENT COMPOSITION GUIDANCE (SUBORDINATE TO USER QUERY & INTENT & FORM):
+${actsMandate}
 ${actLines}
 2. SEMIOTIC TOUCHPOINTS (semioticTouchpoints): ${intelligence.blueprint.instrumentBriefs.semioticsFocus}
 3. SCREENWRITER (screenwritePlate): ${intelligence.blueprint.instrumentBriefs.screenwriterTension}

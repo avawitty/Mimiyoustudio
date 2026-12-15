@@ -84,7 +84,7 @@ export const IntelligenceMemorySettings: React.FC<IntelligenceMemorySettingsProp
       key: 'creativeCounterpointsEnabled',
       label: 'Creative counterpoints',
       description:
-        'Offer deliberate contrasts in Scry Disrupt mode and Taste Graph while strictly respecting your explicit boundaries.',
+        'Offer deliberate contrasts in Scry Disrupt mode and Aesthetic Dossier while strictly respecting your explicit boundaries.',
     },
     {
       key: 'crossProjectSuggestionsEnabled',

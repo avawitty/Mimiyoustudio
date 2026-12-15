@@ -196,13 +196,6 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
       icon: <Compass size={16} />,
     },
     {
-      id: 'graph',
-      code: '04',
-      title: 'Taste Graph',
-      subtitle: 'Spatial constellation & semantic map',
-      icon: <Network size={16} />,
-    },
-    {
       id: 'archive',
       code: '05',
       title: 'Stands & Pocket',
@@ -294,7 +287,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     {
       code: '02',
       label: 'Discover & Map',
-      ids: ['scry', 'graph', 'mirror', 'clique'],
+      ids: ['scry', 'mirror', 'clique'],
     },
     {
       code: '03',

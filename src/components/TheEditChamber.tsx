@@ -2516,15 +2516,6 @@ ${activeObjects
                         Saving this Edit keeps it private on this device. Direct Edit hosted publication and account-generated iframe/Shopify embeds remain unavailable pending backend implementation.
                       </p>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsTasteApprovalModalOpen(true)}
-                      className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white text-xs font-medium flex items-center justify-center gap-1.5 hover:opacity-95 transition-opacity cursor-pointer shadow-xs"
-                    >
-                      <Sparkles size={14} />
-                      <span>Review Taste Graph Observations ({tasteObservations.length})</span>
-                    </button>
                   </div>
 
                   {/* Honest Visibility Status (Always visible even when collapsed on mobile) */}
@@ -2628,83 +2619,6 @@ ${activeObjects
           }))
         }
       />
-
-      {/* 5. Taste Graph Enrichment Approval Modal */}
-      {isTasteApprovalModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-          onClick={() => setIsTasteApprovalModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-nous-surface paper-card border border-nous-border/80 rounded-3xl shadow-xl p-6 space-y-5"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Approve Taste Graph Enrichment"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between pb-3 border-b border-nous-border">
-              <div>
-                <span className="font-mono text-xs uppercase tracking-wider text-[#109E6C] font-semibold block">
-                  SOVEREIGN TASTE GRAPH ENRICHMENT
-                </span>
-                <h3 className="font-serif italic text-2xl text-nous-text mt-1">
-                  Approve Aesthetic Observations
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsTasteApprovalModalOpen(false)}
-                aria-label="Close taste graph approval modal"
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-nous-subtle hover:text-nous-text rounded-xl cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <p className="text-xs text-nous-subtle leading-relaxed">
-              Mimi never silently alters your Taste Profile. The {tasteObservations.length} aesthetic observation(s) below were synthesized from this Edit. Approving will enrich personalized recommendations without overriding manual preferences.
-            </p>
-
-            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-              {tasteObservations.map((obs) => (
-                <div
-                  key={obs.id}
-                  className="p-3 rounded-xl bg-nous-base/50 border border-nous-border text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[#109E6C] font-semibold">
-                      {obs.semioticTag}
-                    </span>
-                    <span className="text-[10px] font-mono text-nous-subtle">
-                      Confidence: {Math.round(obs.confidence * 100)}%
-                    </span>
-                  </div>
-                  <p className="text-nous-text text-[11px] leading-tight">
-                    {obs.observationNote}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="pt-3 border-t border-nous-border flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setIsTasteApprovalModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border text-xs text-nous-subtle hover:text-nous-text cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleApproveTasteGraphEnrichment}
-                className="px-4 py-2 rounded-xl bg-[#109E6C] text-white text-xs font-medium hover:bg-[#0D7A53] cursor-pointer shadow-sm"
-              >
-                Approve & Enrich Taste Graph
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       </fieldset>
     </ChamberInterior>
   );

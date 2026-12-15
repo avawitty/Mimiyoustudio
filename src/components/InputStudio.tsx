@@ -8,7 +8,8 @@ import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialS
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
 import { extractStudioCreatorLinks } from '../utils/zineFeaturedLinks';
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import { FastStudioTextarea, FastStudioTextInput, type FastBufferedFieldHandle } from './FastBufferedInputs';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { mimiIcons } from '../constants/mimiIcons';
 import {
@@ -578,10 +579,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   }, [profile, uid]);
 
   const [input, setInput] = useState('');
+  const deferredInput = useDeferredValue(input);
+  const latestInputRef = useRef(input);
+  latestInputRef.current = input;
+  const promptFieldRef = useRef<FastBufferedFieldHandle | null>(null);
+  const coverTitleFieldRef = useRef<FastBufferedFieldHandle | null>(null);
+  const coverSubtitleFieldRef = useRef<FastBufferedFieldHandle | null>(null);
+  const customTagFieldRef = useRef<FastBufferedFieldHandle | null>(null);
+  const draftTitleFieldRef = useRef<FastBufferedFieldHandle | null>(null);
+  const linkInputFieldRef = useRef<FastBufferedFieldHandle | null>(null);
   const studioPreviewBackupRef = useRef<string | null>(null);
   const studioSuggestions = useMimiSuggestions({
     surface: 'studio',
-    currentInquiryText: input,
+    currentInquiryText: deferredInput,
     isUserActivelyEditing: false,
     onExploreInScry: (query) => onOpenScry?.(query),
   });
@@ -2309,8 +2319,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   };
 
   const handleSaveCurrentDraft = async (customTitle?: string) => {
+    const liveInput = promptFieldRef.current?.flush() ?? latestInputRef.current;
+    const liveDraftTitle = draftTitleFieldRef.current?.flush() ?? draftTitleInput;
     const hasContent =
-      Boolean(input.trim()) ||
+      Boolean(liveInput.trim()) ||
       studioMediaItems.length > 0 ||
       mediaFiles.length > 0 ||
       referenceMediaItems.length > 0 ||
@@ -2326,10 +2338,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     try {
       const title =
         customTitle?.trim() ||
-        draftTitleInput.trim() ||
-        (input.trim() ? input.trim().slice(0, 44) : facadeFile?.name || studioMediaItems[0]?.name || 'Untitled Scribe Draft');
+        liveDraftTitle.trim() ||
+        (liveInput.trim() ? liveInput.trim().slice(0, 44) : facadeFile?.name || studioMediaItems[0]?.name || 'Untitled Scribe Draft');
       const now = Date.now();
-      const newDraft: WorktableDraft = { ...activeDraft, id: `draft_${crypto.randomUUID()}`, title, createdAt: now, updatedAt: now };
+      const newDraft: WorktableDraft = {
+        ...activeDraft,
+        input: liveInput,
+        id: `draft_${crypto.randomUUID()}`,
+        title,
+        createdAt: now,
+        updatedAt: now,
+      };
       const updated = await saveCompleteDraft(uid, newDraft);
       setSavedDrafts(updated.filter(draft => draft.id !== 'worktable_active'));
       setDraftTitleInput('');
@@ -2690,12 +2709,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     return Array.from(pool).slice(0, 10);
   }, [approvedAnchors, allContinuumZines]);
 
-  // Compiled Studio Session State (Pure Compiler)
+  // Compiled Studio Session State (Pure Compiler — deferred so typing never blocks the main thread)
   const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
   const compiledSession = useMemo(
     () =>
       compileStudioSession({
-        promptText: input,
+        promptText: deferredInput,
         effortMode,
         groundingEnabled: useSearch,
         groundingSources,
@@ -2743,7 +2762,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         compositionalIntent,
       }),
     [
-      input,
+      deferredInput,
       effortMode,
       useSearch,
       groundingSources,
@@ -2785,22 +2804,79 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   );
 
   const sessionCreatedAt = useRef(Date.now());
-  const activeDraft: WorktableDraft = {
-    id: 'worktable_active', ownerId: uid, title: 'Current Studio session', input, tone: selectedTone,
-    driftLevel, compositionMode, compositionalIntent, creativeMode, activeTreatmentId: activeTreatment?.id, treatmentIntensity,
-    selectedContinuumIds, activeAnchorIds, activeReferenceBindings, facadeFile, mediaFiles, studioMediaItems,
-    referenceMediaItems, customTopicTags, tasks, tailorGuideConfig: tailorGuideState,
-    templateId, protocolPresetId, studioConfig: compiledSession.config,
-    studioPlateBindings: inheritedEnclosureState ? inheritedEnclosureState.plateBindings : standalonePlateBindings,
-    studioSubjectDollId: (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.dollId || null,
-    studioSubjectManifestationId:
-      (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.manifestationId || null,
-    createdAt: sessionCreatedAt.current, updatedAt: sessionCreatedAt.current,
-  };
-  const sessionPersistence = useRecordDraft(uid, 'worktable', activeDraft, restored => {
-    sessionCreatedAt.current = restored.createdAt || sessionCreatedAt.current;
-    handleRestoreDraft(restored);
-  });
+  const activeDraft: WorktableDraft = useMemo(
+    () => ({
+      id: 'worktable_active',
+      ownerId: uid,
+      title: 'Current Studio session',
+      input: deferredInput,
+      tone: selectedTone,
+      driftLevel,
+      compositionMode,
+      compositionalIntent,
+      creativeMode,
+      activeTreatmentId: activeTreatment?.id,
+      treatmentIntensity,
+      selectedContinuumIds,
+      activeAnchorIds,
+      activeReferenceBindings,
+      facadeFile,
+      mediaFiles,
+      studioMediaItems,
+      referenceMediaItems,
+      customTopicTags,
+      tasks,
+      tailorGuideConfig: tailorGuideState,
+      templateId,
+      protocolPresetId,
+      studioConfig: compiledSession.config,
+      studioPlateBindings: inheritedEnclosureState ? inheritedEnclosureState.plateBindings : standalonePlateBindings,
+      studioSubjectDollId: (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.dollId || null,
+      studioSubjectManifestationId:
+        (inheritedEnclosureState?.dollBinding || standaloneDollBinding)?.manifestationId || null,
+      createdAt: sessionCreatedAt.current,
+      updatedAt: sessionCreatedAt.current,
+    }),
+    [
+      uid,
+      deferredInput,
+      selectedTone,
+      driftLevel,
+      compositionMode,
+      compositionalIntent,
+      creativeMode,
+      activeTreatment?.id,
+      treatmentIntensity,
+      selectedContinuumIds,
+      activeAnchorIds,
+      activeReferenceBindings,
+      facadeFile,
+      mediaFiles,
+      studioMediaItems,
+      referenceMediaItems,
+      customTopicTags,
+      tasks,
+      tailorGuideState,
+      templateId,
+      protocolPresetId,
+      compiledSession.config,
+      inheritedEnclosureState,
+      standalonePlateBindings,
+      standaloneDollBinding,
+    ]
+  );
+  const sessionPersistence = useRecordDraft(
+    uid,
+    'worktable',
+    activeDraft,
+    (restored) => {
+      sessionCreatedAt.current = restored.createdAt || sessionCreatedAt.current;
+      handleRestoreDraft(restored);
+    },
+    true,
+    undefined,
+    900
+  );
 
   useEffect(() => {
     if (!openPocketPicker || !sessionPersistence.ready) return;
@@ -3344,9 +3420,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       case 'intel_linguistic_sig':
         setLinguisticSigEnabled((prev) => !prev);
         break;
-      case 'intel_taste_graph':
-        setTasteGraphEnabled((prev) => !prev);
-        break;
       case 'intel_aesthetic_dossier':
         setAestheticDossierEnabled((prev) => !prev);
         break;
@@ -3408,7 +3481,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       applyToImages: cfg.intelligence.tailorScope?.plates ?? cfg.intelligence.tailorDna,
     }));
     setLinguisticSigEnabled(cfg.intelligence.linguisticSignature);
-    setTasteGraphEnabled(cfg.intelligence.tasteGraph);
+    setTasteGraphEnabled(false);
     setAestheticDossierEnabled(cfg.intelligence.aestheticDossier);
     setPaletteMaterialityEnabled(cfg.intelligence.paletteMateriality);
     setVisualGrammarEnabled(cfg.intelligence.visualGrammar);
@@ -3641,8 +3714,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const submissionLock = useRef(false);
   const handleSubmit = async () => {
     if (submissionLock.current) return;
+    const liveInput = promptFieldRef.current?.flush() ?? latestInputRef.current;
+    const liveCoverTitle = coverTitleFieldRef.current?.flush() ?? customCoverTitle;
+    const liveCoverSubtitle = coverSubtitleFieldRef.current?.flush() ?? customCoverSubtitle;
     const initiationCheck = validateBlankAccountIssueInitiation({
-      promptText: input,
+      promptText: liveInput,
       userProfile: null,
       attachedSpecimensCount:
         studioMediaItems.length + resolvedStudioRefs.matchedSpecimens.length,
@@ -3695,7 +3771,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       {
         id: 'comm_collective_thesis',
         editorialId: 'worktable_001',
-        text: stripEditorialContextBundle(input.trim()),
+        text: stripEditorialContextBundle(liveInput.trim()),
         origin: 'user',
         status: 'approved',
         sourceAccessionIds: derivedAccessions.map((a) => a.id),
@@ -3771,16 +3847,21 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
     const cleanSubjectSeed =
       derivedAccessions[0]?.title ||
-      stripEditorialContextBundle(input).slice(0, 68).trim() ||
+      stripEditorialContextBundle(liveInput).slice(0, 68).trim() ||
       'Editorial Study';
 
+    const effectiveRawPromptForCompile =
+      liveInput !== input && starResolved.enrichedPrompt === input
+        ? liveInput
+        : starResolved.enrichedPrompt || liveInput;
+
     const compiledPrompt = compileEditorialContextBundle({
-      rawPrompt: starResolved.enrichedPrompt,
-      worktableTitle: customCoverTitle.trim(),
-      worktableSubtitle: customCoverSubtitle.trim(),
+      rawPrompt: effectiveRawPromptForCompile,
+      worktableTitle: liveCoverTitle.trim(),
+      worktableSubtitle: liveCoverSubtitle.trim(),
       position: {
         subject: cleanSubjectSeed,
-        thesis: stripEditorialContextBundle(input.trim()),
+        thesis: stripEditorialContextBundle(liveInput.trim()),
         perspective: 'critical',
         intent: 'critique',
         editorialDepth:
@@ -3802,7 +3883,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     let biosemioticAnalysis: BiosemioticAnalysis | undefined = undefined;
     if (Boolean(bioLens) || enableBiosemiotics) {
       biosemioticAnalysis = runBiosemioticLens({
-        premise: input.trim(),
+        premise: liveInput.trim(),
         mode: resolvedBioMode,
         tone: selectedTone,
       });
@@ -3898,7 +3979,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
 
     const creatorExternalLinks = extractStudioCreatorLinks({
-      promptText: input,
+      promptText: liveInput,
       referenceMediaItems,
       studioMediaItems,
     });
@@ -3957,7 +4038,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     try {
       await onRefine(finalPromptWithDirective, [...combinedFiles, ...pocketContext.mediaFiles], selectedTone, {
         editorialBaton: pocketContext.packet,
-        rawUserPrompt: input.trim(),
+        rawUserPrompt: liveInput.trim(),
         ...(sourceArtifacts.length > 0 ? { sourceArtifacts } : {}),
         ...(creatorExternalLinks.length > 0 ? { externalLinks: creatorExternalLinks } : {}),
         useSearch,
@@ -4756,14 +4837,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           ))}
                         </div>
                       </div>
-                      <input
+                      <FastStudioTextInput
                         type="text"
                         data-testid="studio-semiotic-guidance-input"
                         value={tailorGuideState.semioticGuidanceCue}
-                        onChange={(e) =>
+                        onCommit={(nextVal) =>
                           updateTailorGuideState((prev) => ({
                             ...prev,
-                            semioticGuidanceCue: e.target.value,
+                            semioticGuidanceCue: nextVal,
                           }))
                         }
                         placeholder="Steer living artists / designers (e.g. Tokyo craft 2025)"
@@ -4870,10 +4951,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
+                      <FastStudioTextInput
                         type="text"
                         value={sessionAuraOverride}
-                        onChange={(e) => setSessionAuraOverride(e.target.value)}
+                        onCommit={(nextVal) => setSessionAuraOverride(nextVal)}
                         placeholder="Session Aura override (e.g., nocturnal, sharper tension...)"
                         className="w-full min-h-[36px] px-3 py-1.5 rounded-lg border border-nous-border bg-white/90 dark:bg-stone-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                       />
@@ -4926,18 +5007,28 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             <label htmlFor="studio-thought-input" className="sr-only">
               Journal text input
             </label>
-            <textarea
+            <FastStudioTextarea
+              ref={promptFieldRef}
               id="studio-thought-input"
               value={input}
+              debounceMs={160}
               onFocus={() => setIsPromptFocused(true)}
               onBlur={() => setIsPromptFocused(false)}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                setInput(nextVal);
-                setValidationError(null);
+              onLiveChange={(nextVal) => {
+                latestInputRef.current = nextVal;
+                if (validationError) setValidationError(null);
                 if (detectTrailingStarQuery(nextVal) !== null) {
                   refreshStarTagCatalog();
                 }
+              }}
+              shouldSyncImmediately={(nextVal) =>
+                detectTrailingAtQuery(nextVal) !== null ||
+                detectTrailingHashQuery(nextVal) !== null ||
+                detectTrailingStarQuery(nextVal) !== null
+              }
+              onCommit={(nextVal) => {
+                latestInputRef.current = nextVal;
+                setInput(nextVal);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
@@ -4945,7 +5036,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   setIsAddressMenuOpen(false);
                   setIsTagMenuOpen(false);
                   setIsStarTagTrayOpen(false);
-                  setDismissedAutocompleteInput(input);
+                  setDismissedAutocompleteInput(latestInputRef.current);
                 }
               }}
               placeholder="Write a thought, paste a link, or describe what you want to create…"
@@ -5057,14 +5148,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </button>
               </div>
               <div className="flex items-center gap-2">
-                <input
+                <FastStudioTextInput
+                  ref={customTagFieldRef}
                   type="text"
                   value={customTagInput}
-                  onChange={(e) => setCustomTagInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && customTagInput.trim()) {
+                  onCommit={(nextVal) => setCustomTagInput(nextVal)}
+                  onEnterKey={(latestVal, e) => {
+                    if (latestVal.trim()) {
                       e.preventDefault();
-                      handleInsertHashTag(customTagInput.trim());
+                      handleInsertHashTag(latestVal.trim());
                     }
                   }}
                   placeholder="Create emergent user #tag (press Enter)..."
@@ -5072,8 +5164,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 />
                 <button
                   type="button"
-                  disabled={!customTagInput.trim()}
-                  onClick={() => handleInsertHashTag(customTagInput.trim())}
+                  onClick={() => {
+                    const latest = (customTagFieldRef.current?.flush() ?? customTagInput).trim();
+                    if (latest) handleInsertHashTag(latest);
+                  }}
                   className="px-3 py-1.5 rounded-lg bg-[#109E6C] text-white font-mono text-[10px] uppercase font-bold disabled:opacity-40 cursor-pointer"
                 >
                   Add Tag
@@ -5304,10 +5398,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </button>
               </div>
 
-              <input
+              <FastStudioTextInput
                 type="text"
                 value={starTagSearchQuery}
-                onChange={(e) => setStarTagSearchQuery(e.target.value)}
+                onCommit={(nextVal) => setStarTagSearchQuery(nextVal)}
+                debounceMs={100}
                 placeholder="Filter by *tag (e.g. *boiled-wool, *honed-travertine)..."
                 className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
@@ -7223,12 +7318,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         )}
                       </div>
                     </div>
-                    <input
+                    <FastStudioTextInput
+                      ref={coverTitleFieldRef}
                       type="text"
                       data-testid="studio-cover-title-input"
                       aria-label="Custom Zine Cover Title"
                       value={customCoverTitle}
-                      onChange={(e) => setCustomCoverTitle(e.target.value)}
+                      onCommit={(nextVal) => setCustomCoverTitle(nextVal)}
                       placeholder={
                         input.trim()
                           ? `Auto: ${input.trim().slice(0, 28)}…`
@@ -7249,12 +7345,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 {/* Optional Cover Deck & Display Style Selector */}
                 {showCoverTitleExtras && (
                   <div className="pt-2.5 border-t border-nous-border/50 space-y-2.5 animate-in fade-in duration-150">
-                    <input
+                    <FastStudioTextInput
+                      ref={coverSubtitleFieldRef}
                       type="text"
                       data-testid="studio-cover-subtitle-input"
                       aria-label="Custom Cover Subtitle"
                       value={customCoverSubtitle}
-                      onChange={(e) => setCustomCoverSubtitle(e.target.value)}
+                      onCommit={(nextVal) => setCustomCoverSubtitle(nextVal)}
                       placeholder="Optional cover deck / subtitle..."
                       maxLength={140}
                       className="w-full px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#109E6C]"
@@ -8137,9 +8234,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           if (patch.linguisticSignature !== undefined) {
             setLinguisticSigEnabled(Boolean(patch.linguisticSignature));
           }
-          if (patch.tasteGraph !== undefined) {
-            setTasteGraphEnabled(Boolean(patch.tasteGraph));
-          }
           if (patch.aestheticDossier !== undefined) {
             setAestheticDossierEnabled(Boolean(patch.aestheticDossier));
           }
@@ -8316,10 +8410,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
+                  <FastStudioTextInput
+                    ref={draftTitleFieldRef}
                     type="text"
                     value={draftTitleInput}
-                    onChange={(e) => setDraftTitleInput(e.target.value)}
+                    onCommit={(nextVal) => setDraftTitleInput(nextVal)}
                     placeholder="Scribe title (e.g. Frosted glass study, voice note)..."
                     className="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl bg-nous-panel border border-nous-border font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
@@ -8363,10 +8458,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 {savedDrafts.length >= 2 && (
                   <div className="relative">
                     <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none" />
-                    <input
+                    <FastStudioTextInput
                       type="search"
                       value={scribeSearchQuery}
-                      onChange={(e) => setScribeSearchQuery(e.target.value)}
+                      onCommit={(nextVal) => setScribeSearchQuery(nextVal)}
+                      debounceMs={100}
                       placeholder="Filter scribed notes..."
                       className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border text-xs font-sans text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#109E6C]"
                     />
@@ -8568,15 +8664,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               <label className="block font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-subtle">
                 ENTER WEB URL / OPENGRAPH REFERENCE
               </label>
-              <input
+              <FastStudioTextInput
+                ref={linkInputFieldRef}
                 type="url"
                 value={linkInputVal}
-                onChange={(e) => {
-                  setLinkInputVal(e.target.value);
-                  setLinkModalError(null);
+                debounceMs={100}
+                onLiveChange={() => {
+                  if (linkModalError) setLinkModalError(null);
                 }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleSubmitReferenceUrl(linkInputVal);
+                onCommit={(nextVal) => {
+                  setLinkInputVal(nextVal);
+                }}
+                onEnterKey={(latestVal) => {
+                  handleSubmitReferenceUrl(latestVal);
                 }}
                 placeholder="https://example.com/exhibit or image.png"
                 autoFocus
@@ -8592,8 +8692,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   </p>
                   <button
                     type="button"
-                    disabled={isResolvingLink || !linkInputVal.trim()}
-                    onClick={() => handleSubmitReferenceUrl(linkInputVal, { allowUnfetchedFallback: true })}
+                    disabled={isResolvingLink}
+                    onClick={() => {
+                      const latest = linkInputFieldRef.current?.flush() ?? linkInputVal;
+                      if (latest.trim()) handleSubmitReferenceUrl(latest, { allowUnfetchedFallback: true });
+                    }}
                     className="font-mono text-[9.5px] uppercase tracking-wider font-semibold text-rose-700 dark:text-rose-300 underline hover:opacity-80 cursor-pointer"
                   >
                     Pin URL without preview instead →
@@ -8615,8 +8718,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => handleSubmitReferenceUrl(linkInputVal)}
-                disabled={isResolvingLink || !linkInputVal.trim()}
+                onClick={() => {
+                  const latest = linkInputFieldRef.current?.flush() ?? linkInputVal;
+                  handleSubmitReferenceUrl(latest);
+                }}
+                disabled={isResolvingLink}
                 className="px-6 py-2 rounded-full bg-[#109E6C] text-white font-mono text-[9.5px] font-bold uppercase tracking-[0.2em] hover:bg-[#0D7A53] disabled:opacity-50 flex items-center gap-2 cursor-pointer"
               >
                 {isResolvingLink ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}

@@ -179,7 +179,7 @@ export const STUDIO_INSTRUMENT_CATEGORIES: Array<{
     id: '02_aesthetic_intelligence',
     code: '02',
     title: 'Aesthetic Intelligence',
-    subtitle: 'Tailor DNA, Linguistic Signature, Taste Graph, Dossier & Visual Grammar',
+    subtitle: 'Tailor DNA, Linguistic Signature, Dossier & Visual Grammar',
   },
   {
     id: '03_interpretive_lenses',
@@ -291,15 +291,6 @@ export const STUDIO_INSTRUMENT_REGISTRY: StudioInstrumentDefinition[] = [
     title: 'Idiolect / Linguistic Signature',
     purpose: 'Preserve cadence, vocabulary rhythm, hedging density, and idiosyncratic phrasing.',
     kind: 'behavior',
-    panelKey: 'dna',
-  },
-  {
-    id: 'intel_taste_graph',
-    category: '02_aesthetic_intelligence',
-    categoryTitle: 'Aesthetic Intelligence',
-    title: 'Taste Graph',
-    purpose: 'Incorporate approved relational signals across motifs, makers, and eras.',
-    kind: 'context',
     panelKey: 'dna',
   },
   {

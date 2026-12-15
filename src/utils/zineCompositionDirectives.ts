@@ -133,8 +133,9 @@ export function buildZineCompositionDirective(params: {
 
   const queryBlock = `PRIMARY COMPOSITIONAL BLUEPRINT (HIGHEST PRIORITY — OBEY DIRECTLY):
 - User Query: "${cleanQuery}"
-- Treat the user's query as a direct, specific creative brief. Build the zine's title, cover image prompt, every Act spread, screenwrite scene, semiotic touchpoints, conclusion, and closing provocation directly around the exact subject, objects, places, characters, scenes, or structural format requested.
-- Do NOT dilute, abstract away, or overwrite the user's specific topic with generic art-magazine filler or unrelated clichés. If the user asks for a very specific concept, narrative, catalog, visual study, or world, deliver that exact composition clearly and unmistakably.
+- Treat the user's query as a sovereign, specific creative brief. Build the zine's title, cover image prompt, every Act & Plate, screenwrite scene, semiotic touchpoints, conclusion, and closing provocation directly around the exact subject, objects, places, characters, scenes, or structural format requested.
+- ORGANIC, QUERY-LED ACTS & PLATES: Let the user's query and Intent & Form dictate how each Act and Plate is structured, titled, paced, and visually framed. Do NOT cram every query into a rigid academic "Premise → Institutional Codification → Counter-Evidence → Synthesis" mold. Vary page layoutType organically across plates ("editorial-spread", "full-bleed", "split-visual", "typographic-plate", "pull-quote-focus", "annotated-archive") and write bespoke headlines, subheads, and imagePrompts native to THIS query alone.
+- Do NOT dilute, abstract away, or overwrite the user's specific topic with generic art-magazine filler or unrelated clichés. If the user asks for a very specific concept, narrative, catalog, manifesto, diary, visual study, or world, deliver that exact composition clearly and unmistakably.
 - TONE TAG AS MOOD / VIBE ONLY ("${vibe.label}"): Use the tone tag to govern prose cadence, diction, emotional temperature, and visual lighting mood—NEVER let the tone tag override or replace the concrete subject of the user's query.
   • Prose Vibe: ${vibe.voiceGuidance}
   • Visual Mood: ${vibe.imageryMood}`;
@@ -156,15 +157,23 @@ export function buildZineCompositionDirective(params: {
         : resolvedPacket.inferredDescriptors;
     const descriptorHeading = activeDescriptors.map(getDescriptorLabel).join(' + ') || 'Adaptive';
     const postureMode = resolvedPacket.epistemicPosture.value.mode;
+    const freedomMode = resolvedPacket.structureFreedom?.value?.mode || 'query_led';
     const visualGuidance =
       postureMode === 'fictional_invention' || postureMode === 'hybrid_explicit'
         ? 'VISUAL & IMAGE PROMPTS (coverImagePrompt, every page\'s imagePrompt, and screenwritePlate.visualPrompt): Synthesize concrete camera-ready staging that honors both the subject inquiry and the active composable approaches—combining tactile photographic specificity with conceptual tableaux, narrative blocking, or speculative artifacts where invited.'
         : 'VISUAL & IMAGE PROMPTS (coverImagePrompt, every page\'s imagePrompt, and screenwritePlate.visualPrompt): Write vivid, concrete, camera-ready photographic or curatorial art-direction prompts depicting the actual subject of each plate (never vague abstract buzzwords).';
+    const actFreedomCue =
+      freedomMode === 'query_led'
+        ? 'ACT & PLATE FREEDOM (QUERY-LED): Treat Acts and Plates as flexible creative movements shaped directly by the query and Intent & Form above—NOT as rigid essay slots. Adapt each Act’s voice, rhythm, and visual framing so two different queries never feel stamped from the same template.'
+        : freedomMode === 'balanced'
+        ? 'ACT & PLATE FREEDOM (BALANCED ARC): Let the query and Intent & Form lead every Act’s angle, voice, and visual staging while preserving a clean curatorial progression.'
+        : 'ACT & PLATE FREEDOM (STRUCTURED MONOGRAPH): Deliver a disciplined multi-act editorial monograph firmly anchored to the query and Intent & Form.';
 
     modeBlock = `COMPOSITIONAL INTENT & GATEWAY SPECIFICATION (${
       resolvedPacket.isAdaptive ? 'ADAPTIVE' : descriptorHeading.toUpperCase()
     }):
 ${formatGatewayPacketPromptBlock(resolvedPacket)}
+- ${actFreedomCue}
 - ${visualGuidance}`;
   } else {
     modeBlock =
@@ -176,7 +185,7 @@ ${formatGatewayPacketPromptBlock(resolvedPacket)}
 - SCREENWRITE PLATE: Stage a vivid original fictional scene with memorable dialogue and sensory blocking drawn directly from this world.
 - SEMIOTIC TOUCHPOINTS: Keep the three touchpoints tightly woven into the conceptual universe (an evocative tactile object/artifact real or resonant with the premise, a rare/precise word that unlocks the piece's mood, and a rich conceptual inquiry to explore further).`
         : `CREATIVE MODE: EDITORIAL & CURATORIAL COMPOSITION
-- Compose a sharp, grounded, culturally literate editorial zine that directly answers and explores the user's query with concrete material detail, clear argument progression across Acts, and publication-grade visual art direction.
+- Compose a sharp, grounded, culturally literate editorial zine that directly answers and explores the user's query with concrete material detail, organic query-native progression across Acts, and publication-grade visual art direction.
 - VISUAL & IMAGE PROMPTS (coverImagePrompt, every page's imagePrompt, and screenwritePlate.visualPrompt): Write vivid, concrete, camera-ready photographic or editorial art-direction prompts depicting the actual subject of each plate (never vague abstract buzzwords).`;
   }
 

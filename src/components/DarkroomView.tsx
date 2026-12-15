@@ -320,7 +320,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
       symbolicReading: 'Interpretive Hypothesis: The aperture functions as both witness and confessional screen.',
       historicalEchoes: 'Echoes Carlo Scarpa’s Brion Sanctuary oculi and Chris Marker’s optically printed stills.',
       curatorialTension: 'Balances institutional permanence against the fragility of recovered magnetic tape.',
-      confidenceNote: 'Labeled as model hypothesis — requires curator approval before anchoring to Taste Graph.',
+      confidenceNote: 'Labeled as model hypothesis — requires curator approval before anchoring to Aesthetic Dossier.',
     },
   });
   const [anchoredReading, setAnchoredReading] = useState(false);

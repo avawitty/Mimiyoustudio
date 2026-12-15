@@ -29,15 +29,17 @@ interface WorkbenchFoldProps {
   onNavigateTo?: (view: ViewMode) => void;
 }
 
-export const CHAMBER_WORKBENCH_DATA: Record<
-  ViewMode,
-  {
-    title: string;
-    stageLabel: string;
-    tasks: WorkbenchTask[];
-    nextAction: string;
-    nextView?: ViewMode;
-  }
+export const CHAMBER_WORKBENCH_DATA: Partial<
+  Record<
+    ViewMode,
+    {
+      title: string;
+      stageLabel: string;
+      tasks: WorkbenchTask[];
+      nextAction: string;
+      nextView?: ViewMode;
+    }
+  >
 > = {
   studio: {
     title: 'Studio Worktable',
@@ -132,17 +134,6 @@ export const CHAMBER_WORKBENCH_DATA: Record<
     ],
     nextAction: 'Proceed to Studio Worktable',
     nextView: 'studio',
-  },
-  graph: {
-    title: 'Taste Graph Constellation',
-    stageLabel: 'Spatial Radar',
-    tasks: [
-      { id: 'gr_1', label: 'Inspect 3D node proximity and centroids', required: true, done: true },
-      { id: 'gr_2', label: 'Verify vector embedding isolation', required: true },
-      { id: 'gr_3', label: 'Approve or dispute semantic relationship edges', required: false },
-    ],
-    nextAction: 'Synthesize in Scry',
-    nextView: 'scry',
   },
   mirror: {
     title: 'Obsidian Mirror',
@@ -249,7 +240,7 @@ export const CHAMBER_WORKBENCH_DATA: Record<
 export const WorkbenchFold: React.FC<WorkbenchFoldProps> = ({ activeView, onNavigateTo }) => {
   const [isOpen, setIsOpen] = useState(false);
 
-  const currentData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio;
+  const currentData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio!;
 
   return (
     <div className="relative flex flex-col items-center">

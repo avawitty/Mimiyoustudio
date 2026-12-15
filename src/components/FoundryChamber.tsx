@@ -441,7 +441,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
     ].filter(Boolean);
 
     if (visualSpecimens.length === 0 && tasteKeywords.length === 0) {
-      showTempNotice('err', 'No vector Pocket specimens or Taste Graph motifs found yet.');
+      showTempNotice('err', 'No vector Pocket specimens or Aesthetic Dossier motifs found yet.');
       return;
     }
 
@@ -2269,7 +2269,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
                     <h3 className="font-serif text-lg text-nous-text">Motif Cabinet</h3>
                     <p className="text-xs text-nous-subtle">
                       Select up to 6 symbolic emblems, upload custom SVGs, or draw from saved
-                      Pocket specimens and Taste Graph motifs.
+                      Pocket specimens and Aesthetic Dossier motifs.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

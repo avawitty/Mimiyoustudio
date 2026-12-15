@@ -237,13 +237,6 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
       icon: <Compass size={14} className="text-[#109E6C]" />,
     },
     {
-      id: 'graph',
-      code: '04',
-      label: 'Taste Graph',
-      subtitle: '3D Constellation & 2D Map',
-      icon: <Network size={14} className="text-[#109E6C]" />,
-    },
-    {
       id: 'archive',
       code: '05',
       label: 'Stands & Pocket',
@@ -338,7 +331,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
     {
       code: '02',
       title: 'Discover & Map',
-      ids: ['scry', 'graph', 'mirror', 'clique'],
+      ids: ['scry', 'mirror', 'clique'],
     },
     {
       code: '03',
@@ -356,7 +349,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
   };
 
   const activeChamberObj = chambers.find((c) => c.id === activeView);
-  const workbenchData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio;
+  const workbenchData = CHAMBER_WORKBENCH_DATA[activeView] || CHAMBER_WORKBENCH_DATA.studio!;
 
   const isTaskDone = (taskId: string, defaultDone?: boolean) => {
     if (taskId in completedTaskIds) {
