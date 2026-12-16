@@ -13866,6 +13866,12 @@ function parseCliFlag(args: string[], name: string): string | undefined {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.on("unhandledRejection", (reason) => {
+    console.error("[Mimi Server] Unhandled promise rejection:", reason);
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("[Mimi Server] Uncaught exception:", err);
+  });
   const cliArgs = process.argv.slice(2);
   const port = Number(parseCliFlag(cliArgs, "port") || process.env.PORT || 3000);
   const host = parseCliFlag(cliArgs, "host") || "0.0.0.0";

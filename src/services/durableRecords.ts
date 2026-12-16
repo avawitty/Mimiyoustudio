@@ -34,7 +34,70 @@ export class RecordConflictError extends Error {
 }
 export const recordKey = (uid: string, family: RecordFamily, id: string) =>
   `mimi_record_v1_${encodeURIComponent(uid)}_${family}_${encodeURIComponent(id)}`;
-const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+const copy = <T>(value: T): T => {
+  if (typeof structuredClone === 'function') {
+    try {
+      return structuredClone(value);
+    } catch {
+      // Fall back to JSON round-trip if value contains non-cloneable fields
+    }
+  }
+  return JSON.parse(JSON.stringify(value));
+};
+
+/** Fast, low-allocation structural fingerprint that avoids multi-MB string allocations for embedded media. */
+export function fingerprintRecordData(value: unknown): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const mix = (str: string) => {
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch + i;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+  };
+  const visit = (v: unknown, depth: number) => {
+    if (depth > 24) { mix('|D'); return; }
+    if (v === null) { mix('N'); return; }
+    if (v === undefined) { mix('U'); return; }
+    const t = typeof v;
+    if (t === 'string') {
+      const s = v as string;
+      if (s.length > 4096) {
+        // Hash length + head + middle + tail slices instead of scanning 10MB base64 strings
+        const mid = s.length >> 1;
+        mix(`S:${s.length}:${s.slice(0, 256)}:${s.slice(mid - 128, mid + 128)}:${s.slice(-256)}`);
+      } else {
+        mix(`s:${s.length}:${s}`);
+      }
+      return;
+    }
+    if (t === 'number' || t === 'boolean') { mix(`${t[0]}:${String(v)}`); return; }
+    if (Array.isArray(v)) {
+      mix(`A:${v.length}[`);
+      for (let i = 0; i < v.length; i += 1) visit(v[i], depth + 1);
+      mix(']');
+      return;
+    }
+    if (t === 'object') {
+      const obj = v as Record<string, unknown>;
+      const keys = Object.keys(obj);
+      mix(`O:${keys.length}{`);
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        const val = obj[k];
+        if (val === undefined) continue;
+        mix(`${k}=`);
+        visit(val, depth + 1);
+      }
+      mix('}');
+    }
+  };
+  visit(value, 0);
+  return `${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+}
 
 export class DurableRecordRepository {
   private queues = new Map<string, Promise<unknown>>();
@@ -105,22 +168,23 @@ export class DurableRecordRepository {
       return Array.from(values.values());
     });
   }
-  private newRecord(uid: string, family: RecordFamily, id: string, data: unknown): DurableRecord {
-    return { mutationId: recordKey(uid, family, id), uid, recordFamily: family, id, data: copy(data), revision: 0,
+  private newRecord(uid: string, family: RecordFamily, id: string, data: unknown, alreadyCloned = false): DurableRecord {
+    return { mutationId: recordKey(uid, family, id), uid, recordFamily: family, id, data: alreadyCloned ? data : copy(data), revision: 0,
       changeId: crypto.randomUUID(), writerId: this.writerId, pending: true, deleted: false, createdAt: Date.now() };
   }
   async save<T extends { id: string }>(uid: string, family: RecordFamily, data: T, deleted = false, options?: RecordSaveOptions): Promise<T> {
     if (!uid || !data.id) throw new Error('A record must belong to an account and have an ID.');
     const key = recordKey(uid, family, data.id);
     const snapshot = copy(data);
+    const snapshotHash = options ? fingerprintRecordData(snapshot) : '';
     const expected = this.seen.get(key);
     this.status(uid, family, 'saving', undefined, data.id);
     let committed: DurableRecord;
     try {
       await this.local.update(uid, family, data.id, previous => {
-        if (options && previous && previous.deleted === deleted && JSON.stringify(previous.data) === JSON.stringify(snapshot)) return previous;
+        if (options && previous && previous.deleted === deleted && fingerprintRecordData(previous.data) === snapshotHash) return previous;
         if (options ? (previous?.changeId || null) !== options.expectedChangeId : previous && expected && previous.changeId !== expected && previous.writerId !== this.writerId) throw new Error('This item changed in another tab. Your current edits remain in this view; refresh before saving again.');
-        return { ...this.newRecord(uid, family, data.id, snapshot), revision: previous?.revision || 0, deleted };
+        return { ...this.newRecord(uid, family, data.id, snapshot, true), revision: previous?.revision || 0, deleted };
       }).then(record => { committed = record; this.seen.set(key, record.changeId); options?.onCommitted?.(record); });
     } catch (error) { this.status(uid, family, 'failed', error, data.id); throw error; }
     this.status(uid, family, committed!.pending ? 'local' : 'synced', undefined, data.id);

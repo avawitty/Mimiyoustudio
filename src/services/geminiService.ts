@@ -947,6 +947,9 @@ export const createZine = async (
   }
   if (options.sonicSignature !== undefined) {
     finalZine.sonicSignature = options.sonicSignature;
+    if (options.sonicSignature?.audioAssetUrl) {
+      finalZine.soundtrackUrl = options.sonicSignature.audioAssetUrl;
+    }
   }
   if (Array.isArray(options.materialReferences) && options.materialReferences.length > 0) {
     finalZine.materialReferences = options.materialReferences.map((r) => ({ ...r }));
@@ -1220,6 +1223,9 @@ export const createExplicitFallbackDraft = (
   }
   if (options.sonicSignature !== undefined) {
     finalDraft.sonicSignature = options.sonicSignature;
+    if (options.sonicSignature?.audioAssetUrl) {
+      finalDraft.soundtrackUrl = options.sonicSignature.audioAssetUrl;
+    }
   }
   if (Array.isArray(options.materialReferences) && options.materialReferences.length > 0) {
     finalDraft.materialReferences = options.materialReferences.map((r) => ({ ...r }));

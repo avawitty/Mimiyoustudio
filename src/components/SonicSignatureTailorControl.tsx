@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Music, Sparkles, ChevronDown, ChevronUp, RefreshCw, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Music, Sparkles, ChevronDown, ChevronUp, RefreshCw, X, Upload, Trash2 } from 'lucide-react';
 import {
   SonicColophonMode,
   SonicColophonSpec,
@@ -14,13 +14,21 @@ import {
   generateZineSoundtrack,
 } from '../services/sonicSignatureService';
 import { useOptionalUser } from '../contexts/UserContext';
+import {
+  extractAudioFileFromDataTransfer,
+  ingestDroppedAudioFile,
+  resolvePlayableAudioUrl,
+} from '../utils/audioAssetIntake';
 
 interface SonicSignatureTailorControlProps {
   userId: string;
   zineId?: string;
   imageBase64?: string;
   queryPremise?: string;
-  onAudioGenerated?: (audioUrl: string) => void;
+  onAudioGenerated?: (
+    audioUrl: string,
+    meta?: { trackTitle?: string; sourceType?: 'lyria' | 'uploaded_mp3'; playbackUrl?: string }
+  ) => void;
   onChangeSonicSpec?: (spec: SonicColophonSpec | null) => void;
   compact?: boolean;
   embedded?: boolean;
@@ -50,6 +58,15 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   const userCtx = useOptionalUser();
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
+  const [isUploadingMp3, setIsUploadingMp3] = useState(false);
+  const [isDraggingAudio, setIsDraggingAudio] = useState(false);
+  const [attachedAudioUrl, setAttachedAudioUrl] = useState<string | null>(null);
+  const [attachedPlaybackUrl, setAttachedPlaybackUrl] = useState<string | null>(null);
+  const [attachedTrackTitle, setAttachedTrackTitle] = useState<string | undefined>(undefined);
+  const [attachedSourceType, setAttachedSourceType] = useState<'lyria' | 'uploaded_mp3' | undefined>(
+    undefined
+  );
+  const mp3InputRef = useRef<HTMLInputElement | null>(null);
   const [generationNotice, setGenerationNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<'success' | 'error' | 'auth'>('success');
 
@@ -69,8 +86,25 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
       modeOverride: storedMode,
       preCompositionNotes: sig.perZineNotes?.[targetKey] || '',
     });
+    setAttachedAudioUrl(resolved?.audioAssetUrl || null);
+    setAttachedTrackTitle(resolved?.audioTrackTitle);
+    setAttachedSourceType(resolved?.audioSourceType);
     onChangeSonicSpec?.(resolved);
   }, [userId, targetKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!attachedAudioUrl) {
+      setAttachedPlaybackUrl(null);
+      return;
+    }
+    void resolvePlayableAudioUrl(attachedAudioUrl).then((resolved) => {
+      if (!cancelled) setAttachedPlaybackUrl(resolved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [attachedAudioUrl]);
 
   const currentSpec = resolveEditionSonicColophon({
     userId,
@@ -179,10 +213,19 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
         preCompositionNotes,
         presetId: effectiveMode === 'query_curated' ? null : selectedPresetId,
         audioAssetUrl: res.audioDataUrl,
+        audioTrackTitle: undefined,
+        audioSourceType: 'lyria',
       });
+      setAttachedAudioUrl(res.audioDataUrl);
+      setAttachedPlaybackUrl(res.audioDataUrl);
+      setAttachedTrackTitle(undefined);
+      setAttachedSourceType('lyria');
       onChangeSonicSpec?.(nextSpec);
       if (onAudioGenerated) {
-        onAudioGenerated(res.audioDataUrl);
+        onAudioGenerated(res.audioDataUrl, {
+          sourceType: 'lyria',
+          playbackUrl: res.audioDataUrl,
+        });
       }
       setNoticeTone('success');
       setGenerationNotice('Soundtrack attached to Sonic Colophon (manual playback only).');
@@ -201,6 +244,70 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
     } finally {
       setIsGenerating(false);
     }
+  };
+
+  const handleAttachAudioFile = async (file: File) => {
+    setIsUploadingMp3(true);
+    setGenerationNotice(null);
+    try {
+      const effectiveUid = userCtx?.user?.uid || userId;
+      const asset = await ingestDroppedAudioFile({ file, userId: effectiveUid });
+      const effectiveMode: SonicColophonMode =
+        colophonMode === 'omitted' ? 'overridden' : colophonMode;
+      setColophonMode(effectiveMode);
+      const nextSpec = saveEditionSonicPreference({
+        userId,
+        zineId: targetKey,
+        mode: effectiveMode,
+        stylePrompt: effectiveMode === 'query_curated' ? undefined : activePromptInput,
+        preCompositionNotes,
+        presetId: effectiveMode === 'query_curated' ? null : selectedPresetId,
+        audioAssetUrl: asset.audioUrl,
+        audioTrackTitle: asset.trackTitle,
+        audioSourceType: 'uploaded_mp3',
+      });
+      setAttachedAudioUrl(asset.audioUrl);
+      setAttachedPlaybackUrl(asset.playbackUrl);
+      setAttachedTrackTitle(asset.trackTitle);
+      setAttachedSourceType('uploaded_mp3');
+      setSignature(loadSonicSignature(userId));
+      onChangeSonicSpec?.(nextSpec);
+      onAudioGenerated?.(asset.audioUrl, {
+        trackTitle: asset.trackTitle,
+        sourceType: 'uploaded_mp3',
+        playbackUrl: asset.playbackUrl,
+      });
+      setNoticeTone('success');
+      setGenerationNotice(`Attached "${asset.trackTitle}" — replaces Lyria jingle on the monograph.`);
+      setTimeout(() => setGenerationNotice(null), 4000);
+    } catch (err: any) {
+      setNoticeTone('error');
+      setGenerationNotice(err?.message || 'Could not load audio file.');
+    } finally {
+      setIsUploadingMp3(false);
+    }
+  };
+
+  const handleClearAttachedAudio = () => {
+    const effectiveMode: SonicColophonMode =
+      colophonMode === 'omitted' ? 'query_curated' : colophonMode;
+    const nextSpec = saveEditionSonicPreference({
+      userId,
+      zineId: targetKey,
+      mode: effectiveMode,
+      stylePrompt: effectiveMode === 'query_curated' ? undefined : activePromptInput,
+      preCompositionNotes,
+      presetId: effectiveMode === 'query_curated' ? null : selectedPresetId,
+      audioAssetUrl: null,
+      audioTrackTitle: '',
+      audioSourceType: 'lyria',
+    });
+    setAttachedAudioUrl(null);
+    setAttachedPlaybackUrl(null);
+    setAttachedTrackTitle(undefined);
+    setAttachedSourceType(undefined);
+    setSignature(loadSonicSignature(userId));
+    onChangeSonicSpec?.(nextSpec);
   };
 
   const handleSignInAndGenerateAudio = async () => {
@@ -430,6 +537,96 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                     </div>
                   </div>
                 )}
+
+              {/* Custom MP3 Dropzone — replaces Lyria jingle and plays on the monograph audio bar */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDraggingAudio(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDraggingAudio(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsDraggingAudio(false);
+                  const dropped = extractAudioFileFromDataTransfer(e.dataTransfer);
+                  if (dropped) {
+                    void handleAttachAudioFile(dropped);
+                  } else if (e.dataTransfer.files?.length) {
+                    setNoticeTone('error');
+                    setGenerationNotice('Drop an MP3 or audio file (.mp3, .wav, .m4a, .ogg).');
+                  }
+                }}
+                className={`rounded-xl border border-dashed p-3 transition-colors space-y-2 ${
+                  isDraggingAudio
+                    ? 'border-[#109E6C] bg-[#109E6C]/10'
+                    : 'border-nous-border bg-nous-surface/80'
+                }`}
+              >
+                <input
+                  ref={mp3InputRef}
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleAttachAudioFile(file);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-text font-semibold block">
+                      {attachedSourceType === 'uploaded_mp3' && attachedTrackTitle
+                        ? `Custom MP3 Active · ${attachedTrackTitle}`
+                        : 'Drop MP3 to Replace Lyria Jingle'}
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      {isDraggingAudio
+                        ? 'Release to attach track to this monograph'
+                        : 'Plays directly from the monograph audio player (.mp3, .wav, .m4a)'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isUploadingMp3}
+                      onClick={() => mp3InputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploadingMp3 ? (
+                        <RefreshCw size={11} className="animate-spin" />
+                      ) : (
+                        <Upload size={11} />
+                      )}
+                      <span>{attachedAudioUrl ? 'Replace MP3' : 'Upload MP3'}</span>
+                    </button>
+                    {attachedAudioUrl && (
+                      <button
+                        type="button"
+                        onClick={handleClearAttachedAudio}
+                        title="Remove custom track"
+                        className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {attachedPlaybackUrl && (
+                  <audio
+                    src={attachedPlaybackUrl}
+                    controls
+                    preload="metadata"
+                    className="w-full h-8"
+                  />
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <label className="flex items-center gap-1.5 font-mono text-[10px] text-nous-subtle cursor-pointer">

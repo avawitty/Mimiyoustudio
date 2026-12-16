@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
+import { resolvePlayableAudioUrl } from '../utils/audioAssetIntake';
 import {
   resolvePublishedZineBySlugOrToken,
   buildEditionManifestFromZine,
@@ -936,8 +937,31 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     }
   };
 
-  const effectiveAudioUrl =
+  const rawEffectiveAudioUrl =
     manifest.sonicSignature?.audioAssetUrl || manifest.soundtrackUrl || null;
+  const [resolvedEffectiveAudioUrl, setResolvedEffectiveAudioUrl] = useState<string | null>(
+    () => (rawEffectiveAudioUrl && !rawEffectiveAudioUrl.startsWith('idb-audio://') ? rawEffectiveAudioUrl : null)
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!rawEffectiveAudioUrl) {
+      setResolvedEffectiveAudioUrl(null);
+      return;
+    }
+    if (!rawEffectiveAudioUrl.startsWith('idb-audio://')) {
+      setResolvedEffectiveAudioUrl(rawEffectiveAudioUrl);
+      return;
+    }
+    void resolvePlayableAudioUrl(rawEffectiveAudioUrl).then((url) => {
+      if (!cancelled) setResolvedEffectiveAudioUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawEffectiveAudioUrl]);
+
+  const effectiveAudioUrl = resolvedEffectiveAudioUrl;
 
   const handleDownloadMonograph = () => {
     downloadA4MonographHtml(manifest, zine);
@@ -2186,7 +2210,9 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 livingCoverEnabled={hasLivingMotionCover}
                 onUpdateCoverMediaUrl={setCustomCoverUrl}
                 onOpenSpecimen={() => setViewStyle('lightbox')}
-                lyriaMusicUrl={manifest.soundtrackUrl}
+                lyriaMusicUrl={effectiveAudioUrl || undefined}
+                customTrackTitle={manifest.sonicSignature?.audioTrackTitle}
+                audioSourceType={manifest.sonicSignature?.audioSourceType}
               />
             </div>
 

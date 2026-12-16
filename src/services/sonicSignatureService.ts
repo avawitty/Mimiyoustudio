@@ -101,9 +101,42 @@ export function loadSonicSignature(userId: string): SonicSignatureConfig {
   }
 }
 
+const MAX_INLINE_AUDIO_MIRROR_CHARS = 180_000;
+
+function sanitizeAudioUrlForLocalStorage(url?: string | null): string | null | undefined {
+  if (!url) return url;
+  if (url.startsWith('data:audio/') && url.length > MAX_INLINE_AUDIO_MIRROR_CHARS) {
+    return null;
+  }
+  return url;
+}
+
 export function saveSonicSignature(config: SonicSignatureConfig): void {
   try {
-    const updated = { ...config, updatedAt: Date.now() };
+    const sanitizedSpecs: Record<string, SonicColophonSpec> | undefined = config.perZineSpecs
+      ? Object.fromEntries(
+          Object.entries(config.perZineSpecs).map(([k, spec]) => [
+            k,
+            {
+              ...spec,
+              audioAssetUrl: sanitizeAudioUrlForLocalStorage(spec.audioAssetUrl) ?? null,
+            },
+          ])
+        )
+      : undefined;
+    const sanitizedRefs: Record<string, string> | undefined = config.audioAssetReferences
+      ? Object.fromEntries(
+          Object.entries(config.audioAssetReferences).filter(
+            ([, v]) => typeof v === 'string' && (!v.startsWith('data:audio/') || v.length <= MAX_INLINE_AUDIO_MIRROR_CHARS)
+          )
+        )
+      : undefined;
+    const updated: SonicSignatureConfig = {
+      ...config,
+      ...(sanitizedSpecs ? { perZineSpecs: sanitizedSpecs } : {}),
+      ...(sanitizedRefs ? { audioAssetReferences: sanitizedRefs } : {}),
+      updatedAt: Date.now(),
+    };
     localStorage.setItem(`${STORAGE_KEY_PREFIX}${config.userId}`, JSON.stringify(updated));
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
       window.dispatchEvent(new CustomEvent('mimi:sonic-signature-updated', { detail: updated }));
@@ -173,6 +206,8 @@ export function resolveEditionSonicColophon(params: {
   preCompositionNotes?: string;
   presetId?: string | null;
   titleOverride?: string;
+  audioTrackTitle?: string;
+  audioSourceType?: 'lyria' | 'uploaded_mp3';
 }): SonicColophonSpec | null {
   // Explicit null when modeOverride is 'omitted'
   if (params.modeOverride === 'omitted') {
@@ -225,9 +260,18 @@ export function resolveEditionSonicColophon(params: {
             p.stylePrompt.toLowerCase() === rawBasePrompt.toLowerCase()
         ) || null;
 
+  const resolvedAudioTrackTitle =
+    params.audioTrackTitle !== undefined
+      ? params.audioTrackTitle.trim() || undefined
+      : baseSpec?.audioTrackTitle;
+  const resolvedAudioSourceType =
+    params.audioSourceType ?? baseSpec?.audioSourceType;
+
   const title =
     params.titleOverride?.trim() ||
-    (effectiveMode === 'query_curated'
+    (resolvedAudioSourceType === 'uploaded_mp3' && resolvedAudioTrackTitle
+      ? resolvedAudioTrackTitle
+      : effectiveMode === 'query_curated'
       ? 'Unique to Issue (Query-Curated)'
       : baseSpec?.title ||
         matchedPreset?.title ||
@@ -261,7 +305,9 @@ export function resolveEditionSonicColophon(params: {
     );
 
   const conciseDescriptor =
-    effectiveMode === 'query_curated'
+    resolvedAudioSourceType === 'uploaded_mp3' && resolvedAudioTrackTitle
+      ? `Custom Audio Track · ${resolvedAudioTrackTitle}`
+      : effectiveMode === 'query_curated'
       ? resolvedNotes
         ? `Query-Curated Score · Notes: ${resolvedNotes.slice(0, 72)}${resolvedNotes.length > 72 ? '…' : ''}`
         : 'Query-Curated Score · Bespoke to Issue Premise'
@@ -288,6 +334,8 @@ export function resolveEditionSonicColophon(params: {
       ...(keySignature ? { keySignature } : {}),
     },
     audioAssetUrl,
+    ...(resolvedAudioTrackTitle ? { audioTrackTitle: resolvedAudioTrackTitle } : {}),
+    ...(resolvedAudioSourceType ? { audioSourceType: resolvedAudioSourceType } : {}),
     registrationCode,
     creditLine: conciseDescriptor,
     sourceMode: effectiveMode,
@@ -304,6 +352,8 @@ export function saveEditionSonicPreference(params: {
   presetId?: string | null;
   title?: string;
   audioAssetUrl?: string | null;
+  audioTrackTitle?: string;
+  audioSourceType?: 'lyria' | 'uploaded_mp3';
 }): SonicColophonSpec | null {
   const sig = loadSonicSignature(params.userId);
   const targetKey = params.zineId || 'studio_draft';
@@ -338,6 +388,15 @@ export function saveEditionSonicPreference(params: {
     }
   }
 
+  if (params.audioAssetUrl !== undefined) {
+    sig.audioAssetReferences = sig.audioAssetReferences || {};
+    if (params.audioAssetUrl) {
+      sig.audioAssetReferences[targetKey] = params.audioAssetUrl;
+    } else {
+      delete sig.audioAssetReferences[targetKey];
+    }
+  }
+
   const built = resolveEditionSonicColophon({
     userId: params.userId,
     zineId: targetKey,
@@ -350,6 +409,8 @@ export function saveEditionSonicPreference(params: {
     presetId: params.mode === 'query_curated' ? null : params.presetId,
     titleOverride: params.title,
     soundtrackUrl: params.audioAssetUrl,
+    audioTrackTitle: params.audioTrackTitle,
+    audioSourceType: params.audioSourceType,
   });
 
   if (built) {

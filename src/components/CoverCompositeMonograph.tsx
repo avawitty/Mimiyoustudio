@@ -19,10 +19,17 @@ import {
 } from './EditorialZineMasthead';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 
+import {
+  extractAudioFileFromDataTransfer,
+  ingestDroppedAudioFile,
+  resolvePlayableAudioUrl,
+} from '../utils/audioAssetIntake';
+
 interface CoverCompositeMonographProps {
   composite: CoverCompositeType;
   onOpenSpecimen?: () => void;
   className?: string;
+  userId?: string;
   // Dynamic Zine-Relevant Audio & Stand Media
   zineTitle?: string;
   zineSubtitle?: string;
@@ -38,8 +45,16 @@ interface CoverCompositeMonographProps {
   onToggleVoiceover?: () => void;
   isLoadingVoiceover?: boolean;
   lyriaMusicUrl?: string;
+  customTrackTitle?: string;
+  audioSourceType?: 'lyria' | 'uploaded_mp3';
   isGeneratingMusic?: boolean;
   onGenerateLyriaScore?: () => void;
+  onReplaceSoundtrack?: (payload: {
+    audioUrl: string;
+    playbackUrl: string;
+    trackTitle: string;
+    sourceType: 'lyria' | 'uploaded_mp3';
+  }) => void;
   activeCoverMediaUrl?: string;
   onUpdateCoverMediaUrl?: (url: string) => void;
   livingCoverVideoUrl?: string | null;
@@ -50,6 +65,7 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   composite,
   onOpenSpecimen,
   className = '',
+  userId,
   zineTitle,
   zineSubtitle,
   zineTone,
@@ -60,8 +76,11 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   onToggleVoiceover,
   isLoadingVoiceover = false,
   lyriaMusicUrl,
+  customTrackTitle,
+  audioSourceType,
   isGeneratingMusic = false,
   onGenerateLyriaScore,
+  onReplaceSoundtrack,
   activeCoverMediaUrl,
   onUpdateCoverMediaUrl,
   livingCoverVideoUrl,
@@ -73,11 +92,21 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
   // Audio Channel Selection: 'lyria' | 'kore' | 'suno'
   const [selectedChannel, setSelectedChannel] = useState<'lyria' | 'kore' | 'suno'>('lyria');
 
-  // Lyria Audio playback state
+  // Lyria / Custom MP3 Audio playback state
   const lyriaAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
   const [isPlayingLyria, setIsPlayingLyria] = useState(false);
   const [lyriaCurrentTime, setLyriaCurrentTime] = useState(0);
   const [lyriaDuration, setLyriaDuration] = useState(164); // 2m 44s default
+  const [localAudioOverrideUrl, setLocalAudioOverrideUrl] = useState<string | null>(null);
+  const [localTrackTitleOverride, setLocalTrackTitleOverride] = useState<string | undefined>(undefined);
+  const [localSourceTypeOverride, setLocalSourceTypeOverride] = useState<
+    'lyria' | 'uploaded_mp3' | undefined
+  >(undefined);
+  const [resolvedAudioSrc, setResolvedAudioSrc] = useState<string | null>(null);
+  const [isDraggingAudio, setIsDraggingAudio] = useState(false);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+  const [audioUploadError, setAudioUploadError] = useState<string | null>(null);
 
   // Media file input ref
   const mediaFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -124,6 +153,36 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
     setMediaLoadError(false);
   }, [displayMediaUrl]);
 
+  const effectiveRawAudioUrl = localAudioOverrideUrl || lyriaMusicUrl || null;
+  const effectiveTrackTitle = localTrackTitleOverride ?? customTrackTitle;
+  const effectiveSourceType =
+    localSourceTypeOverride ??
+    audioSourceType ??
+    (effectiveTrackTitle ? 'uploaded_mp3' : 'lyria');
+
+  useEffect(() => {
+    // Sync away local override once parent reflects a new URL
+    if (lyriaMusicUrl && localAudioOverrideUrl && lyriaMusicUrl === localAudioOverrideUrl) {
+      return;
+    }
+    if (!lyriaMusicUrl) return;
+    setLocalAudioOverrideUrl(null);
+  }, [lyriaMusicUrl]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!effectiveRawAudioUrl) {
+      setResolvedAudioSrc(null);
+      return;
+    }
+    void resolvePlayableAudioUrl(effectiveRawAudioUrl).then((url) => {
+      if (!cancelled) setResolvedAudioSrc(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveRawAudioUrl]);
+
   useEffect(() => {
     const audio = lyriaAudioRef.current;
     if (!audio) return;
@@ -148,7 +207,35 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
     };
-  }, [lyriaMusicUrl]);
+  }, [resolvedAudioSrc]);
+
+  const handleIngestAudioFile = async (file: File) => {
+    setIsUploadingAudio(true);
+    setAudioUploadError(null);
+    try {
+      const asset = await ingestDroppedAudioFile({ file, userId });
+      if (lyriaAudioRef.current) {
+        lyriaAudioRef.current.pause();
+      }
+      setIsPlayingLyria(false);
+      setLyriaCurrentTime(0);
+      setSelectedChannel('lyria');
+      setLocalAudioOverrideUrl(asset.playbackUrl);
+      setResolvedAudioSrc(asset.playbackUrl);
+      setLocalTrackTitleOverride(asset.trackTitle);
+      setLocalSourceTypeOverride('uploaded_mp3');
+      onReplaceSoundtrack?.({
+        audioUrl: asset.audioUrl,
+        playbackUrl: asset.playbackUrl,
+        trackTitle: asset.trackTitle,
+        sourceType: 'uploaded_mp3',
+      });
+    } catch (err: any) {
+      setAudioUploadError(err?.message || 'Could not load audio file.');
+    } finally {
+      setIsUploadingAudio(false);
+    }
+  };
 
   const togglePlayLyria = () => {
     const audio = lyriaAudioRef.current;
@@ -211,14 +298,18 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
     selectedChannel === 'kore'
       ? `Mimi Transmission · Kore · ${displayTitle}`
       : selectedChannel === 'lyria'
-      ? `Lyria Ambient Score · ${displayTitle}`
+      ? effectiveSourceType === 'uploaded_mp3' && effectiveTrackTitle
+        ? effectiveTrackTitle
+        : `Lyria Ambient Score · ${displayTitle}`
       : composite.audioEmbed?.trackTitle || 'Suno Ambient Score · @wittyworld';
 
   const currentProviderTag =
     selectedChannel === 'kore'
       ? 'KORE VOICE'
       : selectedChannel === 'lyria'
-      ? 'LYRIA'
+      ? effectiveSourceType === 'uploaded_mp3'
+        ? 'CUSTOM MP3'
+        : 'LYRIA'
       : 'SUNO AI';
 
   const issueNumeral =
@@ -228,8 +319,22 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
 
   return (
     <div className={`w-full max-w-2xl mx-auto ${className}`}>
-      {/* Hidden Audio element for Lyria Ambient Jingle */}
-      {lyriaMusicUrl && <audio ref={lyriaAudioRef} src={lyriaMusicUrl} preload="metadata" />}
+      {/* Hidden Audio element for Lyria Ambient Jingle / Custom MP3 */}
+      {resolvedAudioSrc && (
+        <audio ref={lyriaAudioRef} src={resolvedAudioSrc} preload="metadata" />
+      )}
+
+      <input
+        ref={audioFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleIngestAudioFile(file);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
 
       <input
         ref={mediaFileInputRef}
@@ -470,11 +575,46 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
           </div>
         </div>
 
-        {/* AUDIO EMBED STRIP: Connected directly to Zine's Lyria Jingle and Mimi Transmission */}
-        <div className="w-full bg-[#0F172A] text-white px-5 py-2.5 border-y border-[#1E293B] space-y-2">
+        {/* AUDIO EMBED STRIP: Connected directly to Zine's Lyria Jingle, Custom MP3 Dropzone, and Mimi Transmission */}
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingAudio(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingAudio(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDraggingAudio(false);
+            const dropped = extractAudioFileFromDataTransfer(e.dataTransfer);
+            if (dropped) {
+              void handleIngestAudioFile(dropped);
+            } else if (e.dataTransfer.files?.length) {
+              setAudioUploadError('Drop an MP3 or supported audio file (.mp3, .wav, .m4a).');
+            }
+          }}
+          className={`w-full bg-[#0F172A] text-white px-5 py-2.5 border-y transition-colors space-y-2 relative ${
+            isDraggingAudio
+              ? 'border-[#109E6C] ring-2 ring-inset ring-[#109E6C]/70 bg-[#0D2129]'
+              : 'border-[#1E293B]'
+          }`}
+        >
+          {isDraggingAudio && (
+            <div className="absolute inset-0 z-20 bg-[#0F172A]/90 flex items-center justify-center pointer-events-none">
+              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#34D399] font-bold">
+                Drop MP3 to Replace Lyria Jingle &amp; Play Here
+              </span>
+            </div>
+          )}
+
           {/* Channel Selector Header */}
-          <div className="flex flex-wrap items-center justify-between text-[8.5px] font-mono tracking-[0.2em] text-[#94A3B8] uppercase">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[8.5px] font-mono tracking-[0.2em] text-[#94A3B8] uppercase">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="text-[#38BDF8] font-bold">AUDIO FEED:</span>
               <button
                 type="button"
@@ -485,7 +625,7 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
                     : 'text-[#94A3B8] hover:text-white'
                 }`}
               >
-                LYRIA JINGLE
+                {effectiveSourceType === 'uploaded_mp3' ? 'CUSTOM MP3' : 'LYRIA JINGLE'}
               </button>
               <button
                 type="button"
@@ -510,8 +650,24 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
                 SUNO
               </button>
             </div>
-            <span className="text-[#38BDF8]">{currentProviderTag}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isUploadingAudio}
+                onClick={() => audioFileInputRef.current?.click()}
+                title="Drop or upload an MP3 to replace the Lyria jingle on this monograph"
+                className="px-2 py-0.5 rounded border border-slate-700 hover:border-[#38BDF8] text-slate-300 hover:text-white transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Upload size={9} />
+                <span>{isUploadingAudio ? 'Loading…' : resolvedAudioSrc ? 'Swap MP3' : 'Drop MP3'}</span>
+              </button>
+              <span className="text-[#38BDF8]">{currentProviderTag}</span>
+            </div>
           </div>
+
+          {audioUploadError && (
+            <p className="text-[10px] font-mono text-amber-300">{audioUploadError}</p>
+          )}
 
           {/* Audio Player Controls */}
           <div className="flex items-center gap-3.5">
@@ -538,11 +694,11 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
 
             {/* Track Info & Scrubber */}
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between mb-1 gap-2">
                 <span className="text-xs font-sans font-medium text-slate-100 truncate">
                   {currentTrackTitle}
                 </span>
-                <span className="text-[10px] font-mono text-slate-400 tabular-nums">
+                <span className="text-[10px] font-mono text-slate-400 tabular-nums shrink-0">
                   {selectedChannel === 'lyria'
                     ? `${formatSecs(lyriaCurrentTime)} / ${formatSecs(lyriaDuration)}`
                     : selectedChannel === 'kore'
@@ -580,12 +736,12 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
 
             {/* Transport Button */}
             {selectedChannel === 'lyria' ? (
-              lyriaMusicUrl ? (
+              resolvedAudioSrc ? (
                 <button
                   type="button"
                   onClick={togglePlayLyria}
                   className="w-8 h-8 rounded-full bg-white text-slate-900 flex items-center justify-center flex-shrink-0 hover:bg-slate-200 transition-colors shadow-sm cursor-pointer"
-                  aria-label={isPlayingLyria ? 'Pause Jingle' : 'Play Jingle'}
+                  aria-label={isPlayingLyria ? 'Pause Track' : 'Play Track'}
                 >
                   {isPlayingLyria ? (
                     <Pause size={12} className="fill-current" />
@@ -594,16 +750,30 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
                   )}
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={onGenerateLyriaScore}
-                  disabled={isGeneratingMusic}
-                  className="px-2.5 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white text-[9px] font-mono uppercase font-bold tracking-wider flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
-                  title="Generate bespoke Lyria ambient jingle for this zine"
-                >
-                  <Sparkles size={10} />
-                  <span>{isGeneratingMusic ? 'Synthesizing...' : 'Gen Jingle'}</span>
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => audioFileInputRef.current?.click()}
+                    disabled={isUploadingAudio}
+                    className="px-2.5 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 text-[9px] font-mono uppercase font-bold tracking-wider flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
+                    title="Upload or drop an MP3 track to play on this monograph"
+                  >
+                    <Upload size={10} />
+                    <span>MP3</span>
+                  </button>
+                  {onGenerateLyriaScore && (
+                    <button
+                      type="button"
+                      onClick={onGenerateLyriaScore}
+                      disabled={isGeneratingMusic}
+                      className="px-2.5 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white text-[9px] font-mono uppercase font-bold tracking-wider flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40"
+                      title="Generate bespoke Lyria ambient jingle for this zine"
+                    >
+                      <Sparkles size={10} />
+                      <span>{isGeneratingMusic ? 'Synthesizing...' : 'Gen Jingle'}</span>
+                    </button>
+                  )}
+                </div>
               )
             ) : selectedChannel === 'kore' ? (
               <button
@@ -671,9 +841,23 @@ export const CoverCompositeMonograph: React.FC<CoverCompositeMonographProps> = (
       {/* ♪ Sonic Signature Tailor Sound Control for Cover Composer & Poster */}
       <div className="w-full mt-4">
         <SonicSignatureTailorControl
-          userId="current-user"
+          userId={userId || 'current-user'}
           zineId={composite.provenanceTombstone?.caseCitation || 'cover'}
           compact={true}
+          onAudioGenerated={(audioUrl, meta) => {
+            const playbackUrl = meta?.playbackUrl || audioUrl;
+            setSelectedChannel('lyria');
+            setLocalAudioOverrideUrl(playbackUrl);
+            setResolvedAudioSrc(playbackUrl);
+            setLocalTrackTitleOverride(meta?.trackTitle);
+            setLocalSourceTypeOverride(meta?.sourceType || 'lyria');
+            onReplaceSoundtrack?.({
+              audioUrl,
+              playbackUrl,
+              trackTitle: meta?.trackTitle || displayTitle,
+              sourceType: meta?.sourceType || 'lyria',
+            });
+          }}
         />
       </div>
 

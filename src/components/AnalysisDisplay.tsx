@@ -63,6 +63,12 @@ import {
   setZineReferenceDisclosure,
 } from '../utils/intellectualLineage';
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
+import {
+  extractAudioFileFromDataTransfer,
+  ingestDroppedAudioFile,
+  resolvePlayableAudioUrl,
+} from '../utils/audioAssetIntake';
+import { resolveEditionSonicColophon } from '../services/sonicSignatureService';
 import { ContextColophonCard } from './ContextColophonCard';
 import { ShareZineModal } from './ShareZineModal';
 import { ZineCommentSection } from './ZineCommentSection';
@@ -119,6 +125,7 @@ import {
   Code2,
   Film,
   Stamp,
+  Upload,
 } from 'lucide-react';
 import {
   countRestylableStandInPlates,
@@ -789,7 +796,7 @@ export const AnalysisDisplay: React.FC<{
   }));
 
   const latestMetadata = useRef(metadata); latestMetadata.current = metadata;
-  const issuePersistence = useRecordDraft(uid, 'issues', metadata, setMetadata, metadata.userId === uid);
+  const issuePersistence = useRecordDraft(uid, 'issues', metadata, setMetadata, metadata.userId === uid, undefined, 650);
 
   useEffect(() => {
     setMetadata((prev) => {
@@ -1249,9 +1256,49 @@ export const AnalysisDisplay: React.FC<{
   const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
 
   const [isGeneratingMusic, setIsGeneratingMusic] = useState(false);
+  const [isUploadingMp3, setIsUploadingMp3] = useState(false);
+  const [isDraggingHeaderAudio, setIsDraggingHeaderAudio] = useState(false);
+  const headerMp3InputRef = useRef<HTMLInputElement | null>(null);
   const [musicDurationType, setMusicDurationType] = useState<'clip' | 'full'>('clip');
-  const [musicUrl, setMusicUrl] = useState<string | null>(null);
+  const [musicUrl, setMusicUrl] = useState<string | null>(
+    () => metadata.content.soundtrackUrl || metadata.content.sonicSignature?.audioAssetUrl || null
+  );
+  const [resolvedMusicPlaybackUrl, setResolvedMusicPlaybackUrl] = useState<string | null>(null);
+  const [musicTrackTitle, setMusicTrackTitle] = useState<string | undefined>(
+    () => metadata.content.sonicSignature?.audioTrackTitle
+  );
+  const [musicSourceType, setMusicSourceType] = useState<'lyria' | 'uploaded_mp3' | undefined>(
+    () => metadata.content.sonicSignature?.audioSourceType
+  );
   const [isSavedToPocket, setIsSavedToPocket] = useState(false);
+
+  useEffect(() => {
+    const nextUrl =
+      metadata.content.soundtrackUrl || metadata.content.sonicSignature?.audioAssetUrl || null;
+    setMusicUrl(nextUrl);
+    setMusicTrackTitle(metadata.content.sonicSignature?.audioTrackTitle);
+    setMusicSourceType(metadata.content.sonicSignature?.audioSourceType);
+  }, [
+    metadata.id,
+    metadata.content.soundtrackUrl,
+    metadata.content.sonicSignature?.audioAssetUrl,
+    metadata.content.sonicSignature?.audioTrackTitle,
+    metadata.content.sonicSignature?.audioSourceType,
+  ]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!musicUrl) {
+      setResolvedMusicPlaybackUrl(null);
+      return;
+    }
+    void resolvePlayableAudioUrl(musicUrl).then((resolved) => {
+      if (!cancelled) setResolvedMusicPlaybackUrl(resolved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [musicUrl]);
   const [shareFeedback, setShareFeedback] = useState<'idle' | 'shared' | 'copied'>('idle');
   const [isPublishingShare, setIsPublishingShare] = useState(false);
   const [showSocialFallbackMenu, setShowSocialFallbackMenu] = useState(false);
@@ -1801,6 +1848,39 @@ export const AnalysisDisplay: React.FC<{
 
   const [isJingleSaved, setIsJingleSaved] = useState(false);
 
+  const persistSoundtrackUpdate = (payload: {
+    audioUrl: string;
+    playbackUrl?: string;
+    trackTitle?: string;
+    sourceType: 'lyria' | 'uploaded_mp3';
+  }) => {
+    setMusicUrl(payload.audioUrl);
+    setResolvedMusicPlaybackUrl(payload.playbackUrl || payload.audioUrl);
+    setMusicTrackTitle(payload.trackTitle);
+    setMusicSourceType(payload.sourceType);
+    setIsJingleSaved(false);
+    setMetadata((prev) => {
+      const nextSonic = resolveEditionSonicColophon({
+        userId: uid,
+        zineId: prev.id,
+        existingSpec: prev.content.sonicSignature,
+        soundtrackUrl: payload.audioUrl,
+        audioTrackTitle: payload.trackTitle,
+        audioSourceType: payload.sourceType,
+      });
+      const updated: ZineMetadata = {
+        ...prev,
+        content: {
+          ...prev.content,
+          soundtrackUrl: payload.audioUrl,
+          ...(nextSonic ? { sonicSignature: nextSonic } : {}),
+        },
+      };
+      saveZineLocally(updated, prev.userId || uid);
+      return updated;
+    });
+  };
+
   const handleComposeSoundtrack = async () => {
     setIsGeneratingMusic(true);
     try {
@@ -1808,8 +1888,12 @@ export const AnalysisDisplay: React.FC<{
         prompt: `Title: "${metadata.title}". Archetype: "${metadata.content.archetype_identity || metadata.tone}". Tone: ${metadata.tone}. ${metadata.content.ambientDirection || 'Ambient gallery soundscape'}`,
         durationType: musicDurationType,
       });
-      setMusicUrl(res.audioDataUrl);
-      setIsJingleSaved(false);
+      persistSoundtrackUpdate({
+        audioUrl: res.audioDataUrl,
+        playbackUrl: res.audioDataUrl,
+        trackTitle: undefined,
+        sourceType: 'lyria',
+      });
     } catch (e) {
       console.warn('Lyria music generation error:', e);
     } finally {
@@ -1817,17 +1901,42 @@ export const AnalysisDisplay: React.FC<{
     }
   };
 
+  const handleUploadCustomMp3 = async (file: File) => {
+    setIsUploadingMp3(true);
+    try {
+      const asset = await ingestDroppedAudioFile({ file, userId: uid });
+      persistSoundtrackUpdate({
+        audioUrl: asset.audioUrl,
+        playbackUrl: asset.playbackUrl,
+        trackTitle: asset.trackTitle,
+        sourceType: 'uploaded_mp3',
+      });
+      setRevisionNotice(`Loaded "${asset.trackTitle}" as monograph soundtrack`);
+    } catch (err: any) {
+      setRevisionNotice(err?.message || 'Could not load audio file.');
+    } finally {
+      setIsUploadingMp3(false);
+    }
+  };
+
   const handleSaveJingleToPocket = async () => {
     if (!musicUrl || isJingleSaved) return;
     await addToPocket(uid, 'echo', {
       zineId: metadata.id,
-      zineTitle: `${metadata.title} // Lyria Score`,
+      zineTitle: `${metadata.title} // ${musicTrackTitle || 'Lyria Score'}`,
       audioUrl: musicUrl,
-      scriptHeadline: `Lyria Ambient Jingle: ${metadata.title}`,
+      scriptHeadline:
+        musicSourceType === 'uploaded_mp3' && musicTrackTitle
+          ? `Custom MP3: ${musicTrackTitle}`
+          : `Lyria Ambient Jingle: ${metadata.title}`,
       scriptBody: metadata.content.ambientDirection || `Relevant score for ${metadata.title}`,
     });
     setIsJingleSaved(true);
-    setRevisionNotice(`Saved Lyria Jingle to The Pocket`);
+    setRevisionNotice(
+      musicSourceType === 'uploaded_mp3'
+        ? 'Saved MP3 Track to The Pocket'
+        : 'Saved Lyria Jingle to The Pocket'
+    );
   };
 
   const [savedPlateIndices, setSavedPlateIndices] = useState<Set<number>>(new Set());
@@ -5147,7 +5256,35 @@ export const AnalysisDisplay: React.FC<{
                     </span>
                   </button>
 
-                  <div className="flex items-center gap-1.5 rounded-full border border-nous-border bg-white/50 dark:bg-white/5 px-3 py-1.5">
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingHeaderAudio(true);
+                    }}
+                    onDragLeave={() => setIsDraggingHeaderAudio(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDraggingHeaderAudio(false);
+                      const file = extractAudioFileFromDataTransfer(e.dataTransfer);
+                      if (file) void handleUploadCustomMp3(file);
+                    }}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition-colors ${
+                      isDraggingHeaderAudio
+                        ? 'border-[#109E6C] bg-[#109E6C]/10'
+                        : 'border-nous-border bg-white/50 dark:bg-white/5'
+                    }`}
+                  >
+                    <input
+                      ref={headerMp3InputRef}
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void handleUploadCustomMp3(file);
+                        e.target.value = '';
+                      }}
+                    />
                     <select
                       aria-label="Soundtrack Length"
                       value={musicDurationType}
@@ -5169,6 +5306,16 @@ export const AnalysisDisplay: React.FC<{
                         <Music size={11} />
                       )}
                       <span>Soundtrack</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => headerMp3InputRef.current?.click()}
+                      disabled={isUploadingMp3}
+                      title="Drop or upload an MP3 to replace the Lyria jingle on this monograph"
+                      className="px-2.5 py-1 rounded-full border border-nous-border hover:border-[#109E6C] text-nous-text text-[10px] font-mono uppercase tracking-wider flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploadingMp3 ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
+                      <span>MP3</span>
                     </button>
                   </div>
 
@@ -5215,18 +5362,48 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               </div>
 
-              {musicUrl && (
-                <div className="p-4 rounded-2xl border border-nous-border bg-white/70 dark:bg-white/5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                  <div className="space-y-0.5">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold block">
-                      LYRIA AMBIENT SCORE // {metadata.content.ambientDirection || metadata.title}
+              {resolvedMusicPlaybackUrl && (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingHeaderAudio(true);
+                  }}
+                  onDragLeave={() => setIsDraggingHeaderAudio(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDraggingHeaderAudio(false);
+                    const file = extractAudioFileFromDataTransfer(e.dataTransfer);
+                    if (file) void handleUploadCustomMp3(file);
+                  }}
+                  className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors ${
+                    isDraggingHeaderAudio
+                      ? 'border-[#109E6C] bg-[#109E6C]/10'
+                      : 'border-nous-border bg-white/70 dark:bg-white/5'
+                  }`}
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold block truncate">
+                      {musicSourceType === 'uploaded_mp3'
+                        ? `CUSTOM MP3 SOUNDTRACK // ${musicTrackTitle || metadata.title}`
+                        : `LYRIA AMBIENT SCORE // ${metadata.content.ambientDirection || metadata.title}`}
                     </span>
                     <p className="font-serif italic text-xs text-nous-subtle">
-                      Curated for {metadata.title} ({metadata.content.archetype_identity || metadata.tone})
+                      {musicSourceType === 'uploaded_mp3'
+                        ? `Replaced Lyria jingle · Drop another MP3 here to swap`
+                        : `Curated for ${metadata.title} (${metadata.content.archetype_identity || metadata.tone}) · Drop an MP3 here to replace`}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 w-full sm:w-auto">
-                    <audio src={musicUrl} controls className="h-9 flex-1 sm:w-64" />
+                  <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                    <audio src={resolvedMusicPlaybackUrl} controls className="h-9 flex-1 sm:w-64" />
+                    <button
+                      type="button"
+                      onClick={() => headerMp3InputRef.current?.click()}
+                      disabled={isUploadingMp3}
+                      className="px-3 py-1.5 rounded-full border border-nous-border hover:border-[#109E6C] text-nous-text font-mono text-[9px] uppercase font-bold tracking-wider transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Upload size={11} />
+                      <span>Swap MP3</span>
+                    </button>
                     <button
                       type="button"
                       onClick={handleSaveJingleToPocket}
@@ -5234,7 +5411,7 @@ export const AnalysisDisplay: React.FC<{
                       className="px-3.5 py-1.5 rounded-full bg-[#109E6C] text-white font-mono text-[9px] uppercase font-bold tracking-wider hover:bg-[#0D7A53] disabled:opacity-50 transition-colors shrink-0 flex items-center gap-1"
                     >
                       {isJingleSaved ? <Check size={11} /> : <Bookmark size={11} />}
-                      <span>{isJingleSaved ? 'JINGLE SAVED' : 'SAVE JINGLE'}</span>
+                      <span>{isJingleSaved ? 'SAVED' : 'SAVE'}</span>
                     </button>
                   </div>
                 </div>
@@ -5665,9 +5842,20 @@ export const AnalysisDisplay: React.FC<{
               isPlayingVoiceover={isPlayingVoiceover}
               onToggleVoiceover={toggleVoiceover}
               isLoadingVoiceover={isLoadingVoiceover}
+              userId={uid}
               lyriaMusicUrl={musicUrl || undefined}
+              customTrackTitle={musicTrackTitle}
+              audioSourceType={musicSourceType}
               isGeneratingMusic={isGeneratingMusic}
               onGenerateLyriaScore={handleComposeSoundtrack}
+              onReplaceSoundtrack={(payload) => {
+                persistSoundtrackUpdate(payload);
+                setRevisionNotice(
+                  payload.sourceType === 'uploaded_mp3'
+                    ? `Loaded "${payload.trackTitle}" onto monograph audio player`
+                    : 'Updated monograph soundtrack'
+                );
+              }}
               activeCoverMediaUrl={metadata.coverImageUrl || metadata.content.pages[0]?.originalMediaUrl || metadata.content.coverMediaUrl}
               livingCoverVideoUrl={metadata.mediaBindings?.trailerOrAudioUrl}
               livingCoverEnabled={hasAttachedLivingCover}

@@ -552,10 +552,19 @@ export async function persistZineMediaGraph(params: {
     : params.zine.sourceArtifacts;
 
   const resolvedSoundtrackUrl = await resolveMediaRef(
-    params.zine.soundtrackUrl,
+    params.zine.soundtrackUrl || params.zine.sonicSignature?.audioAssetUrl || undefined,
     'echoes',
     `${zineId}_soundtrack`
   );
+
+  const resolvedSonicSignature = params.zine.sonicSignature
+    ? {
+        ...params.zine.sonicSignature,
+        ...(resolvedSoundtrackUrl !== undefined
+          ? { audioAssetUrl: resolvedSoundtrackUrl }
+          : {}),
+      }
+    : params.zine.sonicSignature;
 
   const resolvedCoverComposite = params.zine.coverComposite
     ? {
@@ -584,6 +593,7 @@ export async function persistZineMediaGraph(params: {
     ...(resolvedCoverComposite ? { coverComposite: resolvedCoverComposite } : {}),
     ...(resolvedSourceArtifacts ? { sourceArtifacts: resolvedSourceArtifacts } : {}),
     ...(resolvedSoundtrackUrl !== undefined ? { soundtrackUrl: resolvedSoundtrackUrl } : {}),
+    ...(resolvedSonicSignature !== undefined ? { sonicSignature: resolvedSonicSignature } : {}),
   };
 
   return {

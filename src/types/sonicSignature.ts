@@ -23,6 +23,8 @@ export interface SonicColophonSpec {
     keySignature?: string;
   };
   audioAssetUrl?: string | null;
+  audioTrackTitle?: string;
+  audioSourceType?: 'lyria' | 'uploaded_mp3';
   registrationCode: string;
   creditLine: string;
   sourceMode: SonicColophonMode;

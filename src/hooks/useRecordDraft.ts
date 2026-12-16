@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { workspaceRecords, saveWorkspaceRecord } from '../services/workspaceRecords';
-import type { RecordFamily } from '../services/durableRecords';
+import { fingerprintRecordData, type RecordFamily } from '../services/durableRecords';
 
 /** Restore once before enabling editing; debounce durable local saves so typing stays instantaneous. */
 export function useRecordDraft<T extends { id: string }>(
@@ -27,7 +27,7 @@ export function useRecordDraft<T extends { id: string }>(
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const observed = useRef(new Map<string, string | null>());
   const lastCommittedKeyRef = useRef<string>('');
-  const lastCommittedJsonRef = useRef<string | null>(null);
+  const lastCommittedFingerprintRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export function useRecordDraft<T extends { id: string }>(
     let active = true;
     setError('');
     lastCommittedKeyRef.current = '';
-    lastCommittedJsonRef.current = null;
+    lastCommittedFingerprintRef.current = null;
     workspaceRecords
       .list<T>(uid, family)
       .then(async (records) => {
@@ -49,7 +49,15 @@ export function useRecordDraft<T extends { id: string }>(
             : records.find((record) => record.id === data.id);
         observed.current.set(key, metadata?.changeId || null);
         setRestoredFound(Boolean(saved));
-        if (saved) apply.current(saved);
+        if (saved) {
+          apply.current(saved);
+          try {
+            lastCommittedKeyRef.current = key;
+            lastCommittedFingerprintRef.current = fingerprintRecordData(saved);
+          } catch {
+            // Non-fatal
+          }
+        }
         setReadyKey(key);
       })
       .catch((err) => {
@@ -78,9 +86,9 @@ export function useRecordDraft<T extends { id: string }>(
         });
         try {
           lastCommittedKeyRef.current = key;
-          lastCommittedJsonRef.current = JSON.stringify(snapshot);
+          lastCommittedFingerprintRef.current = fingerprintRecordData(snapshot);
         } catch {
-          // Non-fatal: serialization memoization is an optimization only
+          // Non-fatal: fingerprint memoization is an optimization only
         }
         return committed;
       });
@@ -100,16 +108,16 @@ export function useRecordDraft<T extends { id: string }>(
       saveTimerRef.current = null;
       if (!active) return;
       const snapshot = latest.current;
-      let serialized: string | null = null;
+      let fingerprint: string | null = null;
       try {
-        serialized = JSON.stringify(snapshot);
+        fingerprint = fingerprintRecordData(snapshot);
       } catch {
-        serialized = null;
+        fingerprint = null;
       }
       if (
-        serialized !== null &&
+        fingerprint !== null &&
         lastCommittedKeyRef.current === key &&
-        lastCommittedJsonRef.current === serialized
+        lastCommittedFingerprintRef.current === fingerprint
       ) {
         return;
       }
