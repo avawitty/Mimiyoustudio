@@ -1,4 +1,5 @@
 import { RecordSaveStatus } from './components/RecordSaveStatus';
+import { CorpsCornerWidget } from './components/CorpsCornerWidget';
 import { LiveTranslationProvider, useLiveTranslation } from './contexts/LiveTranslationContext';
 import React, { Suspense, lazy, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ScryInquiryContext } from './types/aestheticIntelligence';
@@ -2074,6 +2075,9 @@ const MainApp: React.FC<MainAppProps> = ({
           onOpenInstallGuide={() => setIsAddToHomeScreenOpen(true)}
         />
       )}
+
+      {/* Corner Bug Report & Correspondence Mark ("The Corps" · Spider / Ghost / Swan) */}
+      {!isZenMode && <CorpsCornerWidget currentChamber={viewMode} />}
 
       {/* Patronage, Proscenium & Mimi Key Modal */}
       {patronageModalState.open && (

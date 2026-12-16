@@ -3,6 +3,7 @@ import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpe
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
+import { createCorpsDispatchRouter } from './src/services/corpsDispatch';
 import { createPublicationControl, PublicationError } from "./src/services/publicationControl";
 import {
   buildPublicationChunkId,
@@ -1020,6 +1021,7 @@ export async function createMimiServer({
   );
 
   app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
+  app.use("/api/corps", createCorpsDispatchRouter());
 
   app.use(express.json({ limit: "85mb" }));
   app.use(
