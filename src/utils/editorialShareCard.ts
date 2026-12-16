@@ -540,7 +540,7 @@ export function applyShareMetadataToHtml(
   } else {
     next = next.replace(/<meta\s+name=["']keywords["'][^>]*\/?>\s*/gi, '');
   }
-  if (meta.allowSearchIndexing && meta.publishedAt) {
+  if (meta.publishedAt) {
     next = replaceOrInsertMeta(next, 'property', 'article:published_time', meta.publishedAt);
     next = replaceOrInsertMeta(next, 'property', 'article:modified_time', meta.publishedAt);
   }
@@ -587,20 +587,25 @@ function escapeHtmlText(value: unknown): string {
 }
 
 /**
- * Builds a clean, semantic server-rendered editorial HTML snapshot for public Proscenium
- * `/z/:slug` editions so search engine crawlers receive real editorial structure, prose,
- * image alt text, author attribution, and internal navigation before client React mounts.
+ * Builds a clean, semantic server-rendered editorial HTML snapshot for authorized
+ * public (`/z/:slug`) and unlisted (`/s/:shareToken`) editions so AI assistants and
+ * link-preview crawlers receive real editorial structure, prose, image alt text,
+ * author attribution, and disclosed provenance without requiring client-side JavaScript.
  *
- * Strictly projects through Public Aperture and escapes every interpolated string.
+ * Strictly projects through Public Aperture, validates every outbound/image URL scheme,
+ * and escapes every interpolated string.
  */
 export function buildServerRenderedEditorialHtml(
   rawZine: ZineMetadata | Record<string, any>,
   meta: ResolvedEditionShareMetadata
 ): string {
+  const apertureProjection = projectPublicAperture(rawZine, {
+    visibility: meta.publicationState,
+  });
   const safeZine =
     (rawZine as any)?.userId === 'public_edition'
       ? (rawZine as ZineMetadata)
-      : projectPublicAperture(rawZine, { visibility: 'public' }).zine;
+      : apertureProjection.zine;
 
   const subtitle = sanitizeShareText(safeZine.subtitle || '', 220);
   const abstractText = sanitizeShareText(
@@ -610,7 +615,7 @@ export function buildServerRenderedEditorialHtml(
       meta.description,
     600
   );
-  const reflectionText = sanitizeShareText(safeZine.content?.expanded_reflection || '', 1200);
+  const reflectionText = sanitizeShareText(safeZine.content?.expanded_reflection || '', 2400);
   const pages = Array.isArray(safeZine.content?.pages) ? safeZine.content.pages.slice(0, 24) : [];
 
   const coverUrl =
@@ -618,13 +623,21 @@ export function buildServerRenderedEditorialHtml(
       ? meta.approvedCoverUrl
       : meta.ogImageUrl;
 
+  const tombstone = safeZine.content?.tombstone;
+  const tombstoneParts = [
+    tombstone?.temporal_range ? `Date: ${sanitizeShareText(tombstone.temporal_range, 100)}` : '',
+    tombstone?.materials ? `Materials: ${sanitizeShareText(tombstone.materials, 140)}` : '',
+    tombstone?.accession_note ? `Accession: ${sanitizeShareText(tombstone.accession_note, 140)}` : '',
+  ].filter(Boolean);
+
   const pageSections = pages
     .map((page: any, idx: number) => {
-      const heading = sanitizeShareText(page?.heading || page?.title || '', 140);
-      const body = sanitizeShareText(page?.bodyCopy || page?.caption || '', 1000);
+      const heading = sanitizeShareText(page?.headline || page?.heading || page?.title || '', 160);
+      const subhead = sanitizeShareText(page?.subhead || '', 180);
+      const body = sanitizeShareText(page?.bodyCopy || page?.commentary || page?.caption || '', 1600);
       const pullQuote = sanitizeShareText(page?.pullQuote || '', 280);
       const imgAlt = sanitizeShareText(
-        page?.imageCaption || heading || `${meta.title} — Plate ${idx + 1}`,
+        page?.imageCaption || page?.caption || heading || `${meta.title} — Plate ${idx + 1}`,
         180
       );
       const rawImg = page?.imageUrl || page?.originalMediaUrl;
@@ -633,15 +646,16 @@ export function buildServerRenderedEditorialHtml(
           ? rawImg.trim()
           : null;
 
-      if (!heading && !body && !pullQuote && !safeImg) return '';
+      if (!heading && !subhead && !body && !pullQuote && !safeImg) return '';
 
       return [
         `<section data-mimi-ssr-plate="${idx + 1}">`,
         heading ? `  <h2>${escapeHtmlText(heading)}</h2>` : '',
+        subhead ? `  <p><em>${escapeHtmlText(subhead)}</em></p>` : '',
         safeImg
           ? `  <figure><img src="${escapeHtmlAttribute(safeImg)}" alt="${escapeHtmlAttribute(imgAlt)}" loading="lazy" />${
-              page?.imageCaption
-                ? `<figcaption>${escapeHtmlText(sanitizeShareText(page.imageCaption, 220))}</figcaption>`
+              page?.imageCaption || page?.caption
+                ? `<figcaption>${escapeHtmlText(sanitizeShareText(page.imageCaption || page.caption, 220))}</figcaption>`
                 : ''
             }</figure>`
           : '',
@@ -655,6 +669,84 @@ export function buildServerRenderedEditorialHtml(
     .filter(Boolean)
     .join('\n');
 
+  const screenwrite = safeZine.content?.screenwritePlate;
+  const screenwriteHeading = sanitizeShareText(screenwrite?.sceneHeading || '', 160);
+  const screenwriteAction = sanitizeShareText(screenwrite?.action || '', 800);
+  const screenwriteDialogue = Array.isArray(screenwrite?.dialogue)
+    ? screenwrite.dialogue
+        .slice(0, 8)
+        .map((d: any) => {
+          const character = sanitizeShareText(d?.character || '', 60);
+          const line = sanitizeShareText(d?.line || '', 260);
+          return character && line
+            ? `<p><strong>${escapeHtmlText(character)}:</strong> ${escapeHtmlText(line)}</p>`
+            : '';
+        })
+        .filter(Boolean)
+        .join('\n')
+    : '';
+  const screenwriteSection =
+    screenwriteHeading || screenwriteAction || screenwriteDialogue
+      ? [
+          `<section data-mimi-ssr-section="screenwrite">`,
+          screenwriteHeading ? `  <h2>${escapeHtmlText(screenwriteHeading)}</h2>` : '',
+          screenwriteAction ? `  <p>${escapeHtmlText(screenwriteAction)}</p>` : '',
+          screenwriteDialogue,
+          `</section>`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+  const conclusionPlate = safeZine.content?.conclusionPlate;
+  const conclusionHeading = sanitizeShareText(
+    conclusionPlate?.title || (safeZine.content?.structuralConclusion ? 'Conclusion' : ''),
+    160
+  );
+  const conclusionBody = sanitizeShareText(
+    conclusionPlate?.finalEditorialObservation ||
+      conclusionPlate?.centralQuestionRevisited ||
+      safeZine.content?.structuralConclusion ||
+      '',
+    1200
+  );
+  const conclusionProvocation = sanitizeShareText(
+    conclusionPlate?.centralQuestionRevisited &&
+      conclusionPlate.centralQuestionRevisited !== conclusionBody
+      ? conclusionPlate.centralQuestionRevisited
+      : safeZine.content?.provocation || '',
+    320
+  );
+  const conclusionSection =
+    conclusionBody || conclusionProvocation
+      ? [
+          `<section data-mimi-ssr-section="conclusion">`,
+          conclusionHeading ? `  <h2>${escapeHtmlText(conclusionHeading)}</h2>` : '',
+          conclusionBody ? `  <p>${escapeHtmlText(conclusionBody)}</p>` : '',
+          conclusionProvocation ? `  <blockquote>${escapeHtmlText(conclusionProvocation)}</blockquote>` : '',
+          `</section>`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+  const disclosedSources = apertureProjection.apertureReport.disclosedSources.slice(0, 12);
+  const sourcesHtml =
+    disclosedSources.length > 0
+      ? `<section data-mimi-ssr-section="sources"><h2>Disclosed Sources</h2><ul>${disclosedSources
+          .map((src) => {
+            const safeTitle = escapeHtmlText(sanitizeShareText(src.title, 140));
+            const safeUrl =
+              typeof src.url === 'string' && /^https?:\/\//i.test(src.url.trim())
+                ? src.url.trim()
+                : null;
+            return safeUrl
+              ? `<li><a href="${escapeHtmlAttribute(safeUrl)}" rel="noopener noreferrer">${safeTitle}</a></li>`
+              : `<li>${safeTitle}</li>`;
+          })
+          .join('')}</ul></section>`
+      : '';
+
   const dateHtml = meta.publishedAt
     ? `<time datetime="${escapeHtmlAttribute(meta.publishedAt)}">${escapeHtmlText(
         meta.publishedAt.slice(0, 10)
@@ -662,24 +754,37 @@ export function buildServerRenderedEditorialHtml(
     : '';
 
   const tagsHtml =
-    meta.keywords.length > 0
+    meta.allowSearchIndexing && meta.keywords.length > 0
       ? `<ul aria-label="Editorial topics">${meta.keywords
           .slice(0, 10)
           .map((kw) => `<li>${escapeHtmlText(kw)}</li>`)
           .join('')}</ul>`
       : '';
 
+  const breadcrumbHtml =
+    meta.publicationState === 'public'
+      ? `    <a href="/">Mimi::you</a> / <a href="/explore">Proscenium</a> / <span>${escapeHtmlText(meta.title)}</span>`
+      : `    <a href="/">Mimi::you</a> / <span>Shared Edition</span> / <span>${escapeHtmlText(meta.title)}</span>`;
+
+  const footerLinksHtml =
+    meta.publicationState === 'public'
+      ? `    <a href="/explore">Explore the Mimi::you Proscenium</a> · <a href="/about">About Mimi::you</a>`
+      : `    <a href="/">Mimi::you</a> · <a href="/about">About Mimi::you</a>`;
+
   return [
     `<main data-mimi-ssr-edition="true" data-mimi-slug="${escapeHtmlAttribute(meta.routeKey)}">`,
     `  <nav aria-label="Breadcrumb">`,
-    `    <a href="/">Mimi::you</a> / <a href="/explore">Proscenium</a> / <span>${escapeHtmlText(meta.title)}</span>`,
+    breadcrumbHtml,
     `  </nav>`,
-    `  <article itemscope itemtype="https://schema.org/Article">`,
+    `  <article itemscope itemtype="https://schema.org/Article" data-mimi-visibility="${escapeHtmlAttribute(meta.publicationState)}">`,
     `    <header>`,
     `      <p>${escapeHtmlText(meta.editionLabel)} · ${escapeHtmlText(meta.provenanceLine)}</p>`,
     `      <h1 itemprop="headline">${escapeHtmlText(meta.title)}</h1>`,
     subtitle ? `      <p itemprop="alternativeHeadline">${escapeHtmlText(subtitle)}</p>` : '',
     `      <p>By <span itemprop="author">${escapeHtmlText(meta.creatorAttribution)}</span>${dateHtml ? ` · ${dateHtml}` : ''}</p>`,
+    tombstoneParts.length > 0
+      ? `      <p data-mimi-ssr-colophon="true">${escapeHtmlText(tombstoneParts.join(' · '))}</p>`
+      : '',
     coverUrl
       ? `      <figure><img itemprop="image" src="${escapeHtmlAttribute(coverUrl)}" alt="${escapeHtmlAttribute(meta.ogImageAlt)}" /></figure>`
       : '',
@@ -688,11 +793,14 @@ export function buildServerRenderedEditorialHtml(
     reflectionText && reflectionText !== abstractText
       ? `    <section itemprop="articleBody"><p>${escapeHtmlText(reflectionText)}</p></section>`
       : '',
+    screenwriteSection,
     pageSections,
+    conclusionSection,
+    sourcesHtml,
     tagsHtml ? `    <footer>${tagsHtml}</footer>` : '',
     `  </article>`,
     `  <footer>`,
-    `    <a href="/explore">Explore the Mimi::you Proscenium</a> · <a href="/about">About Mimi::you</a>`,
+    footerLinksHtml,
     `  </footer>`,
     `</main>`,
   ]

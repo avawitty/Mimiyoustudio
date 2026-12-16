@@ -136,6 +136,7 @@ import {
   buildCanonicalPublicationUrl,
   buildPublicPublicationJsonLd,
   buildPublicationScriptTag,
+  buildSharedEditionJsonLd,
   CANONICAL_MIMI_ORIGIN,
   evaluateSemanticEditionEligibility,
 } from "./src/utils/semanticGraph";
@@ -13330,14 +13331,19 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     } catch {
       return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
-    if (!record || record.publication?.visibility === "private") {
+    const vis = String(record?.publication?.visibility || "").trim().toLowerCase();
+    if (!record || (vis !== "unlisted" && vis !== "public")) {
       return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
     const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
     const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
+    const safeZine =
+      (record.zine as any)?.userId === "public_edition"
+        ? record.zine
+        : projectPublicAperture(record.zine, { visibility: "unlisted" }).zine;
     const shareMeta = resolveEditionShareMetadata({
-      zine: record.zine,
+      zine: safeZine,
       publication: {
         ...record.publication,
         visibility: "unlisted",
@@ -13352,14 +13358,33 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     if (!shareMeta) {
       return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
-    // Unlisted circulation routes ALWAYS receive social OG/Twitter previews and ALWAYS receive
-    // noindex, nofollow, noarchive with zero Schema.org JSON-LD or search keyword tags.
+    // Authorized shared /s/:shareToken routes receive server-rendered semantic HTML,
+    // edition-specific Open Graph metadata, and privacy-safe JSON-LD so AI assistants and
+    // link-preview crawlers can read the edition without JS, while ALWAYS preserving
+    // strict noindex, nofollow, noarchive and omitting canonical/Proscenium directory links.
+    const extraHeadTags: string[] = [];
+    try {
+      const sharedJsonLd = buildSharedEditionJsonLd({
+        zine: safeZine,
+        visibility: "unlisted",
+        shareToken: cleanToken,
+        shareUrl: shareMeta.shareUrl,
+        publishedAt: record.publication?.publishedAt,
+        ogImageUrl: shareMeta.ogImageUrl,
+      });
+      extraHeadTags.push(buildPublicationScriptTag(sharedJsonLd));
+    } catch {
+      // Fail closed if JSON-LD inputs are incomplete; OG + SSR HTML still render safely
+    }
     const cleanedHtml = html.replace(
       /<script\s+id="mimi-publication-schema"[\s\S]*?<\/script>/i,
       ""
     );
+    const headEnriched = applyShareMetadataToHtml(cleanedHtml, shareMeta, extraHeadTags);
+    const ssrEditorialBody = buildServerRenderedEditorialHtml(safeZine, shareMeta);
+    const fullHtml = injectServerRenderedEditionIntoRoot(headEnriched, ssrEditorialBody);
     return {
-      html: applyShareMetadataToHtml(cleanedHtml, shareMeta, []),
+      html: fullHtml,
       status: 200,
       indexable: false,
     };

@@ -184,7 +184,7 @@ test('Public /z/:slug serves SSR semantic editorial HTML, JSON-LD, canonical, an
   assert.match(zHtml, /href="\/explore"/);
   assert.equal(zHtml.includes('<script>alert("xss")</script>'), false, 'Raw script tags must NEVER appear unescaped');
 
-  // 2. Publish an unlisted edition -> /s/:token returns 200 with OG tags, strict noindex/nofollow/noarchive, and ZERO JSON-LD
+  // 2. Publish an unlisted edition -> /s/:token returns 200 with OG tags, SSR semantic HTML, privacy-safe JSON-LD, and strict noindex/nofollow/noarchive
   const unlistedContent = buildFallbackZine('Studio Lookbook Preview', 'Chic', 'avawitty');
   const unlistedPub = await publishFixture(`${base}/api/publications/publish`, {
     method: 'POST',
@@ -216,7 +216,16 @@ test('Public /z/:slug serves SSR semantic editorial HTML, JSON-LD, canonical, an
   const sHtml = await sRes.text();
   assert.match(sHtml, /<meta property="og:title" content="Studio Lookbook Preview — Mimi::you" \/>/);
   assert.match(sHtml, /<meta name="robots" content="noindex, nofollow, noarchive" \/>/);
-  assert.equal(sHtml.includes('id="mimi-publication-schema"'), false);
+  assert.match(sHtml, /<main data-mimi-ssr-edition="true" data-mimi-slug="shr_/);
+  assert.match(sHtml, /<h1 itemprop="headline">Studio Lookbook Preview<\/h1>/);
+  const sSchemaMatch = sHtml.match(/<script id="mimi-publication-schema" type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(sSchemaMatch, 'Authorized /s/:token should include privacy-safe edition JSON-LD');
+  const parsedUnlistedSchema = JSON.parse(sSchemaMatch[1]);
+  const unlistedIssueNode = parsedUnlistedSchema['@graph'].find((n: any) => n['@type'] === 'PublicationIssue');
+  assert.ok(unlistedIssueNode);
+  assert.equal(unlistedIssueNode.headline, 'Studio Lookbook Preview');
+  assert.ok(String(unlistedIssueNode.url).includes(`/s/${token}`));
+  assert.equal(parsedUnlistedSchema['@graph'].some((n: any) => n['@type'] === 'Periodical'), false);
   assert.equal(sHtml.includes('rel="canonical"'), false);
 
   // Semantic JSON-LD API endpoint rejects unlisted tokens with 403 + noindex

@@ -2200,8 +2200,10 @@ const AppRoutes: React.FC = () => {
     };
   }, []);
 
-  const searchParams =
-    typeof window !== 'undefined' ? new URLSearchParams(searchQuery) : null;
+  const searchParams = useMemo(
+    () => (typeof window !== 'undefined' ? new URLSearchParams(searchQuery) : null),
+    [searchQuery]
+  );
 
   const hasMimiAppPresence = useMemo(() => {
     if (user && !user.isAnonymous) return true;
@@ -2220,6 +2222,26 @@ const AppRoutes: React.FC = () => {
       return false;
     }
   }, [user]);
+
+  const handleExitSharedRoute = useCallback(() => {
+    setSharedZineInApp(null);
+    setForcedMonographToken(null);
+    if (typeof window !== 'undefined') {
+      window.location.hash = '';
+      if (pathname.startsWith('/z/') || pathname.startsWith('/s/')) {
+        window.history.pushState({}, '', '/');
+      } else if (searchParams?.has('zine')) {
+        const nextParams = new URLSearchParams(window.location.search);
+        nextParams.delete('zine');
+        nextParams.delete('view');
+        const nextSearch = nextParams.toString();
+        window.history.pushState({}, '', nextSearch ? `/?${nextSearch}` : '/');
+      }
+      setPathname('/');
+      setHashRoute('');
+      setSearchQuery('');
+    }
+  }, [pathname, searchParams]);
 
   if (pathname.startsWith('/embed/stand/')) {
     const rest = pathname.replace('/embed/stand/', '').split('/').filter(Boolean);
@@ -2307,26 +2329,6 @@ const AppRoutes: React.FC = () => {
       requestedViewParam !== 'monograph' &&
       (requestedViewParam === 'zine' || hasMimiAppPresence)
   );
-
-  const handleExitSharedRoute = useCallback(() => {
-    setSharedZineInApp(null);
-    setForcedMonographToken(null);
-    if (typeof window !== 'undefined') {
-      window.location.hash = '';
-      if (pathname.startsWith('/z/') || pathname.startsWith('/s/')) {
-        window.history.pushState({}, '', '/');
-      } else if (searchParams?.has('zine')) {
-        const nextParams = new URLSearchParams(window.location.search);
-        nextParams.delete('zine');
-        nextParams.delete('view');
-        const nextSearch = nextParams.toString();
-        window.history.pushState({}, '', nextSearch ? `/?${nextSearch}` : '/');
-      }
-      setPathname('/');
-      setHashRoute('');
-      setSearchQuery('');
-    }
-  }, [pathname, searchParams]);
 
   if (publishedToken) {
     if (sharedZineInApp && sharedZineInApp.token === publishedToken) {

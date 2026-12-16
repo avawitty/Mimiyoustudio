@@ -456,6 +456,210 @@ export function buildPublicPublicationJsonLd(
   };
 }
 
+export interface SharedEditionSemanticSource {
+  zine?: ZineMetadata | null;
+  manifest?: PublicationEditionManifest | null;
+  visibility?: PublicationVisibility | string | null;
+  shareToken: string;
+  shareUrl: string;
+  publishedAt?: string | number | null;
+  ogImageUrl?: string | null;
+}
+
+/**
+ * Privacy-safe JSON-LD builder for authorized shared `/s/:shareToken` editions.
+ * Projects strictly through Public Aperture, binds `@id` and `url` exclusively to the
+ * shared `/s/:shareToken` capability URL, and omits public Proscenium directory (`Periodical`
+ * and `/explore` breadcrumb) links so unlisted editions remain readable by AI assistants and
+ * link-preview crawlers without joining the public search index.
+ */
+export function buildSharedEditionJsonLd(
+  source: SharedEditionSemanticSource
+): CanonicalPublicationJsonLd {
+  const rawZine = source.zine || null;
+  const manifest = source.manifest || null;
+
+  const effectiveVisibility = String(
+    source.visibility ?? manifest?.visibility ?? rawZine?.visibility ?? ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (effectiveVisibility !== 'unlisted' && effectiveVisibility !== 'public') {
+    throw new Error('Only authorized unlisted or public shared editions may emit shared JSON-LD.');
+  }
+
+  const cleanToken = String(source.shareToken || '')
+    .replace(/^\/?s\//i, '')
+    .trim();
+  const cleanShareUrl = String(source.shareUrl || '').trim();
+  if (!cleanToken || !/^https?:\/\/[^/\s]+\/s\/[^\s#?]+/i.test(cleanShareUrl)) {
+    throw new Error('A valid /s/:shareToken URL is required for shared edition JSON-LD.');
+  }
+
+  // Always enforce Public Aperture projection so private workspace fields can never leak
+  const safeZine = rawZine
+    ? projectPublicAperture(rawZine, { visibility: 'unlisted' }).zine
+    : null;
+
+  const title = String(manifest?.title || safeZine?.title || '').trim();
+  if (!title) {
+    throw new Error('Edition title is required for shared edition JSON-LD.');
+  }
+
+  const subtitle = String(manifest?.subtitle || safeZine?.subtitle || '').trim() || undefined;
+  const abstractText =
+    String(
+      manifest?.abstract ||
+        safeZine?.abstract ||
+        manifest?.description ||
+        safeZine?.content?.oracular_mirror ||
+        safeZine?.content?.expanded_reflection ||
+        ''
+    ).trim() || undefined;
+
+  const genre = String(
+    manifest?.tone ||
+      safeZine?.tone ||
+      (manifest?.edition ? `${manifest.edition} monograph` : 'Editorial Zine')
+  ).trim();
+
+  const datePublished = toIsoDate(
+    source.publishedAt ??
+      manifest?.publicationDate ??
+      safeZine?.publicationDate ??
+      manifest?.publishedAt ??
+      safeZine?.timestamp
+  );
+  const dateModified = toIsoDate(manifest?.publishedAt ?? safeZine?.timestamp);
+  const revisionNumber =
+    typeof manifest?.revisionNumber === 'number'
+      ? manifest.revisionNumber
+      : typeof safeZine?.revisionNumber === 'number'
+      ? safeZine.revisionNumber
+      : 1;
+
+  const publicCoverImage =
+    isPublicHttpImageUrl(
+      manifest?.coverMediaUrl || safeZine?.coverImageUrl || safeZine?.content?.coverMediaUrl
+    ) || isPublicHttpImageUrl(source.ogImageUrl);
+
+  const authorCredit = String(manifest?.authorCredit || safeZine?.authorCredit || '').trim();
+  const authorHandle = String(manifest?.authorHandle || safeZine?.userHandle || '').trim();
+  const safeAuthorName =
+    authorCredit ||
+    (authorHandle &&
+    authorHandle !== 'subject_01' &&
+    authorHandle !== 'ghost_user' &&
+    authorHandle !== 'curator' &&
+    !authorHandle.includes('@')
+      ? authorHandle.startsWith('@')
+        ? authorHandle
+        : `@${authorHandle}`
+      : undefined);
+
+  // Compile concise Public Aperture prose summary so AI readers without JS can read core substance
+  const bodySegments: string[] = [];
+  const reflection = String(safeZine?.content?.expanded_reflection || '').trim();
+  if (reflection) bodySegments.push(reflection);
+  const pages = Array.isArray(safeZine?.content?.pages) ? safeZine.content.pages.slice(0, 12) : [];
+  for (const page of pages) {
+    const pHead = String((page as any)?.headline || (page as any)?.heading || (page as any)?.title || '').trim();
+    const pBody = String((page as any)?.bodyCopy || (page as any)?.commentary || (page as any)?.caption || '').trim();
+    const piece = [pHead, pBody].filter(Boolean).join(': ');
+    if (piece) bodySegments.push(piece);
+  }
+  const conclusionText = String(
+    safeZine?.content?.conclusionPlate?.finalEditorialObservation ||
+      safeZine?.content?.conclusionPlate?.centralQuestionRevisited ||
+      safeZine?.content?.structuralConclusion ||
+      ''
+  ).trim();
+  if (conclusionText) bodySegments.push(conclusionText);
+  const articleBody = bodySegments
+    .join('\n\n')
+    .replace(/\s+\n/g, '\n')
+    .trim()
+    .slice(0, 4000);
+
+  // Only include strictly public-permitted citations from Public Aperture
+  const publicCitationList: Array<Record<string, unknown>> = [];
+  const seenCitationKeys = new Set<string>();
+  for (const entry of safeZine?.content?.concordanceManifest || []) {
+    if (!entry?.publicationPermission) continue;
+    const titleText = String(entry.title || '').trim();
+    if (!titleText) continue;
+    const key = titleText.toLowerCase();
+    if (seenCitationKeys.has(key)) continue;
+    seenCitationKeys.add(key);
+    publicCitationList.push({
+      '@type': 'CreativeWork',
+      name: titleText,
+      ...(entry.sourceType ? { additionalType: entry.sourceType } : {}),
+    });
+  }
+
+  const publicationNode: Record<string, unknown> = {
+    '@type': 'PublicationIssue',
+    additionalType: 'https://schema.org/Article',
+    '@id': `${cleanShareUrl}#publication`,
+    url: cleanShareUrl,
+    mainEntityOfPage: cleanShareUrl,
+    name: title,
+    headline: title,
+    ...(subtitle ? { alternativeHeadline: subtitle } : {}),
+    ...(abstractText ? { abstract: abstractText, description: abstractText } : {}),
+    ...(articleBody ? { articleBody } : {}),
+    genre,
+    inLanguage: 'en',
+    issueNumber: String(revisionNumber),
+    version: `rev-${revisionNumber}`,
+    ...(datePublished ? { datePublished } : {}),
+    ...(dateModified ? { dateModified } : {}),
+    ...(publicCoverImage ? { image: publicCoverImage } : {}),
+    ...(publicCitationList.length > 0 ? { citation: publicCitationList } : {}),
+    ...(safeAuthorName
+      ? {
+          author: {
+            '@type': 'Person',
+            name: safeAuthorName,
+          },
+        }
+      : {}),
+    publisher: {
+      '@id': CANONICAL_SITE_IDS.organization,
+    },
+    isAccessibleForFree: true,
+    sdPublisher: {
+      '@id': CANONICAL_SITE_IDS.application,
+    },
+  };
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      publicationNode,
+      {
+        '@type': 'WebApplication',
+        '@id': CANONICAL_SITE_IDS.application,
+        name: 'mimi::you',
+        url: `${CANONICAL_MIMI_ORIGIN}/`,
+        applicationCategory: 'DesignApplication',
+        operatingSystem: 'Web',
+        publisher: {
+          '@id': CANONICAL_SITE_IDS.organization,
+        },
+      },
+      {
+        '@type': 'Organization',
+        '@id': CANONICAL_SITE_IDS.organization,
+        name: 'Mimi Studio',
+        url: `${CANONICAL_MIMI_ORIGIN}/`,
+      },
+    ],
+  };
+}
+
 /**
  * Canonical Edit Report JSON-LD projection so EmbedPreviewModal does NOT maintain
  * a separate ad-hoc JSON-LD generator. Shares canonical origin, publisher, and escaping.

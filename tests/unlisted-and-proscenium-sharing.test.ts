@@ -180,7 +180,7 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   assert.equal(unlistedBody.zine.title, 'Proscenium Live Monograph');
   assert.equal(JSON.stringify(unlistedBody).includes('NEVER_EXPOSED'), false);
 
-  // 2. Live unlisted HTML route preserves social previews while strictly blocking search indexing (noindex, nofollow, noarchive + zero JSON-LD)
+  // 2. Live unlisted HTML route serves SSR semantic HTML, OG previews, and privacy-safe JSON-LD while strictly blocking search indexing (noindex, nofollow, noarchive)
   const unlistedHtmlRes = await fetch(`${base}/s/${unlistedToken}`, {
     headers: { 'x-forwarded-host': 'ais-pre-sample.us-east1.run.app', 'x-forwarded-proto': 'https' },
   });
@@ -189,7 +189,13 @@ test('server resolves live unlisted /s/:token and public /z/:slug via Firestore 
   const unlistedHtml = await unlistedHtmlRes.text();
   assert.ok(unlistedHtml.includes('Proscenium Live Monograph'));
   assert.ok(unlistedHtml.includes('content="noindex, nofollow, noarchive"'));
-  assert.equal(unlistedHtml.includes('id="mimi-publication-schema"'), false);
+  assert.equal(unlistedHtml.includes('NEVER_EXPOSED'), false);
+  assert.match(unlistedHtml, /<article itemscope itemtype="https:\/\/schema\.org\/Article" data-mimi-visibility="unlisted">/);
+  const schemaMatch = unlistedHtml.match(/<script id="mimi-publication-schema" type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(schemaMatch, 'Authorized /s/:token route should emit privacy-safe JSON-LD');
+  const parsedSchema = JSON.parse(schemaMatch[1]);
+  assert.ok(parsedSchema['@graph'].some((n: any) => n['@type'] === 'PublicationIssue' && n.headline === 'Proscenium Live Monograph'));
+  assert.equal(parsedSchema['@graph'].some((n: any) => n['@type'] === 'Periodical'), false);
 
   // 3. Public Proscenium slug resolves via /api/publications/:slug and /share-meta with Cloud Run preview host
   const publicRes = await fetch(`${base}/api/publications/${publicSlug}`);

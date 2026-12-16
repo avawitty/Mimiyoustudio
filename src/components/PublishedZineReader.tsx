@@ -132,6 +132,7 @@ import { ChevronLeft, ChevronRight, Printer, Smartphone, BookOpen, Image as Imag
 import { projectPublicAperture } from '../utils/publicAperture';
 import {
   buildPublicPublicationJsonLd,
+  buildSharedEditionJsonLd,
   evaluateSemanticEditionEligibility,
   syncPublicationJsonLdInDocumentHead,
 } from '../utils/semanticGraph';
@@ -647,16 +648,69 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     editionPresentationTokens.presentation.readingMode,
   ]);
 
-  // Sync canonical PublicationIssue JSON-LD into document.head strictly for persisted public /z/ editions
+  const rawEffectiveAudioUrl =
+    zine?.content?.sonicSignature?.audioAssetUrl || zine?.content?.soundtrackUrl || null;
+  const [resolvedEffectiveAudioUrl, setResolvedEffectiveAudioUrl] = useState<string | null>(
+    () =>
+      rawEffectiveAudioUrl && !rawEffectiveAudioUrl.startsWith('idb-audio://')
+        ? rawEffectiveAudioUrl
+        : null
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!rawEffectiveAudioUrl) {
+      setResolvedEffectiveAudioUrl(null);
+      return;
+    }
+    if (!rawEffectiveAudioUrl.startsWith('idb-audio://')) {
+      setResolvedEffectiveAudioUrl(rawEffectiveAudioUrl);
+      return;
+    }
+    void resolvePlayableAudioUrl(rawEffectiveAudioUrl).then((url) => {
+      if (!cancelled) setResolvedEffectiveAudioUrl(url);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawEffectiveAudioUrl]);
+
+  // Sync canonical PublicationIssue JSON-LD for public /z/ editions and privacy-safe shared JSON-LD for authorized /s/ editions
   useEffect(() => {
     const isUnlistedRoute =
       String(slugOrToken || '').startsWith('shr_') ||
       (typeof window !== 'undefined' && window.location.pathname.startsWith('/s/'));
-    if (!zine || isEmbedMode || isUnlistedRoute) {
+    if (!zine || isEmbedMode) {
       syncPublicationJsonLdInDocumentHead(null);
       return;
     }
     const vis = publication?.visibility || zine.visibility || (zine.isPublic ? 'public' : 'private');
+    if (isUnlistedRoute) {
+      if (vis !== 'unlisted' && vis !== 'public') {
+        syncPublicationJsonLdInDocumentHead(null);
+        return;
+      }
+      try {
+        const cleanToken = String(slugOrToken || '').replace(/^\/?s\//, '').trim();
+        const origin =
+          typeof window !== 'undefined' && window.location?.origin
+            ? window.location.origin
+            : 'https://www.mimi.you';
+        const jsonLd = buildSharedEditionJsonLd({
+          zine,
+          visibility: vis,
+          shareToken: cleanToken,
+          shareUrl: `${origin}/s/${encodeURIComponent(cleanToken)}`,
+          publishedAt: publication?.publishedAt || zine.publicationDate || zine.timestamp,
+        });
+        syncPublicationJsonLdInDocumentHead(jsonLd);
+      } catch {
+        syncPublicationJsonLdInDocumentHead(null);
+      }
+      return () => {
+        syncPublicationJsonLdInDocumentHead(null);
+      };
+    }
     const eligibility = evaluateSemanticEditionEligibility({
       visibility: vis,
       slug: publication?.slug || zine.slug,
@@ -937,31 +991,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     }
   };
 
-  const rawEffectiveAudioUrl =
-    manifest.sonicSignature?.audioAssetUrl || manifest.soundtrackUrl || null;
-  const [resolvedEffectiveAudioUrl, setResolvedEffectiveAudioUrl] = useState<string | null>(
-    () => (rawEffectiveAudioUrl && !rawEffectiveAudioUrl.startsWith('idb-audio://') ? rawEffectiveAudioUrl : null)
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!rawEffectiveAudioUrl) {
-      setResolvedEffectiveAudioUrl(null);
-      return;
-    }
-    if (!rawEffectiveAudioUrl.startsWith('idb-audio://')) {
-      setResolvedEffectiveAudioUrl(rawEffectiveAudioUrl);
-      return;
-    }
-    void resolvePlayableAudioUrl(rawEffectiveAudioUrl).then((url) => {
-      if (!cancelled) setResolvedEffectiveAudioUrl(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [rawEffectiveAudioUrl]);
-
-  const effectiveAudioUrl = resolvedEffectiveAudioUrl;
+  const effectiveAudioUrl =
+    resolvedEffectiveAudioUrl ||
+    (manifest.sonicSignature?.audioAssetUrl &&
+    !manifest.sonicSignature.audioAssetUrl.startsWith('idb-audio://')
+      ? manifest.sonicSignature.audioAssetUrl
+      : manifest.soundtrackUrl && !manifest.soundtrackUrl.startsWith('idb-audio://')
+      ? manifest.soundtrackUrl
+      : null);
 
   const handleDownloadMonograph = () => {
     downloadA4MonographHtml(manifest, zine);
