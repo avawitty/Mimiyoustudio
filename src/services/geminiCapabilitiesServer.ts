@@ -17,8 +17,8 @@ export type SupportedDocumentMimeType =
 
 const ALLOWED_DOCUMENT_MIME_SET = new Set<string>(Object.values(SUPPORTED_DOCUMENT_MIME_TYPES));
 
-export const INLINE_DOCUMENT_MAX_BYTES = 15 * 1024 * 1024; // 15 MB inlineData threshold; >15 MB uses Files API
-export const TOTAL_DOCUMENT_MAX_BYTES = 45 * 1024 * 1024; // 45 MB hard server cap
+export const INLINE_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024; // 20 MB inlineData threshold; >20 MB uses Files API
+export const TOTAL_DOCUMENT_MAX_BYTES = 60 * 1024 * 1024; // 60 MB hard server cap
 
 export function resolveSupportedDocumentMimeType(
   rawMimeType?: string | null,

@@ -23,10 +23,16 @@ import {
   updateLocalSpecimen,
   deleteLocalSpecimen,
   getLocalDolls,
-  saveLocalDollWithResult,
   DOLL_CABINET_UPDATED_EVENT,
 } from '../services/localArchive';
-import { compressLikenessImageDataUrl } from '../services/characterPipeline';
+import {
+  fetchCompleteDolls,
+  saveCompleteDoll,
+} from '../services/workspaceRecords';
+import {
+  persistDollPortraitAsset,
+  readAndNormalizeDollImageFile,
+} from '../services/characterPipeline';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
 import {
   computeCryptographicLedger,
@@ -138,48 +144,74 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const [newDollTraits, setNewDollTraits] = useState('');
   const [newDollDossier, setNewDollDossier] = useState('');
   const [newDollPortraitUrl, setNewDollPortraitUrl] = useState('');
+  const [isSavingDoll, setIsSavingDoll] = useState(false);
+  const [isUpdatingSelectedDollPhoto, setIsUpdatingSelectedDollPhoto] = useState(false);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
   const [dollSaveNotice, setDollSaveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [authorizedFriendsDraft, setAuthorizedFriendsDraft] = useState('');
   const newDollFileInputRef = useRef<HTMLInputElement>(null);
+  const replaceDollFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    let active = true;
     setAnchors(getLocalAnchors(uid));
     const loadedSpecs = getLocalSpecimens(uid);
     setSpecimens(loadedSpecs);
 
-    const loadedDolls = getLocalDolls(uid);
-    setDolls(loadedDolls);
-    setSelectedDoll((prev) => {
-      if (prev && loadedDolls.some((d) => d.id === prev.id)) {
-        return loadedDolls.find((d) => d.id === prev.id) || prev;
-      }
-      return loadedDolls[0] || null;
-    });
+    const applyDolls = (list: DollRecord[], preferredId?: string) => {
+      if (!active) return;
+      setDolls(list);
+      setSelectedDoll((prev) => {
+        const targetId = preferredId || prev?.id;
+        if (targetId && list.some((d) => d.id === targetId)) {
+          return list.find((d) => d.id === targetId) || prev;
+        }
+        return list[0] || null;
+      });
+    };
+
+    applyDolls(getLocalDolls(uid));
+    void fetchCompleteDolls(uid)
+      .then((complete) => {
+        if (complete.length > 0) applyDolls(complete);
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
   }, [uid]);
 
   useEffect(() => {
+    let active = true;
     const handleDollsUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ uid?: string; dollId?: string }>).detail;
-      const reloaded = getLocalDolls(uid);
-      setDolls(reloaded);
-      if (detail?.dollId) {
-        const matched = reloaded.find((d) => d.id === detail.dollId);
-        if (matched) {
-          setSelectedDoll(matched);
-          return;
+      const applyReloaded = (reloaded: DollRecord[]) => {
+        if (!active) return;
+        setDolls(reloaded);
+        if (detail?.dollId) {
+          const matched = reloaded.find((d) => d.id === detail.dollId);
+          if (matched) {
+            setSelectedDoll(matched);
+            return;
+          }
         }
-      }
-      setSelectedDoll((prev) => {
-        if (prev && reloaded.some((d) => d.id === prev.id)) {
-          return reloaded.find((d) => d.id === prev.id) || prev;
-        }
-        return reloaded[0] || null;
-      });
+        setSelectedDoll((prev) => {
+          if (prev && reloaded.some((d) => d.id === prev.id)) {
+            return reloaded.find((d) => d.id === prev.id) || prev;
+          }
+          return reloaded[0] || null;
+        });
+      };
+
+      void fetchCompleteDolls(uid)
+        .then(applyReloaded)
+        .catch(() => applyReloaded(getLocalDolls(uid)));
     };
 
     window.addEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
     return () => {
+      active = false;
       window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
     };
   }, [uid]);
@@ -434,101 +466,164 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     }
   };
 
-  const handleSaveNewDoll = async () => {
-    if (!newDollName.trim()) return;
+  const handleNewDollPortraitFile = async (file: File) => {
     setDollSaveNotice(null);
-    const now = Date.now();
-    const traits = newDollTraits
-      .split(',')
-      .map((t) => t.trim())
-      .filter(Boolean);
-    const starTag = formatStarTag(
-      newDollStarTag.trim() || newDollName.trim(),
-      `doll_${now}`
-    );
-
-    const compactPortrait = newDollPortraitUrl
-      ? await compressLikenessImageDataUrl(newDollPortraitUrl, 900, 0.82)
-      : undefined;
-
-    const created: DollRecord = {
-      id: `doll_${now}`,
-      ownerId: uid,
-      createdAt: now,
-      updatedAt: now,
-      schemaVersion: 1,
-      source: 'user_stated',
-      approvalState: 'approved',
-      visibility: 'private',
-      name: newDollName.trim(),
-      starTag,
-      aliases: [newDollName.trim(), starTag],
-      canonicalPortraitUrl: compactPortrait,
-      additionalReferences: compactPortrait ? [compactPortrait] : [],
-      appearanceTraits:
-        traits.length > 0
-          ? traits
-          : ['Confirmed likeness reference', 'Consistent face & silhouette'],
-      narrativeDossier:
-        newDollDossier.trim() ||
-        'Confirmed character likeness saved to the Doll Cabinet for zines and image generations.',
-      personalityAndVoiceNotes: 'Confirmed character reference.',
-      passport: {
-        specimenId: `spec_doll_${now}`,
-        canonicalTitle: `${newDollName.trim()} — Likeness Reference`,
-        description: 'Confirmed shareable likeness reference for zines and image generations.',
-        assetType: 'doll',
-        rightsStatus: 'original_user_creation',
-        creatorAttribution: 'Doll Cabinet · User Confirmed',
-        usagePermissions: {
-          allowAnalysis: true,
-          allowImageGeneration: true,
-          allowPublication: true,
-          allowLikenessUse: true,
-          allowProfileAvatar: false,
-          friendAccessMode: 'private_only',
-        },
-        createdAt: now,
-        approvedAttributes: [
-          'Confirmed likeness portrait',
-          'Visual traits',
-          'Zine & image reference permissions',
-        ],
-      },
-      ledger: computeCryptographicLedger({
-        id: `doll_${now}`,
-        starTag,
-        title: newDollName.trim(),
-        category: 'Confirmed Doll Likeness',
-        description: newDollDossier.trim(),
-        assetPayload: compactPortrait || '',
-        timestampMs: now,
-        isApproved: true,
-      }),
-      identityConsistencyStrength: 92,
-      negativeConstraints: ['No caricature distortion', 'Preserve likeness fidelity'],
-    };
-
-    const { dolls: updated, writeResult } = saveLocalDollWithResult(created, uid);
-    if (!writeResult.ok) {
+    try {
+      const normalized = await readAndNormalizeDollImageFile(file);
+      setNewDollPortraitUrl(normalized.dataUrl);
+      setDollSaveNotice({
+        tone: 'ok',
+        text: `Portrait "${normalized.fileName}" loaded and ready to save to your Doll Cabinet.`,
+      });
+    } catch (err: any) {
       setDollSaveNotice({
         tone: 'error',
-        text: `Could not save to Doll Cabinet (${writeResult.error?.reason || 'storage_full'}). Try a smaller image.`,
+        text: err?.message || 'Could not load that image. Try a JPG, PNG, WebP, or HEIC photo up to 50 MB.',
       });
-      return;
     }
+  };
 
-    setDolls(updated);
-    setSelectedDoll(updated.find((d) => d.id === created.id) || created);
-    setNewDollName('');
-    setNewDollStarTag('');
-    setNewDollTraits('');
-    setNewDollDossier('');
-    setNewDollPortraitUrl('');
-    setDollSaveNotice({
-      tone: 'ok',
-      text: `Saved "${created.name}" (${starTag}) to your Doll Cabinet.`,
-    });
+  const handleReplaceSelectedDollPortrait = async (file: File) => {
+    if (!selectedDoll) return;
+    setIsUpdatingSelectedDollPhoto(true);
+    setDollSaveNotice(null);
+    try {
+      const normalized = await readAndNormalizeDollImageFile(file);
+      const persisted = await persistDollPortraitAsset(
+        normalized.dataUrl,
+        uid,
+        `${selectedDoll.id}_${Date.now()}`
+      );
+      const now = Date.now();
+      const updated: DollRecord = {
+        ...selectedDoll,
+        updatedAt: now,
+        canonicalPortraitUrl: persisted.url,
+        additionalReferences: persisted.url ? [persisted.url] : selectedDoll.additionalReferences,
+        characterMeta: selectedDoll.characterMeta
+          ? {
+              ...selectedDoll.characterMeta,
+              codeImageUrl: persisted.url,
+              profileImageUrl: persisted.url,
+              baseImageUrl: selectedDoll.characterMeta.baseImageUrl || persisted.url,
+            }
+          : undefined,
+      };
+      const refreshed = await saveCompleteDoll(uid, updated);
+      setDolls(refreshed);
+      setSelectedDoll(refreshed.find((d) => d.id === updated.id) || updated);
+      setDollSaveNotice({
+        tone: 'ok',
+        text: `Saved new portrait "${normalized.fileName}" to "${updated.name}" in your Doll Cabinet.`,
+      });
+    } catch (err: any) {
+      setDollSaveNotice({
+        tone: 'error',
+        text: err?.message || 'Could not save portrait to the Doll Cabinet. Please try again.',
+      });
+    } finally {
+      setIsUpdatingSelectedDollPhoto(false);
+    }
+  };
+
+  const handleSaveNewDoll = async () => {
+    if (!newDollName.trim() || isSavingDoll) return;
+    setIsSavingDoll(true);
+    setDollSaveNotice(null);
+    try {
+      const now = Date.now();
+      const dollId = `doll_${now}`;
+      const traits = newDollTraits
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const starTag = formatStarTag(
+        newDollStarTag.trim() || newDollName.trim(),
+        dollId
+      );
+
+      const persistedPortrait = newDollPortraitUrl
+        ? (await persistDollPortraitAsset(newDollPortraitUrl, uid, dollId)).url
+        : undefined;
+
+      const created: DollRecord = {
+        id: dollId,
+        ownerId: uid,
+        createdAt: now,
+        updatedAt: now,
+        schemaVersion: 1,
+        source: 'user_stated',
+        approvalState: 'approved',
+        visibility: 'private',
+        name: newDollName.trim(),
+        starTag,
+        aliases: [newDollName.trim(), starTag],
+        canonicalPortraitUrl: persistedPortrait,
+        additionalReferences: persistedPortrait ? [persistedPortrait] : [],
+        appearanceTraits:
+          traits.length > 0
+            ? traits
+            : ['Confirmed likeness reference', 'Consistent face & silhouette'],
+        narrativeDossier:
+          newDollDossier.trim() ||
+          'Confirmed character likeness saved to the Doll Cabinet for zines and image generations.',
+        personalityAndVoiceNotes: 'Confirmed character reference.',
+        passport: {
+          specimenId: `spec_doll_${now}`,
+          canonicalTitle: `${newDollName.trim()} — Likeness Reference`,
+          description: 'Confirmed shareable likeness reference for zines and image generations.',
+          assetType: 'doll',
+          rightsStatus: 'original_user_creation',
+          creatorAttribution: 'Doll Cabinet · User Confirmed',
+          usagePermissions: {
+            allowAnalysis: true,
+            allowImageGeneration: true,
+            allowPublication: true,
+            allowLikenessUse: true,
+            allowProfileAvatar: false,
+            friendAccessMode: 'private_only',
+          },
+          createdAt: now,
+          approvedAttributes: [
+            'Confirmed likeness portrait',
+            'Visual traits',
+            'Zine & image reference permissions',
+          ],
+        },
+        ledger: computeCryptographicLedger({
+          id: dollId,
+          starTag,
+          title: newDollName.trim(),
+          category: 'Confirmed Doll Likeness',
+          description: newDollDossier.trim(),
+          assetPayload: persistedPortrait || '',
+          timestampMs: now,
+          isApproved: true,
+        }),
+        identityConsistencyStrength: 92,
+        negativeConstraints: ['No caricature distortion', 'Preserve likeness fidelity'],
+      };
+
+      const updated = await saveCompleteDoll(uid, created);
+      setDolls(updated);
+      setSelectedDoll(updated.find((d) => d.id === created.id) || created);
+      setNewDollName('');
+      setNewDollStarTag('');
+      setNewDollTraits('');
+      setNewDollDossier('');
+      setNewDollPortraitUrl('');
+      setDollSaveNotice({
+        tone: 'ok',
+        text: `Saved "${created.name}" (${starTag}) to your Doll Cabinet.`,
+      });
+    } catch (err: any) {
+      setDollSaveNotice({
+        tone: 'error',
+        text: err?.message || 'Could not save to Doll Cabinet. Please try again.',
+      });
+    } finally {
+      setIsSavingDoll(false);
+    }
   };
 
   const atelierSubTabs = [
@@ -756,17 +851,18 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                 />
 
                 {/* Portrait Image Upload Area */}
-                <div className="p-3 rounded-xl border border-dashed border-nous-border bg-[#F4F0E8]/70 flex items-center justify-between gap-3">
+                <div className="p-3 rounded-xl border border-dashed border-nous-border bg-[#F4F0E8]/70 dark:bg-zinc-900/50 flex items-center justify-between gap-3">
                   <input
                     ref={newDollFileInputRef}
                     type="file"
-                    accept="image/*"
+                    accept="image/*,.heic,.heif"
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
                       if (file) {
-                        readFileAsDataUrl(file, (url) => setNewDollPortraitUrl(url));
+                        void handleNewDollPortraitFile(file);
                       }
+                      e.target.value = '';
                     }}
                   />
                   {newDollPortraitUrl ? (
@@ -782,13 +878,13 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     </div>
                   ) : (
                     <span className="font-mono text-[10px] text-nous-subtle">
-                      Upload reference portrait image
+                      Upload portrait image (JPG, PNG, WebP, HEIC · up to 50 MB)
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => newDollFileInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-lg bg-white border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] flex items-center gap-1.5 shrink-0"
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     <Upload size={11} className="text-[#109E6C]" />
                     <span>{newDollPortraitUrl ? 'Replace' : 'Upload Image'}</span>
@@ -797,12 +893,12 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
 
                 <button
                   type="button"
-                  onClick={handleSaveNewDoll}
-                  disabled={!newDollName.trim()}
-                  className="w-full py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-[10px] font-bold uppercase tracking-[0.2em] hover:opacity-90 disabled:opacity-40 transition-opacity shadow-2xs flex items-center justify-center gap-1.5"
+                  onClick={() => void handleSaveNewDoll()}
+                  disabled={!newDollName.trim() || isSavingDoll}
+                  className="w-full py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-[10px] font-bold uppercase tracking-[0.2em] hover:opacity-90 disabled:opacity-40 transition-opacity shadow-2xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Plus size={12} />
-                  <span>Issue Character Passport</span>
+                  <span>{isSavingDoll ? 'Saving to Doll Cabinet...' : 'Issue Character Passport'}</span>
                 </button>
               </div>
             </div>
@@ -858,6 +954,35 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <input
+                        ref={replaceDollFileInputRef}
+                        type="file"
+                        accept="image/*,.heic,.heif"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            void handleReplaceSelectedDollPortrait(file);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        data-testid="cabinet-replace-doll-photo-btn"
+                        disabled={isUpdatingSelectedDollPhoto}
+                        onClick={() => replaceDollFileInputRef.current?.click()}
+                        className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Upload size={12} className="text-[#109E6C]" />
+                        <span>
+                          {isUpdatingSelectedDollPhoto
+                            ? 'Saving Photo...'
+                            : selectedDoll.canonicalPortraitUrl
+                            ? 'Replace Photo'
+                            : 'Upload Photo'}
+                        </span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setIsBioMergeOpen(true)}
@@ -985,7 +1110,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                   {(() => {
                     const activePolicy = extractDollLikenessUsagePolicy(selectedDoll);
 
-                    const persistPolicyUpdate = (
+                    const persistPolicyUpdate = async (
                       mode: 'private_only' | 'approved_friends',
                       handlesInput: string
                     ) => {
@@ -1024,19 +1149,21 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                           },
                         },
                       };
-                      const { dolls: refreshed, writeResult } = saveLocalDollWithResult(
-                        updated,
-                        uid
-                      );
-                      if (writeResult.ok) {
+                      try {
+                        const refreshed = await saveCompleteDoll(uid, updated);
                         setDolls(refreshed);
-                        setSelectedDoll(updated);
+                        setSelectedDoll(refreshed.find((d) => d.id === updated.id) || updated);
                         setDollSaveNotice({
                           tone: 'ok',
                           text:
                             mode === 'approved_friends'
                               ? 'Updated sharing: approved friends can now reference this likeness in zines & image gens.'
                               : 'Updated sharing: likeness is now private to your own zines & image gens.',
+                        });
+                      } catch (err: any) {
+                        setDollSaveNotice({
+                          tone: 'error',
+                          text: err?.message || 'Could not update Doll Cabinet sharing permissions.',
                         });
                       }
                     };

@@ -141,7 +141,7 @@ export interface ApertureNormalizedFile {
 export const STUDIO_APERTURE_ACCEPT_TYPES =
   'image/*,.svg,application/pdf,.pdf,.txt,.md,.doc,.docx,.csv,.json,audio/*,video/*';
 
-const MAX_STUDIO_FILE_BYTES = 35 * 1024 * 1024; // 35MB safety ceiling
+const MAX_STUDIO_FILE_BYTES = 60 * 1024 * 1024; // 60MB safety ceiling
 
 /**
  * Unified Common Aperture ingestion & normalization service.
@@ -166,7 +166,7 @@ export function classifyAndNormalizeApertureFile(file: {
       resolvedMimeType: rawMime || 'application/octet-stream',
       extension,
       isValid: false,
-      validationError: `"${cleanName}" exceeds the 35 MB Studio intake limit.`,
+      validationError: `"${cleanName}" exceeds the 60 MB Studio intake limit.`,
     };
   }
 

@@ -179,9 +179,9 @@ export async function normalizeUploadedImageFile(
     maxBytes?: number;
   } = {}
 ): Promise<NormalizedUploadedImage> {
-  const maxEdge = options.maxEdge ?? 1600;
-  const quality = options.quality ?? 0.86;
-  const maxBytes = options.maxBytes ?? 1_800_000;
+  const maxEdge = options.maxEdge ?? 2400;
+  const quality = options.quality ?? 0.9;
+  const maxBytes = options.maxBytes ?? 5_000_000;
 
   let headerBytes: Uint8Array | null = null;
   try {

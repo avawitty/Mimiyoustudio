@@ -50,7 +50,7 @@ const GEMINI_SUPPORTED_INLINE_MIMES = new Set<string>([
   'video/3gpp',
 ]);
 
-const MAX_INLINE_BASE64_CHARS = 15 * 1024 * 1024; // ~11.25 MB binary per inline part
+const MAX_INLINE_BASE64_CHARS = 24 * 1024 * 1024; // ~18 MB binary per inline part
 
 export function normalizeBaseMimeType(rawMime?: string): string {
   if (!rawMime || typeof rawMime !== 'string') return '';

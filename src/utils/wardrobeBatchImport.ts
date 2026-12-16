@@ -96,9 +96,9 @@ export interface BatchWardrobeDraft {
   errorMessage?: string;
 }
 
-export const MAX_BATCH_FILE_BYTES = 25 * 1024 * 1024;
-export const TARGET_INLINE_IMAGE_BYTES = 280 * 1024;
-export const MAX_IMAGE_DIMENSION_PX = 1400;
+export const MAX_BATCH_FILE_BYTES = 50 * 1024 * 1024;
+export const TARGET_INLINE_IMAGE_BYTES = 550 * 1024;
+export const MAX_IMAGE_DIMENSION_PX = 2048;
 export const MAX_TAGS_PER_ITEM = 16;
 
 const CATEGORY_PATTERNS: { category: WardrobeCategory; pattern: RegExp }[] = [
@@ -248,7 +248,7 @@ export function isSupportedImageFile(file: Pick<File, 'name' | 'type' | 'size'>)
   if (file.size > MAX_BATCH_FILE_BYTES) {
     return {
       ok: false,
-      reason: `File exceeds the 25 MB limit (${Math.round(file.size / (1024 * 1024))} MB).`,
+      reason: `File exceeds the 50 MB limit (${Math.round(file.size / (1024 * 1024))} MB).`,
     };
   }
   const type = (file.type || '').toLowerCase();

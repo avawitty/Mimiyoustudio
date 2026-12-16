@@ -8,7 +8,8 @@ import {
   CANONICAL_BASE_DOLL_URL,
   compressLikenessImageDataUrl,
   generateBaseDoll,
-  saveMimiCharacterToCabinetWithResult,
+  readAndNormalizeDollImageFile,
+  saveMimiCharacterToCabinetDurably,
 } from '../services/characterPipeline';
 import {
   DEFAULT_LIKENESS_USAGE_POLICY,
@@ -143,23 +144,30 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
   const confirmedPortraitUrl =
     selectedSource === 'stylized' && stylizedPhoto ? stylizedPhoto : uploadedPhoto;
 
-  const handleFileUpload = (file: File) => {
+  const handleFileUpload = async (file: File) => {
     setPhotoName(file.name);
     setIsUsingSample(false);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        const compressed = await compressLikenessImageDataUrl(reader.result, 900, 0.82);
-        setUploadedPhoto(compressed);
-        setStylizedPhoto('');
-        setSelectedSource('uploaded');
-        setStatusMessage({
-          tone: 'info',
-          text: `Portrait "${file.name}" loaded and ready to confirm for your Doll Cabinet.`,
-        });
-      }
-    };
-    reader.readAsDataURL(file);
+    setStatusMessage({
+      tone: 'info',
+      text: `Preparing portrait "${file.name}"...`,
+    });
+    try {
+      const normalized = await readAndNormalizeDollImageFile(file);
+      setUploadedPhoto(normalized.dataUrl);
+      setStylizedPhoto('');
+      setSelectedSource('uploaded');
+      setStatusMessage({
+        tone: 'info',
+        text: `Portrait "${normalized.fileName}" loaded and ready to confirm for your Doll Cabinet.`,
+      });
+    } catch (err: any) {
+      setStatusMessage({
+        tone: 'error',
+        text:
+          err?.message ||
+          'Could not read that image. Upload a JPG, PNG, WebP, or HEIC photo up to 50 MB.',
+      });
+    }
   };
 
   const handleLoadSample = () => {
@@ -191,7 +199,7 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
           : 'Preserve exact subject facial features, bone structure, and hairstyle cleanly.',
         isFounderPreset: isUsingSample,
       });
-      const compressed = await compressLikenessImageDataUrl(result.imageUrl, 900, 0.82);
+      const compressed = await compressLikenessImageDataUrl(result.imageUrl, 1800, 0.9);
       setStylizedPhoto(compressed);
       setSelectedSource('stylized');
       setStatusMessage({
@@ -235,22 +243,20 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
     setStatusMessage(null);
 
     try {
-      const compactPrimary = await compressLikenessImageDataUrl(confirmedPortraitUrl, 900, 0.82);
-      const compactAlternate =
-        uploadedPhoto && uploadedPhoto !== confirmedPortraitUrl
-          ? await compressLikenessImageDataUrl(uploadedPhoto, 900, 0.8)
-          : undefined;
-
       const characterId = existingChar?.id || `doll_${Date.now()}`;
-      const newChar: MimiCharacter = {
+      const draftChar: MimiCharacter = {
         id: characterId,
         userId: uid,
         displayName: characterName.trim() || 'My Likeness',
         handle: cleanHandle,
-        baseImageUrl: compactAlternate || compactPrimary,
-        codeImageUrl: compactPrimary,
-        profileImageUrl: compactPrimary,
-        userPhotoUrl: compactAlternate,
+        baseImageUrl:
+          uploadedPhoto && uploadedPhoto !== confirmedPortraitUrl
+            ? uploadedPhoto
+            : confirmedPortraitUrl,
+        codeImageUrl: confirmedPortraitUrl,
+        profileImageUrl: confirmedPortraitUrl,
+        userPhotoUrl:
+          uploadedPhoto && uploadedPhoto !== confirmedPortraitUrl ? uploadedPhoto : undefined,
         style: {
           finish: 'porcelain',
           clothingTone: 'ivory',
@@ -271,17 +277,8 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
         createdAt: existingChar?.createdAt || new Date().toISOString(),
       };
 
-      // Persist directly to Doll Cabinet with verified storage feedback
-      const { writeResult } = saveMimiCharacterToCabinetWithResult(newChar, uid);
-
-      if (!writeResult.ok) {
-        setStatusMessage({
-          tone: 'error',
-          text: `Could not save to Doll Cabinet (${writeResult.error?.reason || 'storage_full'}). Try a smaller image or clear unused archive items.`,
-        });
-        setIsSaving(false);
-        return;
-      }
+      // Persist durably to Firebase Storage (when signed in) + IndexedDB + Firestore
+      const { character: persistedChar } = await saveMimiCharacterToCabinetDurably(draftChar, uid);
 
       // Sync to UserProfile (never overwriting account profile photoURL)
       if (profile) {
@@ -289,14 +286,14 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
           ...profile,
           handle: profile.handle || cleanHandle,
           photoURL: profile.photoURL,
-          mimiCharacter: newChar,
+          mimiCharacter: persistedChar,
         };
         await updateProfile(updatedProfile).catch(() => {
-          // Local Doll Cabinet save already succeeded
+          // Durable Doll Cabinet save already committed
         });
       }
 
-      onCommitCharacter?.(newChar);
+      onCommitCharacter?.(persistedChar);
 
       if (openCabinetAfter && onNavigateToCabinet) {
         onNavigateToCabinet();
@@ -389,12 +386,12 @@ export const BioFragmentMergeModal: React.FC<BioFragmentMergeModalProps> = ({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/*"
+              accept="image/*,.heic,.heif"
               aria-label="Upload likeness portrait"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleFileUpload(file);
+                if (file) void handleFileUpload(file);
                 e.target.value = '';
               }}
             />

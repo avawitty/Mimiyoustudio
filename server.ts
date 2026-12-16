@@ -1021,7 +1021,7 @@ export async function createMimiServer({
 
   app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
 
-  app.use(express.json({ limit: "50mb" }));
+  app.use(express.json({ limit: "85mb" }));
   app.use(
     (
       err: any,
@@ -7259,7 +7259,7 @@ ${channelDescriptions}`;
     "images.unsplash.com",
     "upload.wikimedia.org",
   ];
-  const TRAILER_MAX_REF_BYTES = 5 * 1024 * 1024; // 5MB per storyboard frame
+  const TRAILER_MAX_REF_BYTES = 15 * 1024 * 1024; // 15MB per storyboard frame
 
   const isAllowedTrailerImageHost = (hostname: string): boolean => {
     const h = hostname.toLowerCase();
@@ -9758,7 +9758,7 @@ Return JSON with:
       }
       if (byteLength > TOTAL_DOCUMENT_MAX_BYTES) {
         return res.status(413).json({
-          error: "Uploaded file exceeds the 45 MB limit.",
+          error: "Uploaded file exceeds the 60 MB limit.",
           code: "DOCUMENT_TOO_LARGE",
         });
       }

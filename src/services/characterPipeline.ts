@@ -9,6 +9,12 @@ import {
   saveLocalDollWithResult,
   type StorageWriteResult,
 } from './localArchive';
+import { isCloudUser, uploadMediaToStorage } from './firebase';
+import { saveCompleteDoll } from './workspaceRecords';
+import {
+  blobToImageDataUrl,
+  normalizeUploadedImageFile,
+} from '../utils/imageNormalization';
 import { formatStarTag, computeCryptographicLedger } from '../utils/starTagLedger';
 import {
   CANONICAL_FOUNDER_BASE_DOLL_URL,
@@ -21,6 +27,11 @@ import {
   describeLikenessUsageSummary,
   normalizeLikenessUsagePolicy,
 } from '../utils/likenessUsage';
+
+export const MAX_DOLL_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB upload cap
+export const MAX_DOLL_IMAGE_DIMENSION = 2048;
+export const MAX_DOLL_IDB_INLINE_BYTES = 3_500_000; // ~3.5 MB crisp local IndexedDB fallback
+export const MAX_DOLL_FIRESTORE_INLINE_BYTES = 420_000; // Fits comfortably inside 700 KB Firestore inline rule
 
 export const FOUNDER_PHOTO_PRESET = {
   name: 'DSC06326.jpeg (Founder Portrait)',
@@ -286,14 +297,14 @@ export const generateCodeDoll = async (
 };
 
 /**
- * Compresses an uploaded portrait data URL to a crisp, lightweight JPEG so
- * confirmed Doll Likeness images fit cleanly in both localStorage Doll Cabinet
- * and Firestore UserProfile documents without hitting quota limits.
+ * Compresses an uploaded portrait data URL to a crisp, high-resolution JPEG.
+ * Optionally iterates down dimension/quality only if `maxBytes` is specified and exceeded.
  */
 export const compressLikenessImageDataUrl = async (
   dataUrl: string,
-  maxDimension = 900,
-  quality = 0.82
+  maxDimension = 1800,
+  quality = 0.9,
+  maxBytes?: number
 ): Promise<string> => {
   if (
     !dataUrl ||
@@ -313,20 +324,41 @@ export const compressLikenessImageDataUrl = async (
           resolve(dataUrl);
           return;
         }
-        const scale = Math.min(1, maxDimension / Math.max(width, height));
-        const targetW = Math.max(1, Math.round(width * scale));
-        const targetH = Math.max(1, Math.round(height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(dataUrl);
+        const encode = (edge: number, q: number): string => {
+          const scale = Math.min(1, edge / Math.max(width, height));
+          const targetW = Math.max(1, Math.round(width * scale));
+          const targetH = Math.max(1, Math.round(height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return dataUrl;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+
+        let currentEdge = maxDimension;
+        let currentQuality = quality;
+        let candidate = encode(currentEdge, currentQuality);
+
+        if (maxBytes && maxBytes > 0) {
+          let attempts = 0;
+          while (candidate.length > maxBytes && attempts < 6) {
+            attempts += 1;
+            if (currentQuality > 0.72) {
+              currentQuality = Math.max(0.7, currentQuality - 0.08);
+            } else {
+              currentEdge = Math.max(640, Math.round(currentEdge * 0.8));
+            }
+            candidate = encode(currentEdge, currentQuality);
+          }
+          resolve(candidate);
           return;
         }
-        ctx.drawImage(img, 0, 0, targetW, targetH);
-        const compressed = canvas.toDataURL('image/jpeg', quality);
-        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+
+        resolve(candidate.length < dataUrl.length ? candidate : dataUrl);
       } catch {
         resolve(dataUrl);
       }
@@ -334,6 +366,125 @@ export const compressLikenessImageDataUrl = async (
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+};
+
+/**
+ * Validates and normalizes an uploaded Doll Cabinet image file (up to 50 MB),
+ * including automatic conversion of iPhone .HEIC/.HEIF photos into crisp high-res JPEG.
+ */
+export const readAndNormalizeDollImageFile = async (
+  file: File
+): Promise<{ dataUrl: string; fileName: string; mimeType: string; convertedFromHeic: boolean }> => {
+  if (!file) {
+    throw new Error('Choose an image file to upload.');
+  }
+  if (file.size > MAX_DOLL_UPLOAD_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(1);
+    throw new Error(`Image "${file.name}" is ${mb} MB, exceeding the 50 MB Doll Cabinet upload limit.`);
+  }
+
+  try {
+    const normalized = await normalizeUploadedImageFile(file, {
+      maxEdge: MAX_DOLL_IMAGE_DIMENSION,
+      quality: 0.9,
+      maxBytes: MAX_DOLL_IDB_INLINE_BYTES,
+    });
+    return {
+      dataUrl: normalized.dataUrl,
+      fileName: normalized.fileName,
+      mimeType: normalized.mimeType,
+      convertedFromHeic: normalized.convertedFromHeic,
+    };
+  } catch (err) {
+    // Fallback for browsers or unusual image formats (e.g. SVG) that bypass raster decoding
+    if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name || '')) {
+      const dataUrl = await blobToImageDataUrl(file);
+      return {
+        dataUrl,
+        fileName: file.name,
+        mimeType: 'image/svg+xml',
+        convertedFromHeic: false,
+      };
+    }
+    const rawDataUrl = await blobToImageDataUrl(file);
+    if (rawDataUrl.startsWith('data:image/')) {
+      const compressed = await compressLikenessImageDataUrl(
+        rawDataUrl,
+        MAX_DOLL_IMAGE_DIMENSION,
+        0.9,
+        MAX_DOLL_IDB_INLINE_BYTES
+      );
+      return {
+        dataUrl: compressed,
+        fileName: file.name,
+        mimeType: file.type || 'image/jpeg',
+        convertedFromHeic: false,
+      };
+    }
+    throw err instanceof Error ? err : new Error('Could not read the selected image file.');
+  }
+};
+
+/**
+ * Persists a Doll Cabinet portrait at high resolution:
+ * - Signed-in users: uploads crisp up-to-2048px JPEG to Firebase Storage (`users/{uid}/portraits/...`)
+ *   so the Doll record holds a lightweight permanent URL across devices.
+ * - Fallback (Storage unavailable or Guest mode): stores a high-clarity JPEG data URL sized cleanly
+ *   for IndexedDB and (when signed in) Firestore inline sync.
+ */
+export const persistDollPortraitAsset = async (
+  imageUrl: string,
+  uid: string,
+  dollIdHint?: string
+): Promise<{ url: string; storedInCloudStorage: boolean }> => {
+  if (!imageUrl) return { url: '', storedInCloudStorage: false };
+  if (!imageUrl.startsWith('data:') && !imageUrl.startsWith('blob:')) {
+    return { url: imageUrl, storedInCloudStorage: /^https?:\/\//i.test(imageUrl) };
+  }
+
+  let preparedDataUrl = imageUrl;
+  if (imageUrl.startsWith('blob:')) {
+    const resp = await fetch(imageUrl);
+    if (!resp.ok) throw new Error('Could not read selected portrait image.');
+    preparedDataUrl = await blobToImageDataUrl(await resp.blob());
+  }
+
+  const highResDataUrl = await compressLikenessImageDataUrl(
+    preparedDataUrl,
+    MAX_DOLL_IMAGE_DIMENSION,
+    0.9,
+    MAX_DOLL_IDB_INLINE_BYTES
+  );
+
+  if (isCloudUser(uid)) {
+    try {
+      const uploadedUrl = await uploadMediaToStorage(
+        uid,
+        'portraits',
+        highResDataUrl,
+        `doll_${(dollIdHint || String(Date.now())).replace(/[^a-zA-Z0-9_-]/g, '_')}.jpg`
+      );
+      if (uploadedUrl && !uploadedUrl.startsWith('data:')) {
+        return { url: uploadedUrl, storedInCloudStorage: true };
+      }
+    } catch (storageErr) {
+      console.warn(
+        '[DollCabinet] Firebase Storage upload unavailable; using high-clarity inline portrait fallback:',
+        storageErr
+      );
+    }
+
+    // Cloud Storage unavailable: keep a crisp portrait sized to fit cleanly inside Firestore inline payload limits
+    const cloudFitDataUrl = await compressLikenessImageDataUrl(
+      highResDataUrl,
+      1600,
+      0.86,
+      MAX_DOLL_FIRESTORE_INLINE_BYTES
+    );
+    return { url: cloudFitDataUrl, storedInCloudStorage: false };
+  }
+
+  return { url: highResDataUrl, storedInCloudStorage: false };
 };
 
 export const buildDollRecordFromCharacter = (
@@ -469,6 +620,68 @@ export const saveMimiCharacterToCabinetWithResult = (
   const newDollRecord = buildDollRecordFromCharacter(character, uid);
   const { dolls, writeResult } = saveLocalDollWithResult(newDollRecord, uid);
   return { doll: newDollRecord, dolls, writeResult };
+};
+
+/**
+ * Durable async save to the Doll Cabinet:
+ * 1. Persists high-resolution portrait(s) to Firebase Storage (or high-clarity IndexedDB/Firestore fallback).
+ * 2. Commits the complete DollRecord to IndexedDB + Firestore via `saveCompleteDoll` so full `localStorage`
+ *    never blocks saving pictures to the Doll Cabinet.
+ */
+export const saveMimiCharacterToCabinetDurably = async (
+  character: MimiCharacter,
+  uid: string
+): Promise<{
+  doll: DollRecord;
+  dolls: DollRecord[];
+  character: MimiCharacter;
+  storedInCloudStorage: boolean;
+}> => {
+  const primaryInput =
+    character.profileImageUrl || character.codeImageUrl || character.baseImageUrl || '';
+  const persistedPrimary = await persistDollPortraitAsset(
+    primaryInput,
+    uid,
+    `${character.id}_primary`
+  );
+
+  let persistedAlternateUrl: string | undefined;
+  const rawAlternate =
+    character.userPhotoUrl && character.userPhotoUrl !== primaryInput
+      ? character.userPhotoUrl
+      : character.baseImageUrl && character.baseImageUrl !== primaryInput
+      ? character.baseImageUrl
+      : undefined;
+
+  if (rawAlternate) {
+    const persistedAlt = await persistDollPortraitAsset(
+      rawAlternate,
+      uid,
+      `${character.id}_source`
+    );
+    if (persistedAlt.url && persistedAlt.url !== persistedPrimary.url) {
+      persistedAlternateUrl = persistedAlt.url;
+    }
+  }
+
+  const hydratedChar: MimiCharacter = {
+    ...character,
+    profileImageUrl: persistedPrimary.url,
+    codeImageUrl: persistedPrimary.url,
+    baseImageUrl: persistedAlternateUrl || persistedPrimary.url,
+    userPhotoUrl: persistedAlternateUrl,
+  };
+
+  const newDollRecord = buildDollRecordFromCharacter(hydratedChar, uid);
+  const dolls = await saveCompleteDoll(uid, newDollRecord);
+  const savedDoll = dolls.find((d) => d.id === newDollRecord.id) || newDollRecord;
+
+  return {
+    doll: savedDoll,
+    dolls,
+    character: hydratedChar,
+    storedInCloudStorage: persistedPrimary.storedInCloudStorage,
+  };
 };
 
 export const saveMimiCharacterToCabinet = (

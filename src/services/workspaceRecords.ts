@@ -14,8 +14,10 @@ import {
   setAccountDefaultTreatmentId,
   getLocalLinguisticSignature,
   saveLocalLinguisticSignature,
+  DOLL_CABINET_UPDATED_EVENT,
   getLocalDolls,
   saveLocalDoll,
+  saveLocalDollWithResult,
   saveLocalDolls,
 } from './localArchive';
 import { saveZineWithControlledOverflow, readZinesWithOverflow } from './controlledOverflow';
@@ -377,11 +379,44 @@ export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<D
     },
     uid
   );
-  saveLocalDoll(normalized, uid);
+
+  // 1. Commit durably to IndexedDB + background Firestore sync FIRST (hundreds of MB quota;
+  //    never blocked by browser localStorage's tiny ~5 MB cap).
+  let durableCommitted = false;
+  let durableError: unknown = null;
   try {
     await saveWorkspaceRecord(uid, 'dolls', normalized);
-  } catch {
-    // Local write already committed; background retry will sync when online.
+    durableCommitted = true;
+  } catch (err) {
+    durableError = err;
   }
-  return fetchCompleteDolls(uid);
+
+  // 2. Best-effort mirror to localStorage fast cache (never fail the save if localStorage is full
+  //    when IndexedDB already committed the complete record).
+  const localAttempt = saveLocalDollWithResult(normalized, uid);
+  if (!durableCommitted && !localAttempt.writeResult.ok) {
+    throw durableError instanceof Error
+      ? durableError
+      : new Error(
+          `Could not save to Doll Cabinet (${localAttempt.writeResult.error?.reason || 'storage_full'}).`
+        );
+  }
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DOLL_CABINET_UPDATED_EVENT, {
+        detail: { uid, dollId: normalized.id },
+      })
+    );
+  }
+
+  try {
+    const merged = await fetchCompleteDolls(uid);
+    if (merged.some((d) => d.id === normalized.id)) {
+      return merged;
+    }
+    return [normalized, ...merged.filter((d) => d.id !== normalized.id)];
+  } catch {
+    return [normalized, ...localAttempt.dolls.filter((d) => d.id !== normalized.id)];
+  }
 }

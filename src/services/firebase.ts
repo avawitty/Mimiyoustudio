@@ -537,7 +537,7 @@ export async function saveCloudUserState(
 ): Promise<number | null> {
   if (!isCloudUser(uid)) return null;
   const byteLength = new TextEncoder().encode(payload).length;
-  if (byteLength >= 25 * 1024 * 1024) throw new Error('This draft exceeds the cloud asset limit. It remains saved on this device.');
+  if (byteLength >= 50 * 1024 * 1024) throw new Error('This draft exceeds the 50 MB cloud asset limit. It remains saved on this device.');
   let payloadURL = '';
   if (byteLength > 700_000) {
     payloadURL = await uploadMediaToStorage(uid, 'exports', new Blob([payload], { type: 'application/json' }), `tailor_${crypto.randomUUID()}.json`);
@@ -1788,12 +1788,12 @@ export async function uploadProfilePortrait(uid: string, file: File): Promise<st
   if (!file.type.startsWith('image/') && !isHeicPortrait) {
     throw new Error('Choose an image for your portrait.');
   }
-  if (file.size > 25 * 1024 * 1024) throw new Error('Choose an image smaller than 25 MB.');
+  if (file.size > 50 * 1024 * 1024) throw new Error('Choose an image smaller than 50 MB.');
 
   let sourceFile: File = file;
   if (isHeicPortrait) {
     const { convertHeicBlobToJpeg } = await import('../utils/imageNormalization');
-    const jpegBlob = await convertHeicBlobToJpeg(file, 0.88);
+    const jpegBlob = await convertHeicBlobToJpeg(file, 0.9);
     sourceFile = new File([jpegBlob], file.name.replace(/\.(heic|heif)$/i, '.jpg'), {
       type: 'image/jpeg',
     });
@@ -1802,7 +1802,7 @@ export async function uploadProfilePortrait(uid: string, file: File): Promise<st
   const decoded = await decodeImageForPortrait(sourceFile);
   try {
     if (isCloudUser(uid)) {
-      const { blob, ext } = await renderSquarePortraitBlob(decoded, 512, 0.86);
+      const { blob, ext } = await renderSquarePortraitBlob(decoded, 1024, 0.9);
       try {
         return await uploadMediaToStorage(
           uid,
@@ -1818,8 +1818,8 @@ export async function uploadProfilePortrait(uid: string, file: File): Promise<st
       }
     }
 
-    // Compact 320px portrait (~12-40 KB) persists reliably in Firestore private_state/account & IndexedDB/localStorage
-    const { blob: compactBlob } = await renderSquarePortraitBlob(decoded, 320, 0.8);
+    // Compact 512px portrait persists reliably in Firestore private_state/account & IndexedDB/localStorage
+    const { blob: compactBlob } = await renderSquarePortraitBlob(decoded, 512, 0.84);
     return blobToDataURL(compactBlob);
   } finally {
     decoded.cleanup();
