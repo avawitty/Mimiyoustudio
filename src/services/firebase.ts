@@ -1075,52 +1075,60 @@ export const saveZineToProfile = async (
     const pagesSummary = serializeV1CloudPagesSummary(meta.content, durableCoverUrl || null);
 
     const docRef = doc(db, 'zines', targetId);
-    const existingCloudSnap = await getDoc(docRef).catch(() => null);
-    if (existingCloudSnap?.exists()) {
-      await updateDoc(docRef, {
-        title: truncateText(meta.title || meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+    const cloudWritePromise = (async () => {
+      const existingCloudSnap = await getDoc(docRef).catch(() => null);
+      if (existingCloudSnap?.exists()) {
+        await updateDoc(docRef, {
+          title: truncateText(meta.title || meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+          coverImageUrl: durableCoverUrl,
+          pagesSummary,
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+      await setDoc(docRef, {
+        id: targetId,
+        userId: sanitizeId(uid),
+        userHandle:
+          truncateText(handle || generateNeutralSubjectHandle(uid), MAX_HANDLE_LENGTH) ||
+          'subject_11e2',
+        userAvatar: truncateText(
+          avatar && !avatar.startsWith('data:') && !avatar.startsWith('blob:') ? avatar : '',
+          2000
+        ),
+        title: truncateText(meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
+        tone,
+        oracularMirror: truncateText(meta.content.oracular_mirror || 'Silence is structural.', 600),
+        expandedReflection: truncateText(meta.content.expanded_reflection || 'Archival reflection.', 2500),
+        archetypeIdentity: truncateText(meta.content.archetype_identity || 'The Subject', 120),
+        colorTheory: truncateText(
+          meta.content.analysis?.colorTheory || 'Neutral monochrome balance.',
+          600
+        ),
+        centralMetaphor: truncateText(
+          meta.content.analysis?.centralMetaphor || 'A quiet corridor.',
+          400
+        ),
+        voiceoverScript: truncateText(
+          meta.content.voiceoverScript || meta.content.oracular_mirror || 'Transmission.',
+          2000
+        ),
+        ambientDirection: truncateText(meta.content.ambientDirection || 'Room tone.', 600),
         coverImageUrl: durableCoverUrl,
         pagesSummary,
+        likes: 0,
+        isPublic: false,
+        isDeepThinking: Boolean(deep),
+        createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return targetId;
-    }
-    await setDoc(docRef, {
-      id: targetId,
-      userId: sanitizeId(uid),
-      userHandle:
-        truncateText(handle || generateNeutralSubjectHandle(uid), MAX_HANDLE_LENGTH) ||
-        'subject_11e2',
-      userAvatar: truncateText(
-        avatar && !avatar.startsWith('data:') && !avatar.startsWith('blob:') ? avatar : '',
-        2000
+    })();
+    await Promise.race([
+      cloudWritePromise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Cloud zine sync timed out after 12s.')), 12_000)
       ),
-      title: truncateText(meta.content.title || 'Untitled Issue', MAX_TITLE_LENGTH) || 'Untitled Issue',
-      tone,
-      oracularMirror: truncateText(meta.content.oracular_mirror || 'Silence is structural.', 600),
-      expandedReflection: truncateText(meta.content.expanded_reflection || 'Archival reflection.', 2500),
-      archetypeIdentity: truncateText(meta.content.archetype_identity || 'The Subject', 120),
-      colorTheory: truncateText(
-        meta.content.analysis?.colorTheory || 'Neutral monochrome balance.',
-        600
-      ),
-      centralMetaphor: truncateText(
-        meta.content.analysis?.centralMetaphor || 'A quiet corridor.',
-        400
-      ),
-      voiceoverScript: truncateText(
-        meta.content.voiceoverScript || meta.content.oracular_mirror || 'Transmission.',
-        2000
-      ),
-      ambientDirection: truncateText(meta.content.ambientDirection || 'Room tone.', 600),
-      coverImageUrl: durableCoverUrl,
-      pagesSummary,
-      likes: 0,
-      isPublic: false,
-      isDeepThinking: Boolean(deep),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    ]);
     return targetId;
   } catch (error) {
     console.warn(`[Firebase] saveZineToProfile cloud sync skipped for ${path}; saved durably via workspaceRecords:`, error);
@@ -1907,11 +1915,19 @@ export const uploadMediaToStorage = async (
   const fileRef = storageRef(storage, path);
 
   try {
-    await uploadBytes(fileRef, uploadBlob, {
-      contentType,
-      cacheControl: 'public, max-age=31536000',
-    });
-    return await getDownloadURL(fileRef);
+    const uploadAndResolve = (async () => {
+      await uploadBytes(fileRef, uploadBlob, {
+        contentType,
+        cacheControl: 'public, max-age=31536000',
+      });
+      return await getDownloadURL(fileRef);
+    })();
+    return await Promise.race([
+      uploadAndResolve,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error(`Storage upload timed out for ${path}`)), 18_000)
+      ),
+    ]);
   } catch (error) {
     console.warn(`[Firebase Storage] Upload failed for ${path} (${contentType}); existing asset retained:`, error);
     throw error;

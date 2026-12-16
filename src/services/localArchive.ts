@@ -1162,13 +1162,26 @@ export const getLocalTasteGraph = (
   }
 };
 
-let cloudTasteEventSink: ((uid: string, event: TasteEventRecord) => void) | null = null;
-let cloudTasteGraphSink:
-  | ((uid: string, graph: { nodes: TasteNode[]; edges: TasteEdge[] }) => void)
-  | null = null;
-let cloudValidatedInquirySink: ((uid: string, record: ValidatedInquiryRecord) => void) | null =
-  null;
-let cloudDeleteValidatedInquirySink: ((uid: string, inquiryId: string) => void) | null = null;
+interface CloudTastePersistenceSinkRegistry {
+  onTasteEvent: ((uid: string, event: TasteEventRecord) => void) | null;
+  onTasteGraph: ((uid: string, graph: { nodes: TasteNode[]; edges: TasteEdge[] }) => void) | null;
+  onValidatedInquiry: ((uid: string, record: ValidatedInquiryRecord) => void) | null;
+  onDeleteValidatedInquiry: ((uid: string, inquiryId: string) => void) | null;
+}
+
+function getCloudTasteSinkRegistry(): CloudTastePersistenceSinkRegistry {
+  const g = globalThis as Record<PropertyKey, unknown>;
+  const key = Symbol.for('mimi.cloudTastePersistenceSinks');
+  if (!g[key]) {
+    g[key] = {
+      onTasteEvent: null,
+      onTasteGraph: null,
+      onValidatedInquiry: null,
+      onDeleteValidatedInquiry: null,
+    } satisfies CloudTastePersistenceSinkRegistry;
+  }
+  return g[key] as CloudTastePersistenceSinkRegistry;
+}
 
 export function registerCloudTastePersistenceSinks(sinks: {
   onTasteEvent?: (uid: string, event: TasteEventRecord) => void;
@@ -1176,11 +1189,12 @@ export function registerCloudTastePersistenceSinks(sinks: {
   onValidatedInquiry?: (uid: string, record: ValidatedInquiryRecord) => void;
   onDeleteValidatedInquiry?: (uid: string, inquiryId: string) => void;
 }) {
-  if (sinks.onTasteEvent) cloudTasteEventSink = sinks.onTasteEvent;
-  if (sinks.onTasteGraph) cloudTasteGraphSink = sinks.onTasteGraph;
-  if (sinks.onValidatedInquiry) cloudValidatedInquirySink = sinks.onValidatedInquiry;
+  const registry = getCloudTasteSinkRegistry();
+  if (sinks.onTasteEvent) registry.onTasteEvent = sinks.onTasteEvent;
+  if (sinks.onTasteGraph) registry.onTasteGraph = sinks.onTasteGraph;
+  if (sinks.onValidatedInquiry) registry.onValidatedInquiry = sinks.onValidatedInquiry;
   if (sinks.onDeleteValidatedInquiry) {
-    cloudDeleteValidatedInquirySink = sinks.onDeleteValidatedInquiry;
+    registry.onDeleteValidatedInquiry = sinks.onDeleteValidatedInquiry;
   }
 }
 
@@ -1193,9 +1207,10 @@ export const saveLocalTasteGraph = (
   if (!options?.skipCloudSync) {
     emitLocalArchiveMutated('taste', uid);
   }
-  if (!options?.skipCloudSync && cloudTasteGraphSink && uid && !uid.startsWith('ghost_')) {
+  const graphSink = getCloudTasteSinkRegistry().onTasteGraph;
+  if (!options?.skipCloudSync && graphSink && uid && !uid.startsWith('ghost_')) {
     try {
-      cloudTasteGraphSink(uid, graph);
+      graphSink(uid, graph);
     } catch {
       // Non-fatal: local graph is already persisted
     }
@@ -1233,9 +1248,10 @@ export const recordLocalTasteEvent = (
   const existing = getLocalTasteEvents(uid);
   const merged = mergeTasteEvents([normalized], existing, 150);
   saveLocalTasteEvents(merged, uid);
-  if (!options?.skipCloudSync && cloudTasteEventSink && uid && !uid.startsWith('ghost_')) {
+  const tasteEventSink = getCloudTasteSinkRegistry().onTasteEvent;
+  if (!options?.skipCloudSync && tasteEventSink && uid && !uid.startsWith('ghost_')) {
     try {
-      cloudTasteEventSink(uid, normalized);
+      tasteEventSink(uid, normalized);
     } catch {
       // Non-fatal: local event is already persisted
     }
@@ -1276,14 +1292,15 @@ export const upsertLocalValidatedInquiry = (
   const merged = mergeValidatedInquiries([record], existing);
   saveLocalValidatedInquiries(merged, uid);
   const mergedRecord = merged.find((r) => r.id === record.id) || record;
+  const validatedInquirySink = getCloudTasteSinkRegistry().onValidatedInquiry;
   if (
     !options?.skipCloudSync &&
-    cloudValidatedInquirySink &&
+    validatedInquirySink &&
     uid &&
     !uid.startsWith('ghost_')
   ) {
     try {
-      cloudValidatedInquirySink(uid, mergedRecord);
+      validatedInquirySink(uid, mergedRecord);
     } catch {
       // Non-fatal: local knowledge record remains persisted
     }
@@ -1298,14 +1315,15 @@ export const deleteLocalValidatedInquiry = (
 ): ValidatedInquiryRecord[] => {
   const next = getLocalValidatedInquiries(uid).filter((r) => r.id !== inquiryId);
   saveLocalValidatedInquiries(next, uid);
+  const deleteInquirySink = getCloudTasteSinkRegistry().onDeleteValidatedInquiry;
   if (
     !options?.skipCloudSync &&
-    cloudDeleteValidatedInquirySink &&
+    deleteInquirySink &&
     uid &&
     !uid.startsWith('ghost_')
   ) {
     try {
-      cloudDeleteValidatedInquirySink(uid, inquiryId);
+      deleteInquirySink(uid, inquiryId);
     } catch {
       // Non-fatal
     }

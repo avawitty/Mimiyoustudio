@@ -116,6 +116,8 @@ import {
   sanitizeDriveFilename,
 } from '../services/googleDriveService';
 import { openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
+import { parseDataUrlToMediaPayload } from '../utils/firebaseMediaPipeline';
+import { loadLocalAudioBlob } from '../utils/audioAssetIntake';
 import {
   calculatePocketCapacity,
   generateDynamicRefractionAudit,
@@ -1017,10 +1019,33 @@ export const Pocket: React.FC<{
           name: `${indexPrefix}-${safeTitle}.${ext}`,
           mimeType,
           description: `Pocket artifact from ${folderLabel}`,
+          optional: true,
           content: async () => {
-            const resp = await fetch(mediaUrl);
-            if (!resp.ok) throw new Error(`Could not package media for ${label}`);
-            return resp.blob();
+            try {
+              if (mediaUrl.startsWith('data:')) {
+                const parsed = parseDataUrlToMediaPayload(mediaUrl, `${safeTitle}.${ext}`);
+                const exactBytes = new Uint8Array(parsed.bytes.byteLength);
+                exactBytes.set(parsed.bytes);
+                return new Blob([exactBytes.buffer], { type: parsed.mimeType });
+              }
+              if (mediaUrl.startsWith('idb-audio://')) {
+                return await loadLocalAudioBlob(mediaUrl);
+              }
+              const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+              const timer = controller ? setTimeout(() => controller.abort(), 15_000) : null;
+              try {
+                const resp = await fetch(mediaUrl, {
+                  mode: mediaUrl.startsWith('blob:') || mediaUrl.startsWith('/') ? 'same-origin' : 'cors',
+                  signal: controller?.signal,
+                });
+                if (!resp.ok) return null;
+                return await resp.blob();
+              } finally {
+                if (timer) clearTimeout(timer);
+              }
+            } catch {
+              return null;
+            }
           },
         });
       }

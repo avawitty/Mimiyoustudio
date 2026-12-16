@@ -19,11 +19,11 @@ export interface ZineTimeoutConfig {
 // Calibrated from live empirical Gemini 200 OK latency measurements:
 // lite (gemini-3.1-flash-lite): ~7.3s | standard: ~33.3s | deep (gemini-4-argon HIGH): ~117.1s + ~13.9s search grounding (~131.0s total)
 export const DEFAULT_ZINE_TIMEOUT_CONFIG: ZineTimeoutConfig = {
-  liteMs: 30_000,
-  standardMs: 75_000,
+  liteMs: 45_000,
+  standardMs: 120_000,
   deepMs: 180_000,
-  mediaAddonMs: 25_000,
-  searchAddonMs: 25_000,
+  mediaAddonMs: 30_000,
+  searchAddonMs: 30_000,
 };
 
 export interface ResolveZineTimeoutInput {

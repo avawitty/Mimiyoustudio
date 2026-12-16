@@ -1023,6 +1023,94 @@ export async function createMimiServer({
   app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
   app.use("/api/corps", createCorpsDispatchRouter());
 
+  // Same-origin Google Drive relay fallback (strictly allow-listed to Google Drive v3 endpoints;
+  // forwards caller's client-side Bearer OAuth token without storing or logging credentials).
+  app.all(
+    "/api/drive/proxy",
+    express.raw({ type: "*/*", limit: "30mb" }),
+    async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const method = String(req.method || "GET").toUpperCase();
+      if (!["GET", "POST", "PATCH", "PUT"].includes(method)) {
+        return res.status(405).json({ error: "Method not allowed for Drive relay." });
+      }
+
+      const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization.trim() : "";
+      if (!/^Bearer\s+\S+/i.test(authHeader)) {
+        return res.status(401).json({ error: "Missing Google Drive Bearer token." });
+      }
+
+      const rawTarget = typeof req.headers["x-drive-target-url"] === "string"
+        ? req.headers["x-drive-target-url"].trim()
+        : "";
+      let parsedTarget: URL;
+      try {
+        parsedTarget = new URL(rawTarget);
+      } catch {
+        return res.status(400).json({ error: "Invalid Drive target URL." });
+      }
+
+      const isAllowedDriveTarget =
+        parsedTarget.protocol === "https:" &&
+        parsedTarget.hostname === "www.googleapis.com" &&
+        (parsedTarget.pathname.startsWith("/drive/v3/") ||
+          parsedTarget.pathname.startsWith("/upload/drive/v3/"));
+
+      if (!isAllowedDriveTarget) {
+        return res.status(403).json({ error: "Target URL is not an allowed Google Drive API endpoint." });
+      }
+
+      const forwardHeaders: Record<string, string> = {
+        Authorization: authHeader,
+      };
+      const passthroughHeaderNames = [
+        "content-type",
+        "x-upload-content-type",
+        "x-upload-content-length",
+        "content-range",
+      ];
+      for (const name of passthroughHeaderNames) {
+        const val = req.headers[name];
+        if (typeof val === "string" && val.trim()) {
+          forwardHeaders[name] = val;
+        }
+      }
+
+      const hasBody = method !== "GET" && Buffer.isBuffer(req.body) && req.body.length > 0;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 90_000);
+      try {
+        const upstream = await fetch(parsedTarget.toString(), {
+          method,
+          headers: forwardHeaders,
+          body: hasBody ? new Uint8Array(req.body) : undefined,
+          signal: controller.signal,
+        });
+        clearTimeout(timeout);
+
+        const upstreamContentType = upstream.headers.get("content-type");
+        if (upstreamContentType) {
+          res.setHeader("Content-Type", upstreamContentType);
+        }
+        const upstreamLocation = upstream.headers.get("location");
+        if (upstreamLocation) {
+          res.setHeader("Location", upstreamLocation);
+        }
+
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        return res.status(upstream.status).send(buf);
+      } catch (err: any) {
+        clearTimeout(timeout);
+        const isAbort = err?.name === "AbortError";
+        return res.status(isAbort ? 504 : 502).json({
+          error: isAbort
+            ? "Timed out connecting to Google Drive."
+            : "Could not reach Google Drive upstream.",
+        });
+      }
+    }
+  );
+
   app.use(express.json({ limit: "85mb" }));
   app.use(
     (

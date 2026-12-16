@@ -376,12 +376,17 @@ export async function persistZineMediaGraph(params: {
   let uploadedCount = 0;
   let failedCount = 0;
 
+  const isInlineSvgStandIn = (url: string): boolean => {
+    return url.startsWith('data:image/svg+xml') && url.length <= 24_000;
+  };
+
   const resolveMediaRef = async (
     rawUrl: string | undefined,
     folder: ZineMediaFolder,
     stem: string
   ): Promise<string | undefined> => {
     if (!rawUrl || !isTransientOrInlineMediaUrl(rawUrl)) return rawUrl;
+    if (isInlineSvgStandIn(rawUrl)) return rawUrl;
 
     const cacheKey = rawUrl;
     const existing = inflight.get(cacheKey);

@@ -737,18 +737,23 @@ const MainApp: React.FC<MainAppProps> = ({
           editorialPresentation: resolvedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
-        const id = await saveZineToProfile(
-          ownerId,
-          neutralHandle,
-          profile?.photoURL,
-          content,
-          tone,
-          undefined,
-          options.deepThinking,
-          options.validatedInquiryId
-            ? { validatedInquiryId: options.validatedInquiryId }
-            : undefined
-        );
+        let id = `zine_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        try {
+          id = await saveZineToProfile(
+            ownerId,
+            neutralHandle,
+            profile?.photoURL,
+            content,
+            tone,
+            undefined,
+            options.deepThinking,
+            options.validatedInquiryId
+              ? { validatedInquiryId: options.validatedInquiryId }
+              : undefined
+          );
+        } catch (saveErr) {
+          console.warn('Mimi zine persistence fell back to in-session edition:', saveErr);
+        }
         const savedZineMeta: ZineMetadata = {
           id,
           userId: ownerId,

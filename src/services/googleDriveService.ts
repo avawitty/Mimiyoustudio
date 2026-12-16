@@ -6,7 +6,9 @@ import {
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
+const DRIVE_PROXY_PATH = '/api/drive/proxy';
 const GAPI_SCRIPT_URL = 'https://apis.google.com/js/api.js';
+const MULTIPART_MAX_BYTES = 4 * 1024 * 1024; // Google Drive multipart upload limit is 5 MB
 
 export const DRIVE_AUTH_EXPIRED_CODE = 'DRIVE_AUTH_EXPIRED';
 
@@ -34,9 +36,10 @@ export interface ImportedDriveAsset {
 export interface DriveUploadFileSpec {
   name: string;
   mimeType: string;
-  content: Blob | string | (() => Promise<Blob | string>);
+  content: Blob | string | (() => Promise<Blob | string | null>);
   description?: string;
   byteSizeHint?: number;
+  optional?: boolean;
 }
 
 export interface UploadedDriveFileReceipt {
@@ -47,11 +50,17 @@ export interface UploadedDriveFileReceipt {
   overwritten: boolean;
 }
 
+export interface SkippedDriveFileNotice {
+  name: string;
+  reason: string;
+}
+
 export interface DriveBatchSaveResult {
   folderId: string;
   folderName: string;
   folderUrl: string;
   uploadedFiles: UploadedDriveFileReceipt[];
+  skippedFiles?: SkippedDriveFileNotice[];
 }
 
 export interface OpenDrivePickerOptions {
@@ -65,6 +74,30 @@ let pickerLoadPromise: Promise<void> | null = null;
 
 function getWindowAny(): any {
   return typeof window !== 'undefined' ? (window as any) : null;
+}
+
+function normalizeDriveMimeType(mimeType?: string, fallback = 'application/octet-stream'): string {
+  const cleaned = String(mimeType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  return cleaned && cleaned.includes('/') ? cleaned : fallback;
+}
+
+function isNetworkFetchError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    err.name === 'TypeError' ||
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('load failed') ||
+    msg.includes('network request failed')
+  );
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function loadGooglePickerApi(): Promise<void> {
@@ -237,14 +270,77 @@ export async function openGoogleDrivePicker(
   });
 }
 
+async function driveProxyFetch(
+  targetUrl: string,
+  accessToken: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const proxyHeaders = new Headers(init.headers || {});
+  proxyHeaders.set('Authorization', `Bearer ${accessToken}`);
+  proxyHeaders.set('X-Drive-Target-Url', targetUrl);
+
+  return fetch(DRIVE_PROXY_PATH, {
+    method: init.method || 'GET',
+    headers: proxyHeaders,
+    body: init.body,
+    credentials: 'same-origin',
+  });
+}
+
 async function driveFetch(
   url: string,
   accessToken: string,
   init: RequestInit = {}
 ): Promise<Response> {
+  const cleanToken = String(accessToken || '').trim();
+  if (!cleanToken) {
+    clearGoogleDriveAccessToken();
+    const err = new Error('Your Google Drive session expired. Please reconnect Google Drive and try again.');
+    (err as any).code = DRIVE_AUTH_EXPIRED_CODE;
+    throw err;
+  }
+
   const headers = new Headers(init.headers || {});
-  headers.set('Authorization', `Bearer ${accessToken}`);
-  const response = await fetch(url, { ...init, headers });
+  headers.set('Authorization', `Bearer ${cleanToken}`);
+
+  let response: Response | null = null;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(url, {
+        ...init,
+        headers,
+        mode: 'cors',
+        credentials: 'omit',
+      });
+      break;
+    } catch (err) {
+      lastError = err;
+      if (!isNetworkFetchError(err)) {
+        throw err;
+      }
+      if (attempt === 0) {
+        await sleepMs(350);
+      }
+    }
+  }
+
+  // Fallback through same-origin Drive relay if browser extensions, CORS, or HTTP/2 block googleapis.com directly.
+  if (!response && typeof window !== 'undefined' && isNetworkFetchError(lastError)) {
+    try {
+      response = await driveProxyFetch(url, cleanToken, init);
+    } catch (proxyErr) {
+      lastError = proxyErr;
+    }
+  }
+
+  if (!response) {
+    throw new Error(
+      'Could not reach Google Drive. Please check your internet connection or disable content blockers for googleapis.com, then try again.'
+    );
+  }
+
   if (response.status === 401) {
     clearGoogleDriveAccessToken();
     const err = new Error('Your Google Drive session expired. Please reconnect Google Drive and try again.');
@@ -289,10 +385,31 @@ export async function fetchDriveFileAsImportedAsset(
   providedToken?: string
 ): Promise<ImportedDriveAsset> {
   const accessToken = providedToken || (await ensureGoogleDriveAccessToken());
-  const workspaceExport = resolveWorkspaceExportFormat(picked.mimeType);
+
+  let targetId = picked.id;
+  let targetMimeType = picked.mimeType;
+
+  // Resolve Google Drive shortcuts to their real target file
+  if (targetMimeType === 'application/vnd.google-apps.shortcut') {
+    const metaRes = await driveFetch(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(
+        picked.id
+      )}?fields=shortcutDetails(targetId,targetMimeType)&supportsAllDrives=true`,
+      accessToken
+    );
+    if (metaRes.ok) {
+      const meta = await metaRes.json().catch(() => null);
+      if (meta?.shortcutDetails?.targetId) {
+        targetId = String(meta.shortcutDetails.targetId);
+        targetMimeType = String(meta.shortcutDetails.targetMimeType || targetMimeType);
+      }
+    }
+  }
+
+  const workspaceExport = resolveWorkspaceExportFormat(targetMimeType);
 
   let response: Response;
-  let effectiveMime = picked.mimeType;
+  let effectiveMime = targetMimeType;
   let effectiveName = picked.name;
 
   if (workspaceExport) {
@@ -301,14 +418,14 @@ export async function fetchDriveFileAsImportedAsset(
       effectiveName = `${effectiveName}${workspaceExport.extension}`;
     }
     response = await driveFetch(
-      `${DRIVE_API_BASE}/files/${encodeURIComponent(picked.id)}/export?mimeType=${encodeURIComponent(
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(targetId)}/export?mimeType=${encodeURIComponent(
         workspaceExport.exportMime
       )}`,
       accessToken
     );
   } else {
     response = await driveFetch(
-      `${DRIVE_API_BASE}/files/${encodeURIComponent(picked.id)}?alt=media`,
+      `${DRIVE_API_BASE}/files/${encodeURIComponent(targetId)}?alt=media&supportsAllDrives=true`,
       accessToken
     );
   }
@@ -323,7 +440,7 @@ export async function fetchDriveFileAsImportedAsset(
   }
 
   const blob = await response.blob();
-  const normalizedMime = effectiveMime || blob.type || 'application/octet-stream';
+  const normalizedMime = normalizeDriveMimeType(effectiveMime || blob.type);
   const file = new File([blob], effectiveName, { type: normalizedMime });
 
   const isTextLike =
@@ -349,10 +466,10 @@ export async function fetchDriveFileAsImportedAsset(
   }
 
   return {
-    driveId: picked.id,
+    driveId: targetId,
     name: effectiveName,
     mimeType: normalizedMime,
-    webViewLink: picked.url || `https://drive.google.com/file/d/${picked.id}/view`,
+    webViewLink: picked.url || `https://drive.google.com/file/d/${targetId}/view`,
     file,
     dataUrl,
     textContent,
@@ -394,7 +511,7 @@ export async function findOrCreateDriveFolder(
   const searchRes = await driveFetch(
     `${DRIVE_API_BASE}/files?q=${encodeURIComponent(
       queryParts.join(' and ')
-    )}&fields=files(id,name,webViewLink)&pageSize=5`,
+    )}&fields=files(id,name,webViewLink)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`,
     accessToken
   );
 
@@ -420,18 +537,20 @@ export async function findOrCreateDriveFolder(
   }
 
   const createRes = await driveFetch(
-    `${DRIVE_API_BASE}/files?fields=id,name,webViewLink`,
+    `${DRIVE_API_BASE}/files?fields=id,name,webViewLink&supportsAllDrives=true`,
     accessToken,
     {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
       body: JSON.stringify(metadata),
     }
   );
 
   if (!createRes.ok) {
     const detail = await createRes.text().catch(() => '');
-    throw new Error(`Could not create folder "${safeName}" in Google Drive (${createRes.status}): ${detail.slice(0, 140)}`);
+    throw new Error(
+      `Could not create folder "${safeName}" in Google Drive (${createRes.status}): ${detail.slice(0, 140)}`
+    );
   }
 
   const created = await createRes.json();
@@ -455,12 +574,120 @@ async function findExistingFileInFolder(
   ].join(' and ');
 
   const res = await driveFetch(
-    `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`,
+    `${DRIVE_API_BASE}/files?q=${encodeURIComponent(
+      q
+    )}&fields=files(id)&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true`,
     accessToken
   );
   if (!res.ok) return null;
   const data = await res.json();
   return data?.files?.[0]?.id || null;
+}
+
+/**
+ * Builds an RFC 2387 `multipart/related` Blob required by Google Drive v3 `uploadType=multipart`.
+ */
+function buildMultipartRelatedBody(
+  metadata: Record<string, unknown>,
+  blob: Blob,
+  cleanMimeType: string
+): { body: Blob; contentType: string } {
+  const boundary = `mimi_drive_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+  const metaPart =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: ${cleanMimeType}\r\n\r\n`;
+  const closing = `\r\n--${boundary}--`;
+  const body = new Blob([metaPart, blob, closing], {
+    type: `multipart/related; boundary=${boundary}`,
+  });
+  return {
+    body,
+    contentType: `multipart/related; boundary=${boundary}`,
+  };
+}
+
+async function uploadViaResumableSession(params: {
+  metadata: Record<string, unknown>;
+  blob: Blob;
+  cleanMimeType: string;
+  existingId: string | null;
+  accessToken: string;
+}): Promise<Response | null> {
+  const initUrl = params.existingId
+    ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(
+        params.existingId
+      )}?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`
+    : `${DRIVE_UPLOAD_BASE}/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`;
+
+  const initRes = await driveFetch(initUrl, params.accessToken, {
+    method: params.existingId ? 'PATCH' : 'POST',
+    headers: {
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': params.cleanMimeType,
+      'X-Upload-Content-Length': String(params.blob.size),
+    },
+    body: JSON.stringify(params.metadata),
+  });
+
+  if (!initRes.ok) {
+    return initRes;
+  }
+
+  const uploadLocation = initRes.headers.get('location') || initRes.headers.get('Location');
+  if (!uploadLocation) {
+    return null;
+  }
+
+  return driveFetch(uploadLocation, params.accessToken, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': params.cleanMimeType,
+    },
+    body: params.blob,
+  });
+}
+
+async function uploadViaTwoStepMedia(params: {
+  metadata: Record<string, unknown>;
+  blob: Blob;
+  cleanMimeType: string;
+  existingId: string | null;
+  accessToken: string;
+}): Promise<Response> {
+  let fileId = params.existingId;
+  if (!fileId) {
+    const createMetaRes = await driveFetch(
+      `${DRIVE_API_BASE}/files?fields=id&supportsAllDrives=true`,
+      params.accessToken,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify(params.metadata),
+      }
+    );
+    if (!createMetaRes.ok) {
+      return createMetaRes;
+    }
+    const created = await createMetaRes.json();
+    fileId = String(created.id || '');
+  }
+
+  return driveFetch(
+    `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(
+      fileId
+    )}?uploadType=media&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`,
+    params.accessToken,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': params.cleanMimeType,
+      },
+      body: params.blob,
+    }
+  );
 }
 
 export async function uploadFileToGoogleDrive(params: {
@@ -474,10 +701,14 @@ export async function uploadFileToGoogleDrive(params: {
 }): Promise<UploadedDriveFileReceipt> {
   const accessToken = params.accessToken || (await ensureGoogleDriveAccessToken());
   const safeName = sanitizeDriveFilename(params.name, 'mimi-file');
+  const cleanMimeType = normalizeDriveMimeType(
+    params.mimeType || (params.content instanceof Blob ? params.content.type : undefined),
+    typeof params.content === 'string' ? 'text/plain' : 'application/octet-stream'
+  );
   const blob =
     params.content instanceof Blob
       ? params.content
-      : new Blob([params.content], { type: params.mimeType || 'text/plain;charset=utf-8' });
+      : new Blob([params.content], { type: params.mimeType || `${cleanMimeType};charset=utf-8` });
 
   let existingId: string | null = null;
   if (params.overwriteExisting && params.parentFolderId) {
@@ -486,7 +717,7 @@ export async function uploadFileToGoogleDrive(params: {
 
   const metadata: Record<string, unknown> = {
     name: safeName,
-    mimeType: params.mimeType || blob.type || 'application/octet-stream',
+    mimeType: cleanMimeType,
   };
   if (params.description) {
     metadata.description = params.description;
@@ -495,23 +726,49 @@ export async function uploadFileToGoogleDrive(params: {
     metadata.parents = [params.parentFolderId];
   }
 
-  const form = new FormData();
-  form.append(
-    'metadata',
-    new Blob([JSON.stringify(metadata)], { type: 'application/json; charset=UTF-8' })
-  );
-  form.append('file', blob, safeName);
+  let response: Response | null = null;
 
-  const uploadUrl = existingId
-    ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(
-        existingId
-      )}?uploadType=multipart&fields=id,name,mimeType,webViewLink`
-    : `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,mimeType,webViewLink`;
+  // Files > 4 MB must use Google Drive Resumable Uploads (multipart is capped at 5 MB).
+  if (blob.size > MULTIPART_MAX_BYTES) {
+    response = await uploadViaResumableSession({
+      metadata,
+      blob,
+      cleanMimeType,
+      existingId,
+      accessToken,
+    });
+  } else {
+    const { body, contentType } = buildMultipartRelatedBody(metadata, blob, cleanMimeType);
+    const uploadUrl = existingId
+      ? `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(
+          existingId
+        )}?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`
+      : `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink`;
 
-  const response = await driveFetch(uploadUrl, accessToken, {
-    method: existingId ? 'PATCH' : 'POST',
-    body: form,
-  });
+    try {
+      response = await driveFetch(uploadUrl, accessToken, {
+        method: existingId ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': contentType },
+        body,
+      });
+    } catch (err) {
+      if ((err as any)?.code === DRIVE_AUTH_EXPIRED_CODE) {
+        throw err;
+      }
+      response = null;
+    }
+  }
+
+  // Fallback to 2-step metadata + raw media upload if multipart or resumable Location header was unavailable
+  if (!response) {
+    response = await uploadViaTwoStepMedia({
+      metadata,
+      blob,
+      cleanMimeType,
+      existingId,
+      accessToken,
+    });
+  }
 
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -526,7 +783,7 @@ export async function uploadFileToGoogleDrive(params: {
   return {
     id: saved.id,
     name: saved.name || safeName,
-    mimeType: saved.mimeType || params.mimeType,
+    mimeType: saved.mimeType || cleanMimeType,
     webViewLink: saved.webViewLink || `https://drive.google.com/file/d/${saved.id}/view`,
     overwritten: Boolean(existingId),
   };
@@ -563,13 +820,40 @@ export async function saveBatchToGoogleDrive(params: {
   }
 
   const uploadedFiles: UploadedDriveFileReceipt[] = [];
+  const skippedFiles: SkippedDriveFileNotice[] = [];
   const total = params.files.length;
 
   for (let i = 0; i < total; i += 1) {
     const spec = params.files[i];
     params.onProgress?.({ current: i + 1, total, fileName: spec.name });
-    const resolvedContent =
-      typeof spec.content === 'function' ? await spec.content() : spec.content;
+
+    let resolvedContent: Blob | string | null;
+    try {
+      resolvedContent = typeof spec.content === 'function' ? await spec.content() : spec.content;
+    } catch (err: any) {
+      if (spec.optional) {
+        skippedFiles.push({
+          name: spec.name,
+          reason: err?.message || 'Source media could not be read for export.',
+        });
+        continue;
+      }
+      throw new Error(
+        `Could not prepare "${spec.name}" for Google Drive: ${err?.message || 'Unable to read source file.'}`
+      );
+    }
+
+    if (resolvedContent === null || resolvedContent === undefined) {
+      if (spec.optional) {
+        skippedFiles.push({
+          name: spec.name,
+          reason: 'Remote media was unavailable or restricted by its host.',
+        });
+        continue;
+      }
+      throw new Error(`Could not prepare "${spec.name}" for Google Drive.`);
+    }
+
     const receipt = await uploadFileToGoogleDrive({
       name: spec.name,
       mimeType: spec.mimeType,
@@ -587,5 +871,6 @@ export async function saveBatchToGoogleDrive(params: {
     folderName: currentFolderName,
     folderUrl: currentFolderUrl,
     uploadedFiles,
+    ...(skippedFiles.length > 0 ? { skippedFiles } : {}),
   };
 }

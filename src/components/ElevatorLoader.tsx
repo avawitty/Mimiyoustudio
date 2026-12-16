@@ -32,18 +32,27 @@ export const ElevatorLoader: React.FC = () => {
 
   useEffect(() => {
     const startTs = performance.now() - 120;
+    let lastBucket = -1;
+    let lastCycle = -1;
 
     const tick = () => {
       const now = performance.now();
       const totalElapsed = now - startTs;
       const currentCycleIndex = Math.floor(totalElapsed / CYCLE_MS) % PONDERS.length;
       const elapsedInCycle = totalElapsed % CYCLE_MS;
+      const bucket = Math.floor(elapsedInCycle / 120);
 
-      setPonderIndex(currentCycleIndex);
-      setPhaseElapsedMs(elapsedInCycle);
+      if (currentCycleIndex !== lastCycle) {
+        lastCycle = currentCycleIndex;
+        setPonderIndex(currentCycleIndex);
+      }
+      if (bucket !== lastBucket) {
+        lastBucket = bucket;
+        setPhaseElapsedMs(elapsedInCycle);
+      }
     };
 
-    const timer = setInterval(tick, 30);
+    const timer = setInterval(tick, 120);
     return () => clearInterval(timer);
   }, []);
 

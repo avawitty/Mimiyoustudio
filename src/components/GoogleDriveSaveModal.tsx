@@ -301,6 +301,18 @@ export const GoogleDriveSaveModal: React.FC = () => {
                   </li>
                 ))}
               </ul>
+
+              {result.skippedFiles && result.skippedFiles.length > 0 && (
+                <div className="p-3 rounded-md border border-amber-500/35 bg-amber-500/8 text-[11px] font-sans text-amber-900 dark:text-amber-200 space-y-1">
+                  <p className="font-semibold">
+                    Skipped {result.skippedFiles.length} remote{' '}
+                    {result.skippedFiles.length === 1 ? 'attachment' : 'attachments'} blocked by external host:
+                  </p>
+                  <p className="font-mono text-[10px] opacity-85 truncate">
+                    {result.skippedFiles.map((s) => s.name).join(', ')}
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             <>
