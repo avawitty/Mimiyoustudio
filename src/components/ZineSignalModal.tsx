@@ -221,7 +221,7 @@ export const ZineSignalModal: React.FC<ZineSignalModalProps> = ({
       try {
         await navigator.share({
           title: zine.title,
-          text: zine.content.oracular_mirror || `Mimi Zine: ${zine.title}`,
+          text: zine.content.oracular_mirror || `mimi.you: ${zine.title}`,
           url: activeShareUrl,
         });
         return;

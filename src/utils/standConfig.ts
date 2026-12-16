@@ -346,7 +346,7 @@ export function generateDnsRecordsForDomain(
       host: parsed.subdomainLabel || 'zine',
       fqdn: domain,
       target: cleanTarget,
-      note: `Routes ${domain} directly to Mimi Zine on Google Cloud Run.`,
+      note: `Routes ${domain} directly to mimi.you on Google Cloud Run.`,
     },
     txt: {
       type: 'TXT',

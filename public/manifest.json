@@ -1,13 +1,13 @@
 {
   "id": "/",
-  "name": "Mimi::you – Sovereign Folio & Zine Publishing Engine",
-  "short_name": "Mimi::you",
+  "name": "mimi.you",
+  "short_name": "mimi.you",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#FDFBF7",
   "theme_color": "#FDFBF7",
-  "description": "Pretentiously minimalist AI editor and sovereign folio that reframes raw thought into cinematic zines, style sheets, and Axis 10 brand identity systems.",
+  "description": "An aesthetic AI editor that reframes raw thoughts and journals into cinematic zine constructs.",
   "icons": [
     {
       "src": "/pwa-192x192.png",

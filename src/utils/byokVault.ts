@@ -639,6 +639,28 @@ export function clearByokSessionKey(): ByokSessionState {
 }
 
 /**
+ * Disables an auto-hydrated BYOK envelope for the current browser session when the
+ * active server cannot decrypt it (e.g. a vault sealed in production accessed from
+ * a preview deployment with a different vault key), without deleting the persistent
+ * Firestore vault record.
+ */
+export function disableStaleByokEnvelopeForSession(): ByokSessionState {
+  if (inMemoryAccountEnvelope) {
+    inMemoryAccountEnvelope = { ...inMemoryAccountEnvelope, enabled: false };
+  }
+  const sess = getSessionStorageSafe();
+  try {
+    sess?.removeItem(BYOK_ENVELOPE_KEY);
+    sess?.removeItem(BYOK_ACCOUNT_UID_KEY);
+    sess?.setItem(BYOK_ENABLED_KEY, 'false');
+  } catch {
+    // Ignore storage access errors
+  }
+  emitByokStateChanged();
+  return getByokSessionState();
+}
+
+/**
  * Permanently disconnects BYOK: deletes the encrypted Firestore account vault (if present)
  * AND wipes all local/session storage copies.
  */

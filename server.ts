@@ -1875,7 +1875,7 @@ export async function createMimiServer({
     res.setHeader("Cache-Control", "no-store");
     res.json({
       status: "ok",
-      app: "Mimi Zine",
+      app: "mimi.you",
       aiConfigured: Boolean(aiClientOverride) || isGeminiConfigured(),
     });
   });
@@ -3384,15 +3384,38 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         preferredLanguage = "en",
       } = req.body;
       // Validate the local grant assertion before any provider call. This is not Firebase custody verification.
-      const pocketPacket = options.editorialBaton;
+      const rawPocketPacket = options.editorialBaton;
+      const taggedBatonFiles = Array.isArray(mediaFiles)
+        ? mediaFiles.filter((f: any) => f?.contextSourceVersionId)
+        : [];
+      const hasEmptyValidBaton =
+        rawPocketPacket &&
+        taggedBatonFiles.length === 0 &&
+        Array.isArray(rawPocketPacket.grants) &&
+        rawPocketPacket.grants.length === 0 &&
+        Array.isArray(rawPocketPacket.selectedSourceVersionIds) &&
+        rawPocketPacket.selectedSourceVersionIds.length === 0 &&
+        rawPocketPacket.schemaVersion === '1.0-draft' &&
+        rawPocketPacket.coverage === 'local_pocket_images' &&
+        rawPocketPacket.custody === 'client_asserted';
+      const pocketPacket = hasEmptyValidBaton ? undefined : rawPocketPacket;
+      const verifiedCallerUid = aiCtx?.authRes?.reservation?.uid || '';
+      const resolvedBatonOwnerId =
+        (pocketPacket?.ownerId && verifiedCallerUid && pocketPacket.ownerId === verifiedCallerUid
+          ? verifiedCallerUid
+          : '') ||
+        userProfile?.uid ||
+        verifiedCallerUid ||
+        pocketPacket?.ownerId ||
+        '';
       let pocketSourceIds: string[] = [];
       try {
         pocketSourceIds = validatePocketBatonDispatch(
           pocketPacket,
           mediaFiles,
-          userProfile?.uid || pocketPacket?.ownerId || ''
+          resolvedBatonOwnerId
         );
-        for (const file of mediaFiles.filter((f: any) => f.contextSourceVersionId)) {
+        for (const file of taggedBatonFiles) {
           const digest = await sha256(`data:${file.mimeType};base64,${file.data}`);
           if (!file.contextSourceVersionId.endsWith(`:${digest}`)) throw new Error('Snapshot changed');
         }
@@ -3403,6 +3426,22 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
         return res.status(400).json({ error: 'Invalid Pocket Baton', code: 'INVALID_POCKET_BATON' });
       }
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const withStageTimeout = <T,>(promise: Promise<T>, timeoutMs: number, stageLabel: string): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            reject(new Error(`${stageLabel} timed out after ${Math.round(timeoutMs / 1000)}s.`));
+          }, timeoutMs);
+          promise.then(
+            (val) => {
+              clearTimeout(timer);
+              resolve(val);
+            },
+            (err) => {
+              clearTimeout(timer);
+              reject(err);
+            }
+          );
+        });
 
       const languageNames: Record<string, string> = {
         en: "English (US)",
@@ -3850,24 +3889,28 @@ Write one complete, articulate editorial paragraph per plate.
           const culturalNewsDirective = prioritizeCulturalNews
             ? `Today's date is ${todayIso}. Prioritize current cultural events, breaking or recent news context, active museum/gallery exhibitions, major fashion/design/architecture/cinema/music releases, and live public debates directly relevant to the inquiry.\n`
             : "";
-          const searchResp = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: `${culturalNewsDirective}Execute targeted real-time news, contemporary cultural events, scholarly, and empirical research for: "${preAgenda.cleanInquiry}".
+          const searchResp: any = await withStageTimeout<any>(
+            ai.models.generateContent({
+              model: "gemini-4-hydrogen",
+              contents: `${culturalNewsDirective}Execute targeted real-time news, contemporary cultural events, scholarly, and empirical research for: "${preAgenda.cleanInquiry}".
 Relevant knowledge domains: ${preAgenda.knowledgeDomains.join("; ")}.
 Targeted retrieval questions:
 - ${preAgenda.retrievalQueries.join("\n- ")}${
-              semioticCurrencyPlan.searchQueryHint
-                ? `\n- Contemporary semiotic & artist/designer lineage touchpoints: ${semioticCurrencyPlan.searchQueryHint}`
-                : ""
-            }
+                semioticCurrencyPlan.searchQueryHint
+                  ? `\n- Contemporary semiotic & artist/designer lineage touchpoints: ${semioticCurrencyPlan.searchQueryHint}`
+                  : ""
+              }
 Grounding scope: ${groundingSourcesCfg}; depth: ${researchDepthCfg}${requireCitationsCfg ? "; prioritize authoritative primary and secondary sources" : ""}.
 Include at least 1–2 verifiable recent (${new Date().getFullYear() - 1}–${new Date().getFullYear()}) cultural events, news developments, living artists, independent designers, active exhibitions, or releases relevant to the inquiry when appropriate.
 Summarize documented current facts, dates, named actors/institutions, and points of cultural or public contention in 4-6 concise sentences.`,
-            config: {
-              tools: [{ googleSearch: {} }],
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          });
+              config: {
+                tools: [{ googleSearch: {} }],
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              },
+            }),
+            18_000,
+            "Search grounding"
+          );
           if ((searchResp as any)?.usageMetadata) {
             aiCtx?.recordUsage(
               { ...(searchResp as any).usageMetadata, groundingSearchCount: 1 },
@@ -4017,16 +4060,20 @@ Summarize documented current facts, dates, named actors/institutions, and points
             thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           };
           // Use the same managed routing for research and composition; no compact-context path.
-          const stage1Resp = await ai.models.generateContent({
-            model: stage1Model,
-            contents: compileStage1IntelligencePrompt(
-              fullAgenda,
-              groundedSummaryText,
-              compositionMode,
-              stage1IntentContext
-            ),
-            config: stage1Config,
-          });
+          const stage1Resp: any = await withStageTimeout<any>(
+            ai.models.generateContent({
+              model: stage1Model,
+              contents: compileStage1IntelligencePrompt(
+                fullAgenda,
+                groundedSummaryText,
+                compositionMode,
+                stage1IntentContext
+              ),
+              config: stage1Config,
+            }),
+            26_000,
+            "Stage 1 intelligence"
+          );
           if ((stage1Resp as any)?.usageMetadata) {
             aiCtx?.recordUsage((stage1Resp as any).usageMetadata, (stage1Resp as any).mimiRouting?.model || stage1Model);
           }
@@ -4140,7 +4187,11 @@ ${obsidianMirrorBlock}
       ];
 
       const candidateModels = Array.from(
-        new Set([primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"])
+        new Set(
+          aiCtx?.fundingMode === "byok"
+            ? [primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite", "gemini-2.5-flash"]
+            : [primaryModel, "gemini-4-hydrogen", "gemini-3.1-flash-lite"]
+        )
       );
 
       // Digest the exact composition parts, including bytes, without persisting source bodies.
@@ -4149,8 +4200,23 @@ ${obsidianMirrorBlock}
       let resolvedModel: string | null = null;
       let lastModelError: any = null;
       const attemptedModels: string[] = [];
+      const isTransientRetryableModelError = (err: any): boolean => {
+        const status = Number(err?.status || err?.code || err?.error?.code || 0);
+        if (status === 429 || status === 503 || status === 504) return true;
+        const msg = String(err?.message || "");
+        return /429|503|504|RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|rate[- ]?limit|temporarily/i.test(
+          msg
+        );
+      };
+      const stage2TimeoutMsFor = (modelName: string): number => {
+        if (modelName === "gemini-4-argon" || useDeepThinking) return 115_000;
+        if (modelName === "gemini-3.1-flash-lite" || useLite) return 38_000;
+        return 68_000;
+      };
       const runStage2Candidates = async (client: any) => {
-        for (const candidateModel of candidateModels) {
+        for (let idx = 0; idx < candidateModels.length; idx++) {
+          const candidateModel = candidateModels[idx];
+          if (aiCtx?.isAborted()) break;
           const attemptStart = Date.now();
           attemptedModels.push(candidateModel);
           try {
@@ -4170,11 +4236,15 @@ ${obsidianMirrorBlock}
                 thinkingLevel: useDeepThinking ? ThinkingLevel.HIGH : ThinkingLevel.LOW,
               };
             }
-            response = await client.models.generateContent({
-              model: candidateModel,
-              contents: [{ parts }],
-              config: callConfig,
-            });
+            response = await withStageTimeout(
+              client.models.generateContent({
+                model: candidateModel,
+                contents: [{ parts }],
+                config: callConfig,
+              }),
+              stage2TimeoutMsFor(candidateModel),
+              `Zine composition (${candidateModel})`
+            );
             if (response?.usageMetadata) {
               aiCtx?.recordUsage(response.usageMetadata, response.mimiRouting?.model || candidateModel);
             }
@@ -4193,6 +4263,53 @@ ${obsidianMirrorBlock}
             const errMsg = String(err?.message || err);
             if (!errMsg.includes("402") && !errMsg.includes("RESOURCE_EXHAUSTED") && !errMsg.includes("prepayment credits")) {
               console.warn(`Zine generation with ${candidateModel} failed (${Date.now() - attemptStart}ms), trying next model:`, redactSecrets(errMsg));
+            }
+            // Brief calm backoff before failing over on transient 429/503 bursts so we don't hammer all models within 100ms
+            if (
+              idx < candidateModels.length - 1 &&
+              !aiCtx?.isAborted() &&
+              isTransientRetryableModelError(err)
+            ) {
+              await new Promise((r) => setTimeout(r, 1200));
+            }
+          }
+        }
+        // Single calm retry on the lightest model if every candidate hit a transient 429/503 burst quickly
+        if (
+          !response?.text &&
+          !aiCtx?.isAborted() &&
+          !(lastModelError instanceof GatewayManagedError) &&
+          !(aiCtx?.fundingMode === "byok" && isHardByokAuthError(lastModelError)) &&
+          isTransientRetryableModelError(lastModelError) &&
+          Date.now() - requestStartedAt < 25_000
+        ) {
+          await new Promise((r) => setTimeout(r, 2000));
+          if (!aiCtx?.isAborted()) {
+            const retryModel = "gemini-3.1-flash-lite";
+            attemptedModels.push(`${retryModel}:retry`);
+            try {
+              response = await withStageTimeout(
+                client.models.generateContent({
+                  model: retryModel,
+                  contents: [{ parts }],
+                  config: {
+                    systemInstruction: BASE_MIMI_PERSONA,
+                    responseMimeType: "application/json",
+                    responseSchema: zineResponseSchema,
+                    temperature: 0.78,
+                  },
+                }),
+                38_000,
+                `Zine composition retry (${retryModel})`
+              );
+              if (response?.usageMetadata) {
+                aiCtx?.recordUsage(response.usageMetadata, response.mimiRouting?.model || retryModel);
+              }
+              if (response?.text) {
+                resolvedModel = response.mimiRouting?.model || retryModel;
+              }
+            } catch (retryErr: any) {
+              lastModelError = retryErr;
             }
           }
         }
@@ -4244,16 +4361,22 @@ ${obsidianMirrorBlock}
           );
         }
         if (!allowFallbackDraft) {
-          const detail = redactSecrets(lastModelError?.message || "No valid issue returned from Gemini models.");
+          const rawDetail = redactSecrets(lastModelError?.message || "No valid issue returned from Gemini models.");
+          const detail = formatReadableAiError(rawDetail);
+          const isUpstreamRateLimit =
+            Number(lastModelError?.status || lastModelError?.code || 0) === 429 ||
+            /429|RESOURCE_EXHAUSTED|rate[- ]?limit|monthly spending cap/i.test(rawDetail);
           console.warn(`[Mimi Telemetry] /api/gemini/zine failed mode=${compositionMode} elapsedMs=${elapsedMs} models=${attemptedModels.join(",")}: ${detail}`);
           aiCtx?.finalize("failed_provider", {
             retries: Math.max(0, attemptedModels.length - 1),
-            reasonCode: "AI_FAILED",
+            reasonCode: isUpstreamRateLimit ? "AI_RATE_LIMITED" : "AI_FAILED",
           });
-          return res.status(502).json({
-            error: "AI generation could not produce a valid issue.",
+          return res.status(isUpstreamRateLimit ? 429 : 502).json({
+            error: isUpstreamRateLimit
+              ? "Gemini API is temporarily rate-limited. Wait a moment and retry, or check your Google AI Studio spending cap."
+              : "AI generation could not produce a valid issue.",
             detail,
-            code: "AI_FAILED",
+            code: isUpstreamRateLimit ? "AI_RATE_LIMITED" : "AI_FAILED",
             mode: compositionMode === "lite" || compositionMode === "deep" ? compositionMode : "standard",
             elapsedMs,
             attemptedModels,
@@ -13965,6 +14088,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const host = parseCliFlag(cliArgs, "host") || "0.0.0.0";
   const server = await createMimiServer({ serveFrontend: true });
   server.listen(port, host, () => {
-    console.log(`Mimi Zine server listening on http://localhost:${port}`);
+    console.log(`mimi.you server listening on http://localhost:${port}`);
   });
 }

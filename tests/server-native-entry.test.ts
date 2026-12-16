@@ -47,7 +47,7 @@ test('built API entry starts with plain Node ESM and isolates provider keys from
   assert.ok(line, child.stdout);
   const result = JSON.parse(line);
   assert.equal(result.healthStatus, 200);
-  assert.deepEqual(result.health, { status: 'ok', app: 'Mimi Zine', aiConfigured: false });
+  assert.deepEqual(result.health, { status: 'ok', app: 'mimi.you', aiConfigured: false });
   assert.equal(result.missingStatus, 404);
   assert.match(result.missingType, /json/);
   assert.equal(result.offlineStatus, 401);

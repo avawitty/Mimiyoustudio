@@ -147,7 +147,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
       >
         <div className="space-y-2 text-center">
           <div className="text-[11px] uppercase tracking-[0.24em] text-[#0D7A53]">
-            MIMI ZINE · ARCHIVAL STAND
+            MIMI.YOU · ARCHIVAL STAND
           </div>
           <div className="text-xs text-[#5E5A52]">Composing edition ledger…</div>
         </div>
@@ -179,7 +179,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
             href="/"
             className="inline-flex items-center gap-1.5 rounded-md border border-[#171614] bg-[#171614] px-4 py-2 font-mono text-[11px] uppercase tracking-[0.16em] text-[#F6F3EC] hover:bg-[#0D7A53] hover:border-[#0D7A53]"
           >
-            <span>Return to Mimi Zine</span>
+            <span>Return to mimi.you</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </a>
         </div>
@@ -934,7 +934,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
               [JSON FEED ↗]
             </a>
             <a href="/" className="hover:underline" style={{ color: theme.inkColor }}>
-              Published via Mimi Zine
+              Published via mimi.you
             </a>
           </div>
         </footer>

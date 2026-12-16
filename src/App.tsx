@@ -684,7 +684,10 @@ const MainApp: React.FC<MainAppProps> = ({
       });
       try {
         setPreviousZineVariant(null);
-        const rawContent = await createZine(text, mediaFiles, tone, profile, resolvedOptions);
+        const activeUserProfile = profile
+          ? { ...profile, uid: user?.uid || profile.uid }
+          : null;
+        const rawContent = await createZine(text, mediaFiles, tone, activeUserProfile, resolvedOptions);
         const resolvedPresentation = normalizeEditorialPresentation(
           options.editorialPresentation ||
             rawContent.editorialPresentation ||
@@ -852,7 +855,10 @@ const MainApp: React.FC<MainAppProps> = ({
         options: resolvedOptions,
       });
       try {
-        const rawContent = await createZine(promptText, files, tone, profile, resolvedOptions);
+        const activeUserProfile = profile
+          ? { ...profile, uid: user?.uid || profile.uid }
+          : null;
+        const rawContent = await createZine(promptText, files, tone, activeUserProfile, resolvedOptions);
         const preservedPresentation = normalizeEditorialPresentation(
           currentZine.editorialPresentation ||
             currentZine.content.editorialPresentation ||

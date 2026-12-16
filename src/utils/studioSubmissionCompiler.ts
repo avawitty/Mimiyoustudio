@@ -1260,17 +1260,27 @@ export async function compactMediaFilesForTransport(
  */
 export function pruneEditorialBatonForTransport(
   editorialBaton: any,
-  droppedVersionIds: string[]
+  droppedVersionIds: string[],
+  presentVersionIds?: string[]
 ): any {
-  if (!editorialBaton || !Array.isArray(droppedVersionIds) || droppedVersionIds.length === 0) {
+  if (!editorialBaton) {
     return editorialBaton;
   }
-  const dropped = new Set(droppedVersionIds);
+  const hasDropped = Array.isArray(droppedVersionIds) && droppedVersionIds.length > 0;
+  const hasPresentFilter = Array.isArray(presentVersionIds);
+  if (!hasDropped && !hasPresentFilter) {
+    return editorialBaton;
+  }
+  const dropped = new Set(droppedVersionIds || []);
+  const present = hasPresentFilter ? new Set(presentVersionIds) : null;
+  const keepId = (id: unknown): id is string =>
+    typeof id === 'string' && !dropped.has(id) && (!present || present.has(id));
+
   const nextGrants = Array.isArray(editorialBaton.grants)
-    ? editorialBaton.grants.filter((g: any) => !dropped.has(g?.sourceVersionId))
+    ? editorialBaton.grants.filter((g: any) => keepId(g?.sourceVersionId))
     : [];
   const nextSelected = Array.isArray(editorialBaton.selectedSourceVersionIds)
-    ? editorialBaton.selectedSourceVersionIds.filter((id: string) => !dropped.has(id))
+    ? editorialBaton.selectedSourceVersionIds.filter((id: string) => keepId(id))
     : [];
   if (nextGrants.length === 0 || nextSelected.length === 0) {
     return undefined;

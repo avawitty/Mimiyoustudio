@@ -318,7 +318,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Mimi Zine Navigation Directory"
+      aria-label="mimi.you Navigation Directory"
       className="fixed inset-0 z-250 flex justify-end bg-black/55 backdrop-blur-xs animate-in fade-in duration-150"
     >
       {/* Backdrop click to close */}

@@ -2719,7 +2719,7 @@ export const SEED_DOLLS: DollRecord[] = [
       'Minimalist studio posture',
     ],
     narrativeDossier:
-      'Mimi_001 is the founding avatar and curatorial muse of the Mimi Zine ecosystem. Character persona calibrated for unhurried editorial reflections, architectural styling, and tactile publishing.',
+      'Mimi_001 is the founding avatar and curatorial muse of the mimi.you ecosystem. Character persona calibrated for unhurried editorial reflections, architectural styling, and tactile publishing.',
     personalityAndVoiceNotes:
       'Soft-spoken, precise, observant, favoring architectural metaphors and quiet emotional restraint.',
     passport: {
@@ -3131,7 +3131,7 @@ export const buildDefaultAestheticDossier = (
       },
       {
         sourceId: 'zine_limestone_seed',
-        title: 'Mimi Zine Vol. 01: Limestone & Silence',
+        title: 'mimi.you Vol. 01: Limestone & Silence',
         type: 'zine',
         intent: 'identity',
         note: 'The benchmark publication establishing the tone and visual vocabulary.',

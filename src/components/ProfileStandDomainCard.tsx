@@ -108,7 +108,7 @@ export const ProfileStandDomainCard: React.FC<ProfileStandDomainCardProps> = ({
             {config.publicationTitle}
           </h3>
           <p className="mt-1 text-xs text-[#5E5A52] dark:text-zinc-400">
-            Route a domain you own directly to your flagship Mimi Zine Stand, Open Graph unfurl cards, and auto-generated RSS feed.
+            Route a domain you own directly to your flagship mimi.you Stand, Open Graph unfurl cards, and auto-generated RSS feed.
           </p>
         </div>
 

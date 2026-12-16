@@ -21,7 +21,7 @@ if (typeof window !== 'undefined') {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <AppErrorBoundary scopeLabel="Mimi Zine Studio">
+  <AppErrorBoundary scopeLabel="mimi.you Studio">
     <App />
     <Analytics />
   </AppErrorBoundary>

@@ -45,6 +45,7 @@ import { applyFoundryToZineContentStandInPlates } from '../utils/foundryPlateEng
 import { applyStudioBindingsToZineContent } from '../utils/studioInheritance';
 import { getLocalFoundryMotifs, resolveActiveFoundryPresetSync } from './foundryStore';
 import {
+  disableStaleByokEnvelopeForSession,
   ensureAccountByokHydrated,
   getActiveByokRequestHeaders,
 } from '../utils/byokVault';
@@ -448,7 +449,7 @@ export const createZine = async (
 
   const customApiKey = readIsolatedGeminiByokKey();
   const requestHeaders = await buildAiRequestHeaders(customApiKey);
-  const hasActiveByok = requestHeaders['x-mimi-funding-mode'] === 'byok';
+  let hasActiveByok = requestHeaders['x-mimi-funding-mode'] === 'byok';
   const compactProfile = compactUserProfileForRequest(userProfile);
   const cleanAnchors = stripInlineDataUrisDeep(options.activeAnchors ?? []);
   const cleanBindings = stripInlineDataUrisDeep(options.activeReferenceBindings ?? []);
@@ -463,7 +464,10 @@ export const createZine = async (
         options.studioConfig?.studio?.intelligence?.brandLikeness)
   );
 
-  const buildZineRequestBody = async (ultraCompact: boolean): Promise<string> => {
+  const buildZineRequestBody = async (
+    ultraCompact: boolean,
+    opts?: { forceManaged?: boolean }
+  ): Promise<string> => {
     const compactedMedia = await compactMediaFilesForTransport(
       analyzableFiles,
       ultraCompact
@@ -481,12 +485,16 @@ export const createZine = async (
             maxTotalBase64Chars: 2_400_000,
           }
     );
+    const presentBatonVersionIds = compactedMedia.files
+      .map((f) => f.contextSourceVersionId)
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
     const strippedOptions = stripHeavyMediaFromRequestOptions({
       ...options,
       entropySeed,
       editorialBaton: pruneEditorialBatonForTransport(
         options.editorialBaton,
-        compactedMedia.droppedBatonVersionIds
+        compactedMedia.droppedBatonVersionIds,
+        presentBatonVersionIds
       ),
     });
     // Avoid duplicating large top-level arrays inside options
@@ -494,6 +502,7 @@ export const createZine = async (
     delete (strippedOptions as any).activeReferenceBindings;
     delete (strippedOptions as any).brandLikenessOverlay;
 
+    const effectiveManaged = Boolean(opts?.forceManaged);
     return JSON.stringify({
       text,
       mediaFiles: compactedMedia.files,
@@ -508,8 +517,8 @@ export const createZine = async (
       activeReferenceBindings: cleanBindings,
       entropySeed,
       allowFallbackDraft: Boolean(options.allowFallbackDraft),
-      customApiKey,
-      fundingMode: hasActiveByok ? 'byok' : 'managed',
+      customApiKey: effectiveManaged ? '' : customApiKey,
+      fundingMode: !effectiveManaged && hasActiveByok ? 'byok' : 'managed',
     });
   };
 
@@ -558,9 +567,50 @@ export const createZine = async (
           body: requestBodyString,
         });
       }
+      // If an auto-hydrated Firestore BYOK envelope was sealed in a different environment,
+      // disable the stale envelope for this session and fall back cleanly to managed mode.
+      if (
+        response.status === 401 &&
+        Boolean(activeHeaders['x-mimi-byok-envelope']) &&
+        !activeHeaders['x-gemini-api-key']
+      ) {
+        let byokErrCode = '';
+        try {
+          const peek = await response.clone().json();
+          byokErrCode = String(peek?.code || '').toUpperCase();
+        } catch {
+          byokErrCode = '';
+        }
+        if (
+          byokErrCode === 'BYOK_VAULT_REENTER_REQUIRED' ||
+          byokErrCode === 'INVALID_BYOK_ENVELOPE'
+        ) {
+          disableStaleByokEnvelopeForSession();
+          hasActiveByok = false;
+          activeHeaders = await buildAiRequestHeaders(undefined, { forceManaged: true });
+          requestBodyString = await buildZineRequestBody(false, { forceManaged: true });
+          response = await fetch('/api/gemini/zine', {
+            method: 'POST',
+            headers: activeHeaders,
+            signal: controller.signal,
+            body: requestBodyString,
+          });
+          if (await shouldCompactUpload(response)) {
+            requestBodyString = await buildZineRequestBody(true, { forceManaged: true });
+            activeHeaders = { ...activeHeaders, 'x-mimi-request-id': createClientRequestId() };
+            response = await fetch('/api/gemini/zine', {
+              method: 'POST',
+              headers: activeHeaders,
+              signal: controller.signal,
+              body: requestBodyString,
+            });
+          }
+        }
+      }
       if (response.status === 401 && (await canRetryWithFreshFirebaseToken())) {
-        activeHeaders = await buildAiRequestHeaders(customApiKey, {
+        activeHeaders = await buildAiRequestHeaders(hasActiveByok ? customApiKey : undefined, {
           forceRefreshAuth: true,
+          forceManaged: !hasActiveByok,
         });
         response = await fetch('/api/gemini/zine', {
           method: 'POST',
@@ -569,7 +619,7 @@ export const createZine = async (
           body: requestBodyString,
         });
         if (await shouldCompactUpload(response)) {
-          requestBodyString = await buildZineRequestBody(true);
+          requestBodyString = await buildZineRequestBody(true, { forceManaged: !hasActiveByok });
           activeHeaders = { ...activeHeaders, 'x-mimi-request-id': createClientRequestId() };
           response = await fetch('/api/gemini/zine', {
             method: 'POST',

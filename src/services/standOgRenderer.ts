@@ -348,7 +348,7 @@ export async function renderStandPrintHouseOgCard(params: {
   <text x="72" y="568" font-family="${monoFamily}" font-size="15" font-weight="700" letter-spacing="1.8" fill="${inkColor}">${escapeXmlText(
     displayDomain
   )}</text>
-  <text x="${hasCover ? 738 : 1128}" y="568" text-anchor="end" font-family="${monoFamily}" font-size="13" letter-spacing="2.0" fill="${mutedInkColor}">MIMI ZINE // PRINT HOUSE</text>
+  <text x="${hasCover ? 738 : 1128}" y="568" text-anchor="end" font-family="${monoFamily}" font-size="13" letter-spacing="2.0" fill="${mutedInkColor}">MIMI.YOU // PRINT HOUSE</text>
 
   ${
     hasCover
@@ -461,10 +461,10 @@ export function buildStandRssXml(params: {
   <channel>
     <title>${escapeXmlText(stand.publicationTitle || `@${stand.handle} Stand`)}</title>
     <link>${escapeXmlText(cleanStandUrl)}</link>
-    <description>${escapeXmlText(stand.curatorStatement || 'Archival zine editions published via Mimi Zine.')}</description>
+    <description>${escapeXmlText(stand.curatorStatement || 'Archival zine editions published via mimi.you.')}</description>
     <language>en-us</language>
     <lastBuildDate>${escapeXmlText(lastBuildDate)}</lastBuildDate>
-    <generator>Mimi Zine Print-House Stand</generator>
+    <generator>mimi.you Print-House Stand</generator>
     <atom:link href="${escapeXmlText(feedSelfUrl)}" rel="self" type="application/rss+xml" />
     <mimi:issn>${escapeXmlText(stand.issnSerial || formatIssnSerial(stand.handle))}</mimi:issn>
     <mimi:accentColor>${escapeXmlText(accentColor)}</mimi:accentColor>
@@ -517,7 +517,7 @@ export function buildStandJsonFeed(params: {
     title: stand.publicationTitle || `@${stand.handle} Stand`,
     home_page_url: cleanStandUrl,
     feed_url: `${cleanStandUrl}/feed.json`,
-    description: stand.curatorStatement || 'Archival zine editions published via Mimi Zine.',
+    description: stand.curatorStatement || 'Archival zine editions published via mimi.you.',
     icon: `${assetOrigin}/api/stand/${encodeURIComponent(stand.handle)}/og-image`,
     authors: [
       {

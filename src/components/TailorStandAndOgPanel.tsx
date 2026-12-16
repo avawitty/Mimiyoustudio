@@ -193,7 +193,7 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
   const previewDescription =
     config.ogConfig.mode === 'custom' && config.ogConfig.customDescription.trim()
       ? config.ogConfig.customDescription.trim()
-      : config.curatorStatement || 'Archival print-house editions on Mimi Zine.';
+      : config.curatorStatement || 'Archival print-house editions on mimi.you.';
   const previewImageUrl =
     config.ogConfig.mode === 'custom' && config.ogConfig.customImageUrl.trim()
       ? config.ogConfig.customImageUrl.trim()

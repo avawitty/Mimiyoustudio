@@ -365,7 +365,7 @@ export const CustomDomainSetupModal: React.FC<CustomDomainSetupModalProps> = ({
               Route Your Own Domain to Your Stand
             </h2>
             <p className="mt-1 text-xs text-[#5E5A52]">
-              Point any domain or subdomain you already own to your Mimi Zine publication, Open Graph cards, and RSS feed.
+              Point any domain or subdomain you already own to your mimi.you publication, Open Graph cards, and RSS feed.
             </p>
           </div>
           <button

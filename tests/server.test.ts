@@ -59,7 +59,7 @@ test('deployment entry serves health, structured API errors, and SPA routes', as
   const base = `http://127.0.0.1:${address.port}`;
   const health = await fetch(`${base}/api/health`);
   assert.equal(health.status, 200);
-  assert.deepEqual(await health.json(), { status: 'ok', app: 'Mimi Zine', aiConfigured: false });
+  assert.deepEqual(await health.json(), { status: 'ok', app: 'mimi.you', aiConfigured: false });
 
   // Unauthenticated AI route must return 401
   const unauthAi = await fetch(`${base}/api/gemini/zine`, {
@@ -83,6 +83,6 @@ test('deployment entry serves health, structured API errors, and SPA routes', as
   assert.match(missing.headers.get('content-type') || '', /json/);
   const studio = await fetch(`${base}/studio`);
   assert.equal(studio.status, 200);
-  assert.match(await studio.text(), /<title>Mimi.*<\/title>/);
+  assert.match(await studio.text(), /<title>mimi.*<\/title>/i);
 });
 
