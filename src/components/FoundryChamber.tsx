@@ -790,9 +790,9 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
       )}
 
       {/* Main Two-Column Studio Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* LEFT COLUMN: Sticky Live Anatomical Plate Stage */}
-        <aside className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr] gap-6 lg:gap-8 items-start">
+        {/* LEFT COLUMN (ROW 1): Live Anatomical Plate Stage */}
+        <aside className="lg:col-span-5 lg:col-start-1 lg:row-start-1 space-y-4">
           <div className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
             {/* Stage Controls Row */}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1061,8 +1061,8 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
           </div>
         </aside>
 
-        {/* RIGHT COLUMN: 4 Structured Workspaces */}
-        <section className="lg:col-span-7 space-y-5 min-w-0">
+        {/* RIGHT COLUMN: 5 Structured Workspaces aligned beside Active Plate */}
+        <section className="lg:col-span-7 lg:col-start-6 lg:row-start-1 lg:row-span-2 space-y-5 min-w-0">
           {/* 5-Workspace Segmented Navigation — Horizontal Swipe Strip on Mobile, 5-Col Grid on Tablet/Desktop */}
           <nav
             aria-label="Foundry workspaces"
@@ -1096,20 +1096,6 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
               chromaticThemes={chromaticThemes}
               onSaveSvgToMotifCabinet={handleSaveEditableSvgMotif}
               onOpenMembership={onOpenMembership}
-            />
-          )}
-
-          {/* Predefined Imprint & Surface Layout Templates Thumbnail Preview Gallery */}
-          {activeTab !== 'layers' && (
-            <FoundryTemplateGallery
-              currentDraft={draft}
-              previewRole={previewRole}
-              accountHandle={accountHandle}
-              customMotifs={customMotifs}
-              inspectedTemplateId={inspectedTemplate?.id || null}
-              onInspectTemplate={setInspectedTemplate}
-              onApplyTemplate={handleApplyLayoutTemplate}
-              onStartCinematicZine={(tpl) => void handleStartCinematicZine(tpl)}
             />
           )}
 
@@ -2477,6 +2463,23 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
             </div>
           )}
         </section>
+
+        {/* LEFT COLUMN (ROW 2 ON DESKTOP): Visual Preview Gallery directly beneath Active Plate */}
+        {activeTab !== 'layers' && (
+          <div className="lg:col-span-5 lg:col-start-1 lg:row-start-2 min-w-0">
+            <FoundryTemplateGallery
+              currentDraft={draft}
+              previewRole={previewRole}
+              accountHandle={accountHandle}
+              customMotifs={customMotifs}
+              inspectedTemplateId={inspectedTemplate?.id || null}
+              onInspectTemplate={setInspectedTemplate}
+              onApplyTemplate={handleApplyLayoutTemplate}
+              onStartCinematicZine={(tpl) => void handleStartCinematicZine(tpl)}
+              railLayout
+            />
+          </div>
+        )}
       </div>
     </div>
   );

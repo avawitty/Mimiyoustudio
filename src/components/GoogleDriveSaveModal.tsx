@@ -7,6 +7,7 @@ import {
   FolderOpen,
   HardDrive,
   Loader2,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -19,9 +20,19 @@ import {
   DRIVE_AUTH_EXPIRED_CODE,
   DriveBatchSaveResult,
   DriveUploadFileSpec,
+  UploadedDriveFileReceipt,
+  deleteFilesFromGoogleDrive,
   openGoogleDrivePicker,
   saveBatchToGoogleDrive,
 } from '../services/googleDriveService';
+
+export interface GoogleDrivePostSaveLocalCleanup {
+  label: string;
+  description: string;
+  confirmButtonLabel?: string;
+  itemCount: number;
+  onDeleteLocal: () => Promise<void> | void;
+}
 
 export interface GoogleDriveSaveModalRequest {
   id: string;
@@ -31,6 +42,7 @@ export interface GoogleDriveSaveModalRequest {
   overwriteExisting?: boolean;
   files: DriveUploadFileSpec[];
   onSaved?: (result: DriveBatchSaveResult) => void;
+  postSaveLocalCleanup?: GoogleDrivePostSaveLocalCleanup;
 }
 
 type Listener = (req: GoogleDriveSaveModalRequest | null) => void;
@@ -106,6 +118,12 @@ export const GoogleDriveSaveModal: React.FC = () => {
   const [progress, setProgress] = useState<{ current: number; total: number; fileName: string } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<DriveBatchSaveResult | null>(null);
+  const [pendingDriveDelete, setPendingDriveDelete] = useState<UploadedDriveFileReceipt[] | null>(null);
+  const [isDeletingDriveFiles, setIsDeletingDriveFiles] = useState(false);
+  const [deletedDriveCount, setDeletedDriveCount] = useState(0);
+  const [confirmingLocalCleanup, setConfirmingLocalCleanup] = useState(false);
+  const [isDeletingLocal, setIsDeletingLocal] = useState(false);
+  const [localCleanupDone, setLocalCleanupDone] = useState(false);
 
   useEffect(() => {
     return subscribeGoogleDriveSaveModal((next) => {
@@ -116,6 +134,12 @@ export const GoogleDriveSaveModal: React.FC = () => {
       setErrorMsg(null);
       setResult(null);
       setIsUploading(false);
+      setPendingDriveDelete(null);
+      setIsDeletingDriveFiles(false);
+      setDeletedDriveCount(0);
+      setConfirmingLocalCleanup(false);
+      setIsDeletingLocal(false);
+      setLocalCleanupDone(false);
       setHasDriveToken(hasGoogleDriveAccessToken());
     });
   }, []);
@@ -126,16 +150,24 @@ export const GoogleDriveSaveModal: React.FC = () => {
     });
   }, []);
 
+  const isBusy = isUploading || isDeletingDriveFiles || isDeletingLocal;
+
   useEffect(() => {
     if (!request) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isUploading) {
-        closeGoogleDriveSaveModal();
+      if (e.key === 'Escape' && !isBusy) {
+        if (pendingDriveDelete) {
+          setPendingDriveDelete(null);
+        } else if (confirmingLocalCleanup) {
+          setConfirmingLocalCleanup(false);
+        } else {
+          closeGoogleDriveSaveModal();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [request, isUploading]);
+  }, [request, isBusy, pendingDriveDelete, confirmingLocalCleanup]);
 
   const defaultPathLabel = useMemo(() => {
     const segments = request?.defaultSubfolderPath?.length
@@ -208,6 +240,58 @@ export const GoogleDriveSaveModal: React.FC = () => {
     }
   };
 
+  const handleConfirmDeleteFromDrive = async () => {
+    if (!pendingDriveDelete || pendingDriveDelete.length === 0 || isDeletingDriveFiles) return;
+    setIsDeletingDriveFiles(true);
+    setErrorMsg(null);
+    try {
+      const targetIds = pendingDriveDelete.map((f) => f.id);
+      const outcome = await deleteFilesFromGoogleDrive(targetIds);
+      if (outcome.deletedIds.length > 0) {
+        const deletedSet = new Set(outcome.deletedIds);
+        setResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                uploadedFiles: prev.uploadedFiles.filter((f) => !deletedSet.has(f.id)),
+              }
+            : prev
+        );
+        setDeletedDriveCount((prev) => prev + outcome.deletedIds.length);
+      }
+      if (outcome.failed.length > 0) {
+        setErrorMsg(
+          `Could not delete ${outcome.failed.length} ${
+            outcome.failed.length === 1 ? 'file' : 'files'
+          } from Google Drive: ${outcome.failed[0].reason}`
+        );
+      }
+      setPendingDriveDelete(null);
+    } catch (err: any) {
+      if (err?.code === DRIVE_AUTH_EXPIRED_CODE) {
+        setHasDriveToken(false);
+      }
+      setErrorMsg(err?.message || 'Could not delete files from Google Drive. Please reconnect and retry.');
+    } finally {
+      setIsDeletingDriveFiles(false);
+    }
+  };
+
+  const handleConfirmLocalCleanup = async () => {
+    if (!request.postSaveLocalCleanup || isDeletingLocal) return;
+    setIsDeletingLocal(true);
+    setErrorMsg(null);
+    try {
+      await request.postSaveLocalCleanup.onDeleteLocal();
+      setLocalCleanupDone(true);
+      setConfirmingLocalCleanup(false);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete the local Mimi files.');
+    } finally {
+      setIsDeletingLocal(false);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -216,7 +300,7 @@ export const GoogleDriveSaveModal: React.FC = () => {
       data-testid="google-drive-save-modal"
       className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isUploading) {
+        if (e.target === e.currentTarget && !isBusy) {
           closeGoogleDriveSaveModal();
         }
       }}
@@ -241,8 +325,8 @@ export const GoogleDriveSaveModal: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => !isUploading && closeGoogleDriveSaveModal()}
-            disabled={isUploading}
+            onClick={() => !isBusy && closeGoogleDriveSaveModal()}
+            disabled={isBusy}
             aria-label="Close Google Drive save dialog"
             className="p-1.5 rounded-md text-nous-subtle hover:text-nous-text hover:bg-nous-base transition-colors cursor-pointer disabled:opacity-40"
           >
@@ -268,39 +352,228 @@ export const GoogleDriveSaveModal: React.FC = () => {
                 <CheckCircle2 size={18} className="shrink-0 mt-0.5 text-[#0D7A53] dark:text-[#109E6C]" />
                 <div className="space-y-1">
                   <p className="font-sans text-sm font-semibold text-nous-text">
-                    Saved {result.uploadedFiles.length}{' '}
-                    {result.uploadedFiles.length === 1 ? 'file' : 'files'} to Google Drive
+                    {result.uploadedFiles.length > 0
+                      ? `Saved ${result.uploadedFiles.length} ${
+                          result.uploadedFiles.length === 1 ? 'file' : 'files'
+                        } to Google Drive`
+                      : 'All uploaded files were deleted from Google Drive'}
                   </p>
                   <p className="font-mono text-[11px] text-nous-subtle">
                     Folder: {result.folderName}
+                    {deletedDriveCount > 0
+                      ? ` · Removed ${deletedDriveCount} from Drive`
+                      : ''}
                   </p>
                 </div>
               </div>
 
-              <ul className="divide-y divide-nous-border/60 rounded-md border border-nous-border/70 bg-nous-base/40 max-h-48 overflow-y-auto">
-                {result.uploadedFiles.map((file) => (
-                  <li
-                    key={file.id}
-                    className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <span className="font-mono text-[11px] text-nous-text truncate">
-                      {file.name}
-                      {file.overwritten ? ' (updated)' : ''}
-                    </span>
-                    {file.webViewLink && (
-                      <a
-                        href={file.webViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] hover:underline shrink-0"
-                      >
-                        <span>Open</span>
-                        <ExternalLink size={11} />
-                      </a>
+              {/* Explicit Confirmation Dialog for Deleting Uploaded Drive Files */}
+              {pendingDriveDelete && pendingDriveDelete.length > 0 && (
+                <div
+                  role="alertdialog"
+                  aria-label="Confirm deleting files from Google Drive"
+                  data-testid="confirm-delete-drive-files-dialog"
+                  className="p-4 rounded-md border border-rose-500/40 bg-rose-500/8 space-y-3"
+                >
+                  <div className="space-y-1">
+                    <p className="font-sans text-xs font-semibold text-rose-900 dark:text-rose-200">
+                      Delete{' '}
+                      {pendingDriveDelete.length === 1
+                        ? `"${pendingDriveDelete[0].name}"`
+                        : `${pendingDriveDelete.length} saved files`}{' '}
+                      from Google Drive?
+                    </p>
+                    <p className="font-sans text-[11px] text-rose-800/90 dark:text-rose-200/85 leading-relaxed">
+                      This permanently removes{' '}
+                      {pendingDriveDelete.length === 1 ? 'this file' : 'these files'} from Google Drive and cannot be undone.
+                    </p>
+                    {pendingDriveDelete.length > 1 && (
+                      <p className="font-mono text-[10px] text-rose-800/80 dark:text-rose-200/75 truncate">
+                        {pendingDriveDelete.map((f) => f.name).join(', ')}
+                      </p>
                     )}
-                  </li>
-                ))}
-              </ul>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={isDeletingDriveFiles}
+                      onClick={() => setPendingDriveDelete(null)}
+                      className="px-3 py-1.5 rounded-md border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-nous-text transition-colors cursor-pointer disabled:opacity-40"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="confirm-delete-drive-files-btn"
+                      disabled={isDeletingDriveFiles}
+                      onClick={() => void handleConfirmDeleteFromDrive()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-sans font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isDeletingDriveFiles ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <Trash2 size={12} />
+                      )}
+                      <span>
+                        {isDeletingDriveFiles
+                          ? 'Deleting…'
+                          : pendingDriveDelete.length === 1
+                          ? 'Confirm Delete'
+                          : `Delete ${pendingDriveDelete.length} Files`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {result.uploadedFiles.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                      Saved in Google Drive ({result.uploadedFiles.length})
+                    </p>
+                    <button
+                      type="button"
+                      data-testid="delete-all-saved-drive-files-btn"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setConfirmingLocalCleanup(false);
+                        setPendingDriveDelete(result.uploadedFiles);
+                      }}
+                      className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300 hover:underline cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 size={11} />
+                      <span>
+                        {result.uploadedFiles.length === 1
+                          ? 'Delete File from Drive'
+                          : 'Delete All from Drive'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <ul className="divide-y divide-nous-border/60 rounded-md border border-nous-border/70 bg-nous-base/40 max-h-48 overflow-y-auto">
+                    {result.uploadedFiles.map((file) => (
+                      <li
+                        key={file.id}
+                        className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                      >
+                        <span className="font-mono text-[11px] text-nous-text truncate">
+                          {file.name}
+                          {file.overwritten ? ' (updated)' : ''}
+                        </span>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          {file.webViewLink && (
+                            <a
+                              href={file.webViewLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] hover:underline"
+                            >
+                              <span>Open</span>
+                              <ExternalLink size={11} />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            aria-label={`Delete ${file.name} from Google Drive`}
+                            title="Delete file from Google Drive"
+                            onClick={() => {
+                              setConfirmingLocalCleanup(false);
+                              setPendingDriveDelete([file]);
+                            }}
+                            className="p-1 rounded text-nous-subtle hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer disabled:opacity-40"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Optional Local Mimi Cleanup after Drive Backup */}
+              {request.postSaveLocalCleanup && request.postSaveLocalCleanup.itemCount > 0 && (
+                <div className="p-3.5 rounded-md border border-nous-border/80 bg-nous-base/50 space-y-2.5">
+                  {localCleanupDone ? (
+                    <p className="font-sans text-xs text-[#0D7A53] dark:text-[#109E6C] font-medium flex items-center gap-2">
+                      <CheckCircle2 size={14} className="shrink-0" />
+                      <span>
+                        Removed {request.postSaveLocalCleanup.itemCount}{' '}
+                        {request.postSaveLocalCleanup.itemCount === 1 ? 'item' : 'items'} from Mimi. Your Google Drive backup remains intact.
+                      </span>
+                    </p>
+                  ) : confirmingLocalCleanup ? (
+                    <div
+                      role="alertdialog"
+                      aria-label="Confirm deleting local Mimi files"
+                      data-testid="confirm-delete-local-files-dialog"
+                      className="space-y-2.5"
+                    >
+                      <p className="font-sans text-xs font-semibold text-nous-text">
+                        Remove {request.postSaveLocalCleanup.itemCount}{' '}
+                        {request.postSaveLocalCleanup.itemCount === 1 ? 'item' : 'items'} from Mimi?
+                      </p>
+                      <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                        Your files saved in Google Drive will not be affected. This removes the local copies from Mimi.
+                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isDeletingLocal}
+                          onClick={() => setConfirmingLocalCleanup(false)}
+                          className="px-3 py-1.5 rounded-md border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-nous-text cursor-pointer disabled:opacity-40"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="confirm-delete-local-files-btn"
+                          disabled={isDeletingLocal}
+                          onClick={() => void handleConfirmLocalCleanup()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-sans font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {isDeletingLocal ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Trash2 size={12} />
+                          )}
+                          <span>
+                            {isDeletingLocal
+                              ? 'Removing…'
+                              : request.postSaveLocalCleanup.confirmButtonLabel || 'Confirm Delete from Mimi'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="space-y-0.5">
+                        <p className="font-sans text-xs font-medium text-nous-text">
+                          {request.postSaveLocalCleanup.label}
+                        </p>
+                        <p className="font-sans text-[11px] text-nous-subtle">
+                          {request.postSaveLocalCleanup.description}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="post-save-delete-local-btn"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setPendingDriveDelete(null);
+                          setConfirmingLocalCleanup(true);
+                        }}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border border-rose-500/35 text-xs font-sans font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-40"
+                      >
+                        <Trash2 size={12} />
+                        <span>Delete Local Copies</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {result.skippedFiles && result.skippedFiles.length > 0 && (
                 <div className="p-3 rounded-md border border-amber-500/35 bg-amber-500/8 text-[11px] font-sans text-amber-900 dark:text-amber-200 space-y-1">
@@ -447,8 +720,9 @@ export const GoogleDriveSaveModal: React.FC = () => {
               </a>
               <button
                 type="button"
+                disabled={isBusy}
                 onClick={closeGoogleDriveSaveModal}
-                className="px-4 py-2 rounded-md border border-nous-border text-xs font-sans font-medium text-nous-text hover:border-nous-text transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-md border border-nous-border text-xs font-sans font-medium text-nous-text hover:border-nous-text transition-colors cursor-pointer disabled:opacity-40"
               >
                 Done
               </button>

@@ -49,8 +49,6 @@ import { ElevatorLoader } from './components/ElevatorLoader';
 import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
 import type { ProsceniumTab } from './components/ProsceniumView';
-import { ContinuumPrelude } from './components/ContinuumPrelude';
-import { ContinuumAdapter } from './utils/continuumAdapter';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
@@ -1384,19 +1382,7 @@ const MainApp: React.FC<MainAppProps> = ({
         {isFocusMode && !isZenMode && (
           <FocusPomodoroTimer onStatusChange={handleFocusTimerStatusChange} />
         )}
-        {userLoading ? (
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 xl:px-14 py-6">
-            <ContinuumPrelude
-              prelude={ContinuumAdapter.adapt({
-                sessionPersistence: { ready: false, started: true },
-                reducedMotion:
-                  typeof window !== 'undefined' &&
-                  typeof window.matchMedia === 'function' &&
-                  window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-              })}
-            />
-          </div>
-        ) : appState === AppState.REVEALED && zineMetadata ? (
+        {appState === AppState.REVEALED && zineMetadata ? (
           <div className="w-full">
             {initialSharedZine && onSwitchSharedToMonograph && (
               <div

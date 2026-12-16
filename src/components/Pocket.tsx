@@ -1108,6 +1108,36 @@ export const Pocket: React.FC<{
           `Saved "${folderLabel}" (${res.uploadedFiles.length} files) to Google Drive folder "${res.folderName}".`
         );
       },
+      postSaveLocalCleanup:
+        folderItems.length > 0
+          ? {
+              label: `Delete backed-up items from Pocket (${folderItems.length})`,
+              description: `Free up space in Mimi now that "${folderLabel}" is backed up to Google Drive.`,
+              confirmButtonLabel: `Remove ${folderItems.length} from Pocket`,
+              itemCount: folderItems.length,
+              onDeleteLocal: async () => {
+                const idsToRemove = folderItems.map((item) => item.id);
+                for (const id of idsToRemove) {
+                  await deleteFromPocket(uid, id);
+                }
+                const removedSet = new Set(idsToRemove);
+                setItems((prev) => prev.filter((item) => !removedSet.has(item.id)));
+                setSelectedItemIds((prev) => {
+                  const next = new Set(prev);
+                  idsToRemove.forEach((id) => next.delete(id));
+                  return next;
+                });
+                if (inspectedItemId && removedSet.has(inspectedItemId)) {
+                  setInspectedItemId(null);
+                }
+                setStatusNotice(
+                  `Removed ${idsToRemove.length} backed-up ${
+                    idsToRemove.length === 1 ? 'item' : 'items'
+                  } from Pocket.`
+                );
+              },
+            }
+          : undefined,
     });
   };
 

@@ -1036,7 +1036,7 @@ export async function createMimiServer({
     async (req, res) => {
       res.setHeader("Cache-Control", "no-store");
       const method = String(req.method || "GET").toUpperCase();
-      if (!["GET", "POST", "PATCH", "PUT"].includes(method)) {
+      if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) {
         return res.status(405).json({ error: "Method not allowed for Drive relay." });
       }
 
@@ -1081,7 +1081,11 @@ export async function createMimiServer({
         }
       }
 
-      const hasBody = method !== "GET" && Buffer.isBuffer(req.body) && req.body.length > 0;
+      const hasBody =
+        method !== "GET" &&
+        method !== "DELETE" &&
+        Buffer.isBuffer(req.body) &&
+        req.body.length > 0;
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 90_000);
       try {

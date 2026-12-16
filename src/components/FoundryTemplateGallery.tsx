@@ -430,6 +430,7 @@ interface FoundryTemplateGalleryProps {
   onStartCinematicZine?: (template?: FoundryLayoutTemplate) => void;
   lockedCategory?: Exclude<FoundryStarterCategory, 'all'>;
   compact?: boolean;
+  railLayout?: boolean;
 }
 
 export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
@@ -443,6 +444,7 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
   onStartCinematicZine,
   lockedCategory,
   compact = false,
+  railLayout = false,
 }) => {
   const [category, setCategory] = useState<FoundryStarterCategory>(lockedCategory || 'all');
   const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
@@ -533,7 +535,13 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
           : 'porcelain-card rounded-3xl p-5 sm:p-6 space-y-4'
       }
     >
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div
+        className={
+          railLayout
+            ? 'flex flex-col gap-3'
+            : 'flex flex-col sm:flex-row sm:items-end justify-between gap-3'
+        }
+      >
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[10.5px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
             <span>{lockedCategory ? `${lockedCategory} gallery` : 'Visual Preview Gallery'}</span>
@@ -603,7 +611,9 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
       {/* Visual 4:5 Thumbnail Preview Grid */}
       <div
         className={
-          compact
+          railLayout
+            ? 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-3'
+            : compact
             ? 'grid grid-cols-2 sm:grid-cols-3 gap-3'
             : 'grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5'
         }

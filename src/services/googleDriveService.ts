@@ -874,3 +874,69 @@ export async function saveBatchToGoogleDrive(params: {
     ...(skippedFiles.length > 0 ? { skippedFiles } : {}),
   };
 }
+
+export interface DriveBatchDeleteResult {
+  deletedIds: string[];
+  failed: Array<{ id: string; reason: string }>;
+}
+
+/**
+ * Permanently deletes a single file from Google Drive.
+ * Callers MUST present an explicit user confirmation dialog before invoking.
+ */
+export async function deleteFileFromGoogleDrive(
+  fileId: string,
+  accessToken?: string
+): Promise<void> {
+  const token = accessToken || (await ensureGoogleDriveAccessToken());
+  const cleanId = String(fileId || '').trim();
+  if (!cleanId) {
+    throw new Error('Missing Google Drive file ID.');
+  }
+
+  const response = await driveFetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(cleanId)}?supportsAllDrives=true`,
+    token,
+    { method: 'DELETE' }
+  );
+
+  // 204 No Content / 200 OK = deleted; 404 = already deleted
+  if (!response.ok && response.status !== 404) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(
+      `Failed to delete file from Google Drive (${response.status})${
+        detail ? `: ${detail.slice(0, 160)}` : ''
+      }`
+    );
+  }
+}
+
+/**
+ * Permanently deletes one or more files from Google Drive.
+ * Callers MUST present an explicit user confirmation dialog before invoking.
+ */
+export async function deleteFilesFromGoogleDrive(
+  fileIds: string[],
+  accessToken?: string
+): Promise<DriveBatchDeleteResult> {
+  const token = accessToken || (await ensureGoogleDriveAccessToken());
+  const deletedIds: string[] = [];
+  const failed: Array<{ id: string; reason: string }> = [];
+
+  for (const id of fileIds) {
+    try {
+      await deleteFileFromGoogleDrive(id, token);
+      deletedIds.push(id);
+    } catch (err: any) {
+      if (err?.code === DRIVE_AUTH_EXPIRED_CODE) {
+        throw err;
+      }
+      failed.push({
+        id,
+        reason: err?.message || 'Could not delete file from Google Drive.',
+      });
+    }
+  }
+
+  return { deletedIds, failed };
+}

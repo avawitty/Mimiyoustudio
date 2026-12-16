@@ -226,8 +226,6 @@ import {
   loadTailorPresentationDefault,
   MIMI_TAILOR_PRESENTATION_UPDATED_EVENT,
 } from '../utils/editorialPresentation';
-import { ContinuumPrelude } from './ContinuumPrelude';
-import { ContinuumAdapter } from '../utils/continuumAdapter';
 import {
   Accession,
   BiosemioticAnalysis,
@@ -477,7 +475,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   openPocketPicker = false,
   onConsumePocketPickerRequest,
 }) => {
-  const { user, profile, login, setIsOnboardingOpen } = useUser();
+  const { user, profile, loading: userLoading, login, setIsOnboardingOpen } = useUser();
   const byokStatus = useByokStatus();
   const { hasAtelierAccess } = useProAtelierAccess();
   const uid = user?.uid || profile?.uid || 'ghost_user';
@@ -3221,102 +3219,43 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       sessionCreatedAt.current = restored.createdAt || sessionCreatedAt.current;
       handleRestoreDraft(restored);
     },
-    true,
+    !userLoading,
     undefined,
     900
   );
 
+  const isSessionHydrated = !userLoading && sessionPersistence.ready;
+
   useEffect(() => {
-    if (!openPocketPicker || !sessionPersistence.ready) return;
+    window.dispatchEvent(
+      new CustomEvent('mimi:workspace-restore-status', {
+        detail: {
+          restoring: !isSessionHydrated && !sessionPersistence.error,
+          error: sessionPersistence.error || null,
+        },
+      })
+    );
+  }, [isSessionHydrated, sessionPersistence.error]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(
+        new CustomEvent('mimi:workspace-restore-status', {
+          detail: { restoring: false, error: null },
+        })
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!openPocketPicker || !isSessionHydrated) return;
     setIsPocketPickerOpen(true);
     onConsumePocketPickerRequest?.();
-  }, [openPocketPicker, sessionPersistence.ready, onConsumePocketPickerRequest]);
-
-  const [dismissedPartialPrelude, setDismissedPartialPrelude] = useState(false);
-
-  const persistedTreatmentInventory = useMemo(() => {
-    const localRecipes = getLocalTreatmentRecipes(uid);
-    const knownIds = new Set<string>([
-      ...CANONICAL_TREATMENT_SETS.map((r) => r.id),
-      ...localRecipes.map((r) => r.id),
-    ]);
-    return {
-      availableCount: localRecipes.length,
-      knownIds: Array.from(knownIds),
-    };
-  }, [uid, activeTreatment, isTreatmentsDrawerOpen]);
-
-  const continuumPrelude = useMemo(
-    () =>
-      ContinuumAdapter.adapt({
-        config: compiledSession.config,
-        provenance: compiledSession.provenance,
-        sessionPersistence: {
-          ready: sessionPersistence.ready,
-          error: sessionPersistence.error || null,
-          restoredFound: sessionPersistence.restoredFound,
-          hasDraftInput: Boolean(input.trim()),
-          hasReferences:
-            activeAnchorIds.length > 0 ||
-            selectedContinuumIds.length > 0 ||
-            selectedSpecimenIds.length > 0 ||
-            studioMediaItems.length > 0 ||
-            referenceMediaItems.length > 0,
-          hasEditorialSettings: Boolean(selectedTone || activeLenses.length > 0),
-          started: true,
-        },
-        inventory: {
-          issues: {
-            availableCount: allContinuumZines.length,
-            knownIds: allContinuumZines.map((z) => z.id),
-          },
-          treatments: persistedTreatmentInventory,
-          anchors: {
-            availableCount: approvedAnchors.length,
-            knownIds: approvedAnchors.map((a) => a.id),
-          },
-          specimens: {
-            availableCount: allSpecimens.length,
-            knownIds: allSpecimens.map((s) => s.id),
-          },
-          lenses: {
-            availableCount: activeLenses.length + (activeTasteVersion ? 1 : 0),
-          },
-        },
-        reducedMotion: prefersReducedMotion,
-        dismissOnReady: true,
-      }),
-    [
-      compiledSession.config,
-      compiledSession.provenance,
-      sessionPersistence.ready,
-      sessionPersistence.error,
-      sessionPersistence.restoredFound,
-      input,
-      activeAnchorIds.length,
-      selectedContinuumIds.length,
-      selectedSpecimenIds.length,
-      studioMediaItems.length,
-      referenceMediaItems.length,
-      selectedTone,
-      activeLenses.length,
-      allContinuumZines,
-      persistedTreatmentInventory,
-      approvedAnchors,
-      allSpecimens,
-      activeTasteVersion,
-      prefersReducedMotion,
-    ]
-  );
-
-  const shouldShowContinuumPrelude =
-    !sessionPersistence.ready ||
-    Boolean(sessionPersistence.error) ||
-    (continuumPrelude.phase === 'partial' && !dismissedPartialPrelude);
+  }, [openPocketPicker, isSessionHydrated, onConsumePocketPickerRequest]);
 
   // Incoming work takes precedence over the restored session and is consumed only after hydration.
   useEffect(() => {
-    if (!sessionPersistence.ready) return;
+    if (!isSessionHydrated) return;
     // Check if user returned from AnalysisDisplay via Refine
     const pendingRefineRaw = localStorage.getItem('mimi_pending_studio_refine');
     if (pendingRefineRaw) {
@@ -3575,7 +3514,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     return () => {
       window.removeEventListener('mimi:bridge-to-studio', handleBridgeEvent);
     };
-  }, [uid, sessionPersistence.ready]);
+  }, [uid, isSessionHydrated]);
 
   const [dismissedAutocompleteInput, setDismissedAutocompleteInput] = useState<string | null>(null);
   const trailingAtQuery = detectTrailingAtQuery(input);
@@ -4576,24 +4515,33 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           : 'min-h-[calc(100dvh-54px)] w-full studio-grid-bg pb-24 sm:pb-24 pt-4 sm:pt-8 lg:pt-10 px-3.5 sm:px-6 md:px-10 xl:px-14'
       }`}
     >
-      {shouldShowContinuumPrelude && (
-        <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto mb-5 sm:mb-7`}>
-          <ContinuumPrelude
-            prelude={continuumPrelude}
-            onRetry={() => {
-              setDismissedPartialPrelude(false);
-              sessionPersistence.retry();
-            }}
-            onDismiss={() => {
-              setDismissedPartialPrelude(true);
-              if (sessionPersistence.error || !sessionPersistence.ready) {
-                sessionPersistence.dismissError();
-              }
-            }}
-          />
+      {sessionPersistence.error && (
+        <div
+          role="alert"
+          className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-nous-surface/95 px-3.5 py-2 text-xs text-nous-text`}
+        >
+          <span className="font-sans text-nous-text">
+            Could not restore your last Studio draft ({sessionPersistence.error}).
+          </span>
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em]">
+            <button
+              type="button"
+              onClick={() => sessionPersistence.retry()}
+              className="rounded-full border border-nous-border px-2.5 py-1 text-nous-text hover:border-nous-text cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => sessionPersistence.dismissError()}
+              className="px-2 py-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+            >
+              Continue
+            </button>
+          </div>
         </div>
       )}
-      <fieldset disabled={!sessionPersistence.ready} className="contents">
+      <fieldset disabled={!isSessionHydrated} className="contents">
       <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto space-y-4 sm:space-y-6 lg:space-y-7`}>
         {/* Optional Daily Transmission (Compact single-line disclosure on mobile, clean strip on desktop) */}
         {!isFocusMode && (

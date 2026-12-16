@@ -4,27 +4,53 @@ import { retryWorkspaceSync, workspaceFamilies, workspaceRecords } from '../serv
 import type { RecordSaveStatus as SaveEvent } from '../services/durableRecords';
 import { updateSaveActivity, describeSaveActivity, confirmCollectionSync } from '../utils/workspaceSaveActivity';
 
-type CompactSavePhase = 'idle' | 'saving' | 'saved' | 'failed';
+type CompactSavePhase = 'idle' | 'restoring' | 'saving' | 'saved' | 'failed';
+
+export interface WorkspaceRestoreStatusDetail {
+  restoring: boolean;
+  error?: string | null;
+}
 
 export function RecordSaveStatus() {
-  const { user } = useUser();
+  const { user, loading: userLoading } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [activity, setActivity] = useState<SaveEvent[]>([]);
+  const [isRestoringSession, setIsRestoringSession] = useState(false);
+  const [hasCompletedRestore, setHasCompletedRestore] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [retryError, setRetryError] = useState(false);
   const [visible, setVisible] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  // Track whether a real save transition or failure occurred so repeated
+  // Track whether a real save or restore transition occurred so repeated
   // background local/synced hydration pings do not cause distracting flicker.
   const sawSavingCycleRef = useRef(false);
+  const sawRestoreCycleRef = useRef(false);
   const hasShownInitialSavedRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    const onRestoreStatus = (event: Event) => {
+      const detail = (event as CustomEvent<WorkspaceRestoreStatusDetail>).detail;
+      if (!detail) return;
+      setIsRestoringSession(Boolean(detail.restoring));
+      setRestoreError(detail.error ? String(detail.error) : null);
+      if (detail.restoring) {
+        sawRestoreCycleRef.current = true;
+      } else if (sawRestoreCycleRef.current) {
+        setHasCompletedRestore(true);
+      }
+    };
+    window.addEventListener('mimi:workspace-restore-status', onRestoreStatus);
+    return () => {
+      window.removeEventListener('mimi:workspace-restore-status', onRestoreStatus);
+    };
+  }, []);
+
+  useEffect(() => {
     setActivity([]);
     setRetryError(false);
-    setVisible(false);
     setExpanded(false);
     sawSavingCycleRef.current = false;
     hasShownInitialSavedRef.current = false;
@@ -87,18 +113,22 @@ export function RecordSaveStatus() {
 
   const ownedActivity = activity.filter(event => event.uid === uid);
   const description = describeSaveActivity(ownedActivity, Boolean(user));
+  const isActivelyRestoring = userLoading || isRestoringSession;
 
-  const phase: CompactSavePhase = retryError || ownedActivity.some(event => event.state === 'failed')
-    ? 'failed'
-    : ownedActivity.some(event => event.state === 'saving')
-    ? 'saving'
-    : ownedActivity.length > 0
-    ? 'saved'
-    : 'idle';
+  const phase: CompactSavePhase =
+    retryError || Boolean(restoreError) || ownedActivity.some(event => event.state === 'failed')
+      ? 'failed'
+      : ownedActivity.some(event => event.state === 'saving')
+      ? 'saving'
+      : isActivelyRestoring
+      ? 'restoring'
+      : ownedActivity.length > 0 || hasCompletedRestore || sawRestoreCycleRef.current
+      ? 'saved'
+      : 'idle';
 
   // Smooth, non-flickering visibility lifecycle:
   // - Never alters page layout (fixed overlay).
-  // - Appears on active 'saving', on 'failed', or once when first saved / after a real saving cycle.
+  // - Appears on active 'restoring' / 'saving', on 'failed', or once when first saved / after a real cycle.
   // - Fades out calmly after 2.6s in 'saved' state (paused while detail popover is open).
   useEffect(() => {
     if (hideTimerRef.current !== null) {
@@ -116,6 +146,12 @@ export function RecordSaveStatus() {
       return;
     }
 
+    if (phase === 'restoring') {
+      sawRestoreCycleRef.current = true;
+      setVisible(true);
+      return;
+    }
+
     if (phase === 'saving') {
       sawSavingCycleRef.current = true;
       setVisible(true);
@@ -123,10 +159,13 @@ export function RecordSaveStatus() {
     }
 
     if (phase === 'saved') {
-      const shouldAnnounceSaved = sawSavingCycleRef.current || !hasShownInitialSavedRef.current;
+      const shouldAnnounceSaved =
+        sawSavingCycleRef.current || sawRestoreCycleRef.current || !hasShownInitialSavedRef.current;
       if (shouldAnnounceSaved) {
         hasShownInitialSavedRef.current = true;
         sawSavingCycleRef.current = false;
+        sawRestoreCycleRef.current = false;
+        setHasCompletedRestore(true);
         setVisible(true);
       }
 
@@ -162,14 +201,20 @@ export function RecordSaveStatus() {
   const compactLabel =
     phase === 'saving'
       ? 'Saving workspace'
+      : phase === 'restoring'
+      ? 'Syncing workspace'
       : phase === 'failed'
       ? 'Sync paused'
       : 'Saved workspace';
 
   const compactGlyph =
-    phase === 'saving' ? '◎' : phase === 'failed' ? '◌' : '◉';
+    phase === 'saving' || phase === 'restoring' ? '◎' : phase === 'failed' ? '◌' : '◉';
 
   const isShown = visible || expanded || phase === 'failed';
+  const popoverHeadline =
+    phase === 'restoring'
+      ? 'Restoring your Studio session and workspace records…'
+      : restoreError || description || 'Workspace saved and ready.';
 
   return (
     <div
@@ -186,7 +231,7 @@ export function RecordSaveStatus() {
           className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-nous-border bg-nous-surface/95 backdrop-blur-md shadow-lg p-3.5 space-y-2 text-left text-xs font-sans text-nous-text"
         >
           <p className="font-medium leading-snug text-nous-text">
-            {description || 'Workspace sync needs attention.'}
+            {popoverHeadline}
           </p>
           <p className="text-[11px] leading-relaxed text-nous-subtle">
             {user && !user.isAnonymous && !user.uid.startsWith('ghost_')
@@ -222,7 +267,7 @@ export function RecordSaveStatus() {
               type="button"
               onClick={() => {
                 setExpanded(false);
-                if (phase !== 'saving') setVisible(false);
+                if (phase !== 'saving' && phase !== 'restoring') setVisible(false);
               }}
               className="text-[11px] font-mono text-nous-subtle hover:text-nous-text cursor-pointer py-1"
             >
@@ -240,7 +285,7 @@ export function RecordSaveStatus() {
       <button
         type="button"
         aria-expanded={expanded}
-        aria-label={description || `${compactLabel} ${compactGlyph}`}
+        aria-label={popoverHeadline || `${compactLabel} ${compactGlyph}`}
         onClick={() => setExpanded(prev => !prev)}
         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md font-mono text-[10px] tracking-[0.06em] shadow-xs transition-colors cursor-pointer ${
           phase === 'failed'
@@ -254,7 +299,7 @@ export function RecordSaveStatus() {
         <span
           aria-hidden="true"
           className={`leading-none text-[11px] ${
-            phase === 'saving'
+            phase === 'saving' || phase === 'restoring'
               ? 'animate-pulse motion-reduce:animate-none text-nous-text'
               : phase === 'failed'
               ? 'text-rose-500'
