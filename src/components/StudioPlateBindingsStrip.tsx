@@ -3,6 +3,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  ImagePlus,
+  Loader2,
   RotateCcw,
   ShieldCheck,
   Sparkles,
@@ -20,6 +22,7 @@ import type {
   VerifiedDollConditioningBinding,
 } from '../types';
 import { getApprovedManifestations, resolveDollConditioningImageUrl } from '../utils/dollPassport';
+import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import {
   buildPlateBindingSubjectPatch,
   formatDollSubjectDisplayName,
@@ -73,8 +76,15 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   const [isStudioCastDrawerOpen, setIsStudioCastDrawerOpen] = useState(false);
   const [openCastSlot, setOpenCastSlot] = useState<StudioPlateSlotKey | null>(null);
   const [openStyleSlot, setOpenStyleSlot] = useState<StudioPlateSlotKey | null>(null);
+  const [uploadingRefSlot, setUploadingRefSlot] = useState<StudioPlateSlotKey | null>(null);
+  const [refUploadError, setRefUploadError] = useState<{
+    slot: StudioPlateSlotKey;
+    message: string;
+  } | null>(null);
   const instanceId = useId();
   const portraitInputRef = useRef<HTMLInputElement | null>(null);
+  const plateRefInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadTargetSlotRef = useRef<StudioPlateSlotKey | null>(null);
 
   const passportOptions = useMemo(() => {
     const opts: Array<{
@@ -149,6 +159,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   }).length;
 
   const customPromptsCount = bindings.filter((b) => Boolean(b.imagePrompt?.trim())).length;
+  const referenceImagesCount = bindings.filter((b) => Boolean(b.referenceImageUrl)).length;
   const enabledSubjectsCount = bindings.filter((b) => b.includeSubject).length;
   const customizedPlatesCount = bindings.filter(
     (b) =>
@@ -157,6 +168,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
       Boolean(b.wardrobeLabel) ||
       b.treatmentMode !== 'inherit' ||
       Boolean(b.imagePrompt?.trim()) ||
+      Boolean(b.referenceImageUrl) ||
       Boolean(b.sceneNote?.trim())
   ).length;
 
@@ -248,18 +260,74 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
     e.target.value = '';
   };
 
+  const handleOpenPlateRefUpload = (slot: StudioPlateSlotKey) => {
+    uploadTargetSlotRef.current = slot;
+    setRefUploadError(null);
+    plateRefInputRef.current?.click();
+  };
+
+  const handlePlateRefFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetSlot = uploadTargetSlotRef.current;
+    e.target.value = '';
+    if (!file || !targetSlot) return;
+
+    const maxUploadBytes = 60 * 1024 * 1024;
+    if (file.size > maxUploadBytes) {
+      setRefUploadError({
+        slot: targetSlot,
+        message: 'Reference image must be 60 MB or smaller.',
+      });
+      uploadTargetSlotRef.current = null;
+      return;
+    }
+
+    setUploadingRefSlot(targetSlot);
+    setRefUploadError(null);
+    try {
+      const normalized = await normalizeUploadedImageFile(file, {
+        maxEdge: 1280,
+        quality: 0.86,
+        maxBytes: 420_000,
+      });
+      onUpdateSlot(targetSlot, {
+        referenceImageUrl: normalized.dataUrl,
+        referenceImageName: normalized.fileName || file.name,
+      });
+    } catch {
+      setRefUploadError({
+        slot: targetSlot,
+        message: 'Could not read that image. Try a JPG, PNG, WebP, or HEIC photo.',
+      });
+    } finally {
+      setUploadingRefSlot(null);
+      uploadTargetSlotRef.current = null;
+    }
+  };
+
   return (
     <section
       data-testid="studio-plate-bindings-strip"
       aria-label="Pre-Generation Plate Bindings"
       className="border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] rounded-xl overflow-hidden"
     >
+      {/* Hidden per-plate reference image upload input */}
+      <input
+        ref={plateRefInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        onChange={handlePlateRefFileChange}
+        className="hidden"
+        aria-label="Upload reference image for plate prompt"
+        data-testid="studio-plate-ref-image-input"
+      />
+
       {/* Hidden portrait upload input shared across mobile & desktop */}
       {onUploadConditioningPortrait && (
         <input
           ref={portraitInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg,image/webp,.heic,.heif"
           onChange={handlePortraitFileChange}
           className="hidden"
           aria-label="Upload subject portrait for visual conditioning"
@@ -286,6 +354,14 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                 <span aria-hidden="true">·</span>
                 <span className="text-[#0D7A53] dark:text-emerald-400 tabular-nums">
                   {customPromptsCount} prompt{customPromptsCount === 1 ? '' : 's'}
+                </span>
+              </>
+            )}
+            {referenceImagesCount > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                  {referenceImagesCount} ref image{referenceImagesCount === 1 ? '' : 's'}
                 </span>
               </>
             )}
@@ -605,7 +681,11 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                       value={binding.imagePrompt || ''}
                       onChange={(e) => onUpdateSlot(slot, { imagePrompt: e.target.value })}
                       placeholder={
-                        promptMode === 'direct'
+                        binding.referenceImageUrl
+                          ? promptMode === 'direct'
+                            ? `Describe how to reference or reinterpret the uploaded image for ${label}…`
+                            : `Describe how the oracle should draw from the uploaded reference for ${label}…`
+                          : promptMode === 'direct'
                           ? `Describe the exact image to generate for ${label} (or leave blank for oracle)…`
                           : `Optional visual seed to blend with the oracle for ${label}…`
                       }
@@ -613,8 +693,44 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     />
                   </div>
 
-                  {/* Compact Action Row: Passport Cast Picker Toggle + Style (Treatment/Wardrobe/Scene) Toggle */}
+                  {/* Compact Action Row: Reference Image Upload + Passport Cast Picker + Style Toggle */}
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`studio-plate-ref-image-btn-${slot}`}
+                      disabled={uploadingRefSlot === slot}
+                      onClick={() => handleOpenPlateRefUpload(slot)}
+                      title={
+                        binding.referenceImageUrl
+                          ? `Replace reference image (${binding.referenceImageName || 'uploaded'})`
+                          : `Upload a reference image for ${label}'s prompt`
+                      }
+                      className={`min-h-[38px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60 ${
+                        binding.referenceImageUrl
+                          ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                          : 'border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 text-[#524E48] dark:text-stone-300 hover:border-[#109E6C] hover:text-[#141413] dark:hover:text-stone-100'
+                      }`}
+                    >
+                      {uploadingRefSlot === slot ? (
+                        <Loader2 size={12} className="animate-spin shrink-0" aria-hidden="true" />
+                      ) : binding.referenceImageUrl ? (
+                        <img
+                          src={binding.referenceImageUrl}
+                          alt={binding.referenceImageName || `${label} reference`}
+                          className="w-4 h-4 rounded-sm object-cover border border-[#109E6C]/40 shrink-0"
+                        />
+                      ) : (
+                        <ImagePlus size={12} aria-hidden="true" />
+                      )}
+                      <span>
+                        {uploadingRefSlot === slot
+                          ? 'Loading…'
+                          : binding.referenceImageUrl
+                          ? 'Swap Ref Image'
+                          : 'Ref Image'}
+                      </span>
+                    </button>
+
                     <button
                       type="button"
                       data-testid={`studio-plate-subject-toggle-${slot}`}
@@ -680,6 +796,52 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                       />
                     </button>
                   </div>
+
+                  {refUploadError?.slot === slot && (
+                    <p
+                      role="alert"
+                      className="text-[11px] font-sans text-rose-700 dark:text-rose-400"
+                    >
+                      {refUploadError.message}
+                    </p>
+                  )}
+
+                  {/* Uploaded Reference Image Preview Card for This Plate */}
+                  {binding.referenceImageUrl && (
+                    <div
+                      data-testid={`studio-plate-ref-preview-${slot}`}
+                      className="flex items-center gap-2.5 p-2 rounded-lg border border-[#109E6C]/35 bg-[#FAF8F5] dark:bg-stone-900/90"
+                    >
+                      <img
+                        src={binding.referenceImageUrl}
+                        alt={binding.referenceImageName || `${label} reference image`}
+                        className="w-10 h-10 rounded-md object-cover border border-black/10 dark:border-white/10 shrink-0"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[11px] font-sans font-medium text-[#141413] dark:text-stone-100 truncate">
+                          {binding.referenceImageName || 'Uploaded reference image'}
+                        </p>
+                        <p className="font-mono text-[9.5px] tracking-[0.06em] text-[#0D7A53] dark:text-emerald-400 truncate">
+                          Prompt visual reference · private to this plate
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`studio-plate-ref-remove-${slot}`}
+                        onClick={() =>
+                          onUpdateSlot(slot, {
+                            referenceImageUrl: undefined,
+                            referenceImageName: undefined,
+                          })
+                        }
+                        aria-label={`Remove reference image from ${label}`}
+                        title="Remove reference image"
+                        className="p-1.5 rounded-md text-[#6E6A63] hover:text-rose-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
+                      >
+                        <X size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
 
                   {/* Active Bound Dolls Quiet Inline Summary (when cast picker is closed) */}
                   {!isCastOpen && activeSlotSubjects.length > 0 && (

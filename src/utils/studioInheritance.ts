@@ -535,6 +535,51 @@ export function buildDollPlateReference(
   };
 }
 
+/**
+ * Converts a per-plate uploaded reference image on a `StudioPlateBinding` into a
+ * canonical `PlateReference` so plate generation & translation receive the uploaded
+ * image as direct visual conditioning alongside the plate's prompt.
+ */
+export function buildUploadedPlateReference(
+  binding: StudioPlateBinding
+): PlateReference | null {
+  if (!isResolvableConditioningImageUrl(binding.referenceImageUrl)) {
+    return null;
+  }
+  const rawName = (binding.referenceImageName || `${binding.label} Reference`).trim();
+  const baseName = rawName.replace(/\.[^/.]+$/, '').trim() || `${binding.slot}_reference`;
+  const cleanHandle =
+    baseName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || `${binding.slot}_reference`;
+  const promptDirection = binding.imagePrompt?.trim();
+
+  return {
+    specimenId: `plate_ref_${binding.slot}`,
+    handle: cleanHandle,
+    displayName: rawName,
+    kind: 'artwork',
+    sourceChamber: 'upload',
+    sourceCollection: 'studio_plate_binding',
+    usage: ['image', 'style'],
+    strength: 'strong',
+    thumbnailUrl: binding.referenceImageUrl,
+    translationRole: 'image',
+    allowGeneration: true,
+    allowPublication: false,
+    preserveDirectives: [
+      `Use uploaded reference image "${rawName}" as direct visual grounding for ${binding.label}`,
+      ...(promptDirection
+        ? [`Follow plate prompt direction referencing this image: ${promptDirection}`]
+        : []),
+    ],
+    excludeDirectives: [
+      'Do not expose private source filenames in public captions',
+    ],
+  };
+}
+
 export interface CompiledStudioInheritanceDirectives {
   promptAppendix: string;
   activeLayerKeys: StudioInheritanceLayerKey[];
@@ -738,6 +783,13 @@ export function compileStudioInheritanceDirectives(params: {
         );
       }
 
+      const uploadedPlateRef = buildUploadedPlateReference(binding);
+      if (uploadedPlateRef && !seenSpecimenIds.has(uploadedPlateRef.specimenId)) {
+        seenSpecimenIds.add(uploadedPlateRef.specimenId);
+        plateReferencesBySlot[binding.slot].push(uploadedPlateRef);
+        parts.push(`ReferenceImage="${uploadedPlateRef.displayName}" [verified image]`);
+      }
+
       if (binding.wardrobeLabel) {
         parts.push(`Wardrobe="${binding.wardrobeLabel}"`);
       }
@@ -759,18 +811,19 @@ export function compileStudioInheritanceDirectives(params: {
 
       if (parts.length > 0) {
         slotLines.push(`- ${binding.label}: ${parts.join(' · ')}`);
+        const subjectCount = resolvedSubjects.filter((s) => s.isVerifiedImageBound).length;
         const subjectBadge =
-          plateReferencesBySlot[binding.slot].length > 1
-            ? `${plateReferencesBySlot[binding.slot].length} Subjects+`
-            : plateReferencesBySlot[binding.slot].length === 1
+          subjectCount > 1
+            ? `${subjectCount} Subjects+`
+            : subjectCount === 1
             ? 'Subject+'
             : '';
         activeSlotSummaries.push(
           `${binding.label} (${subjectBadge}${
             binding.treatmentMode === 'none' ? 'Raw' : binding.treatmentLabel || 'Studio'
           }${binding.wardrobeLabel ? ' · Wardrobe' : ''}${
-            binding.imagePrompt?.trim() ? ' · Prompt' : ''
-          })`
+            uploadedPlateRef ? ' · Ref Image' : ''
+          }${binding.imagePrompt?.trim() ? ' · Prompt' : ''})`
         );
       }
     }

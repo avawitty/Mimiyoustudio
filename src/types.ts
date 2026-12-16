@@ -2079,6 +2079,9 @@ export interface StudioPlateBinding {
   imagePrompt?: string;
   /** 'direct' uses imagePrompt directly as the plate's image prompt; 'oracle_seed' blends it with the generated editorial prompt. */
   promptMode?: 'direct' | 'oracle_seed';
+  /** Optional uploaded reference image bound to this plate so the prompt can visually reference or reinterpret it. */
+  referenceImageUrl?: string;
+  referenceImageName?: string;
   sceneNote?: string;
 }
 
