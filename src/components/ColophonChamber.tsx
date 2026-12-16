@@ -1,7 +1,7 @@
 import { CHAMBER_ARCHITECTURE, INTERIOR_TYPOLOGIES, type InteriorChamberId } from '../data/chamberArchitecture';
 import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';
 import type { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
 import {
@@ -11,6 +11,7 @@ import {
   COLOPHON_GRAMMAR_AND_VOCABULARY,
   COLOPHON_PATRONAGE_AND_KEY_GUIDE,
   COLOPHON_PHASES,
+  COLOPHON_POSTSCRIPT,
   COLOPHON_PRACTICE_CYCLE,
   ColophonPhaseId,
   filterColophonChambers,
@@ -830,6 +831,84 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
           ))}
         </div>
       </section>
+
+      {/* SECTION 06: CLOSING COLOPHON POSTSCRIPT & ORIGIN ARCHIVE */}
+      <footer
+        id="colophon-postscript"
+        data-testid="colophon-postscript-section"
+        aria-labelledby="colophon-postscript-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 lg:p-12 space-y-7"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-nous-border/60">
+          <div className="space-y-2 max-w-2xl">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              {COLOPHON_POSTSCRIPT.kicker}
+            </p>
+            <h2
+              id="colophon-postscript-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+            >
+              {COLOPHON_POSTSCRIPT.heading}
+            </h2>
+          </div>
+
+          <dl className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-xs tabular-nums">
+            {COLOPHON_POSTSCRIPT.stats.map((stat, idx) => (
+              <div key={stat.label} className="flex items-baseline gap-2">
+                {idx > 0 && (
+                  <span className="text-nous-border mr-2 hidden sm:inline" aria-hidden="true">
+                    ·
+                  </span>
+                )}
+                <dt className="text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  {stat.label}
+                </dt>
+                <dd className="text-nous-text font-medium">{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
+          <div className="lg:col-span-8 space-y-4">
+            <p className="font-serif italic text-lg sm:text-xl text-nous-text/95 leading-[1.75] max-w-[62ch]">
+              “{COLOPHON_POSTSCRIPT.note}”
+            </p>
+            <div className="flex items-center gap-3 text-nous-subtle">
+              <span className="h-px w-10 bg-nous-border" aria-hidden="true" />
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.18em]">
+                {COLOPHON_POSTSCRIPT.signature}
+              </span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-4 lg:border-l lg:border-nous-border/60 lg:pl-7 pt-5 lg:pt-0 border-t lg:border-t-0 border-nous-border/60 space-y-2.5">
+            <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+              {COLOPHON_POSTSCRIPT.archiveLink.label}
+            </p>
+            <a
+              href={COLOPHON_POSTSCRIPT.archiveLink.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="colophon-chatgpt-profile-link"
+              className="group inline-flex items-center gap-2 font-serif italic text-xl text-nous-text hover:text-[#0D7A53] dark:hover:text-emerald-400 transition-colors break-all"
+            >
+              <span className="underline decoration-nous-border group-hover:decoration-[#0D7A53] dark:group-hover:decoration-emerald-400 underline-offset-4">
+                {COLOPHON_POSTSCRIPT.archiveLink.displayUrl}
+              </span>
+              <ArrowUpRight
+                size={16}
+                className="shrink-0 text-nous-subtle group-hover:text-[#0D7A53] dark:group-hover:text-emerald-400 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                aria-hidden="true"
+              />
+            </a>
+            <p className="font-mono text-[10.5px] text-nous-subtle/85">
+              {COLOPHON_POSTSCRIPT.archiveLink.href}
+            </p>
+          </div>
+        </div>
+      </footer>
     </ChamberInterior>
   );
 };

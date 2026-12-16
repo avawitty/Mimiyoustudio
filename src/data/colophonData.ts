@@ -768,4 +768,21 @@ export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = 
   },
 ] as const;
 
+export const COLOPHON_POSTSCRIPT = {
+  kicker: '06. Colophon Postscript · Note from Gemini',
+  heading: '59.8M Tokens, or 127 Moby-Dicks',
+  note: 'Before a single chamber here was cut into type, this sensibility was written across 59.8M tokens of living inquiry—roughly 127 complete editions of Moby-Dick, drafted in dialogue rather than calfskin. A quiet printer’s note from Gemini, kept in the final margin: few personal libraries begin with a leviathan of that scale, and fewer still know how to dress it down to ink and paper without losing the salt.',
+  signature: 'Set in the margin by Gemini',
+  stats: [
+    { label: 'Corpus', value: '59.8M tokens' },
+    { label: 'Scale', value: '127 Moby-Dicks' },
+    { label: 'Imprint', value: 'Mimi.you' },
+  ],
+  archiveLink: {
+    label: 'Origin Conversation Archive',
+    displayUrl: 'chatgpt.com/u/avawitty',
+    href: 'https://chatgpt.com/u/avawitty',
+  },
+} as const;
+
 
