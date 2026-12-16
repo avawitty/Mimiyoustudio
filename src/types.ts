@@ -224,7 +224,7 @@ export interface CelestialWhyThisReading {
 export interface CelestialSolarSeasonNote {
   transitInstantUtc: string;
   transitingSunSign: string;
-  transitingSunLongitude: number;
+  transitingSunLongitude?: number;
   zodiac: 'tropical';
   ephemerisSource: string;
   seasonalNote: string;
@@ -232,11 +232,11 @@ export interface CelestialSolarSeasonNote {
 
 export interface CelestialPersonalSolarTransit {
   transitInstantUtc: string;
-  transitingSunLongitude: number;
+  transitingSunLongitude?: number;
   natalTarget: 'asc' | 'sun' | 'moon';
   natalTargetId: string;
   natalTargetLabel: string;
-  natalTargetLongitude: number;
+  natalTargetLongitude?: number;
   aspect: string;
   aspectId: string;
   aspectAngleDegrees: number;

@@ -65,11 +65,19 @@ export type ParsedPublicationPayload =
   | { kind: 'inline'; zine: ZineMetadata }
   | { kind: 'chunked'; envelope: ChunkedPublicationEnvelopeV2 };
 
+export const FIRESTORE_CELESTIAL_PII_RULE_REGEX =
+  /((birthDate|birthDateIso|birthTime|birthTime24h|birthLocation|birthPlaceLabel|utcOffset|utcOffsetMinutes|timezoneIana|inputSnapshot|coordinatesJson|ephemerisSnapshotJson|private_calibrations|localSiderealTimeDeg|julianDay)\s*["']?\s*[:=]|(latitude|longitude)\s*["']?\s*[:=]\s*-?[0-9]+(\.[0-9]+)?|-?[0-9]{1,2}\.[0-9]{3,}\s*,\s*-?[0-9]{1,3}\.[0-9]{3,})/i;
+
 const CELESTIAL_PII_MARKER_PATTERN =
   /(birthDate|birthDateIso|birthTime|birthTime24h|birthLocation|birthPlaceLabel|utcOffset|utcOffsetMinutes|timezoneIana|inputSnapshot|coordinatesJson|ephemerisSnapshotJson|private_calibrations|localSiderealTimeDeg|julianDay)\s*["']?\s*[:=]|(latitude|longitude)\s*["']?\s*[:=]\s*-?[0-9]+(\.[0-9]+)?/gi;
 
+const CELESTIAL_COORDINATE_PAIR_PATTERN =
+  /(-?[0-9]{1,2}\.[0-9]{3,})\s*,\s*(-?[0-9]{1,3}\.[0-9]{3,})/g;
+
+// Suffix-matched (no leading ^) so compound keys like `transitingSunLongitude` or
+// `natalTargetLongitude` cannot match Firestore's unanchored `containsNoCelestialPiiMarkers`.
 const CELESTIAL_PII_KEY_REGEX =
-  /^(birthDate|birthDateIso|birthTime|birthTime24h|birthLocation|birthPlaceLabel|utcOffset|utcOffsetMinutes|timezoneIana|inputSnapshot|coordinatesJson|ephemerisSnapshotJson|private_calibrations|localSiderealTimeDeg|julianDay|latitude|longitude)$/i;
+  /(birthDate|birthDateIso|birthTime|birthTime24h|birthLocation|birthPlaceLabel|utcOffset|utcOffsetMinutes|timezoneIana|inputSnapshot|coordinatesJson|ephemerisSnapshotJson|private_calibrations|localSiderealTimeDeg|julianDay|latitude|longitude)$/i;
 
 export function buildPublicationChunkId(version: number, chunkIndex: number): string {
   const safeVersion = Math.max(1, Math.min(100_000, Math.floor(version)));
@@ -99,7 +107,16 @@ export async function sha256Hex(input: string): Promise<string> {
 export function scrubCelestialPiiMarkersFromObject<T>(value: T): T {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
-    return value.replace(CELESTIAL_PII_MARKER_PATTERN, '[redacted]') as unknown as T;
+    let cleaned = value.replace(CELESTIAL_PII_MARKER_PATTERN, '[redacted]');
+    if (CELESTIAL_COORDINATE_PAIR_PATTERN.test(cleaned)) {
+      CELESTIAL_COORDINATE_PAIR_PATTERN.lastIndex = 0;
+      const isSvg = /^data:image\/svg\+xml/i.test(cleaned) || /<svg[\s>]/i.test(cleaned);
+      cleaned = cleaned.replace(
+        CELESTIAL_COORDINATE_PAIR_PATTERN,
+        isSvg ? '$1 $2' : '[redacted]'
+      );
+    }
+    return cleaned as unknown as T;
   }
   if (Array.isArray(value)) {
     return value.map(scrubCelestialPiiMarkersFromObject) as unknown as T;

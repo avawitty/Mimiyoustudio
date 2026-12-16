@@ -241,6 +241,71 @@ test('Sign-only synthesis obeys m:rule-natal-aspect (no fabricated degree aspect
     },
   });
   assert.equal(sanitized?.inputSnapshot, null);
+  assert.equal(sanitized?.bigThreeSynthesis?.solarSeason?.transitingSunLongitude, undefined);
   assert.ok(sanitized?.bigThreeSynthesis?.situationalReading);
   assert.ok(sanitized?.bigThreeSynthesis?.whyThisReading?.entries.length === 3);
+});
+
+test('Shared publication encoding strips transitingSunLongitude and natalTargetLongitude so Firestore containsNoCelestialPiiMarkers always passes', async () => {
+  const {
+    encodePublicationManifest,
+    FIRESTORE_CELESTIAL_PII_RULE_REGEX,
+  } = await import('../src/utils/publicationManifestCodec');
+  const { projectPublicAperture } = await import('../src/utils/publicAperture');
+
+  const contact = computePersonalSolarTransitContact({
+    transitInstantUtc: '2026-08-08T12:00:00.000Z',
+    transitingSunLongitude: 135.5,
+    natalLongitudes: { moon: 45 },
+    orbLimitDegrees: 1,
+  });
+  assert.ok(contact);
+
+  const manualProfile = buildManualCelestialProfile({
+    sunSign: 'Libra',
+    moonSign: 'Taurus',
+    risingSign: 'Libra',
+    hideOnShareByDefault: false,
+  });
+  assert.ok(manualProfile);
+
+  const plate = buildZinePlateFromPersonalProfile(manualProfile, {
+    zineTitle: 'Pedigree in the Machine',
+    includedInPublication: true,
+  });
+  if (plate.bigThreeSynthesis) {
+    plate.bigThreeSynthesis.personalSolarTransit = contact;
+  }
+
+  const fakeZine: any = {
+    id: 'zine_pedigree_test_01',
+    userId: 'user_test_01',
+    userHandle: 'curator',
+    title: 'Pedigree in the Machine',
+    subtitle: 'An Older Sister Study',
+    tone: 'Academic',
+    timestamp: Date.now(),
+    likes: 0,
+    visibility: 'unlisted',
+    isPublic: false,
+    content: {
+      title: 'Pedigree in the Machine',
+      oracular_mirror: 'A quiet frame.',
+      expanded_reflection: 'Extended prose.',
+      celestialCalibration: plate,
+      pages: [],
+    },
+  };
+
+  const projected = projectPublicAperture(fakeZine, { visibility: 'unlisted' }).zine;
+  const encoded = await encodePublicationManifest(projected, 1);
+
+  assert.equal(
+    FIRESTORE_CELESTIAL_PII_RULE_REGEX.test(encoded.payloadJson),
+    false,
+    `Encoded payloadJson matched Firestore PII regex: ${encoded.payloadJson.match(FIRESTORE_CELESTIAL_PII_RULE_REGEX)?.[0]}`
+  );
+  // Seasonal prose and situational reading still survive intact
+  assert.ok(encoded.payloadJson.includes('situationalReading'));
+  assert.ok(encoded.payloadJson.includes('seasonalNote'));
 });

@@ -302,9 +302,37 @@ export function sanitizeCelestialPlateForPublication(
       : plate.sourceKind === 'personal_manual'
       ? 'Personal Big Three'
       : 'Personal Natal Chart';
+  const sanitizedSynthesis = plate.bigThreeSynthesis
+    ? {
+        ...plate.bigThreeSynthesis,
+        ...(plate.bigThreeSynthesis.solarSeason
+          ? {
+              solarSeason: (() => {
+                const { transitingSunLongitude: _omitLon, ...restSeason } =
+                  plate.bigThreeSynthesis!.solarSeason!;
+                return restSeason;
+              })(),
+            }
+          : {}),
+        ...(plate.bigThreeSynthesis.personalSolarTransit
+          ? {
+              personalSolarTransit: (() => {
+                const {
+                  transitingSunLongitude: _omitSunLon,
+                  natalTargetLongitude: _omitNatalLon,
+                  ...restTransit
+                } = plate.bigThreeSynthesis!.personalSolarTransit!;
+                return restTransit;
+              })(),
+            }
+          : {}),
+      }
+    : plate.bigThreeSynthesis;
+
   return {
     ...plate,
     sourceLabel: safeSourceLabel,
+    bigThreeSynthesis: sanitizedSynthesis,
     inputSnapshot: null,
   };
 }
