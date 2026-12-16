@@ -1,0 +1,465 @@
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import type { TailorCalibrationInput, UserProfile, ZineMetadata } from '../types';
+import {
+  buildDefaultUserStandConfig,
+  DEFAULT_CUSTOM_DOMAIN_CNAME_TARGET,
+  formatIssnSerial,
+  isCustomDomainVerified,
+  normalizeStandDomain,
+  normalizeStandHandle,
+  resolveActiveStandTheme,
+  sanitizeSafeHttpUrl,
+  summarizeZineForStand,
+  type PublicStandEditionSummary,
+  type PublicStandSnapshot,
+  type UserStandConfig,
+} from '../utils/standConfig';
+import { getLocalZines } from './localArchive';
+
+const LOCAL_STAND_KEY_PREFIX = 'mimi_stand_config_v1:';
+const STAND_UPDATED_EVENT = 'mimi:stand-config-updated';
+
+function getLocalStandKey(uid: string): string {
+  return `${LOCAL_STAND_KEY_PREFIX}${uid || 'ghost_user'}`;
+}
+
+function readLocalStandConfig(uid: string): UserStandConfig | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(getLocalStandKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return parsed as UserStandConfig;
+    }
+  } catch {
+    // ignore corrupted local storage
+  }
+  return null;
+}
+
+function writeLocalStandConfig(uid: string, config: UserStandConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getLocalStandKey(uid), JSON.stringify(config));
+    window.dispatchEvent(
+      new CustomEvent(STAND_UPDATED_EVENT, { detail: { uid, config } })
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function subscribeStandConfigUpdated(
+  listener: (detail: { uid: string; config: UserStandConfig }) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (ev: Event) => {
+    const custom = ev as CustomEvent<{ uid: string; config: UserStandConfig }>;
+    if (custom?.detail?.config) {
+      listener(custom.detail);
+    }
+  };
+  window.addEventListener(STAND_UPDATED_EVENT, handler);
+  return () => window.removeEventListener(STAND_UPDATED_EVENT, handler);
+}
+
+export function sanitizeStandConfigPayload(
+  raw: Partial<UserStandConfig>,
+  uid: string,
+  profile?: UserProfile | null,
+  calibration?: TailorCalibrationInput | null
+): UserStandConfig {
+  const base = buildDefaultUserStandConfig(uid, profile, calibration);
+  const handle = normalizeStandHandle(raw.handle || profile?.handle || base.handle) || 'curator';
+  const outboundLinks = Array.isArray(raw.outboundLinks)
+    ? raw.outboundLinks
+        .map((link) => ({
+          label: String(link?.label || '').trim().slice(0, 48),
+          url: sanitizeSafeHttpUrl(link?.url),
+        }))
+        .filter((link) => link.label && link.url)
+        .slice(0, 6)
+    : base.outboundLinks;
+
+  const customDomainRaw = raw.customDomain || base.customDomain;
+  const cleanDomain = normalizeStandDomain(customDomainRaw.domain || '');
+
+  return {
+    ownerId: uid,
+    handle,
+    publicationTitle:
+      String(raw.publicationTitle || base.publicationTitle).trim().slice(0, 120) ||
+      base.publicationTitle,
+    curatorStatement: String(
+      raw.curatorStatement !== undefined ? raw.curatorStatement : base.curatorStatement
+    )
+      .trim()
+      .slice(0, 320),
+    outboundLinks,
+    layoutMode:
+      raw.layoutMode === 'archive_index' || raw.layoutMode === 'gallery_table'
+        ? raw.layoutMode
+        : 'broadsheet',
+    pinnedIssueSlug: String(raw.pinnedIssueSlug || '').trim().slice(0, 120),
+    syncWithBrandLikeness:
+      typeof raw.syncWithBrandLikeness === 'boolean'
+        ? raw.syncWithBrandLikeness
+        : base.syncWithBrandLikeness,
+    themeOverride: {
+      ...base.themeOverride,
+      ...(raw.themeOverride || {}),
+    },
+    customDomain: {
+      domain: cleanDomain,
+      status:
+        cleanDomain &&
+        (customDomainRaw.status === 'pending_dns' ||
+          customDomainRaw.status === 'verified_ssl_provisioning' ||
+          customDomainRaw.status === 'active_https')
+          ? customDomainRaw.status
+          : cleanDomain
+          ? 'pending_dns'
+          : 'unconfigured',
+      cnameHost: String(customDomainRaw.cnameHost || '').trim().slice(0, 120),
+      cnameTarget:
+        String(customDomainRaw.cnameTarget || DEFAULT_CUSTOM_DOMAIN_CNAME_TARGET)
+          .trim()
+          .slice(0, 180) || DEFAULT_CUSTOM_DOMAIN_CNAME_TARGET,
+      txtHost: String(customDomainRaw.txtHost || '_mimi-verify').trim().slice(0, 120),
+      txtValue: String(customDomainRaw.txtValue || '').trim().slice(0, 120),
+      verifiedAt: customDomainRaw.verifiedAt || null,
+      lastCheckedAt: customDomainRaw.lastCheckedAt || null,
+      lastCheckDetail: customDomainRaw.lastCheckDetail
+        ? String(customDomainRaw.lastCheckDetail).slice(0, 260)
+        : null,
+    },
+    ogConfig: {
+      mode: raw.ogConfig?.mode === 'custom' ? 'custom' : 'brand_likeness',
+      customTitle: String(raw.ogConfig?.customTitle || '').trim().slice(0, 120),
+      customDescription: String(raw.ogConfig?.customDescription || '').trim().slice(0, 280),
+      customImageUrl: sanitizeSafeHttpUrl(raw.ogConfig?.customImageUrl || '') ||
+        (typeof raw.ogConfig?.customImageUrl === 'string' &&
+        raw.ogConfig.customImageUrl.startsWith('data:image/') &&
+        raw.ogConfig.customImageUrl.length <= 28000
+          ? raw.ogConfig.customImageUrl
+          : ''),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildPublicStandSnapshot(
+  config: UserStandConfig,
+  profile?: UserProfile | null,
+  calibration?: TailorCalibrationInput | null
+): PublicStandSnapshot {
+  const resolvedTheme = resolveActiveStandTheme(config, profile, calibration);
+  const cleanHandle = normalizeStandHandle(config.handle || profile?.handle || 'curator') || 'curator';
+  return {
+    ownerId: config.ownerId,
+    handle: cleanHandle,
+    issnSerial: formatIssnSerial(cleanHandle),
+    publicationTitle: config.publicationTitle,
+    curatorStatement: config.curatorStatement,
+    outboundLinks: config.outboundLinks,
+    layoutMode: config.layoutMode,
+    pinnedIssueSlug: config.pinnedIssueSlug || undefined,
+    resolvedTheme,
+    customDomain: config.customDomain.domain
+      ? {
+          domain: config.customDomain.domain,
+          status: config.customDomain.status,
+        }
+      : null,
+    ogConfig: config.ogConfig,
+    updatedAt: config.updatedAt,
+  };
+}
+
+export async function loadUserStandConfig(
+  uid: string,
+  profile?: UserProfile | null,
+  calibration?: TailorCalibrationInput | null
+): Promise<UserStandConfig> {
+  const local = readLocalStandConfig(uid);
+  const signedInUid = auth?.currentUser?.uid;
+
+  if (db && signedInUid && signedInUid === uid && !uid.startsWith('ghost_')) {
+    const ref = doc(db, 'users', uid, 'standConfig', 'default');
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        const data = snap.data();
+        if (typeof data?.payload === 'string') {
+          const parsed = JSON.parse(data.payload) as Partial<UserStandConfig>;
+          const hydrated = sanitizeStandConfigPayload(parsed, uid, profile, calibration);
+          writeLocalStandConfig(uid, hydrated);
+          return hydrated;
+        }
+      }
+    } catch (error) {
+      try {
+        handleFirestoreError(error, OperationType.GET, `users/${uid}/standConfig/default`);
+      } catch {
+        // Fallback to local/default gracefully in preview or offline mode
+      }
+    }
+  }
+
+  return sanitizeStandConfigPayload(local || {}, uid, profile, calibration);
+}
+
+async function getBearerAuthHeader(): Promise<Record<string, string>> {
+  try {
+    const token = await auth?.currentUser?.getIdToken?.();
+    if (token) return { Authorization: `Bearer ${token}` };
+  } catch {
+    // unauthenticated / ghost fallback
+  }
+  return {};
+}
+
+export async function saveUserStandConfig(
+  config: UserStandConfig,
+  options?: {
+    profile?: UserProfile | null;
+    calibration?: TailorCalibrationInput | null;
+    previousDomain?: string;
+    editions?: ZineMetadata[];
+  }
+): Promise<UserStandConfig> {
+  const uid = config.ownerId || auth?.currentUser?.uid || 'ghost_user';
+  const sanitized = sanitizeStandConfigPayload(
+    config,
+    uid,
+    options?.profile,
+    options?.calibration
+  );
+  writeLocalStandConfig(uid, sanitized);
+
+  const snapshot = buildPublicStandSnapshot(
+    sanitized,
+    options?.profile,
+    options?.calibration
+  );
+  const serializedConfig = JSON.stringify(sanitized).slice(0, 39500);
+  const serializedSnapshot = JSON.stringify(snapshot).slice(0, 39500);
+
+  const signedInUid = auth?.currentUser?.uid;
+  if (db && signedInUid && signedInUid === uid && !uid.startsWith('ghost_')) {
+    // 1. Persist owner-only standConfig at users/{uid}/standConfig/default
+    const configPath = `users/${uid}/standConfig/default`;
+    try {
+      await setDoc(doc(db, 'users', uid, 'standConfig', 'default'), {
+        ownerId: uid,
+        handle: sanitized.handle,
+        publicationTitle: sanitized.publicationTitle,
+        layoutMode: sanitized.layoutMode,
+        syncWithBrandLikeness: sanitized.syncWithBrandLikeness,
+        customDomain: sanitized.customDomain.domain || '',
+        customDomainStatus: sanitized.customDomain.status,
+        payload: serializedConfig,
+        schemaVersion: 1,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      try {
+        handleFirestoreError(error, OperationType.WRITE, configPath);
+      } catch {
+        console.warn('[StandService] Failed writing users standConfig:', error);
+      }
+    }
+
+    // 2. Sync PII-free public stand projection at public_stands/{handle}
+    if (sanitized.handle.length >= 3) {
+      const publicPath = `public_stands/${sanitized.handle}`;
+      try {
+        await setDoc(doc(db, 'public_stands', sanitized.handle), {
+          ownerId: uid,
+          handle: sanitized.handle,
+          publicationTitle: sanitized.publicationTitle,
+          layoutMode: sanitized.layoutMode,
+          customDomain: sanitized.customDomain.domain || '',
+          customDomainStatus: sanitized.customDomain.status,
+          payload: serializedSnapshot,
+          schemaVersion: 1,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        try {
+          handleFirestoreError(error, OperationType.WRITE, publicPath);
+        } catch {
+          console.warn('[StandService] Failed writing public_stands projection:', error);
+        }
+      }
+    }
+
+    // 3. Maintain O(1) custom_domain_routes/{domain} lookup when domain is present
+    const prevDomain = normalizeStandDomain(options?.previousDomain || '');
+    const nextDomain = normalizeStandDomain(sanitized.customDomain.domain || '');
+    if (prevDomain && prevDomain !== nextDomain) {
+      try {
+        await deleteDoc(doc(db, 'custom_domain_routes', prevDomain));
+      } catch {
+        // Ignore if not previously written
+      }
+    }
+    if (nextDomain && sanitized.customDomain.status !== 'unconfigured' && sanitized.handle.length >= 3) {
+      const routePath = `custom_domain_routes/${nextDomain}`;
+      try {
+        await setDoc(doc(db, 'custom_domain_routes', nextDomain), {
+          ownerId: uid,
+          domain: nextDomain,
+          handle: sanitized.handle,
+          status: sanitized.customDomain.status,
+          schemaVersion: 1,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        try {
+          handleFirestoreError(error, OperationType.WRITE, routePath);
+        } catch {
+          console.warn('[StandService] Failed writing custom_domain_routes:', error);
+        }
+      }
+    }
+  }
+
+  // 4. Sync lightweight public snapshot + published edition summaries to Express server cache
+  // so /@username, /feed.xml, /feed.json, and /api/stand/:handle/og-image work immediately in preview & Cloud Run.
+  try {
+    const localEditions = (options?.editions || getLocalZines(uid))
+      .filter((z) => z.visibility === 'public' || !z.visibility)
+      .slice(0, 24)
+      .map((z, idx) => summarizeZineForStand(z, idx));
+
+    const authHeaders = await getBearerAuthHeader();
+    await fetch('/api/stand/sync-preview', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({
+        snapshot,
+        editions: localEditions,
+      }),
+    });
+  } catch {
+    // Non-blocking sync; Firestore remains source of truth
+  }
+
+  return sanitized;
+}
+
+export interface DnsVerificationResponse {
+  ok: boolean;
+  domain: string;
+  status: 'pending_dns' | 'verified_ssl_provisioning' | 'active_https';
+  txtVerified: boolean;
+  cnameVerified: boolean;
+  httpsReachable: boolean;
+  foundTxtRecords: string[];
+  foundCnameRecords: string[];
+  expectedTxtHost: string;
+  expectedTxtValue: string;
+  expectedCnameHost: string;
+  expectedCnameTarget: string;
+  detail: string;
+  checkedAt: string;
+}
+
+export async function verifyStandCustomDomainDns(params: {
+  domain: string;
+  uid: string;
+  handle: string;
+  expectedTxtValue: string;
+  expectedCnameTarget?: string;
+}): Promise<DnsVerificationResponse> {
+  const authHeaders = await getBearerAuthHeader();
+  const resp = await fetch('/api/stand/verify-dns', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({
+      domain: params.domain,
+      uid: params.uid,
+      handle: params.handle,
+      expectedTxtValue: params.expectedTxtValue,
+      expectedCnameTarget: params.expectedCnameTarget || DEFAULT_CUSTOM_DOMAIN_CNAME_TARGET,
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    throw new Error(data?.error || 'Could not verify DNS records right now.');
+  }
+  return data as DnsVerificationResponse;
+}
+
+export interface ResolvedPublicStandResponse {
+  stand: PublicStandSnapshot;
+  editions: PublicStandEditionSummary[];
+  resolvedBy: 'handle' | 'custom_domain';
+  canonicalUrl: string;
+  rssXmlUrl: string;
+  jsonFeedUrl: string;
+  ogImageUrl: string;
+}
+
+export async function fetchResolvedPublicStand(params: {
+  handle?: string;
+  host?: string;
+}): Promise<ResolvedPublicStandResponse | null> {
+  const qs = new URLSearchParams();
+  if (params.handle) qs.set('handle', normalizeStandHandle(params.handle));
+  if (params.host) qs.set('host', normalizeStandDomain(params.host));
+
+  try {
+    const resp = await fetch(`/api/stand/resolve?${qs.toString()}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      return (await resp.json()) as ResolvedPublicStandResponse;
+    }
+  } catch {
+    // Fallback to direct client-side Firestore lookup if server cache misses
+  }
+
+  if (db && params.handle) {
+    const cleanHandle = normalizeStandHandle(params.handle);
+    if (cleanHandle.length >= 3) {
+      try {
+        const snap = await getDoc(doc(db, 'public_stands', cleanHandle));
+        if (snap.exists()) {
+          const rawPayload = snap.data()?.payload;
+          if (typeof rawPayload === 'string') {
+            const stand = JSON.parse(rawPayload) as PublicStandSnapshot;
+            const customActive = isCustomDomainVerified(stand.customDomain);
+            const origin =
+              typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you';
+            const canonicalUrl = customActive && stand.customDomain?.domain
+              ? `https://${stand.customDomain.domain}`
+              : `${origin}/@${encodeURIComponent(cleanHandle)}`;
+            return {
+              stand,
+              editions: [],
+              resolvedBy: 'handle',
+              canonicalUrl,
+              rssXmlUrl: `${canonicalUrl}/feed.xml`,
+              jsonFeedUrl: `${canonicalUrl}/feed.json`,
+              ogImageUrl: `${origin}/api/stand/${encodeURIComponent(cleanHandle)}/og-image`,
+            };
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  return null;
+}

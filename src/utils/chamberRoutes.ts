@@ -130,6 +130,7 @@ export function isPublishedOrStandalonePath(pathname: string, hash: string): boo
     cleanPath.startsWith('/z/') ||
     cleanPath.startsWith('/s/') ||
     cleanPath.startsWith('/embed/') ||
+    cleanPath.startsWith('/@') ||
     cleanHash.startsWith('#zine/') ||
     cleanHash.startsWith('#handshake/')
   );

@@ -166,12 +166,38 @@ export function buildSpecimenRecordFromWardrobeItem(
     item.imageUrl ||
     item.assetDataUrl ||
     '';
-  // Keep lightweight URLs (/assets/..., https://...) and small inline images (<140 KB) so Specimen Cabinet localStorage stays safe
   const safePreview =
     rawPreview &&
-    (!rawPreview.startsWith('data:') || rawPreview.length <= 140_000)
+    (!rawPreview.startsWith('data:') || rawPreview.length <= 180_000)
       ? rawPreview
       : undefined;
+
+  const materialParts = [
+    item.materials || item.fiber,
+    item.silhouette ? `Silhouette: ${item.silhouette}` : '',
+    item.color ? `Color: ${item.color}` : '',
+    item.care ? `Care: ${item.care}` : '',
+  ].filter(Boolean);
+  const materialNotes =
+    materialParts.join(' · ') || 'Archival garment specimen with tactile drape and finish.';
+
+  const obsNotes = (item.observations || [])
+    .slice(0, 2)
+    .map((o) => o.note)
+    .filter(Boolean)
+    .join(' ');
+  const conceptualBrief = [
+    item.stylingNotes,
+    item.makerProvenanceNotes,
+    obsNotes,
+    item.brandOrMaker
+      ? `${item.brandOrMaker} ${item.title} — ${item.category} study.`
+      : `${item.title} — ${item.category} study.`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+    .slice(0, 600);
 
   const descParts = [
     item.brandOrMaker ? `${item.brandOrMaker} — ${item.title}` : item.title,
@@ -184,6 +210,7 @@ export function buildSpecimenRecordFromWardrobeItem(
   const description = descParts.join(' · ');
 
   const structuredSpec: Record<string, string> = {
+    SourceType: 'Wardrobe',
     Brand: item.brandOrMaker || 'Independent Atelier',
     Category: item.category,
     Color: item.color || 'Archival Neutral',
@@ -195,9 +222,47 @@ export function buildSpecimenRecordFromWardrobeItem(
   }
   if (item.care) structuredSpec.Care = item.care;
   if (typeof item.purchasePrice === 'number') structuredSpec.Price = `$${item.purchasePrice}`;
-  if (item.sourceUrl || item.affiliateUrl) {
-    structuredSpec.Source = item.sourceUrl || item.affiliateUrl || '';
+  const productUrl =
+    (item.sourceUrl || item.affiliateUrl || '').trim().match(/^https?:\/\//i)
+      ? (item.sourceUrl || item.affiliateUrl || '').trim()
+      : undefined;
+  if (productUrl) {
+    structuredSpec.Source = productUrl;
   }
+
+  const colorCorpus = [
+    item.color,
+    item.materials,
+    item.fiber,
+    item.title,
+    ...(item.aestheticTags || []),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const paletteHex: string[] = [];
+  const hexMatches = colorCorpus.match(/#[0-9A-Fa-f]{6}\b/g) || [];
+  for (const h of hexMatches) {
+    const up = h.toUpperCase();
+    if (!paletteHex.includes(up)) paletteHex.push(up);
+  }
+  const keywordColors: Array<[RegExp, string]> = [
+    [/\b(obsidian|onyx|noir|black)\b/i, '#1C1917'],
+    [/\b(charcoal|graphite|slate|ash)\b/i, '#3F3C3A'],
+    [/\b(ivory|alabaster|cream|ecru|parchment|white)\b/i, '#F5F2EB'],
+    [/\b(travertine|limestone|stone|oat|linen|taupe|camel|beige)\b/i, '#D6CEBE'],
+    [/\b(terracotta|rust|sienna|ochre|cognac)\b/i, '#9A4B2E'],
+    [/\b(espresso|walnut|bronze|brown)\b/i, '#4E3629'],
+    [/\b(brass|gold|amber)\b/i, '#B08D57'],
+    [/\b(silver|pewter|steel)\b/i, '#A8ADB3'],
+    [/\b(moss|olive|sage|forest|emerald|green)\b/i, '#3D5A47'],
+    [/\b(cobalt|indigo|navy|midnight|selvedge|denim|blue)\b/i, '#25395C'],
+    [/\b(oxblood|burgundy|crimson|wine|red)\b/i, '#6B1F2A'],
+  ];
+  for (const [rx, hex] of keywordColors) {
+    if (paletteHex.length >= 4) break;
+    if (rx.test(colorCorpus) && !paletteHex.includes(hex)) paletteHex.push(hex);
+  }
+  if (paletteHex.length === 0) paletteHex.push('#1C1917', '#D6CEBE', '#F7F4EE');
 
   const tags = Array.from(
     new Set(
@@ -231,8 +296,10 @@ export function buildSpecimenRecordFromWardrobeItem(
     ownerId: ownerId || 'ghost_user',
     createdAt: Date.parse(item.createdAt) || now,
     updatedAt: Date.parse(item.updatedAt) || now,
-    schemaVersion: 1,
-    source: 'user_stated',
+    schemaVersion: 2,
+    source: 'wardrobe',
+    sourceType: 'wardrobe',
+    sourceRecordId: item.id,
     approvalState: 'approved',
     visibility: item.visibility || 'private',
     title: item.title,
@@ -240,7 +307,29 @@ export function buildSpecimenRecordFromWardrobeItem(
     starTag,
     category: item.category === 'Objects & Accessories' ? 'Object' : 'Garment',
     description,
-    notes: item.stylingNotes || item.makerProvenanceNotes || description,
+    notes: conceptualBrief,
+    materialNotes,
+    conceptualBrief,
+    paletteHex,
+    productUrl,
+    affiliateMeta:
+      item.affiliateUrl || item.brandOrMaker || typeof item.purchasePrice === 'number'
+        ? {
+            merchant: item.brandOrMaker || undefined,
+            affiliateUrl:
+              item.affiliateUrl && /^https?:\/\//i.test(item.affiliateUrl)
+                ? item.affiliateUrl
+                : undefined,
+            disclosure: item.affiliateUrl ? 'Curated affiliate link' : undefined,
+            priceDisplay:
+              typeof item.purchasePrice === 'number' ? `$${item.purchasePrice}` : undefined,
+            currency: typeof item.purchasePrice === 'number' ? 'USD' : undefined,
+          }
+        : undefined,
+    defaultVisibility: {
+      showInlineInZine: true,
+      showOutboundProductLink: Boolean(productUrl && item.visibility === 'public'),
+    },
     tags,
     structuredSpec,
     imageUrl: safePreview,

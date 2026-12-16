@@ -15,6 +15,7 @@ import {
   VisualDirective,
   ZineMetadata,
 } from '../types';
+import { buildEditionFootnotes } from './editorialFootnotes';
 
 export const EMBEDDING_DIMENSIONS = 64;
 
@@ -461,7 +462,45 @@ export function computeCompositeTasteVector(params: {
   let archetypeSignalCount = 0;
   let touchpointSignalCount = 0;
   let appliedTasteDecisionCount = 0;
+  let linkedDefinitionCount = 0;
+  let savedHighlightCount = 0;
   let neuralVectorHits = 0;
+  let exposureCount = 0;
+  let concealmentCount = 0;
+  let balancedCount = 0;
+  let dialecticSum = 0;
+  let dialecticSamples = 0;
+
+  const EXPOSURE_TOKENS = [
+    'exposure', 'exposed', 'radiant', 'transparent', 'sheer', 'aperture', 'glare',
+    'daylight', 'sunlight', 'open', 'unveiled', 'candor', 'visible', 'clarity',
+    'bright', 'raw', 'glass', 'mirror', 'specular', 'reveal', 'plaza', 'stage',
+    'public', 'flash', 'overexposed', 'bleached', 'luminous', 'lucid',
+  ];
+  const CONCEALMENT_TOKENS = [
+    'concealment', 'conceal', 'veiled', 'veil', 'shadow', 'chiaroscuro', 'obscure',
+    'opaque', 'cryptic', 'hidden', 'nocturne', 'subterranean', 'recess', 'enclosed',
+    'cloister', 'shroud', 'drape', 'obsidian', 'void', 'silence', 'private', 'secret',
+    'masked', 'interior', 'darkroom', 'underexposed', 'quiet', 'restraint', 'muted',
+  ];
+  const recordDialecticSample = (text: string) => {
+    const lower = (text || '').toLowerCase();
+    if (!lower.trim()) return;
+    let exp = 0;
+    let con = 0;
+    for (const token of EXPOSURE_TOKENS) {
+      if (lower.includes(token)) exp += 1;
+    }
+    for (const token of CONCEALMENT_TOKENS) {
+      if (lower.includes(token)) con += 1;
+    }
+    const score = exp + con === 0 ? 0 : (exp - con) / Math.max(2, exp + con);
+    dialecticSum += score;
+    dialecticSamples += 1;
+    if (score >= 0.16) exposureCount += 1;
+    else if (score <= -0.16) concealmentCount += 1;
+    else balancedCount += 1;
+  };
 
   interface DimensionAcc {
     axis: number;
@@ -600,6 +639,60 @@ export function computeCompositeTasteVector(params: {
       timestamp: zine.timestamp,
       recencyMultiplier: recency,
     });
+    recordDialecticSample(signals.semanticDocument);
+
+    // Linked definitions surfacing in this Zine (inline footnotes + *star-tag definitions)
+    const seenDefKeys = new Set<string>();
+    const footnotes = buildEditionFootnotes(zine).filter((fn) => fn.category !== 'Colophon');
+    for (const fn of footnotes.slice(0, 8)) {
+      const term = (fn.title || '').trim();
+      const body = (fn.body || '').trim();
+      if (!term || !body) continue;
+      const key = term.toLowerCase();
+      if (seenDefKeys.has(key)) continue;
+      seenDefKeys.add(key);
+      linkedDefinitionCount += 1;
+      const defText = `${term} ${body} ${fn.category} ${fn.meta || ''}`;
+      const defWeight = Number((1.05 * (0.75 + 0.25 * recency)).toFixed(3));
+      addWeightedVector(defText, defWeight, [term]);
+      recordDimensionProvenance(defText, term, defWeight, 'inferred_archive', zine.timestamp);
+      recordDialecticSample(defText);
+      positiveNodes.push({
+        id: `zdef_${zine.id}_${fn.id}`,
+        label: term,
+        sourceType: 'linked_definition',
+        polarity: 'positive',
+        weight: defWeight,
+        origin: 'inferred_archive',
+        timestamp: zine.timestamp,
+        recencyMultiplier: recency,
+      });
+    }
+    const refManifest = zine.referenceManifest || zine.content?.referenceManifest || [];
+    for (const ref of refManifest.slice(0, 6)) {
+      const term = (ref.starTag || ref.title || '').trim();
+      const def = (ref.conceptualBrief || ref.materialNotes || '').trim();
+      if (!term || !def) continue;
+      const key = term.toLowerCase();
+      if (seenDefKeys.has(key)) continue;
+      seenDefKeys.add(key);
+      linkedDefinitionCount += 1;
+      const defText = `${term} ${ref.title || ''} ${def}`;
+      const defWeight = Number((1.1 * (0.75 + 0.25 * recency)).toFixed(3));
+      addWeightedVector(defText, defWeight, [term, ref.title || '']);
+      recordDimensionProvenance(defText, term, defWeight, 'explicit_user', zine.timestamp);
+      recordDialecticSample(defText);
+      positiveNodes.push({
+        id: `zstar_${zine.id}_${ref.id}`,
+        label: term,
+        sourceType: 'linked_definition',
+        polarity: 'positive',
+        weight: defWeight,
+        origin: 'explicit_user',
+        timestamp: zine.timestamp,
+        recencyMultiplier: recency,
+      });
+    }
   }
 
   // 3. Active Tailor Style DNA (weight +1.35)
@@ -633,25 +726,37 @@ export function computeCompositeTasteVector(params: {
     });
   }
 
-  // 4. Approved vs Rejected Scry Findings
+  // 4. Approved vs Rejected Scry Findings (including Save-to-Scry highlights & linked definitions)
   for (const finding of scryFindings) {
-    const fText = `${finding.title} ${finding.creatorOrEra} ${finding.category} ${finding.retrievedEvidence}`;
+    const fText = `${finding.title} ${finding.creatorOrEra} ${finding.category} ${
+      finding.linkedDefinition || finding.savedHighlightExcerpt || finding.retrievedEvidence
+    }`;
     if (finding.approvalState === 'approved') {
       handledTargetIds.add(finding.id);
-      addWeightedVector(fText, 1.15, [finding.title]);
+      const isHighlight = finding.savedKind === 'highlight';
+      const isSavedDefinition = finding.savedKind === 'linked_definition';
+      const weight = isHighlight || isSavedDefinition ? 1.35 : 1.15;
+      if (isHighlight) savedHighlightCount += 1;
+      if (isSavedDefinition) linkedDefinitionCount += 1;
+      addWeightedVector(fText, weight, [finding.title]);
       recordDimensionProvenance(
         fText,
         finding.title,
-        1.15,
+        weight,
         'explicit_user',
         finding.updatedAt || finding.createdAt
       );
+      recordDialecticSample(fText);
       positiveNodes.push({
         id: finding.id,
         label: finding.title,
-        sourceType: 'scry_approved',
+        sourceType: isHighlight
+          ? 'scry_highlight'
+          : isSavedDefinition
+          ? 'linked_definition'
+          : 'scry_approved',
         polarity: 'positive',
-        weight: 1.15,
+        weight,
         origin: 'explicit_user',
         timestamp: finding.updatedAt || finding.createdAt,
       });
@@ -810,6 +915,18 @@ export function computeCompositeTasteVector(params: {
 
   const isTruthfullyNeural = Boolean(hasNeuralEmbeddings && (neuralVectorHits > 0 || (customVectors && Object.keys(customVectors).length > 0)));
 
+  const avgDialectic =
+    dialecticSamples > 0 ? Number((dialecticSum / dialecticSamples).toFixed(3)) : 0;
+  const dialecticBalanceLabel:
+    | 'Exposure-leaning'
+    | 'Balanced Tension'
+    | 'Concealment-leaning' =
+    avgDialectic >= 0.14
+      ? 'Exposure-leaning'
+      : avgDialectic <= -0.14
+      ? 'Concealment-leaning'
+      : 'Balanced Tension';
+
   return {
     dimensions: EMBEDDING_DIMENSIONS,
     modelId: isTruthfullyNeural
@@ -831,6 +948,15 @@ export function computeCompositeTasteVector(params: {
       archetypes: archetypeSignalCount,
       touchpoints: touchpointSignalCount,
       tasteDecisions: appliedTasteDecisionCount,
+      linkedDefinitions: linkedDefinitionCount,
+      savedHighlights: savedHighlightCount,
+    },
+    exposureConcealmentBalance: {
+      score: avgDialectic,
+      label: dialecticBalanceLabel,
+      exposureCount,
+      concealmentCount,
+      balancedCount,
     },
   };
 }

@@ -94,9 +94,14 @@ import {
 } from '../utils/wardrobeDefaults';
 import {
   deleteLocalSpecimen,
+  getLocalSpecimens,
   getLocalZines,
+  saveLocalAnchor,
   saveLocalSpecimen,
 } from '../services/localArchive';
+import { buildSpecimenFromWardrobeItem } from '../utils/specimenCabinetSync';
+import { SemanticMarkerMintModal } from './SemanticMarkerMintModal';
+import type { SpecimenRecord } from '../types';
 import {
   buildWardrobeAlias,
   deriveMaterialPassport,
@@ -264,6 +269,34 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
   ];
 
   const [bridgeError, setBridgeError] = useState('');
+  const [shelvedSpecimenIds, setShelvedSpecimenIds] = useState<Set<string>>(() => {
+    const existing = getLocalSpecimens(uid);
+    return new Set(existing.map((s) => s.id));
+  });
+  const [mintModalSpecimen, setMintModalSpecimen] = useState<SpecimenRecord | null>(null);
+  const [cabinetFeedback, setCabinetFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    const refreshShelved = () => {
+      setShelvedSpecimenIds(new Set(getLocalSpecimens(uid).map((s) => s.id)));
+    };
+    refreshShelved();
+    window.addEventListener('mimi:specimens-updated', refreshShelved);
+    return () => window.removeEventListener('mimi:specimens-updated', refreshShelved);
+  }, [uid]);
+
+  const handleShelveGarmentInCabinet = (item: WardrobeItem) => {
+    const record = buildSpecimenFromWardrobeItem(uid, item);
+    saveLocalSpecimen(uid, record);
+    setShelvedSpecimenIds((prev) => new Set([...prev, record.id]));
+    setCabinetFeedback(`Shelved "${item.title}" in Specimen Cabinet (${record.starTag}).`);
+    window.setTimeout(() => setCabinetFeedback(null), 4000);
+  };
+
+  const handleOpenMintForGarment = (item: WardrobeItem) => {
+    const record = buildSpecimenFromWardrobeItem(uid, item);
+    setMintModalSpecimen(record);
+  };
   const storageFailureNotice = itemPersistence.error || capsulePersistence.error || bridgeError;
   const lookDraft = { id: 'look_composer', title: lookTitle, theme: lookTheme, itemIds: lookItemIds, garment: { newTitle, newStarTag, newCategory, newStatus, newBrand, newPrice, newInitialWearCount, newImageUrl, newAssetDataUrl, newAssetName, newAssetMimeType, newFiber, newWeight, newCare, newSeason, newSilhouette, newColor, newMaterials, newProvenance, newMakerProvenanceNotes, newAffiliateUrl, newReceiptVerified, newIsDemo, newInitialObsCat, newInitialObsNote } };
   const lookPersistence = useRecordDraft(uid, 'wardrobeDrafts', lookDraft, saved => {
@@ -1922,6 +1955,43 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Wardrobe -> Specimen Cabinet & Semantic Marker Actions */}
+                  <div
+                    className="flex items-center gap-1.5 pt-2 mt-1 border-t border-nous-border/60"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      data-testid={`wardrobe-shelve-cabinet-${item.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleShelveGarmentInCabinet(item);
+                      }}
+                      className={`flex-1 min-h-[28px] px-2 py-1 rounded-md border font-mono text-[9px] uppercase tracking-[0.12em] transition-colors cursor-pointer truncate ${
+                        shelvedSpecimenIds.has(`spec_wardrobe_${item.id}`)
+                          ? 'border-[#3D5A47]/40 bg-[#3D5A47]/10 text-[#2E4837] dark:text-emerald-300'
+                          : 'border-nous-border bg-nous-base text-nous-text hover:border-nous-text'
+                      }`}
+                      title="Shelve full garment dossier (thumbnail, palette, material notes, conceptual brief) in Specimen Cabinet"
+                    >
+                      {shelvedSpecimenIds.has(`spec_wardrobe_${item.id}`)
+                        ? 'Shelved ✓'
+                        : 'Shelve in Cabinet'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`wardrobe-mint-marker-${item.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenMintForGarment(item);
+                      }}
+                      className="min-h-[28px] px-2 py-1 rounded-md border border-nous-border bg-nous-surface text-nous-subtle hover:border-nous-text hover:text-nous-text font-mono text-[9px] uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0"
+                      title="Mint *star-tag Semantic Marker for this garment and suggested material attributes"
+                    >
+                      *Mint
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1999,6 +2069,34 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               >
                 <Smartphone size={12} />
                 <span>9:16 Card</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="wardrobe-folio-shelve-cabinet-btn"
+                onClick={() => handleShelveGarmentInCabinet(activeDossierItem)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-md border font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  shelvedSpecimenIds.has(`spec_wardrobe_${activeDossierItem.id}`)
+                    ? 'border-[#3D5A47]/50 bg-[#3D5A47]/10 text-[#2E4837] dark:text-emerald-300'
+                    : 'border-nous-border bg-nous-base text-nous-text hover:border-nous-text'
+                }`}
+              >
+                <Layers size={12} />
+                <span>
+                  {shelvedSpecimenIds.has(`spec_wardrobe_${activeDossierItem.id}`)
+                    ? 'Shelved in Specimen Cabinet'
+                    : 'Shelve in Specimen Cabinet'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="wardrobe-folio-mint-marker-btn"
+                onClick={() => handleOpenMintForGarment(activeDossierItem)}
+                className="min-h-[38px] px-3 py-1.5 rounded-md border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Asterisk size={12} />
+                <span>Mint Semantic Marker</span>
               </button>
 
               <button
@@ -3752,6 +3850,48 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
         initialSeed={pendingBatchSeed}
         onConsumeInitialSeed={() => setPendingBatchSeed(null)}
         onCommitBatch={handleCommitBatchImport}
+      />
+
+      {cabinetFeedback && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-[90] max-w-sm rounded-md border border-[#1C1917] bg-[#FBF9F5] px-4 py-2.5 font-mono text-[11px] text-[#1C1917] shadow-lg"
+        >
+          {cabinetFeedback}
+        </div>
+      )}
+
+      <SemanticMarkerMintModal
+        isOpen={Boolean(mintModalSpecimen)}
+        ownerId={uid}
+        specimen={mintModalSpecimen}
+        onClose={() => setMintModalSpecimen(null)}
+        onMintComplete={({ specimen, mintedMarkers, insertInStudio }) => {
+          saveLocalSpecimen(uid, specimen);
+          setShelvedSpecimenIds((prev) => new Set([...prev, specimen.id]));
+          for (const marker of mintedMarkers) {
+            saveLocalAnchor(uid, marker);
+          }
+          const tagsStr = mintedMarkers.map((m) => m.starTag).filter(Boolean).join(', ');
+          setCabinetFeedback(
+            `Minted ${mintedMarkers.length} Semantic Marker${mintedMarkers.length === 1 ? '' : 's'} (${tagsStr}) into Chamber 07.`
+          );
+          window.setTimeout(() => setCabinetFeedback(null), 4500);
+
+          if (insertInStudio && mintedMarkers[0]?.starTag) {
+            try {
+              localStorage.setItem('mimi_pending_star_tag', mintedMarkers[0].starTag);
+              window.dispatchEvent(
+                new CustomEvent('mimi:insert-star-tag', {
+                  detail: { starTag: mintedMarkers[0].starTag, openInspector: true },
+                })
+              );
+              window.dispatchEvent(
+                new CustomEvent('mimi:navigate-chamber', { detail: { chamber: 'studio' } })
+              );
+            } catch {}
+          }
+        }}
       />
       </fieldset>
     </ChamberInterior>

@@ -1156,13 +1156,13 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         <div className="space-y-8 animate-in fade-in duration-150">
           <header className="space-y-2 border-b border-nous-border pb-5">
             <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53]">
-              CHAMBER 07 · SEMANTIC MARKERS, *NAME-TAG IDENTIFIERS & CRYPTOGRAPHIC LEDGER
+              CHAMBER 07 · SEMANTIC MARKERS (*STAR-TAGS) &amp; CRYPTOGRAPHIC LEDGER
             </span>
             <h2 className="font-serif italic text-4xl text-nous-text">
-              Semantic Anchors & Markers
+              Semantic Markers
             </h2>
             <p className="font-serif italic text-lg text-nous-subtle max-w-3xl">
-              Every semantic marker is indexed with a <code className="font-mono text-sm text-[#0D7A53]">*name-tag</code> identifier, reference image/asset upload box, and SHA-256 cryptographic ledger stamp. Reference any marker via <code className="font-mono text-sm text-[#0D7A53]">*tag</code> inside Scene Input Studios and Darkroom image generations.
+              Reusable shorthand callout tokens (<code className="font-mono text-sm text-[#0D7A53]">*honed-travertine</code>, <code className="font-mono text-sm text-[#0D7A53]">*edit-kendo-tote-04</code>) minted from whole Wardrobe/Edit items or specific material attributes. Distinct from full <strong>Specimen Cabinet</strong> dossiers and your <strong>Doll Cabinet</strong> avatar archive.
             </p>
           </header>
 
@@ -1575,13 +1575,13 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         <div className="space-y-8 animate-in fade-in duration-150">
           <header className="space-y-2 border-b border-nous-border pb-5">
             <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53]">
-              CHAMBER 11 · SPECIMEN CABINET, *NAME-TAG IDENTIFIERS, ASSET UPLOADS & CRYPTOGRAPHIC LEDGER
+              CHAMBER 07 · SPECIMEN CABINET (FULL SOURCE DOSSIERS FROM WARDROBE &amp; THE EDIT)
             </span>
             <h2 className="font-serif italic text-4xl text-nous-text">
               Specimen Cabinet
             </h2>
             <p className="font-serif italic text-lg text-nous-subtle max-w-3xl">
-              Catalogue specimen boxes, typography schemas, chromatic protocols, and uploaded reference assets. Every specimen is stamped with a <code className="font-mono text-sm text-[#0D7A53]">*name-tag</code> identifier and cryptographic ledger so you can invoke it via <code className="font-mono text-sm text-[#0D7A53]">*</code> in Scene Input Studios.
+              Full material dossiers shelved from <strong>The Wardrobe</strong>, <strong>The Edit</strong>, and archival uploads—preserving thumbnails, hex palettes, material notes, and conceptual briefs. Distinct from shorthand <strong>Semantic Markers</strong> (<code className="font-mono text-sm text-[#0D7A53]">*star-tags</code>) and the <strong>Doll Cabinet</strong> character registry.
             </p>
           </header>
 

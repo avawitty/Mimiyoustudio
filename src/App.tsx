@@ -94,6 +94,12 @@ const PublishedZineReader = lazy(() =>
 const StandaloneEmbedView = lazy(() =>
   import('./components/StandaloneEmbedView').then((m) => ({ default: m.StandaloneEmbedView }))
 );
+const UserStandView = lazy(() =>
+  import('./components/UserStandView').then((m) => ({ default: m.UserStandView }))
+);
+const StandEmbedWidget = lazy(() =>
+  import('./components/StandEmbedWidget').then((m) => ({ default: m.StandEmbedWidget }))
+);
 const ProsceniumView = lazy(() =>
   import('./components/ProsceniumView').then((m) => ({ default: m.ProsceniumView }))
 );
@@ -615,6 +621,7 @@ const MainApp: React.FC<MainAppProps> = ({
         activeAnchors?: any[];
         linkedContinuumTitles?: string[];
         activeReferenceBindings?: any[];
+        referenceManifest?: import('./types').ZineReferenceSnapshot[];
         materialReferences?: any[];
         materialIndex?: any[];
         concordanceReferences?: any[];
@@ -720,6 +727,9 @@ const MainApp: React.FC<MainAppProps> = ({
           ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
             ? { externalLinks: options.externalLinks }
             : {}),
+          ...(Array.isArray(options.referenceManifest) && options.referenceManifest.length > 0
+            ? { referenceManifest: options.referenceManifest }
+            : {}),
           autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? true,
           editorialPresentation: resolvedPresentation,
         };
@@ -754,6 +764,9 @@ const MainApp: React.FC<MainAppProps> = ({
           shareSourceNotes: true,
           ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
             ? { externalLinks: options.externalLinks }
+            : {}),
+          ...(Array.isArray(options.referenceManifest) && options.referenceManifest.length > 0
+            ? { referenceManifest: options.referenceManifest }
             : {}),
           content,
           isDeepThinking: options.deepThinking,
@@ -845,6 +858,10 @@ const MainApp: React.FC<MainAppProps> = ({
           currentZine.content.seedPrompt?.trim() || resolvedOptions.rawUserPrompt?.trim();
         const preservedShareSourceNotes =
           currentZine.shareSourceNotes ?? currentZine.content.shareSourceNotes ?? true;
+        const preservedReferenceManifest =
+          currentZine.referenceManifest ||
+          currentZine.content.referenceManifest ||
+          resolvedOptions.referenceManifest;
         const content = {
           ...rawContent,
           ...(preservedSeedPrompt ? { seedPrompt: preservedSeedPrompt } : {}),
@@ -854,6 +871,9 @@ const MainApp: React.FC<MainAppProps> = ({
           shareSourceNotes: preservedShareSourceNotes,
           ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
             ? { externalLinks: preservedExternalLinks }
+            : {}),
+          ...(Array.isArray(preservedReferenceManifest) && preservedReferenceManifest.length > 0
+            ? { referenceManifest: preservedReferenceManifest }
             : {}),
           autoRevealImagesOnOpen: resolvedOptions.autoRevealImagesOnOpen ?? true,
           editorialPresentation: preservedPresentation,
@@ -886,6 +906,9 @@ const MainApp: React.FC<MainAppProps> = ({
           shareSourceNotes: preservedShareSourceNotes,
           ...(Array.isArray(preservedExternalLinks) && preservedExternalLinks.length > 0
             ? { externalLinks: preservedExternalLinks }
+            : {}),
+          ...(Array.isArray(preservedReferenceManifest) && preservedReferenceManifest.length > 0
+            ? { referenceManifest: preservedReferenceManifest }
             : {}),
           content,
           isDeepThinking: resolvedOptions.deepThinking,
@@ -2181,11 +2204,68 @@ const AppRoutes: React.FC = () => {
     }
   }, [user]);
 
+  if (pathname.startsWith('/embed/stand/')) {
+    const rest = pathname.replace('/embed/stand/', '').split('/').filter(Boolean);
+    const embedHandle = decodeURIComponent(rest[0] || '');
+    const embedKind = rest[1] || 'shelf';
+    const embedIssueSlug = rest[2] ? decodeURIComponent(rest[2]) : undefined;
+    if (embedHandle) {
+      return (
+        <Suspense fallback={<ChamberLoadingFallback />}>
+          <StandEmbedWidget
+            mode={embedKind === 'issue' ? 'issue' : 'shelf'}
+            handle={embedHandle}
+            issueSlug={embedIssueSlug}
+          />
+        </Suspense>
+      );
+    }
+  }
+
   if (pathname.startsWith('/embed/edit/')) {
     const token = pathname.replace('/embed/edit/', '').split('/')[0] || '';
     return (
       <Suspense fallback={<ChamberLoadingFallback />}>
         <StandaloneEmbedView token={token} />
+      </Suspense>
+    );
+  }
+
+  if (pathname.startsWith('/@')) {
+    const standSegments = pathname.slice(2).split('/').filter(Boolean);
+    const standHandle = decodeURIComponent(standSegments[0] || '');
+    const standIssueSlug = standSegments[1] ? decodeURIComponent(standSegments[1]) : undefined;
+    if (standHandle) {
+      return (
+        <Suspense fallback={<ChamberLoadingFallback />}>
+          <UserStandView handle={standHandle} initialIssueSlug={standIssueSlug} />
+        </Suspense>
+      );
+    }
+  }
+
+  const customDomainStandBoot =
+    typeof window !== 'undefined'
+      ? (window as unknown as {
+          __MIMI_CUSTOM_DOMAIN_STAND__?: { handle?: string; resolvedBy?: string };
+        }).__MIMI_CUSTOM_DOMAIN_STAND__
+      : undefined;
+
+  if (
+    customDomainStandBoot?.resolvedBy === 'custom_domain' &&
+    customDomainStandBoot.handle &&
+    !pathname.startsWith('/z/') &&
+    !pathname.startsWith('/s/') &&
+    !pathname.startsWith('/embed/')
+  ) {
+    const customSegments = pathname.split('/').filter(Boolean);
+    return (
+      <Suspense fallback={<ChamberLoadingFallback />}>
+        <UserStandView
+          handle={customDomainStandBoot.handle}
+          customDomainHost={typeof window !== 'undefined' ? window.location.hostname : undefined}
+          initialIssueSlug={customSegments[0] ? decodeURIComponent(customSegments[0]) : undefined}
+        />
       </Suspense>
     );
   }

@@ -142,6 +142,8 @@ test('computeCompositeTasteVector incorporates tombstone/semiotic lineage and di
     archetypes: 1,
     touchpoints: 1,
     tasteDecisions: 0,
+    linkedDefinitions: 1,
+    savedHighlights: 0,
   });
   assert.ok(
     (richSummary.dimensionProvenance || []).some(

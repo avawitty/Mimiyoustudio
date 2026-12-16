@@ -127,6 +127,7 @@ import {
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
 import type { StripeAdminDiagnostics } from '../types/commerce';
 import { ByokVaultPanel } from './ByokVaultPanel';
+import { ProfileStandDomainCard } from './ProfileStandDomainCard';
 
 type VaultTabId = 'account' | 'taste' | 'connections' | 'patronage';
 
@@ -1776,6 +1777,8 @@ export const UserProfileView: React.FC = () => {
               </div>
             </div>
           </section>
+
+          <ProfileStandDomainCard uid={uid} profile={profile} />
         </div>
       )}
 

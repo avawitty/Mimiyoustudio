@@ -64,6 +64,13 @@ import { addToPocket } from '../services/firebase';
 import { getLocalPocket } from '../services/localArchive';
 import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
 import {
+  EditionReferenceColophonStrip,
+  InlineStarTagText,
+} from './InlineStarTagText';
+import { SpecimenReferenceInspectorModal } from './SpecimenReferenceInspectorModal';
+import { sanitizeReferenceManifestForPublic } from '../utils/specimenCabinetSync';
+import type { ZineReferenceSnapshot } from '../types';
+import {
   getCuratedEditionBySlug,
   getCuratedTreatmentRecipeById,
   getCuratedTreatmentRecipesForPack,
@@ -79,6 +86,10 @@ import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
 import { FloatingSelectionPin } from './FloatingSelectionPin';
 import { InlineFootnoteProse } from './InlineFootnoteProse';
 import { buildEditionFootnotes, EditorialFootnote } from '../utils/editorialFootnotes';
+import {
+  saveHighlightToScry,
+  saveLinkedDefinitionToScry,
+} from '../utils/scryTrackedVectors';
 import { QuoteCardModal } from './QuoteCardModal';
 import { isMotionVideoUrl } from './LivingMotionCover';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
@@ -206,6 +217,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
   const [quoteCardDraft, setQuoteCardDraft] = useState<string | null>(null);
   const [readerHighlightNotice, setReaderHighlightNotice] = useState<string | null>(null);
+  const [inspectedReaderRef, setInspectedReaderRef] = useState<ZineReferenceSnapshot | null>(null);
   const exportMenuRef = React.useRef<HTMLDivElement | null>(null);
   const readerContainerRef = React.useRef<HTMLDivElement | null>(null);
   const { user, profile } = useUser();
@@ -1342,6 +1354,46 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     }
   };
 
+  const handleSaveReaderHighlightToScry = async (quoteText: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    try {
+      const { alreadySaved } = saveHighlightToScry({
+        uid,
+        excerpt: cleanQuote,
+        zineId: zine.id,
+        zineTitle: sanitizeEditorialCopy(zine.title),
+      });
+      setReaderHighlightNotice(
+        alreadySaved
+          ? 'Highlighted excerpt already tracked in Scry.'
+          : 'Saved highlighted excerpt to Scry.'
+      );
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+    } catch (err) {
+      console.warn('Failed to save reader highlight to Scry:', err);
+    }
+  };
+
+  const handleSaveReaderFootnoteToScry = async (fn: EditorialFootnote) => {
+    try {
+      const { alreadySaved } = saveLinkedDefinitionToScry({
+        uid,
+        footnote: fn,
+        zineId: zine.id,
+        zineTitle: sanitizeEditorialCopy(zine.title),
+      });
+      setReaderHighlightNotice(
+        alreadySaved
+          ? `"${fn.title}" is already tracked in Scry.`
+          : `Saved linked definition "${fn.title}" to Scry.`
+      );
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+    } catch (err) {
+      console.warn('Failed to save reader footnote to Scry:', err);
+    }
+  };
+
   const hasLivingMotionCover = Boolean(
     zine.mediaBindings?.livingCoverEnabled &&
       isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
@@ -1351,6 +1403,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     <div ref={readerContainerRef} className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
       <FloatingSelectionPin
         containerRef={readerContainerRef}
+        onSaveToScry={(quote) => handleSaveReaderHighlightToScry(quote)}
         onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
         onSaveToPocket={(quote) => handleSaveReaderHighlight(quote)}
       />
@@ -2594,6 +2647,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
                           dropCapClassName={`first-letter:text-[3.1em] ${editionPresentationTokens.fonts.dropCapFontClass} first-letter:float-left first-letter:mr-2.5 first-letter:leading-[0.82]`}
                           onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                          onSaveFootnoteToScry={handleSaveReaderFootnoteToScry}
+                          referenceManifest={sanitizeReferenceManifestForPublic(
+                            ((zine.referenceManifest || (zine.content as any)?.referenceManifest || []) as ZineReferenceSnapshot[])
+                          )}
+                          isAuthorView={zine.userId === uid}
+                          onInspectReference={(snap) => setInspectedReaderRef(snap)}
                         />
                       </div>
 
@@ -2889,12 +2948,27 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                               : ''
                           }`}
                         >
-                          {sanitizeEditorialCopy(paragraph)}
+                          <InlineStarTagText
+                            text={sanitizeEditorialCopy(paragraph)}
+                            referenceManifest={sanitizeReferenceManifestForPublic(
+                              ((zine.referenceManifest || (zine.content as any)?.referenceManifest || []) as ZineReferenceSnapshot[])
+                            )}
+                            isAuthorView={zine.userId === uid}
+                            onInspectReference={(snap) => setInspectedReaderRef(snap)}
+                          />
                         </p>
                       ))}
                   </div>
                 </section>
               )}
+
+              <EditionReferenceColophonStrip
+                referenceManifest={sanitizeReferenceManifestForPublic(
+                  ((zine.referenceManifest || (zine.content as any)?.referenceManifest || []) as ZineReferenceSnapshot[])
+                )}
+                isAuthorView={zine.userId === uid}
+                onInspectReference={(snap) => setInspectedReaderRef(snap)}
+              />
             </>
           )}
 
@@ -3103,6 +3177,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                 : ''
                             }
                             onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                            onSaveFootnoteToScry={handleSaveReaderFootnoteToScry}
+                            referenceManifest={sanitizeReferenceManifestForPublic(
+                              ((zine.referenceManifest || (zine.content as any)?.referenceManifest || []) as ZineReferenceSnapshot[])
+                            )}
+                            isAuthorView={zine.userId === uid}
+                            onInspectReference={(snap) => setInspectedReaderRef(snap)}
                           />
                         </div>
                       </div>
@@ -3149,6 +3229,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           bodyStyle={editionPresentationTokens.optical.bodyStyle}
                           bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
                           onSaveFootnoteToPocket={handleSaveReaderFootnote}
+                          onSaveFootnoteToScry={handleSaveReaderFootnoteToScry}
+                          referenceManifest={sanitizeReferenceManifestForPublic(
+                            ((zine.referenceManifest || (zine.content as any)?.referenceManifest || []) as ZineReferenceSnapshot[])
+                          )}
+                          isAuthorView={zine.userId === uid}
+                          onInspectReference={(snap) => setInspectedReaderRef(snap)}
                         />
                       </div>
                     )}
@@ -4057,6 +4143,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         onSaveToPocket={({ quote, imageDataUrl }) =>
           handleSaveReaderHighlight(quote, imageDataUrl)
         }
+      />
+
+      {/* Visibility-Gated Specimen Reference Inspector Modal (Proscenium & Stand Reader Mode) */}
+      <SpecimenReferenceInspectorModal
+        isOpen={Boolean(inspectedReaderRef)}
+        mode="reader"
+        reference={inspectedReaderRef}
+        onClose={() => setInspectedReaderRef(null)}
       />
     </div>
   );

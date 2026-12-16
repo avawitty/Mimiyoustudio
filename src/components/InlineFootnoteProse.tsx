@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownRight, Bookmark, Check, ExternalLink, X } from 'lucide-react';
+import { ArrowDownRight, Bookmark, Check, Compass, ExternalLink, X } from 'lucide-react';
 import {
   annotateParagraphWithFootnotes,
   EditorialFootnote,
 } from '../utils/editorialFootnotes';
+import type { ZineReferenceSnapshot } from '../types';
+import type { StarTagCatalogItem } from '../utils/starTagLedger';
+import { InlineStarTagText } from './InlineStarTagText';
 
 interface InlineFootnoteProseProps {
   paragraphs: string[];
@@ -17,7 +20,12 @@ interface InlineFootnoteProseProps {
   /** Light or dark archival theme adaptation */
   surfaceTone?: 'auto' | 'paper';
   onSaveFootnoteToPocket?: (footnote: EditorialFootnote) => Promise<void> | void;
+  onSaveFootnoteToScry?: (footnote: EditorialFootnote) => Promise<void> | void;
   onJumpToPlate?: (target: NonNullable<EditorialFootnote['jumpTarget']>) => void;
+  referenceManifest?: ZineReferenceSnapshot[];
+  fallbackStarCatalog?: StarTagCatalogItem[];
+  isAuthorView?: boolean;
+  onInspectReference?: (snapshot: ZineReferenceSnapshot) => void;
 }
 
 export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
@@ -30,10 +38,16 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
   containerStyle,
   surfaceTone = 'auto',
   onSaveFootnoteToPocket,
+  onSaveFootnoteToScry,
   onJumpToPlate,
+  referenceManifest,
+  fallbackStarCatalog,
+  isAuthorView = false,
+  onInspectReference,
 }) => {
   const [activeFootnote, setActiveFootnote] = useState<EditorialFootnote | null>(null);
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
+  const [savedScryIds, setSavedScryIds] = useState<Record<string, boolean>>({});
   const wrapperRef = useRef<HTMLDivElement | null>(null);
 
   // Close open margin note on Escape or outside click
@@ -97,6 +111,12 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
     setSavedIds((prev) => ({ ...prev, [fn.id]: true }));
   };
 
+  const handleSaveToScry = async (fn: EditorialFootnote) => {
+    if (!onSaveFootnoteToScry) return;
+    await onSaveFootnoteToScry(fn);
+    setSavedScryIds((prev) => ({ ...prev, [fn.id]: true }));
+  };
+
   const trailingOnlyFootnotes = useMemo(() => {
     const inlineIds = new Set<string>();
     annotatedParagraphs.forEach((segs) => {
@@ -121,7 +141,18 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
           >
             {segments.map((seg, sIdx) => {
               if (seg.type === 'text' || !seg.footnote) {
-                return <React.Fragment key={sIdx}>{seg.text}</React.Fragment>;
+                return onInspectReference ? (
+                  <InlineStarTagText
+                    key={sIdx}
+                    text={seg.text}
+                    referenceManifest={referenceManifest}
+                    fallbackCatalog={fallbackStarCatalog}
+                    isAuthorView={isAuthorView}
+                    onInspectReference={onInspectReference}
+                  />
+                ) : (
+                  <React.Fragment key={sIdx}>{seg.text}</React.Fragment>
+                );
               }
               const fn = seg.footnote;
               const isSelected = activeFootnote?.id === fn.id;
@@ -290,6 +321,25 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
 
           <div className="pt-3.5 mt-3.5 border-t border-current/10 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-3">
+              {onSaveFootnoteToScry && (
+                <button
+                  type="button"
+                  data-testid="footnote-save-scry-btn"
+                  onClick={() => void handleSaveToScry(activeFootnote)}
+                  disabled={Boolean(savedScryIds[activeFootnote.id])}
+                  className={`inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.15em] transition-colors cursor-pointer disabled:opacity-70 ${
+                    savedScryIds[activeFootnote.id]
+                      ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                      : isPaper
+                      ? 'text-[#141413] hover:opacity-75 font-semibold'
+                      : 'text-nous-text hover:opacity-75 font-semibold'
+                  }`}
+                >
+                  {savedScryIds[activeFootnote.id] ? <Check size={12} /> : <Compass size={12} />}
+                  <span>{savedScryIds[activeFootnote.id] ? 'In Scry' : 'Save to Scry'}</span>
+                </button>
+              )}
+
               {onSaveFootnoteToPocket && (
                 <button
                   type="button"

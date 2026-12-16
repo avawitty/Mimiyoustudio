@@ -483,6 +483,7 @@ export interface ZineContent {
   researchIntelligence?: ZineResearchIntelligence;
   editorialBlueprint?: EditorialBlueprint;
   studioConfig?: StudioSessionConfig;
+  referenceManifest?: ZineReferenceSnapshot[];
   sessionProvenance?: StudioSessionProvenance;
   activeTreatment?: TreatmentRecipe | null;
   treatmentNegative?: TreatmentNegativeStamp | null;
@@ -1037,6 +1038,8 @@ export interface ZineMetadata {
   shareSourceNotes?: boolean;
   /** Optional Phase P2 lineage binding back to the Validated Inquiry that seeded this edition */
   validatedInquiryId?: string;
+  /** Snapshot manifest of attached Specimen Cabinet & Semantic Marker (*star-tag) references with visibility flags */
+  referenceManifest?: ZineReferenceSnapshot[];
 }
 
 export interface Echo {
@@ -1260,6 +1263,15 @@ export interface Anchor {
   linkedZineIds?: string[];
   linkedAssetIds?: string[];
   usageCount?: number;
+  specimenId?: string;
+  markerScope?: 'whole_item' | 'attribute';
+  sourceType?: 'wardrobe' | 'edit' | 'cabinet';
+  paletteHex?: string[];
+  materialDefinition?: string;
+  conceptualBrief?: string;
+  productUrl?: string;
+  affiliateMeta?: SpecimenAffiliateMeta;
+  defaultVisibility?: InlineReferenceVisibility;
 }
 
 export type LikenessFriendAccessMode = 'private_only' | 'approved_friends';
@@ -1317,6 +1329,14 @@ export interface SpecimenRecord {
   source?: string;
   code?: string;
   structuredSpec: Record<string, any>;
+  sourceType?: 'wardrobe' | 'edit' | 'cabinet';
+  sourceRecordId?: string;
+  paletteHex?: string[];
+  materialNotes?: string;
+  conceptualBrief?: string;
+  productUrl?: string;
+  affiliateMeta?: SpecimenAffiliateMeta;
+  defaultVisibility?: InlineReferenceVisibility;
 }
 
 export type DollFinish = 'porcelain' | 'opalescent' | 'resin';
@@ -2674,6 +2694,42 @@ export interface ResearchFinding {
   relevanceSummary?: string;
   sourceChamber?: string;
   grounded?: boolean;
+  /** Highlighted Zine excerpt or linked definition captured via Save to Scry */
+  savedKind?: 'highlight' | 'linked_definition' | 'finding';
+  savedHighlightExcerpt?: string;
+  linkedDefinition?: string;
+  sourceZineId?: string;
+  sourceZineTitle?: string;
+  dialecticPole?: ScryDialecticPole;
+}
+
+export type ScryDialecticPole = 'exposure' | 'balanced' | 'concealment';
+
+export type ScryTrackedVectorKind =
+  | 'Lexicon'
+  | 'Object'
+  | 'Biosemiotics'
+  | 'Mirror'
+  | 'Inquiry'
+  | 'StarTag'
+  | 'Highlight'
+  | 'Source';
+
+export interface ScryTrackedDefinitionVector {
+  id: string;
+  term: string;
+  definition: string;
+  kind: ScryTrackedVectorKind;
+  meta?: string;
+  sourceZineIds: string[];
+  sourceZineTitles: string[];
+  occurrenceCount: number;
+  tasteAffinity: number;
+  exposureConcealmentScore: number; // -1 (Concealment) to +1 (Exposure)
+  dialecticPole: ScryDialecticPole;
+  savedToScry: boolean;
+  lastSeenAt?: number;
+  url?: string;
 }
 
 export type ScryResultOrigin =
@@ -2718,6 +2774,9 @@ export interface ScryEmergentThemeCluster {
   resonanceScore: number; // 0-100
   suggestedSeedPrompt: string;
   dialecticalPair: [string, string];
+  linkedDefinitions?: ScryTrackedDefinitionVector[];
+  dialecticPole?: ScryDialecticPole;
+  exposureConcealmentScore?: number;
 }
 
 export interface TasteVectorNodeWeight {
@@ -2729,6 +2788,8 @@ export interface TasteVectorNodeWeight {
     | 'tailor_dna'
     | 'scry_approved'
     | 'scry_rejected'
+    | 'scry_highlight'
+    | 'linked_definition'
     | 'pocket'
     | 'taste_decision_approved'
     | 'taste_decision_rejected';
@@ -2770,6 +2831,15 @@ export interface CompositeTasteVectorSummary {
     archetypes: number;
     touchpoints: number;
     tasteDecisions: number;
+    linkedDefinitions?: number;
+    savedHighlights?: number;
+  };
+  exposureConcealmentBalance?: {
+    score: number; // -1 (Concealment) .. +1 (Exposure)
+    label: 'Exposure-leaning' | 'Balanced Tension' | 'Concealment-leaning';
+    exposureCount: number;
+    concealmentCount: number;
+    balancedCount: number;
   };
 }
 
@@ -3841,6 +3911,40 @@ export interface VisualDirective {
 export type ScryDiscoveryMode = 'Direct Search' | 'Visual Similarity' | 'Historical Lineage' | 'Contrast Discovery' | 'Shadow Memory' | 'Curiosity Exploration';
 export type ReferenceRole = 'identity' | 'insert' | 'generate' | 'narrative' | 'aesthetic' | 'treatment' | 'citation';
 export type ReferenceScope = 'zine' | 'plate';
+export type ReferenceApplicationTarget = 'image' | 'text' | 'both';
+
+export interface SpecimenAffiliateMeta {
+  merchant?: string;
+  affiliateUrl?: string;
+  disclosure?: string;
+  priceDisplay?: string;
+  currency?: string;
+}
+
+export interface InlineReferenceVisibility {
+  showInlineInZine: boolean;
+  showOutboundProductLink: boolean;
+}
+
+export interface ZineReferenceSnapshot {
+  id: string;
+  specimenId?: string;
+  starTag: string;
+  title: string;
+  category?: string;
+  sourceType: 'wardrobe' | 'edit' | 'cabinet';
+  imageUrl?: string;
+  paletteHex?: string[];
+  materialNotes?: string;
+  conceptualBrief?: string;
+  applicationTarget: ReferenceApplicationTarget;
+  directive?: string;
+  ledger?: CryptographicLedgerRecord;
+  visibility: InlineReferenceVisibility;
+  productUrl?: string;
+  affiliateMeta?: SpecimenAffiliateMeta;
+}
+
 export interface ReferenceBinding {
   // Set only by explicit Pocket confirmation; attachment alone is not a visual grant.
   pocketSource?: { ownerId: string; savedAt: number; contentDigest: string };
@@ -3854,6 +3958,18 @@ export interface ReferenceBinding {
   influenceStrength: number;
   userInstruction: string;
   dollRecord?: DollRecord;
+  starTag?: string;
+  originSourceType?: 'wardrobe' | 'edit' | 'cabinet';
+  applicationTarget?: ReferenceApplicationTarget;
+  directive?: string;
+  category?: string;
+  paletteHex?: string[];
+  materialNotes?: string;
+  conceptualBrief?: string;
+  productUrl?: string;
+  affiliateMeta?: SpecimenAffiliateMeta;
+  ledger?: CryptographicLedgerRecord;
+  visibility?: InlineReferenceVisibility;
 }
 export interface TaskIntelligenceItem { id: string; label: string; category: string; completed: boolean }
 export interface SonicDecouplingResult { transcript: string; tacticalManual: string; sourceName: string; timestamp: number }

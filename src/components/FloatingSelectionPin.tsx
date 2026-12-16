@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Bookmark, Check, Quote, StickyNote } from 'lucide-react';
+import { Bookmark, Check, Compass, Quote, StickyNote } from 'lucide-react';
 
 interface FloatingSelectionPinProps {
   containerRef: React.RefObject<HTMLElement | null>;
   onPinQuote?: (selectedText: string) => void;
   onSaveToPocket?: (selectedText: string) => Promise<void> | void;
+  onSaveToScry?: (selectedText: string) => Promise<void> | void;
   onCreateQuoteCard?: (selectedText: string) => void;
 }
 
@@ -12,11 +13,13 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
   containerRef,
   onPinQuote,
   onSaveToPocket,
+  onSaveToScry,
   onCreateQuoteCard,
 }) => {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState<string>('');
   const [justSaved, setJustSaved] = useState(false);
+  const [justSavedScry, setJustSavedScry] = useState(false);
 
   useEffect(() => {
     const handleSelectionChange = () => {
@@ -25,6 +28,7 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
         setPosition(null);
         setSelectedText('');
         setJustSaved(false);
+        setJustSavedScry(false);
         return;
       }
 
@@ -61,7 +65,7 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
 
       // Clamp horizontally within viewport so toolbar never overflows edges
       const viewportW = window.innerWidth || 1024;
-      const clampedX = Math.max(150, Math.min(viewportW - 150, rect.left + rect.width / 2));
+      const clampedX = Math.max(185, Math.min(viewportW - 185, rect.left + rect.width / 2));
       const clampedY = Math.max(64, rect.top - 10);
 
       setPosition({ x: clampedX, y: clampedY });
@@ -80,6 +84,7 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
     setPosition(null);
     setSelectedText('');
     setJustSaved(false);
+    setJustSavedScry(false);
     window.getSelection()?.removeAllRanges();
   };
 
@@ -97,7 +102,36 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
       data-testid="floating-selection-toolbar"
       className="no-print animate-in fade-in zoom-in-95 duration-100"
     >
-      <div className="inline-flex items-center rounded-xl bg-[#141413] text-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413] shadow-xl border border-white/15 dark:border-black/15 overflow-hidden divide-x divide-white/15 dark:divide-black/12">
+      <div className="inline-flex items-center rounded-md bg-[#141413] text-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413] shadow-xl border border-white/15 dark:border-black/15 overflow-hidden divide-x divide-white/15 dark:divide-black/12">
+        {onSaveToScry && (
+          <button
+            type="button"
+            data-testid="selection-save-scry-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              const quote = selectedText;
+              await onSaveToScry(quote);
+              setJustSavedScry(true);
+              window.setTimeout(() => {
+                clearSelection();
+              }, 700);
+            }}
+            className="h-9 px-3 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] font-semibold hover:bg-white/12 dark:hover:bg-black/8 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            {justSavedScry ? (
+              <>
+                <Check size={12} className="text-emerald-400 dark:text-[#0D7A53]" />
+                <span>In Scry</span>
+              </>
+            ) : (
+              <>
+                <Compass size={12} />
+                <span>Save to Scry</span>
+              </>
+            )}
+          </button>
+        )}
+
         {onCreateQuoteCard && (
           <button
             type="button"

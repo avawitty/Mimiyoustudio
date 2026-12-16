@@ -85,3 +85,16 @@ test('saveActiveStudioPalette caps max active studio palette at 9 slots', () => 
   assert.equal(retrieved.length, 9, 'Should strictly cap active studio palette at 9 slots');
   assert.equal(retrieved[8], 'Nihilist');
 });
+
+test('readStoredActiveStudioPalette returns null when unset or empty, and sanitizes blanks/duplicates', async () => {
+  const { readStoredActiveStudioPalette, sanitizeStudioToneList } = await import('./localArchive');
+  mockStore.clear();
+  assert.equal(readStoredActiveStudioPalette('fresh_user'), null);
+
+  saveActiveStudioPalette(['  Brutalist ', '', 'brutalist', 'Flâneur', '   '], 'fresh_user');
+  assert.deepEqual(readStoredActiveStudioPalette('fresh_user'), ['Brutalist', 'Flâneur']);
+  assert.deepEqual(sanitizeStudioToneList(['Chic', 'chic', '  ', 'Acid House']), [
+    'Chic',
+    'Acid House',
+  ]);
+});

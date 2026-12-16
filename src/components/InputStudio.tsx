@@ -71,6 +71,11 @@ import {
 } from '../services/referenceResolver';
 import { useRecorder } from '../hooks/useRecorder';
 import {
+  useInlineDictation,
+  formatDictationTimer,
+  type CapturedVoiceMemoArtifact,
+} from '../hooks/useInlineDictation';
+import {
   MediaFile,
   transcribeAudio,
   generateFastSpark,
@@ -81,7 +86,8 @@ import {
   fetchStudioCulturalNewsContext,
   type CalibratedDecisionResult,
 } from '../services/geminiService';
-import { addToPocket } from '../services/firebase';
+import { addToPocket, getCloudUserState } from '../services/firebase';
+import { readSavedState, type TailorDraft } from '../services/userStatePersistence';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
@@ -93,7 +99,9 @@ import {
   getLocalAnchors,
   saveLocalAnchor,
   getLocalTasteVersions,
-  getActiveStudioPalette,
+  readStoredActiveStudioPalette,
+  saveActiveStudioPalette,
+  sanitizeStudioToneList,
   getLocalZines,
   getLocalSpecimens,
   saveLocalSpecimen,
@@ -119,6 +127,17 @@ import {
   computeCryptographicLedger,
   StarTagCatalogItem,
 } from '../utils/starTagLedger';
+import {
+  compileTextCompositionReferenceBlock,
+  findProposedMarkersForComposition,
+  normalizeApplicationTarget,
+  rolesForApplicationTarget,
+  toZineReferenceSnapshot,
+} from '../utils/specimenCabinetSync';
+import {
+  SpecimenReferenceInspectorModal,
+  SpecimenReferenceInspectorData,
+} from './SpecimenReferenceInspectorModal';
 import {
   formatProofCode,
   resolveActiveApprovedProof,
@@ -284,6 +303,7 @@ import {
 } from '../utils/livingConstitutionAndPalimpsest';
 import { PalimpsestDirectiveProvenance } from '../types';
 import { VoiceRecorderModal } from './VoiceRecorderModal';
+import { VoiceMemoPlayer } from './VoiceMemoPlayer';
 import { MediaManagerDrawer } from './MediaManagerDrawer';
 import { UniversalAttachmentDrawer } from './UniversalAttachmentDrawer';
 import { VisualTreatmentsDrawer } from './VisualTreatmentsDrawer';
@@ -414,6 +434,7 @@ interface InputStudioProps {
       externalLinks?: import('../types').ZineMetadata['externalLinks'];
       rawUserPrompt?: string;
       sourceArtifacts?: import('../types').ZineContent['sourceArtifacts'];
+      referenceManifest?: import('../types').ZineReferenceSnapshot[];
     }
   ) => void;
   isThinking: boolean;
@@ -529,40 +550,56 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     };
   }, []);
 
+  const resolveStudioToneTagsSync = useCallback((): string[] => {
+    // 1. Live Tailor Active Studio Palette (highest priority — updated immediately on every Tailor toggle)
+    const explicitPalette = readStoredActiveStudioPalette(uid);
+    if (explicitPalette && explicitPalette.length > 0) {
+      return explicitPalette;
+    }
+    // 2. Latest saved Tailor version history on this device
+    const localVersions = getLocalTasteVersions(uid);
+    const fromVersions = sanitizeStudioToneList(
+      localVersions[0]?.calibration?.narrativeRegister,
+      9
+    );
+    if (fromVersions.length > 0) {
+      return fromVersions;
+    }
+    // 3. Approved StyleDNA on user profile
+    const fromProfile = sanitizeStudioToneList(
+      profile?.activeStyleDna?.narrativeRegister,
+      9
+    );
+    if (fromProfile.length > 0) {
+      return fromProfile;
+    }
+    // 4. Full curated built-in tone catalog fallback so Studio never shows an empty selector
+    return [...TONE_TAGS];
+  }, [profile?.activeStyleDna?.narrativeRegister, uid]);
+
   // Dynamic available tone registers configured from Tailor Narrative Register (up to 9)
-  const [availableToneTags, setAvailableToneTags] = useState<string[]>(() => {
-    const fromProfile = profile?.activeStyleDna?.narrativeRegister;
-    if (Array.isArray(fromProfile) && fromProfile.length > 0) {
-      return fromProfile.slice(0, 9);
-    }
-    const current = getActiveStudioPalette(uid);
-    if (Array.isArray(current) && current.length > 0) {
-      return current.slice(0, 9);
-    }
-    return ['Chic', 'Cryptic', 'Academic'];
-  });
+  const [availableToneTags, setAvailableToneTags] = useState<string[]>(() =>
+    resolveStudioToneTagsSync()
+  );
 
   useEffect(() => {
+    let cancelled = false;
     const syncPalette = () => {
-      const fromProfile = profile?.activeStyleDna?.narrativeRegister;
-      if (Array.isArray(fromProfile) && fromProfile.length > 0) {
-        setAvailableToneTags(fromProfile.slice(0, 9));
-        return;
-      }
-      const palette = getActiveStudioPalette(uid);
-      if (Array.isArray(palette) && palette.length > 0) {
-        setAvailableToneTags(palette.slice(0, 9));
-      }
+      if (cancelled) return;
+      const next = resolveStudioToneTagsSync();
+      setAvailableToneTags((prev) =>
+        prev.length === next.length && prev.every((item, i) => item === next[i])
+          ? prev
+          : next
+      );
     };
 
     const handlePaletteEvent = (e: Event) => {
-      const customEvent = e as CustomEvent<{ registers?: string[] }>;
-      if (
-        customEvent.detail?.registers &&
-        Array.isArray(customEvent.detail.registers) &&
-        customEvent.detail.registers.length > 0
-      ) {
-        setAvailableToneTags(customEvent.detail.registers.slice(0, 9));
+      const customEvent = e as CustomEvent<{ uid?: string; registers?: string[] }>;
+      if (customEvent.detail?.uid && customEvent.detail.uid !== uid) return;
+      const clean = sanitizeStudioToneList(customEvent.detail?.registers, 9);
+      if (clean.length > 0) {
+        setAvailableToneTags(clean);
       } else {
         syncPalette();
       }
@@ -572,11 +609,58 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     window.addEventListener('storage', syncPalette);
     syncPalette();
 
+    // Also hydrate from durable IndexedDB / cloud Tailor draft when localStorage palette
+    // isn't populated yet (or only holds the 3-tag default baseline from an earlier mount).
+    const existingStored = readStoredActiveStudioPalette(uid);
+    const isOnlyDefaultBaseline =
+      !existingStored ||
+      (existingStored.length === 3 &&
+        existingStored[0] === 'Chic' &&
+        existingStored[1] === 'Cryptic' &&
+        existingStored[2] === 'Academic');
+
+    if (isOnlyDefaultBaseline) {
+      (async () => {
+        try {
+          const localDraft = await readSavedState<TailorDraft>(uid, 'tailor');
+          let draftTags = sanitizeStudioToneList(
+            localDraft?.payload?.calibration?.narrativeRegister,
+            9
+          );
+          if (draftTags.length === 0 && uid && !uid.startsWith('ghost_')) {
+            const remote = await getCloudUserState(uid, 'tailor');
+            if (remote?.payload) {
+              const parsed = JSON.parse(remote.payload) as TailorDraft;
+              draftTags = sanitizeStudioToneList(
+                parsed?.calibration?.narrativeRegister,
+                9
+              );
+            }
+          }
+          const hasCustomDraftTags =
+            draftTags.length > 0 &&
+            !(
+              draftTags.length === 3 &&
+              draftTags[0] === 'Chic' &&
+              draftTags[1] === 'Cryptic' &&
+              draftTags[2] === 'Academic'
+            );
+          if (!cancelled && (hasCustomDraftTags || (!existingStored && draftTags.length > 0))) {
+            saveActiveStudioPalette(draftTags, uid);
+            setAvailableToneTags(draftTags);
+          }
+        } catch {
+          // Graceful fallback to sync resolution already populated
+        }
+      })();
+    }
+
     return () => {
+      cancelled = true;
       window.removeEventListener('mimi_active_palette_changed', handlePaletteEvent);
       window.removeEventListener('storage', syncPalette);
     };
-  }, [profile, uid]);
+  }, [resolveStudioToneTagsSync, uid]);
 
   const [input, setInput] = useState('');
   const deferredInput = useDeferredValue(input);
@@ -862,12 +946,109 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [isMioTracerOpen, setIsMioTracerOpen] = useState(false);
   const [selectedTraceArtifactId, setSelectedTraceArtifactId] = useState<string>('mio_art_demo');
   const [isVoiceRecorderOpen, setIsVoiceRecorderOpen] = useState(false);
+  const [savedVoiceMemoPocketIds, setSavedVoiceMemoPocketIds] = useState<Record<string, string>>({});
+  const [savingVoiceMemoToPocketId, setSavingVoiceMemoToPocketId] = useState<string | null>(null);
+
+  const upsertVoiceMemoArtifactInMedia = (memo: CapturedVoiceMemoArtifact) => {
+    const memoItem: StudioMediaItem = {
+      id: memo.id,
+      name: memo.name,
+      type: 'audio',
+      apertureCategory: 'audio',
+      apertureSource: 'voice_recorder',
+      role: 'audio_memo',
+      data: memo.data,
+      mimeType: memo.mimeType,
+      url: memo.url,
+      transcript: memo.transcript,
+      scribeProvenance: memo.provenance,
+      permissions: {
+        analyze: true,
+        publish: true,
+        transform: false,
+      },
+      timestamp: Date.now(),
+    };
+    setStudioMediaItems((prev) => {
+      const idx = prev.findIndex((item) => item.id === memo.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = { ...next[idx], ...memoItem };
+        return next;
+      }
+      return [...prev, memoItem];
+    });
+  };
+
+  const inlineDictation = useInlineDictation({
+    onTextChange: (nextText) => {
+      latestInputRef.current = nextText;
+      setInput(nextText);
+    },
+    onMemoCaptured: (memo) => {
+      upsertVoiceMemoArtifactInMedia(memo);
+    },
+  });
 
   const handleMicTap = () => {
     setIsAttachmentMenuOpen(false);
     setIsAddressMenuOpen(false);
     setIsTagMenuOpen(false);
-    setIsVoiceRecorderOpen((prev) => !prev);
+    if (inlineDictation.isListening) {
+      inlineDictation.stopDictation();
+      return;
+    }
+    const currentComposition =
+      promptFieldRef.current?.flush() ?? latestInputRef.current ?? input;
+    void inlineDictation.startDictation(currentComposition);
+  };
+
+  const handleToggleVoiceMemoAttached = (memo: CapturedVoiceMemoArtifact) => {
+    const isAttached = studioMediaItems.some((item) => item.id === memo.id);
+    if (isAttached) {
+      setStudioMediaItems((prev) => prev.filter((item) => item.id !== memo.id));
+    } else {
+      upsertVoiceMemoArtifactInMedia(memo);
+    }
+  };
+
+  const handleSaveVoiceMemoToPocket = async (memo: CapturedVoiceMemoArtifact) => {
+    if (!uid || savingVoiceMemoToPocketId === memo.id || savedVoiceMemoPocketIds[memo.id]) return;
+    setSavingVoiceMemoToPocketId(memo.id);
+    try {
+      const pocketId = await addToPocket(
+        uid,
+        'audio',
+        {
+          audioUrl: memo.url,
+          fileName: memo.name,
+          mimeType: memo.mimeType,
+          duration: memo.durationSeconds,
+          textExcerpt: memo.transcript || 'Recorded Studio voice memo artifact.',
+          prompt: memo.transcript || memo.name,
+          sourceChamber: 'studio',
+          tags: [
+            'Voice Memo',
+            'Studio Dictation',
+            memo.transcriptionStatus === 'verified_model' ? 'Gemini 3.5 Transcribe' : 'Live Dictation',
+          ],
+        },
+        { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+      );
+      setSavedVoiceMemoPocketIds((prev) => ({ ...prev, [memo.id]: pocketId }));
+    } catch (err) {
+      console.warn('Failed to save voice memo artifact to Pocket:', err);
+    } finally {
+      setSavingVoiceMemoToPocketId(null);
+    }
+  };
+
+  const handleDiscardVoiceMemoArtifact = () => {
+    const memoId = inlineDictation.capturedMemo?.id;
+    if (memoId) {
+      setStudioMediaItems((prev) => prev.filter((item) => item.id !== memoId));
+    }
+    inlineDictation.clearCapturedMemo();
   };
 
   const ingestFilesThroughAperture = (
@@ -972,6 +1153,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [selectedContinuumIds, setSelectedContinuumIds] = useState<string[]>([]);
   const [activeAnchorIds, setActiveAnchorIds] = useState<string[]>([]);
   const [activeReferenceBindings, setActiveReferenceBindings] = useState<ReferenceBinding[]>([]);
+  const [inspectingReferenceId, setInspectingReferenceId] = useState<string | null>(null);
   const [activeMaterialReferences, setActiveMaterialReferences] = useState<MaterialReference[]>([]);
   const [activeConcordanceReferences, setActiveConcordanceReferences] = useState<UniversalReference[]>([]);
   const [isMaterialRefDrawerOpen, setIsMaterialRefDrawerOpen] = useState(false);
@@ -1941,7 +2123,70 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
   }, [activeLenses]);
 
-  const handleInsertStarTag = (starTag: string) => {
+  const upsertBindingFromCatalogItem = (
+    item: StarTagCatalogItem,
+    openInspectorImmediately: boolean = true
+  ): ReferenceBinding => {
+    const formattedTag = formatStarTag(item.starTag || item.title, item.id);
+    const existing = activeReferenceBindings.find(
+      (b) =>
+        b.sourceObjectId === item.id ||
+        (b.starTag && b.starTag.toLowerCase() === formattedTag.toLowerCase())
+    );
+    if (existing) {
+      if (openInspectorImmediately) {
+        setInspectingReferenceId(existing.id);
+      }
+      return existing;
+    }
+
+    const defaultVisibility = item.defaultVisibility || {
+      showInlineInZine: true,
+      showOutboundProductLink: Boolean(item.productUrl),
+    };
+    const binding: ReferenceBinding = {
+      id: `ref_${item.id}_${Date.now()}`,
+      sourceObjectId: item.specimenId || item.id,
+      sourceType: item.kind === 'character_doll' ? 'doll' : item.kind === 'asset_theme' ? 'treatment' : 'specimen',
+      objectName: item.title,
+      previewUrl: item.imageUrl || item.assetDataUrl,
+      roles: rolesForApplicationTarget('both'),
+      scope: 'zine',
+      influenceStrength: 0.85,
+      userInstruction: '',
+      starTag: formattedTag,
+      originSourceType:
+        item.sourceType ||
+        (item.kind === 'wardrobe_garment' ? 'wardrobe' : 'cabinet'),
+      applicationTarget: 'both',
+      directive: '',
+      category: item.category,
+      paletteHex: item.paletteHex,
+      materialNotes: item.materialNotes || item.description,
+      conceptualBrief: item.conceptualBrief || item.description,
+      productUrl: item.productUrl,
+      affiliateMeta: item.affiliateMeta,
+      ledger: item.ledger,
+      visibility: defaultVisibility,
+    };
+
+    setActiveReferenceBindings((prev) => [...prev, binding]);
+    if (binding.sourceType === 'specimen') {
+      setSelectedSpecimenIds((prev) =>
+        prev.includes(binding.sourceObjectId) ? prev : [...prev, binding.sourceObjectId]
+      );
+    }
+    if (openInspectorImmediately) {
+      setInspectingReferenceId(binding.id);
+    }
+    return binding;
+  };
+
+  const handleInsertStarTag = (
+    starTag: string,
+    catalogItem?: StarTagCatalogItem,
+    openInspector: boolean = true
+  ) => {
     const formatted = formatStarTag(starTag);
     const trailingQuery = detectTrailingStarQuery(input);
     if (trailingQuery !== null) {
@@ -1956,7 +2201,46 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       );
     }
     setStarTagSearchQuery('');
+    setIsStarTagTrayOpen(false);
     setValidationError(null);
+
+    const matchedItem =
+      catalogItem ||
+      starTagCatalog.find((c) => c.starTag.toLowerCase() === formatted.toLowerCase());
+    if (matchedItem) {
+      upsertBindingFromCatalogItem(matchedItem, openInspector);
+    }
+  };
+
+  const handleSaveInspectedReference = (updated: {
+    id: string;
+    applicationTarget: 'image' | 'text' | 'both';
+    directive: string;
+    visibility: { showInlineInZine: boolean; showOutboundProductLink: boolean };
+  }) => {
+    setActiveReferenceBindings((prev) =>
+      prev.map((b) =>
+        b.id === updated.id
+          ? {
+              ...b,
+              applicationTarget: updated.applicationTarget,
+              directive: updated.directive,
+              userInstruction: updated.directive,
+              roles: rolesForApplicationTarget(updated.applicationTarget),
+              visibility: updated.visibility,
+            }
+          : b
+      )
+    );
+  };
+
+  const handleRemoveInspectedReference = (bindingId: string) => {
+    const target = activeReferenceBindings.find((b) => b.id === bindingId);
+    setActiveReferenceBindings((prev) => prev.filter((b) => b.id !== bindingId));
+    if (target) {
+      setSelectedSpecimenIds((prev) => prev.filter((id) => id !== target.sourceObjectId));
+    }
+    setInspectingReferenceId((curr) => (curr === bindingId ? null : curr));
   };
 
   const handleInlineCreateAnchor = (replaceAllActive: boolean = false) => {
@@ -2261,6 +2545,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     );
     setValidationError(null);
     clearError();
+    if (inlineDictation.isListening) {
+      inlineDictation.stopDictation();
+    }
+    inlineDictation.clearCapturedMemo();
   };
 
   const inspectScribeDraftMedia = (draft: Pick<WorktableDraft, 'facadeFile' | 'studioMediaItems' | 'mediaFiles' | 'referenceMediaItems'>) => {
@@ -3169,9 +3457,21 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       if (starTag) {
         localStorage.removeItem('mimi_pending_star_tag');
         refreshStarTagCatalog();
+        const formatted = formatStarTag(starTag);
         setInput((prev) =>
-          prev.includes(starTag) ? prev : prev.trim() ? `${prev.trim()} ${starTag} ` : `${starTag} `
+          prev.includes(formatted) ? prev : prev.trim() ? `${prev.trim()} ${formatted} ` : `${formatted} `
         );
+        const freshCatalog = buildStarTagCatalog({
+          specimens: getLocalSpecimens(uid),
+          anchors: getLocalAnchors(uid),
+          recipes: getLocalTreatmentRecipes(uid),
+          dolls: getLocalDolls(uid),
+          wardrobeItems: getLocalWardrobeItems(uid),
+        });
+        const found = freshCatalog.find((c) => c.starTag.toLowerCase() === formatted.toLowerCase());
+        if (found) {
+          upsertBindingFromCatalogItem(found, true);
+        }
       }
       if (custom.detail?.scryBinding || localStorage.getItem('mimi_pending_studio_scry_binding')) {
         applyPendingScryBinding(custom.detail?.scryBinding);
@@ -3537,9 +3837,54 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       !effectiveStarQuery ||
       (item.starTag || '').toLowerCase().includes(effectiveStarQuery) ||
       (item.title || '').toLowerCase().includes(effectiveStarQuery) ||
+      (item.materialNotes || '').toLowerCase().includes(effectiveStarQuery) ||
       (item.category || '').toLowerCase().includes(effectiveStarQuery);
     return matchesKind && matchesQuery;
   });
+
+  const proposedCompositionMarkers = useMemo(
+    () =>
+      findProposedMarkersForComposition(
+        input,
+        starTagCatalog,
+        [
+          ...selectedSpecimenIds,
+          ...activeReferenceBindings.map((b) => b.sourceObjectId),
+        ],
+        [
+          ...activeReferenceBindings.map((b) => b.starTag || '').filter(Boolean),
+          ...resolvedStarScene.extractedTags,
+        ]
+      ),
+    [input, starTagCatalog, selectedSpecimenIds, activeReferenceBindings, resolvedStarScene.extractedTags]
+  );
+
+  const activeInspectedReferenceData: SpecimenReferenceInspectorData | null = useMemo(() => {
+    if (!inspectingReferenceId) return null;
+    const binding = activeReferenceBindings.find((b) => b.id === inspectingReferenceId);
+    if (!binding) return null;
+    return {
+      id: binding.id,
+      specimenId: binding.sourceObjectId,
+      title: binding.objectName,
+      starTag: binding.starTag,
+      category: binding.category,
+      sourceType: binding.originSourceType || 'cabinet',
+      imageUrl: binding.previewUrl,
+      paletteHex: binding.paletteHex,
+      materialNotes: binding.materialNotes,
+      conceptualBrief: binding.conceptualBrief,
+      applicationTarget: normalizeApplicationTarget(binding),
+      directive: binding.directive ?? binding.userInstruction ?? '',
+      ledger: binding.ledger,
+      productUrl: binding.productUrl,
+      affiliateMeta: binding.affiliateMeta,
+      visibility: binding.visibility || {
+        showInlineInZine: true,
+        showOutboundProductLink: Boolean(binding.productUrl),
+      },
+    };
+  }, [inspectingReferenceId, activeReferenceBindings]);
 
   const handleRequestLift = () => {
     const initiationCheck = validateBlankAccountIssueInitiation({
@@ -3925,6 +4270,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       latestPalimpsest.originalDirective
     );
 
+    const textOnlyExcludedIds = new Set(
+      activeReferenceBindings
+        .filter((b) => normalizeApplicationTarget(b) === 'text')
+        .map((b) => b.sourceObjectId)
+    );
+    const mergedAuthorizedBindings: ReferenceBinding[] = [
+      ...activeReferenceBindings,
+      ...referenceAuthResult.authorizedBindings.filter(
+        (b) =>
+          !activeReferenceBindings.some(
+            (explicit) => explicit.sourceObjectId === b.sourceObjectId
+          )
+      ),
+    ];
+    const routedTextReferenceBlock = compileTextCompositionReferenceBlock(mergedAuthorizedBindings);
+    const referenceManifest = mergedAuthorizedBindings.map(toZineReferenceSnapshot);
+    const filteredCombinedFiles = combinedFiles.filter((file: any) => {
+      if (!file?.specimenId) return true;
+      return !textOnlyExcludedIds.has(file.specimenId);
+    });
+
     const thesisPromptHeader = formatEditorialThesisPromptBlock(compiledEditorialThesis);
     const concordancePromptSuffix = compiledConcordance.promptBlock
       ? `\n\n${compiledConcordance.promptBlock}`
@@ -3934,7 +4300,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     const inheritancePromptSuffix = compiledInheritance.promptAppendix
       ? `\n\n${compiledInheritance.promptAppendix}`
       : '';
-    const finalPromptWithDirective = `${thesisPromptHeader}\n\n${finalPrompt}${concordancePromptSuffix}${inheritancePromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
+    const routedRefSuffix = routedTextReferenceBlock ? `\n\n${routedTextReferenceBlock}` : '';
+    const finalPromptWithDirective = `${thesisPromptHeader}\n\n${finalPrompt}${routedRefSuffix}${concordancePromptSuffix}${inheritancePromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
 
     const effectiveStudioTreatment = activeTreatment || accountDefaultTreatment;
     const treatmentSnapshot: TreatmentRecipe | null = effectiveStudioTreatment
@@ -4036,7 +4403,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
 
     try {
-      await onRefine(finalPromptWithDirective, [...combinedFiles, ...pocketContext.mediaFiles], selectedTone, {
+      await onRefine(finalPromptWithDirective, [...filteredCombinedFiles, ...pocketContext.mediaFiles], selectedTone, {
         editorialBaton: pocketContext.packet,
         rawUserPrompt: liveInput.trim(),
         ...(sourceArtifacts.length > 0 ? { sourceArtifacts } : {}),
@@ -4052,7 +4419,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         gatewayPacket: compiledSession.gatewayPacket,
         activeAnchors,
         linkedContinuumTitles,
-        activeReferenceBindings: referenceAuthResult.authorizedBindings,
+        activeReferenceBindings: mergedAuthorizedBindings,
+        referenceManifest,
         materialReferences: compiledMaterialContext.resolved.map((r) => r.reference),
         materialIndex: compiledMaterialContext.materialIndex,
         concordanceReferences: compiledConcordance.resolved.map((r) => r.reference),
@@ -4997,16 +5365,32 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             )}
           </motion.div>
 
-          {/* MAIN WRITING TEXTAREA — Spacious Serif Prompt Area */}
+          {/* MAIN COMPOSITION TEXTAREA — Spacious Serif Prompt Area */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.22, delay: prefersReducedMotion ? 0 : 0.06, ease: EASE_EDITORIAL }}
-            className="py-4 sm:py-6 space-y-3"
+            className="py-4 sm:py-6 space-y-2.5"
           >
-            <label htmlFor="studio-thought-input" className="sr-only">
-              Journal text input
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="studio-thought-input"
+                className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle"
+              >
+                COMPOSITION
+              </label>
+              <button
+                type="button"
+                data-testid="studio-open-specimen-picker-btn"
+                onClick={() => {
+                  refreshStarTagCatalog();
+                  setIsStarTagTrayOpen((prev) => !prev);
+                }}
+                className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+              >
+                * Attach Specimen / Marker ({starTagCatalog.length})
+              </button>
+            </div>
             <FastStudioTextarea
               ref={promptFieldRef}
               id="studio-thought-input"
@@ -5043,6 +5427,204 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               rows={4}
               className="w-full bg-transparent border-none p-0 font-serif font-normal text-2xl sm:text-4xl md:text-[42px] text-nous-text placeholder:text-nous-text/30 placeholder:font-serif placeholder:font-normal focus:outline-none leading-[1.24] resize-none tracking-normal transition-opacity duration-150"
             />
+
+            {/* Inline Live Dictation Strip — Appears immediately on mic click, no modal */}
+            <AnimatePresence initial={false}>
+              {(inlineDictation.isListening || inlineDictation.isTranscribing || inlineDictation.error) && (
+                <motion.div
+                  key="studio-live-dictation-bar"
+                  data-testid="studio-live-dictation-bar"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: EASE_EDITORIAL }}
+                  className={`flex flex-wrap items-center justify-between gap-2.5 px-3 py-2 rounded-md border ${
+                    inlineDictation.error
+                      ? 'bg-[#FEF2F2] dark:bg-red-950/30 border-red-300/80 dark:border-red-800/60'
+                      : inlineDictation.isListening
+                      ? 'bg-[#FBF9F5] dark:bg-stone-900 border-[#C84B31]/55'
+                      : 'bg-[#FBF9F5] dark:bg-stone-900 border-[#D6CEBE] dark:border-stone-700'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {inlineDictation.isListening ? (
+                      <span
+                        aria-hidden="true"
+                        className="w-2 h-2 rounded-full bg-red-600 animate-pulse shrink-0"
+                      />
+                    ) : inlineDictation.isTranscribing ? (
+                      <Loader2 size={13} className="animate-spin text-[#0D7A53] shrink-0" />
+                    ) : (
+                      <Mic size={13} className="text-red-600 shrink-0" />
+                    )}
+
+                    <div className="min-w-0 flex-1">
+                      {inlineDictation.error ? (
+                        <p className="font-sans text-xs text-red-700 dark:text-red-300">
+                          {inlineDictation.error}
+                        </p>
+                      ) : inlineDictation.isListening ? (
+                        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[#9A3412] dark:text-red-300 tabular-nums shrink-0">
+                            LISTENING · {formatDictationTimer(inlineDictation.elapsedSeconds)}
+                          </span>
+                          <span className="font-serif italic text-sm text-nous-subtle truncate">
+                            {inlineDictation.interimText
+                              ? `"${inlineDictation.interimText}"`
+                              : inlineDictation.statusNote || 'Speak naturally — transcribing live into Composition…'}
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300">
+                          {inlineDictation.statusNote || 'Transcribing voice memo with Gemini 3.5…'}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {inlineDictation.isListening && (
+                      <button
+                        type="button"
+                        data-testid="studio-stop-dictation-btn"
+                        onClick={inlineDictation.stopDictation}
+                        className="px-2.5 py-1 rounded-md bg-red-600 hover:bg-red-700 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] transition-colors cursor-pointer"
+                      >
+                        Stop
+                      </button>
+                    )}
+                    {inlineDictation.error && !inlineDictation.isListening && (
+                      <button
+                        type="button"
+                        onClick={inlineDictation.clearError}
+                        aria-label="Dismiss dictation notice"
+                        className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Saved Voice Memo Artifact Card — Playable archival voice memo captured alongside live dictation */}
+            <AnimatePresence initial={false}>
+              {inlineDictation.capturedMemo && !inlineDictation.isListening && (
+                <motion.div
+                  key={inlineDictation.capturedMemo.id}
+                  data-testid="studio-voice-memo-artifact"
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: EASE_EDITORIAL }}
+                  className="rounded-md bg-[#FBF9F5] dark:bg-stone-900/90 border border-[#D6CEBE] dark:border-stone-700 p-3 space-y-2.5"
+                >
+                  {(() => {
+                    const memo = inlineDictation.capturedMemo;
+                    const isAttached = studioMediaItems.some((item) => item.id === memo.id);
+                    const isSavedToPocket = Boolean(savedVoiceMemoPocketIds[memo.id]);
+                    const isSavingPocket = savingVoiceMemoToPocketId === memo.id;
+                    const statusLabel =
+                      memo.transcriptionStatus === 'verified_model'
+                        ? 'GEMINI 3.5 VERIFIED'
+                        : memo.transcriptionStatus === 'os_live_dictation'
+                        ? 'LIVE TRANSCRIPT'
+                        : 'AUDIO CAPTURED';
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Headphones size={13} className="text-[#0D7A53] dark:text-emerald-400 shrink-0" />
+                            <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.18em] text-[#1C1917] dark:text-stone-100 truncate">
+                              VOICE MEMO ARTIFACT
+                            </span>
+                            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#78716C] tabular-nums">
+                              · {formatDictationTimer(memo.durationSeconds)} · {statusLabel}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleDiscardVoiceMemoArtifact}
+                            aria-label="Discard voice memo artifact"
+                            title="Discard voice memo artifact"
+                            className="p-1 text-nous-subtle hover:text-red-600 transition-colors cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+
+                        <VoiceMemoPlayer
+                          audioUrl={memo.url}
+                          duration={memo.durationSeconds}
+                          className="rounded-md bg-white/90 dark:bg-stone-800/80 border-[#E2DACB] dark:border-stone-700"
+                        />
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              data-testid="studio-voice-memo-attach-toggle"
+                              onClick={() => handleToggleVoiceMemoAttached(memo)}
+                              className={`px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                isAttached
+                                  ? 'bg-[#1C1917] dark:bg-stone-100 text-white dark:text-stone-900 border-[#1C1917] dark:border-stone-100'
+                                  : 'bg-white dark:bg-stone-800 text-nous-text border-[#D6CEBE] dark:border-stone-700 hover:border-[#1C1917]'
+                              }`}
+                            >
+                              {isAttached ? <Check size={11} /> : <Plus size={11} />}
+                              <span>{isAttached ? 'Attached as Artifact' : 'Attach to Zine'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="studio-voice-memo-save-pocket-btn"
+                              disabled={isSavingPocket || isSavedToPocket}
+                              onClick={() => void handleSaveVoiceMemoToPocket(memo)}
+                              className={`px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors ${
+                                isSavedToPocket
+                                  ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300 border-[#109E6C]/40 cursor-default'
+                                  : 'bg-white dark:bg-stone-800 text-nous-text border-[#D6CEBE] dark:border-stone-700 hover:border-[#109E6C] cursor-pointer'
+                              }`}
+                            >
+                              {isSavingPocket ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : isSavedToPocket ? (
+                                <Check size={11} />
+                              ) : (
+                                <Bookmark size={11} />
+                              )}
+                              <span>{isSavedToPocket ? 'Saved to Pocket' : 'Save to Pocket'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              data-testid="studio-voice-memo-refine-gemini-btn"
+                              disabled={inlineDictation.isTranscribing}
+                              onClick={() => void inlineDictation.refineMemoWithGemini('editorial')}
+                              className="px-2.5 py-1 rounded-md border border-[#D6CEBE] dark:border-stone-700 bg-white dark:bg-stone-800 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {inlineDictation.isTranscribing ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <Sparkles size={11} className="text-[#0D7A53]" />
+                              )}
+                              <span>
+                                {memo.transcript ? 'Refine with Gemini' : 'Transcribe with Gemini'}
+                              </span>
+                            </button>
+                          </div>
+
+                          <span className="font-mono text-[9px] text-nous-subtle">
+                            {isAttached ? 'Carries into Zine dossier' : 'Local artifact preview'}
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </motion.div>
 
           {/* @ ADDRESSING AUTOCOMPLETE POPOVER — Canonical Entities + Ascension Drawer Visual Linking */}
@@ -5364,34 +5946,56 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </span>
                   </div>
                 </button>
+
+                <button
+                  type="button"
+                  data-testid="studio-attach-voice-translate-btn"
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    setIsVoiceRecorderOpen(true);
+                  }}
+                  className="sm:col-span-2 p-2.5 rounded-xl bg-white/70 dark:bg-stone-800/70 border border-dashed border-nous-border hover:border-[#109E6C] text-left cursor-pointer flex items-center gap-2.5"
+                >
+                  <Mic size={14} className="text-nous-subtle shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] font-bold text-nous-text">
+                      Voice Recorder &amp; Translate Modal…
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle ml-2">
+                      Optional multi-language translation or verbatim stylometric mode
+                    </span>
+                  </div>
+                </button>
               </div>
             </motion.div>
           )}
           </AnimatePresence>
 
-          {/* Floating Star-Tag Cabinet Tray if open */}
+          {/* Floating *Star-Tag Autocomplete & Specimen Cabinet Picker */}
           <AnimatePresence initial={false}>
           {(isStarTagTrayOpen || trailingStarQuery !== null) && (
             <motion.div
               key="studio-star-tag-tray"
               role="region"
-              aria-label="*Name-Tag Specimen Cabinet & Semantic Marker Index"
+              aria-label="*Star-Tag Specimen Cabinet & Semantic Marker Index"
+              data-testid="studio-star-tag-picker"
               initial={prefersReducedMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.99 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.17, ease: EASE_EDITORIAL }}
-              className="rounded-2xl bg-[#FAF8F5] dark:bg-stone-900 border border-[#109E6C]/50 p-4 space-y-3 shadow-md mb-4"
+              className="rounded-md bg-[#FBF9F5] dark:bg-stone-900 border border-[#D6CEBE] dark:border-stone-700 p-4 space-y-3 shadow-md mb-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5DEC9] dark:border-stone-800 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck size={14} className="text-[#0D7A53] dark:text-emerald-400" />
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-text">
-                    *NAME-TAG SPECIMEN CABINET ({starTagCatalog.length})
+                  <ShieldCheck size={14} className="text-[#3D5A47] dark:text-emerald-400" />
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-[#1C1917] dark:text-stone-100">
+                    COMPOSITION REFERENCES · SPECIMEN CABINET &amp; *STAR-TAGS ({filteredStarCatalog.length})
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsStarTagTrayOpen(false)}
+                  aria-label="Close *Star-Tag Picker"
                   className="p-1 text-nous-subtle hover:text-nous-text cursor-pointer"
                 >
                   <X size={13} />
@@ -5403,53 +6007,208 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 value={starTagSearchQuery}
                 onCommit={(nextVal) => setStarTagSearchQuery(nextVal)}
                 debounceMs={100}
-                placeholder="Filter by *tag (e.g. *boiled-wool, *honed-travertine)..."
-                className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-stone-800 border border-nous-border font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                placeholder="Filter specimens or *star-tags (e.g. *honed-travertine, *raw-selvedge-drape)..."
+                className="w-full px-3 py-1.5 rounded-md bg-white dark:bg-stone-800 border border-[#D6CEBE] dark:border-stone-700 font-mono text-xs text-nous-text focus:outline-none focus:border-[#1C1917]"
               />
 
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
-                {filteredStarCatalog.map((item) => (
-                  <button
-                    key={`${item.kind}_${item.id}`}
-                    type="button"
-                    onClick={() => handleInsertStarTag(item.starTag)}
-                    className="p-2.5 rounded-xl bg-white dark:bg-stone-800/90 hover:bg-[#E6F7F0]/60 border border-nous-border hover:border-[#109E6C] flex items-center justify-between gap-2 text-left transition-all cursor-pointer"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono text-[10px] font-bold text-[#0D7A53] dark:text-emerald-300 block truncate">
-                        {item.starTag}
-                      </span>
-                      <p className="font-serif italic text-xs text-nous-text truncate">
-                        {item.title}
-                      </p>
-                    </div>
-                    <span className="font-mono text-[8.5px] uppercase text-[#0D7A53] shrink-0">
-                      Insert
-                    </span>
-                  </button>
-                ))}
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                {filteredStarCatalog.map((item) => {
+                  const sourceBadge =
+                    item.kind === 'semantic_marker'
+                      ? item.markerScope === 'attribute'
+                        ? 'ATTR'
+                        : 'MARKER'
+                      : item.sourceType === 'wardrobe' || item.kind === 'wardrobe_garment'
+                      ? 'WARDROBE'
+                      : item.sourceType === 'edit'
+                      ? 'EDIT'
+                      : 'CABINET';
+                  return (
+                    <button
+                      key={`${item.kind}_${item.id}`}
+                      type="button"
+                      data-testid={`studio-star-option-${item.id}`}
+                      onClick={() => handleInsertStarTag(item.starTag, item, true)}
+                      className="p-2 rounded-md bg-white dark:bg-stone-800/90 hover:bg-[#F4EFE6] dark:hover:bg-stone-800 border border-[#E2DACB] dark:border-stone-700 hover:border-[#1C1917] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="h-9 w-8 shrink-0 overflow-hidden rounded-sm border border-[#E2DACB] bg-[#EFEAE0] flex items-center justify-center">
+                        {item.imageUrl ? (
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="font-mono text-[8px] text-[#78716C]">*</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-[10px] font-semibold text-[#1C1917] dark:text-emerald-300 truncate">
+                            {item.starTag}
+                          </span>
+                          <span className="font-mono text-[8px] uppercase tracking-[0.12em] text-[#78716C] shrink-0">
+                            {sourceBadge}
+                          </span>
+                        </div>
+                        <p className="font-serif text-[13px] text-[#292524] dark:text-stone-200 truncate leading-snug">
+                          {item.title}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </motion.div>
           )}
           </AnimatePresence>
 
-          {/* Bound Star-Tags Ledger Strip */}
-          {resolvedStarScene.matchedItems.length > 0 && (
-            <div className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/80 border border-[#109E6C]/45 space-y-1.5 mb-4">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 block">
-                BOUND SPECIMENS & MARKERS ({resolvedStarScene.matchedItems.length}):
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {resolvedStarScene.matchedItems.map((item) => (
-                  <span
-                    key={`resolved_${item.id}`}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-white dark:bg-stone-800 border border-[#109E6C]/40 font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-300"
-                  >
-                    <span>{item.starTag}</span>
-                    <span className="font-serif italic text-xs text-nous-text font-normal">{item.title}</span>
-                  </span>
-                ))}
+          {/* Attached Specimen & *Star-Tag Reference Chips (Click to open Reference Inspector Modal) */}
+          {(activeReferenceBindings.length > 0 || resolvedStarScene.matchedItems.length > 0) && (
+            <div
+              data-testid="studio-attached-specimen-strip"
+              className="p-3 rounded-md bg-[#FBF9F5] dark:bg-stone-900/80 border border-[#D6CEBE] dark:border-stone-700 space-y-2 mb-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#57534E] dark:text-stone-400">
+                  ATTACHED SPECIMENS &amp; MARKERS — CLICK CHIP TO INSPECT &amp; ROUTE
+                </span>
+                <span className="font-mono text-[9.5px] text-[#78716C]">
+                  {activeReferenceBindings.length || resolvedStarScene.matchedItems.length} ACTIVE
+                </span>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {activeReferenceBindings.map((binding) => {
+                  const target = normalizeApplicationTarget(binding);
+                  const targetTag =
+                    target === 'image' ? 'IMG' : target === 'text' ? 'TXT' : 'BOTH';
+                  const displayTag = formatStarTag(
+                    binding.starTag || binding.objectName,
+                    binding.sourceObjectId
+                  );
+                  return (
+                    <div
+                      key={binding.id}
+                      className="inline-flex items-center rounded-md border border-[#D6CEBE] dark:border-stone-700 bg-white dark:bg-stone-800 overflow-hidden shadow-2xs"
+                    >
+                      <button
+                        type="button"
+                        data-testid={`studio-specimen-chip-${binding.sourceObjectId}`}
+                        onClick={() => setInspectingReferenceId(binding.id)}
+                        className="inline-flex items-center gap-2 px-2 py-1 text-left hover:bg-[#F4EFE6] dark:hover:bg-stone-700/70 transition-colors cursor-pointer"
+                        title={
+                          binding.directive
+                            ? `Directive: ${binding.directive} — Click to edit`
+                            : 'Click to open Specimen Reference Inspector'
+                        }
+                      >
+                        <span className="h-6 w-5 shrink-0 overflow-hidden rounded-sm border border-[#E2DACB] bg-[#EFEAE0] flex items-center justify-center">
+                          {binding.previewUrl ? (
+                            <img
+                              src={binding.previewUrl}
+                              alt={binding.objectName}
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="font-mono text-[8px] text-[#78716C]">*</span>
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="font-mono text-[10px] font-semibold text-[#1C1917] dark:text-stone-100 block leading-tight">
+                            {displayTag}
+                          </span>
+                          <span className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-[#78716C] block leading-tight">
+                            {targetTag}
+                            {binding.directive ? ' · DIRECTED' : ''}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Detach ${binding.objectName}`}
+                        onClick={() => handleRemoveInspectedReference(binding.id)}
+                        className="px-1.5 py-2 border-l border-[#E5DEC9] dark:border-stone-700 text-[#78716C] hover:text-[#7F1D1D] hover:bg-[#FEF2F2] transition-colors cursor-pointer"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {/* Any inline *star-tags typed manually that aren't yet explicitly configured */}
+                {resolvedStarScene.matchedItems
+                  .filter(
+                    (item) =>
+                      !activeReferenceBindings.some(
+                        (b) =>
+                          b.sourceObjectId === (item.specimenId || item.id) ||
+                          (b.starTag || '').toLowerCase() === item.starTag.toLowerCase()
+                      )
+                  )
+                  .map((item) => (
+                    <button
+                      key={`resolved_inline_${item.id}`}
+                      type="button"
+                      onClick={() => upsertBindingFromCatalogItem(item, true)}
+                      className="inline-flex items-center gap-2 px-2 py-1 rounded-md border border-dashed border-[#B8AE9E] bg-white/90 dark:bg-stone-800 hover:border-[#1C1917] transition-colors cursor-pointer"
+                      title="Click to inspect & configure routing for this inline *star-tag"
+                    >
+                      {item.imageUrl ? (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="h-5 w-4 rounded-sm object-cover border border-[#E2DACB]"
+                        />
+                      ) : null}
+                      <span className="font-mono text-[10px] font-semibold text-[#1C1917] dark:text-emerald-300">
+                        {item.starTag}
+                      </span>
+                      <span className="font-mono text-[8.5px] uppercase text-[#78716C]">
+                        CONFIGURE
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            </div>
+          )}
+
+          {/* Subtle Proposed Markers Auto-Proposal Strip */}
+          {proposedCompositionMarkers.length > 0 && (
+            <div
+              data-testid="studio-proposed-markers-strip"
+              className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-md border border-[#E5DEC9] dark:border-stone-800 bg-[#F7F4EE]/75 dark:bg-stone-900/50 mb-3"
+            >
+              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#78716C] shrink-0">
+                PROPOSED MARKERS
+              </span>
+              {proposedCompositionMarkers.map(({ catalogItem, matchedTerm }) => (
+                <button
+                  key={`proposed_${catalogItem.id}`}
+                  type="button"
+                  data-testid={`studio-proposed-marker-${catalogItem.id}`}
+                  onClick={() => handleInsertStarTag(catalogItem.starTag, catalogItem, true)}
+                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-[#D6CEBE] bg-[#FBF9F5] dark:bg-stone-800 hover:border-[#1C1917] text-left transition-colors cursor-pointer"
+                  title={`Matches "${matchedTerm}" — click to attach and configure in Reference Inspector`}
+                >
+                  {catalogItem.imageUrl ? (
+                    <img
+                      src={catalogItem.imageUrl}
+                      alt={catalogItem.title}
+                      referrerPolicy="no-referrer"
+                      className="h-4 w-4 rounded-sm object-cover border border-[#E2DACB]"
+                    />
+                  ) : null}
+                  <span className="font-mono text-[10px] font-medium text-[#1C1917] dark:text-stone-100">
+                    {catalogItem.starTag}
+                  </span>
+                  <span className="font-mono text-[8.5px] text-[#78716C]">
+                    +{matchedTerm}
+                  </span>
+                </button>
+              ))}
             </div>
           )}
 
@@ -5531,7 +6290,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   <Camera size={15} />
                 </motion.button>
 
-                {/* 3. Microphone — Single-Session Voice Recorder (Transcribe & Translate) */}
+                {/* 3. Microphone — One-Click Inline Live Dictation + Saved Voice Memo Artifact */}
                 <motion.button
                   type="button"
                   data-testid="studio-toolbar-mic-btn"
@@ -5539,24 +6298,36 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
                   transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={handleMicTap}
+                  aria-pressed={inlineDictation.isListening}
                   title={
-                    isVoiceRecorderOpen
-                      ? 'Close voice recorder'
-                      : 'Voice dictation — record, transcribe, and optionally translate'
+                    inlineDictation.isListening
+                      ? 'Stop live dictation and save voice memo artifact'
+                      : 'Click to dictate live into Composition & save a playable voice memo artifact'
                   }
                   aria-label={
-                    isVoiceRecorderOpen
-                      ? 'Close voice dictation recorder'
-                      : 'Open voice dictation recorder'
+                    inlineDictation.isListening
+                      ? 'Stop live voice dictation'
+                      : 'Start live voice dictation'
                   }
-                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                    isVoiceRecorderOpen
-                      ? 'bg-red-600 text-white'
+                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
+                    inlineDictation.isListening ? 'px-2.5 gap-1.5' : 'w-10 sm:w-8 px-0'
+                  } rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                    inlineDictation.isListening
+                      ? 'bg-red-600 text-white shadow-2xs'
+                      : inlineDictation.isTranscribing
+                      ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
                       : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
                   }`}
                 >
-                  {isVoiceRecorderOpen ? (
-                    <span className="text-[11px] font-bold font-mono">■</span>
+                  {inlineDictation.isListening ? (
+                    <>
+                      <span className="text-[10px] font-bold font-mono leading-none">■</span>
+                      <span className="font-mono text-[10px] font-semibold tabular-nums leading-none">
+                        {formatDictationTimer(inlineDictation.elapsedSeconds)}
+                      </span>
+                    </>
+                  ) : inlineDictation.isTranscribing ? (
+                    <Loader2 size={14} className="animate-spin" />
                   ) : (
                     <Mic size={15} />
                   )}
@@ -5765,7 +6536,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       className="h-[40px] sm:h-8 px-3 sm:px-2.5 pr-8 sm:pr-6 rounded-xl sm:rounded-lg bg-[#FAF8F5] dark:bg-stone-800 border border-nous-border/80 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text appearance-none cursor-pointer hover:border-[#109E6C] transition-colors duration-150 whitespace-nowrap"
                     >
                       {availableToneTags.map((t) => (
-                        <option key={t} value={t} className="bg-stone-900 text-white font-mono text-xs">
+                        <option
+                          key={t}
+                          value={t}
+                          className="bg-white dark:bg-stone-900 text-stone-900 dark:text-white font-mono text-xs"
+                        >
                           {t}
                         </option>
                       ))}
@@ -8799,6 +9574,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         isOpen={isMioTracerOpen}
         onClose={() => setIsMioTracerOpen(false)}
         artifactId={selectedTraceArtifactId}
+      />
+
+      {/* SPECIMEN REFERENCE INSPECTOR MODAL (Opens immediately on attach or chip click) */}
+      <SpecimenReferenceInspectorModal
+        isOpen={Boolean(activeInspectedReferenceData)}
+        mode="studio"
+        reference={activeInspectedReferenceData}
+        onClose={() => setInspectingReferenceId(null)}
+        onSave={handleSaveInspectedReference}
+        onRemove={handleRemoveInspectedReference}
       />
 
       <input

@@ -45,6 +45,7 @@ import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
 import { AestheticAuraAndOntologyPanel } from './tailor/AestheticAuraAndOntologyPanel';
 import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
+import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import {
   mergeExpressiveOntologyFromCommencer,
   normalizeExpressiveOntology,
@@ -246,12 +247,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     };
   });
 
-  // Automatically synchronize active studio palette whenever registers are toggled or modified
-  useEffect(() => {
-    if (Array.isArray(calibration.narrativeRegister)) {
-      saveActiveStudioPalette(calibration.narrativeRegister, uid);
-    }
-  }, [calibration.narrativeRegister, uid]);
+  // Active studio palette synchronization runs after persistTailor hydration (below) so
+  // mounting Tailor never overwrites a saved cloud/IndexedDB palette with mount defaults.
 
   // Commencer 3x3 Contact Sheet state
   const [commencerSlots, setCommencerSlots] = useState<CommencerGridSlot[]>(() =>
@@ -607,6 +604,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       },
       uid
     );
+    if (Array.isArray(approvedVersion.calibration.narrativeRegister) && approvedVersion.calibration.narrativeRegister.length > 0) {
+      saveActiveStudioPalette(approvedVersion.calibration.narrativeRegister, uid);
+    }
 
     let syncedCloud = false;
     if (profile) {
@@ -731,6 +731,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   };
   const persistTailor = useTailorPersistence(uid, draft, saved => {
     setCalibration(saved.calibration);
+    if (Array.isArray(saved.calibration?.narrativeRegister) && saved.calibration.narrativeRegister.length > 0) {
+      saveActiveStudioPalette(saved.calibration.narrativeRegister, uid);
+    }
     saveTailorPresentationDefault(
       derivePresentationFromTailorCalibration(saved.calibration),
       uid
@@ -751,6 +754,15 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     const celestial = saved.calibration.celestialProfile;
     setCelestialEnabled(hasConfiguredCelestialProfile(celestial));
   });
+
+  // Automatically synchronize active studio palette whenever registers are toggled or modified
+  // (guarded by persistTailor.ready so initial mount never clobbers persisted cloud/IDB tags)
+  useEffect(() => {
+    if (!persistTailor.ready) return;
+    if (Array.isArray(calibration.narrativeRegister)) {
+      saveActiveStudioPalette(calibration.narrativeRegister, uid);
+    }
+  }, [calibration.narrativeRegister, persistTailor.ready, uid]);
 
   const effectiveSaveState: SavePersistenceState =
     /saving|syncing/i.test(persistTailor.status)
@@ -4447,6 +4459,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 }));
                 setApprovalStatus('draft');
               }}
+            />
+
+            <TailorStandAndOgPanel
+              uid={uid}
+              profile={profile}
+              calibration={calibration}
             />
 
             {/* 04. OPTIONAL CONTEXTUAL MECHANICS: MATERIAL & SENSORY, VISUAL GRAMMAR & NARRATIVE INTELLIGENCE */}

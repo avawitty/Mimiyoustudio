@@ -50,7 +50,6 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;
-            if (id.includes('/three/')) return 'vendor-three';
             if (id.includes('/d3') || id.includes('/recharts/')) return 'vendor-charts';
             if (id.includes('/jspdf/') || id.includes('/html2canvas/') || id.includes('/jszip/')) {
               return 'vendor-export';

@@ -25,6 +25,11 @@ import {
   NEURAL_EMBEDDING_SPACE_ID,
   DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
 } from "./src/services/aiCapabilityRegistry";
+import {
+  registerStandApiAndFeedRoutes,
+  tryInjectStandHtmlResponse,
+  type StandServerContext,
+} from "./src/server/standRoutes";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
 import {
   extractWardrobeItemsFromHtml,
@@ -3391,21 +3396,57 @@ Write one complete, articulate editorial paragraph per plate.
           ? `Continuum Companion Lineage (Connecting to previous zines): ${linkedContinuumTitles.join(" -> ")}.`
           : "";
 
-      const bindingsContext =
-        activeReferenceBindings.length > 0
-          ? `Bound Cabinet & Pocket Specimens: ${activeReferenceBindings
+      const bindingsContext = (() => {
+        if (activeReferenceBindings.length === 0) return "";
+        const getTarget = (b: any): "image" | "text" | "both" => {
+          if (b?.applicationTarget === "image" || b?.applicationTarget === "text" || b?.applicationTarget === "both") {
+            return b.applicationTarget;
+          }
+          return "both";
+        };
+        const textRouted = activeReferenceBindings.filter((b: any) => {
+          const t = getTarget(b);
+          return t === "text" || t === "both";
+        });
+        const imageRouted = activeReferenceBindings.filter((b: any) => {
+          const t = getTarget(b);
+          return t === "image" || t === "both";
+        });
+        const sections: string[] = [];
+        if (textRouted.length > 0) {
+          sections.push(
+            `Bound Specimens Routed to TEXT COMPOSITION (Weave into prose/thesis strictly per directive; do NOT mention image-only references here): ${textRouted
               .map((b: any) => {
                 const name = b.objectName || b.title || b.id;
-                const role =
-                  b.role ||
-                  (Array.isArray(b.roles) && b.roles.length > 0
-                    ? b.roles.join("+")
-                    : "reference");
-                const note = (b.userInstruction || b.excerpt || "").trim();
-                return note ? `${name} [${role} — ${note}]` : `${name} [${role}]`;
+                const tag = b.starTag ? ` (${b.starTag})` : "";
+                const directive = (b.directive || b.userInstruction || b.excerpt || "").trim();
+                const material = (b.materialNotes || "").trim();
+                const brief = (b.conceptualBrief || "").trim();
+                const citeHint =
+                  b.visibility?.showInlineInZine !== false && b.starTag
+                    ? ` Cite ${b.starTag} inline in prose where relevant.`
+                    : "";
+                return `${name}${tag} [${getTarget(b).toUpperCase()}${directive ? ` · Directive: ${directive}` : ""}${material ? ` · Materials: ${material}` : ""}${brief ? ` · Brief: ${brief}` : ""}]${citeHint}`;
               })
               .join("; ")}.`
-          : "";
+          );
+        }
+        if (imageRouted.length > 0) {
+          sections.push(
+            `Bound Specimens Routed to IMAGE GEN (Apply ONLY to coverImagePrompt and plate imagePrompt fields strictly per plate-scoped directives; exclude text-only references from imagePrompt): ${imageRouted
+              .map((b: any) => {
+                const name = b.objectName || b.title || b.id;
+                const tag = b.starTag ? ` (${b.starTag})` : "";
+                const directive = (b.directive || b.userInstruction || "").trim();
+                const material = (b.materialNotes || "").trim();
+                const palette = Array.isArray(b.paletteHex) && b.paletteHex.length > 0 ? ` Palette: ${b.paletteHex.join(", ")}` : "";
+                return `${name}${tag} [${getTarget(b).toUpperCase()}${directive ? ` · Directive: ${directive}` : ""}${material ? ` · Surface: ${material}` : ""}${palette}]`;
+              })
+              .join("; ")}.`
+          );
+        }
+        return sections.join("\n");
+      })();
 
       const studioConfig = options.studioConfig || req.body.studioConfig || null;
       const sessionProvenance = options.sessionProvenance || req.body.sessionProvenance || null;
@@ -4553,7 +4594,14 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
         return res.status(400).json({ error: "Missing audioData/data in request body." });
       }
       const cleanBase64 = raw.includes(",") ? raw.split(",")[1] : raw;
-      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const cleanMimeType =
+        String(mimeType || "audio/webm")
+          .split(";")[0]
+          .trim()
+          .toLowerCase() || "audio/webm";
+      const audioAi = aiCtx
+        ? aiCtx.getInteractionsBetaAi()
+        : resolveInteractionsBetaAiClient(undefined, "managed");
 
       const ALLOWED_TRANSLATION_LANGUAGES = new Set([
         "English",
@@ -4581,26 +4629,56 @@ MANDATE: Analyze the user inquiry, shared Research Intelligence Packet, uploaded
         ? `${baseInstruction} Translate the final transcript faithfully into natural ${normalizedTargetLang} while preserving the speaker's intent, register, and key terminology. Output only the resulting ${normalizedTargetLang} text.`
         : baseInstruction;
 
-      const response = await ai.models.generateContent({
-        model: "gemini-3.5-transcribe",
-        contents: {
-          parts: [
+      let transcript = "";
+      let usageMetadata: any = undefined;
+
+      if (typeof (audioAi as any)?.interactions?.create === "function") {
+        const interaction = await audioAi.interactions.create({
+          model: "gemini-3.5-transcribe",
+          input: [
             {
-              inlineData: {
-                data: cleanBase64,
-                mimeType,
-              },
+              type: "audio",
+              data: cleanBase64,
+              mime_type: cleanMimeType,
             },
             {
+              type: "text",
               text: instruction,
             },
           ],
-        },
-      });
+          store: false,
+        });
+        const outputsText = Array.isArray((interaction as any)?.outputs)
+          ? (interaction as any).outputs
+              .map((out: any) => (typeof out?.text === "string" ? out.text : ""))
+              .filter(Boolean)
+              .join("\n")
+          : "";
+        transcript = String((interaction as any)?.output_text || outputsText || "").trim();
+        usageMetadata = (interaction as any)?.usage || (interaction as any)?.usageMetadata;
+      } else {
+        const response = await audioAi.models.generateContent({
+          model: "gemini-3.5-transcribe",
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  data: cleanBase64,
+                  mimeType: cleanMimeType,
+                },
+              },
+              {
+                text: instruction,
+              },
+            ],
+          },
+        });
+        transcript = response.text?.trim() || "";
+        usageMetadata = (response as any).usageMetadata;
+      }
 
       const requestedMode = mode === "verbatim" ? "verbatim" : "editorial";
-      const transcript = response.text?.trim() || "";
-      aiCtx?.finalize("completed", { usageMetadata: (response as any).usageMetadata, model: "gemini-3.5-transcribe" });
+      aiCtx?.finalize("completed", { usageMetadata, model: "gemini-3.5-transcribe" });
       res.json({
         transcript,
         text: transcript,
@@ -12946,6 +13024,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   });
 
+  const standServerCtx: StandServerContext = {
+    firestorePublicConfig,
+    publicZineStore,
+    resolveRequestAssetOrigin,
+    publicDir: path.resolve(process.cwd(), "public"),
+  };
+  registerStandApiAndFeedRoutes(app, standServerCtx);
+
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API route not found." });
   });
@@ -13382,6 +13468,37 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       .send(renderSitemapUrlsetXml(pageEntries));
   });
 
+  const VITE_RESERVED_AT_HANDLES = new Set([
+    "vite",
+    "fs",
+    "id",
+    "react-refresh",
+    "vite-plugin-pwa",
+  ]);
+  const isReservedAssetOrInternalPath = (pathname: string): boolean => {
+    const lower = pathname.toLowerCase();
+    if (
+      lower.startsWith("/api/") ||
+      lower.startsWith("/assets/") ||
+      lower.startsWith("/src/") ||
+      lower.startsWith("/node_modules/") ||
+      lower.startsWith("/@") ||
+      lower.startsWith("/z/") ||
+      lower.startsWith("/s/") ||
+      lower.startsWith("/embed/") ||
+      lower === "/feed.xml" ||
+      lower === "/feed.json" ||
+      lower === "/robots.txt" ||
+      lower === "/sitemap.xml" ||
+      lower === "/favicon.ico"
+    ) {
+      return true;
+    }
+    return /\.(js|mjs|cjs|ts|tsx|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|otf|json|xml|txt|mp4|webm|pdf)$/i.test(
+      lower
+    );
+  };
+
   if (serveFrontend && process.env.NODE_ENV !== "production") {
     process.env.DISABLE_HMR = "true";
     const vitePromise = (async () => {
@@ -13442,6 +13559,64 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           .send(enriched.html);
       } catch (err) {
         next(err);
+      }
+    });
+    app.get(["/@:handle", "/@:handle/:issueSlug"], async (req, res, next) => {
+      const rawHandle = String(req.params.handle || "").trim();
+      if (!rawHandle || VITE_RESERVED_AT_HANDLES.has(rawHandle.toLowerCase())) {
+        return next();
+      }
+      try {
+        const vite = await vitePromise;
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const result = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html: transformed,
+          handle: rawHandle,
+          issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
+        });
+        res.setHeader("Cache-Control", "no-store");
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(result.html);
+      } catch (err) {
+        next(err);
+      }
+    });
+    // Verified custom-domain root & issue route interception in dev
+    app.use(async (req, res, next) => {
+      if (req.method !== "GET" || isReservedAssetOrInternalPath(req.path)) {
+        return next();
+      }
+      try {
+        const segments = req.path.split("/").filter(Boolean);
+        if (segments.length > 1) return next();
+        const vite = await vitePromise;
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const probe = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html: rawTemplate,
+          issueSlug: segments[0] || undefined,
+        });
+        if (!probe.matched) return next();
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const enriched = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html: transformed,
+          issueSlug: segments[0] || undefined,
+        });
+        res.setHeader("Cache-Control", "no-store");
+        return res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
+      } catch (err) {
+        return next(err);
       }
     });
     // Vite 8 still injects /@vite/client even with hmr: false and attempts a WebSocket
@@ -13546,11 +13721,55 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         res.sendFile(indexPath);
       }
     });
-    app.get("*", (_req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+    app.get(["/@:handle", "/@:handle/:issueSlug"], async (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexPath, "utf8");
+        const enriched = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html,
+          handle: String(req.params.handle || ""),
+          issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
+        });
+        res.setHeader("Cache-Control", "no-store");
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
+      } catch {
+        res.sendFile(indexPath);
+      }
+    });
+    app.get("*", async (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        if (!isReservedAssetOrInternalPath(req.path)) {
+          const segments = req.path.split("/").filter(Boolean);
+          if (segments.length <= 1) {
+            const html = fs.readFileSync(indexPath, "utf8");
+            const enriched = await tryInjectStandHtmlResponse({
+              ctx: standServerCtx,
+              req,
+              html,
+              issueSlug: segments[0] || undefined,
+            });
+            if (enriched.matched) {
+              res.setHeader("Cache-Control", "no-store");
+              return res
+                .status(200)
+                .setHeader("Content-Type", "text/html; charset=utf-8")
+                .send(enriched.html);
+            }
+          }
+        }
+      } catch {
+        // Fallback to standard SPA index
+      }
+      return res.sendFile(indexPath);
     });
   } else {
-    // Serverless / API-only mode (e.g. Vercel /api/server handling /z/:slug and /s/:token crawlers)
+    // Serverless / API-only mode (e.g. Vercel /api/server handling /z/:slug, /s/:token, and /@:handle crawlers)
     const resolveTemplateHtml = (): string => {
       const distIndex = path.join(process.cwd(), "dist", "index.html");
       if (fs.existsSync(distIndex)) return fs.readFileSync(distIndex, "utf8");
@@ -13605,6 +13824,25 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           .setHeader("X-Robots-Tag", "noindex, nofollow, noarchive")
           .setHeader("Content-Type", "text/html; charset=utf-8")
           .send(applyUnavailablePublicationHead(resolveTemplateHtml()));
+      }
+    });
+    app.get(["/@:handle", "/@:handle/:issueSlug"], async (req, res) => {
+      try {
+        const html = resolveTemplateHtml();
+        const enriched = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html,
+          handle: String(req.params.handle || ""),
+          issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
+        });
+        res.setHeader("Cache-Control", "no-store");
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.html);
+      } catch {
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
       }
     });
   }

@@ -153,6 +153,15 @@ export interface StarTagCatalogItem {
   assetName?: string;
   ledger: CryptographicLedgerRecord;
   promptDirective: string;
+  sourceType?: 'wardrobe' | 'edit' | 'cabinet';
+  specimenId?: string;
+  markerScope?: 'whole_item' | 'attribute';
+  paletteHex?: string[];
+  materialNotes?: string;
+  conceptualBrief?: string;
+  productUrl?: string;
+  affiliateMeta?: SpecimenRecord['affiliateMeta'];
+  defaultVisibility?: SpecimenRecord['defaultVisibility'];
 }
 
 export function buildStarTagCatalog(params: {
@@ -180,18 +189,15 @@ export function buildStarTagCatalog(params: {
     return candidate;
   };
 
-  const liveWardrobeIdSet = new Set(
-    (params.wardrobeItems || []).map((g) => g.id).filter(Boolean)
+  const shelvedWardrobeIdSet = new Set(
+    (params.specimens || [])
+      .filter((sp) => sp.sourceType === 'wardrobe' || sp.id.startsWith('spec_wardrobe_'))
+      .map((sp) => sp.sourceRecordId || sp.id.replace(/^spec_wardrobe_/, ''))
+      .filter(Boolean)
   );
 
-  // 1. Specimen Cabinet Items
+  // 1. Specimen Cabinet Items (including shelved Wardrobe & Edit dossiers)
   for (const sp of params.specimens || []) {
-    if (
-      sp.id.startsWith('spec_wardrobe_') &&
-      liveWardrobeIdSet.has(sp.id.slice('spec_wardrobe_'.length))
-    ) {
-      continue;
-    }
     const resolvedTitle = sp.title || (sp as any).name || 'Untitled Specimen';
     const resolvedCategory = sp.category || 'Specimen';
     const starTag = claimUniqueStarTag(sp.starTag || resolvedTitle, sp.id);
@@ -215,6 +221,14 @@ export function buildStarTagCatalog(params: {
           .join(' · ')
       : '';
 
+    const resolvedSourceType =
+      sp.sourceType ||
+      (sp.id.startsWith('spec_wardrobe_')
+        ? 'wardrobe'
+        : sp.id.startsWith('spec_edit_')
+        ? 'edit'
+        : 'cabinet');
+
     catalog.push({
       id: sp.id,
       starTag,
@@ -228,7 +242,15 @@ export function buildStarTagCatalog(params: {
       assetMimeType: sp.mimeType || 'image/png',
       assetName: sp.assetName,
       ledger,
-      promptDirective: `[SPECIMEN CABINET ${starTag} — "${resolvedTitle}" (${resolvedCategory}) | Ledger ${ledger.ledgerId}]: ${sp.description || ''}. ${specDetails}`.trim(),
+      sourceType: resolvedSourceType,
+      specimenId: sp.id,
+      paletteHex: sp.paletteHex,
+      materialNotes: sp.materialNotes || sp.description,
+      conceptualBrief: sp.conceptualBrief || sp.notes,
+      productUrl: sp.productUrl,
+      affiliateMeta: sp.affiliateMeta,
+      defaultVisibility: sp.defaultVisibility,
+      promptDirective: `[SPECIMEN CABINET ${starTag} — "${resolvedTitle}" (${resolvedCategory}) | Ledger ${ledger.ledgerId}]: ${sp.materialNotes || sp.description || ''}. ${sp.conceptualBrief || specDetails}`.trim(),
     });
   }
 
@@ -255,13 +277,22 @@ export function buildStarTagCatalog(params: {
       title: anc.label,
       kind: 'semantic_marker',
       category: (anc.anchorType || 'marker').replace(/_/g, ' '),
-      description: anc.description || `Semantic marker (${anc.anchorType})`,
+      description: anc.materialDefinition || anc.description || `Semantic marker (${anc.anchorType})`,
       imageUrl: preview,
       assetDataUrl: anc.assetDataUrl,
       assetMimeType: anc.assetMimeType || 'image/png',
       assetName: anc.assetName,
       ledger,
-      promptDirective: `[SEMANTIC MARKER ${starTag} — "${anc.label}" (${anc.anchorType}) | Ledger ${ledger.ledgerId}]: ${anc.description || anc.label}`,
+      sourceType: anc.sourceType || 'cabinet',
+      specimenId: anc.specimenId,
+      markerScope: anc.markerScope || 'whole_item',
+      paletteHex: anc.paletteHex,
+      materialNotes: anc.materialDefinition || anc.description,
+      conceptualBrief: anc.conceptualBrief || anc.description,
+      productUrl: anc.productUrl || anc.sourceUrl,
+      affiliateMeta: anc.affiliateMeta,
+      defaultVisibility: anc.defaultVisibility,
+      promptDirective: `[SEMANTIC MARKER ${starTag} — "${anc.label}" (${anc.anchorType}) | Ledger ${ledger.ledgerId}]: ${anc.materialDefinition || anc.description || anc.label}`,
     });
   }
 
@@ -338,9 +369,13 @@ export function buildStarTagCatalog(params: {
   }
 
   for (const g of garments || []) {
+    if (shelvedWardrobeIdSet.has(g.id)) {
+      continue;
+    }
     const starTag = claimUniqueStarTag(g.starTag || g.title, g.id);
-    const preview = g.assetDataUrl || g.imageUrl;
+    const preview = g.images?.find((img) => img.isPrimary)?.url || g.assetDataUrl || g.imageUrl;
     const obsNote = g.observations && g.observations.length > 0 ? g.observations[0].note : g.stylingNotes || '';
+    const materialNotes = [g.materials || g.fiber, g.silhouette, g.color].filter(Boolean).join(' · ');
     const ledger =
       g.ledger ||
       computeCryptographicLedger({
@@ -367,6 +402,14 @@ export function buildStarTagCatalog(params: {
       assetMimeType: g.assetMimeType || 'image/png',
       assetName: g.assetName,
       ledger,
+      sourceType: 'wardrobe',
+      materialNotes,
+      conceptualBrief: obsNote || g.makerProvenanceNotes || `${g.brandOrMaker} ${g.title}`,
+      productUrl: g.sourceUrl || g.affiliateUrl,
+      defaultVisibility: {
+        showInlineInZine: true,
+        showOutboundProductLink: Boolean((g.sourceUrl || g.affiliateUrl) && g.visibility === 'public'),
+      },
       promptDirective: `[WARDROBE SPECIMEN ${starTag} — "${g.title}" by ${g.brandOrMaker} (${g.category}, Status: ${g.status}, Wears: ${g.wearCount}) | Ledger ${ledger.ledgerId}]: Materials: ${g.materials}. Silhouette: ${g.silhouette}.${obsNote ? ` Lived Observation: "${obsNote}"` : ''}`,
     });
   }

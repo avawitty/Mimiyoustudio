@@ -3,14 +3,13 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   PocketItem,
   ResearchFinding,
+  ScryDialecticPole,
   ScryDiscoveryMode,
   ScryGroundedSource,
-  ScryKeywordCadence,
   ScryResultOrigin,
   TasteDecision,
   TasteEventRecord,
   ValidatedInquiryRecord,
-  VisualDirective,
   ZineMetadata,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
@@ -23,7 +22,6 @@ import {
 import { hasSignedInFirebaseSession } from '../services/commerceClient';
 import {
   addToPocket,
-  fetchCommunityZines,
   fetchPocketItems,
   fetchSemanticEmbeddingsFromCloud,
   fetchTasteEventsFromCloud,
@@ -44,7 +42,6 @@ import {
   getLocalWardrobeItems,
   getLocalWorktableDrafts,
   getLocalZines,
-  getProsceniumPublicZines,
   recordLocalTasteDecision,
   saveLocalAnchors,
   saveLocalScryFindings,
@@ -69,7 +66,6 @@ import {
   getDismissedShadowIds,
   queryShadowMemory,
 } from '../utils/shadowMemoryEngine';
-import { buildDefaultVisualDirectives } from '../utils/zineLogic';
 import {
   computeCompositeTasteVector,
   createScryFindingSvgPlate,
@@ -85,15 +81,22 @@ import {
   synthesizeEmergentThemeClusters,
 } from '../utils/scryTelemetryAndVectors';
 import {
+  buildContextualInquiryQuery,
+  computeExposureConcealmentSummary,
+  enrichClustersWithLinkedDefinitions,
+  extractTrackedZineDefinitionVectors,
+  formatDialecticPoleLabel,
+} from '../utils/scryTrackedVectors';
+import {
   notifyScryFindingsUpdated,
   queueScryLineageForTailor,
+  SCRY_FINDINGS_UPDATED_EVENT,
 } from '../utils/scryLineageBridge';
 import { describeScryFindingEvidence } from '../utils/interiorContinuity';
 import { DestinationControls } from './DestinationControls';
 import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
 import { DeepResearchPanel } from './DeepResearchPanel';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
-import { ScryArchetypeTracker } from './ScryArchetypeTracker';
 import { useScryInquiry } from '../hooks/useScryInquiry';
 import { ScryInquiryStarters } from './intelligence/ScryInquiryStarters';
 import { ScryDiscoveryModes } from './intelligence/ScryDiscoveryModes';
@@ -106,8 +109,7 @@ import {
 import type { ScryInquiryContext } from '../types/aestheticIntelligence';
 import {
   ArrowUpRight,
-  BarChart3,
-  Bookmark,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -117,7 +119,6 @@ import {
   Eye,
   Layers,
   Loader2,
-  Network,
   Plus,
   RefreshCw,
   Search,
@@ -131,40 +132,25 @@ import {
   openSocialShareCard9x16,
 } from '../utils/socialShareCard9x16';
 
-const SCRY_MODES: {
-  id: ScryDiscoveryMode;
+const DIALECTIC_POLES: {
+  id: ScryDialecticPole;
   label: string;
-  description: string;
+  gloss: string;
 }[] = [
   {
-    id: 'Direct Search',
-    label: 'Direct Search',
-    description: 'Explicit topic, artist, movement, medium, or era.',
+    id: 'exposure',
+    label: 'Exposure',
+    gloss: 'Visible aperture, unshielded material clarity, proscenium reveal',
   },
   {
-    id: 'Visual Similarity',
-    label: 'Visual Similarity',
-    description: 'Works sharing palette, composition, texture, or silhouette.',
+    id: 'balanced',
+    label: 'Exposure ↔ Concealment',
+    gloss: 'Held tension between surface reveal and interior restraint',
   },
   {
-    id: 'Historical Lineage',
-    label: 'Historical Lineage',
-    description: 'Precursors, influences, and descendants of a selected reference.',
-  },
-  {
-    id: 'Contrast Discovery',
-    label: 'Contrast Discovery',
-    description: 'Productive counterpoints that challenge your active habits.',
-  },
-  {
-    id: 'Shadow Memory',
-    label: 'Shadow Memory',
-    description: 'Overlooked motifs from earlier saved Pocket items and drafts.',
-  },
-  {
-    id: 'Curiosity Exploration',
-    label: 'Curiosity Exploration',
-    description: 'Adjacent territories outside your core profile without overwriting it.',
+    id: 'concealment',
+    label: 'Concealment',
+    gloss: 'Shadow joints, veiled interiority, monastic enclosure, quiet restraint',
   },
 ];
 
@@ -192,7 +178,13 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       ? scryInquiry.initializationPlan.initialInputs
       : ['']
   );
+  const [dialecticPole, setDialecticPole] = useState<ScryDialecticPole>('balanced');
   const [showColonDefinition, setShowColonDefinition] = useState(false);
+
+  const contextualQuery = useMemo(
+    () => buildContextualInquiryQuery(inputs, dialecticPole, 'Exposure vs. Concealment'),
+    [inputs, dialecticPole]
+  );
   const combinedQuery = inputs.filter((i) => i.trim()).join(' :: ');
 
   const [selectedMode, setSelectedMode] = useState<ScryDiscoveryMode>(() =>
@@ -201,15 +193,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [findings, setFindings] = useState<ResearchFinding[]>(() =>
     getLocalScryFindings(uid)
   );
-  const [directives, setDirectives] = useState<VisualDirective[]>(() =>
-    buildDefaultVisualDirectives()
-  );
   const [isSearching, setIsSearching] = useState(false);
   const [savedPocketIds, setSavedPocketIds] = useState<Record<string, boolean>>({});
   const [savedTailorIds, setSavedTailorIds] = useState<Record<string, boolean>>({});
-  const [approvedDirectiveCodes, setApprovedDirectiveCodes] = useState<
-    Record<string, boolean>
-  >({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [searchTarget, setSearchTarget] = useState<
     'web' | 'own_items' | 'shadow_memory'
@@ -228,12 +214,14 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     resultOrigin: ScryResultOrigin;
     timestamp: number;
   } | null>(null);
-  const [resultsTab, setResultsTab] = useState<'latest' | 'archive'>('archive');
-  const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
-  const [communityZines, setCommunityZines] = useState<ZineMetadata[]>(() =>
-    getProsceniumPublicZines()
+  const [resultsTab, setResultsTab] = useState<'latest' | 'saved_highlights' | 'archive'>(
+    'archive'
   );
-  const [isLoadingCommunityZines, setIsLoadingCommunityZines] = useState(false);
+  const [trackedFilter, setTrackedFilter] = useState<'all' | 'definitions' | 'highlights'>(
+    'all'
+  );
+  const [showVectorPoles, setShowVectorPoles] = useState(false);
+  const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
   const [cloudPocket, setCloudPocket] = useState<PocketItem[]>([]);
   const [cloudTasteEvents, setCloudTasteEvents] = useState<TasteEventRecord[]>([]);
   const [cloudValidatedInquiries, setCloudValidatedInquiries] = useState<
@@ -249,13 +237,11 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   } | null>(null);
   const [shadowCounterpointRationale, setShadowCounterpointRationale] =
     useState<string | null>(null);
-  const [scryWorkbench, setScryWorkbench] = useState<'none' | 'deep_research' | 'document'>('none');
+  const [scryWorkbench, setScryWorkbench] = useState<
+    'none' | 'deep_research' | 'document'
+  >('none');
   const { hasAtelierAccess } = useProAtelierAccess();
 
-  // Telemetry & Vector State
-  const [cadenceFilter, setCadenceFilter] = useState<
-    'all' | ScryKeywordCadence
-  >('all');
   const [findingSortBy, setFindingSortBy] = useState<
     'alignment' | 'taste' | 'tension'
   >('alignment');
@@ -284,7 +270,21 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     }));
   };
 
-  // Hydrate live Firestore Zines, Pocket, Five-Gesture Taste Ledger, Validated Inquiries, & Durable Neural Embeddings
+  // Live sync whenever Save to Scry is triggered from any Zine or reader view
+  useEffect(() => {
+    setFindings(getLocalScryFindings(uid));
+    setInquiryHistory(loadScryInquiryHistory(uid));
+    const handleFindingsUpdated = () => {
+      setFindings(getLocalScryFindings(uid));
+      setArchiveTick((t) => t + 1);
+    };
+    window.addEventListener(SCRY_FINDINGS_UPDATED_EVENT, handleFindingsUpdated);
+    return () => {
+      window.removeEventListener(SCRY_FINDINGS_UPDATED_EVENT, handleFindingsUpdated);
+    };
+  }, [uid]);
+
+  // Hydrate live Firestore Zines, Pocket, Taste Ledger, Validated Inquiries & Neural Embeddings
   useEffect(() => {
     let cancelled = false;
     if (!isCloudUser(uid)) {
@@ -321,28 +321,6 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     };
   }, [uid]);
 
-  const refreshCommunityArchetypes = React.useCallback(async () => {
-    setIsLoadingCommunityZines(true);
-    try {
-      const remote = await fetchCommunityZines(60).catch(() => [] as ZineMetadata[]);
-      const localPublic = getProsceniumPublicZines();
-      const merged = new Map<string, ZineMetadata>();
-      for (const z of localPublic) {
-        if (z?.id) merged.set(z.id, z);
-      }
-      for (const z of Array.isArray(remote) ? remote : []) {
-        if (z?.id) merged.set(z.id, z);
-      }
-      setCommunityZines(Array.from(merged.values()));
-    } finally {
-      setIsLoadingCommunityZines(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refreshCommunityArchetypes().catch(() => {});
-  }, [refreshCommunityArchetypes]);
-
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
       const parts = initialQuery
@@ -359,7 +337,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     }
   }, [initialQuery, scryInquiry.activeContext?.id, scryInquiry.activeContext?.querySeed]);
 
-  // Load unified user archive corpus (Firestore + localArchive + cross-chamber Shadow Memory sources)
+  // Load unified user archive corpus
   const archiveCorpus = useMemo(() => {
     const localZines = getLocalZines(uid);
     const localPocket = getLocalPocket(uid);
@@ -425,7 +403,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     cloudValidatedInquiries,
   ]);
 
-  // Compute Composite Taste Vector & Active Query Vector
+  // 1. Composite Taste Vector Centroid (fed by Zines, Linked Definitions, Saved Highlights, Anchors, Tailor DNA & Decisions)
   const tasteVectorSummary = useMemo(() => {
     return computeCompositeTasteVector({
       zines: archiveCorpus.zines,
@@ -434,7 +412,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       scryFindings: findings,
       tasteDecisions: archiveCorpus.tasteDecisions,
       tasteVersions: archiveCorpus.tasteVersions,
-      queryInputs: inputs,
+      queryInputs: contextualQuery.vectorInputs,
       mode: selectedMode,
       customVectors,
       hasNeuralEmbeddings,
@@ -442,13 +420,47 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   }, [
     archiveCorpus,
     findings,
-    inputs,
+    contextualQuery.vectorInputs,
     selectedMode,
     customVectors,
     hasNeuralEmbeddings,
   ]);
 
-  // Extract Scry Keyword Frequency Telemetry from Zines, Pocket & Anchors
+  // 2. Tracked Zine Vectors & Linked Definitions Composite
+  const trackedDefinitions = useMemo(() => {
+    return extractTrackedZineDefinitionVectors({
+      zines: archiveCorpus.zines,
+      scryFindings: findings,
+      centroidVector: tasteVectorSummary.centroidVector,
+    });
+  }, [archiveCorpus.zines, findings, tasteVectorSummary.centroidVector]);
+
+  const exposureConcealmentSummary = useMemo(() => {
+    if (trackedDefinitions.length > 0) {
+      return computeExposureConcealmentSummary(trackedDefinitions);
+    }
+    return (
+      tasteVectorSummary.exposureConcealmentBalance || {
+        score: 0,
+        label: 'Balanced Tension' as const,
+        exposureCount: 0,
+        concealmentCount: 0,
+        balancedCount: 0,
+      }
+    );
+  }, [trackedDefinitions, tasteVectorSummary.exposureConcealmentBalance]);
+
+  const filteredTrackedDefinitions = useMemo(() => {
+    if (trackedFilter === 'highlights') {
+      return trackedDefinitions.filter((d) => d.kind === 'Highlight' || d.savedToScry);
+    }
+    if (trackedFilter === 'definitions') {
+      return trackedDefinitions.filter((d) => d.kind !== 'Highlight');
+    }
+    return trackedDefinitions;
+  }, [trackedDefinitions, trackedFilter]);
+
+  // 3. Keyword Telemetry (internal substrate for clusters, shadow counterpoints & finding ranking)
   const keywordTelemetry = useMemo(() => {
     return extractScryKeywordTelemetry({
       zines: archiveCorpus.zines,
@@ -459,31 +471,28 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     });
   }, [archiveCorpus, findings, tasteVectorSummary.centroidVector]);
 
-  const filteredKeywords = useMemo(() => {
-    if (cadenceFilter === 'all') return keywordTelemetry;
-    return keywordTelemetry.filter((k) => k.cadence === cadenceFilter);
-  }, [keywordTelemetry, cadenceFilter]);
-
-  const maxKeywordCount = useMemo(() => {
-    return Math.max(1, ...keywordTelemetry.map((k) => k.count));
-  }, [keywordTelemetry]);
-
-  // Synthesize Emergent Theme Clusters across Zines & Pocket
+  // 4. Emergent Zine Theme Clusters enriched with real Linked Definitions
   const emergentThemeClusters = useMemo(() => {
-    return synthesizeEmergentThemeClusters({
+    const baseClusters = synthesizeEmergentThemeClusters({
       keywords: keywordTelemetry,
       zines: archiveCorpus.zines,
       pocket: archiveCorpus.pocket,
       compositeVector: tasteVectorSummary.centroidVector,
     });
+    return enrichClustersWithLinkedDefinitions(
+      baseClusters,
+      trackedDefinitions,
+      tasteVectorSummary.centroidVector
+    );
   }, [
     keywordTelemetry,
     archiveCorpus.zines,
     archiveCorpus.pocket,
+    trackedDefinitions,
     tasteVectorSummary.centroidVector,
   ]);
 
-  // Score and rank findings using cosine similarity against Composite Taste Vector & Query Vector
+  // 5. Ranked Scry Results & Reference Findings + Saved Zine Highlights
   const scoredFindings = useMemo(() => {
     const baseScored = scoreAndRankScryFindings(
       findings,
@@ -512,7 +521,12 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     findingSortBy,
   ]);
 
-  // Separate Latest Run findings (exact order from current run) vs Saved Archive findings
+  const savedHighlightFindings = useMemo(() => {
+    return scoredFindings.filter(
+      (f) => f.savedKind === 'highlight' || f.savedKind === 'linked_definition'
+    );
+  }, [scoredFindings]);
+
   const latestRunFindings = useMemo(() => {
     if (!activeResults || activeResults.findingIds.length === 0) return [];
     const byId = new Map(scoredFindings.map((f) => [f.id, f]));
@@ -525,21 +539,27 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     const base =
       resultsTab === 'latest' && latestRunFindings.length > 0
         ? latestRunFindings
+        : resultsTab === 'saved_highlights'
+        ? savedHighlightFindings
         : scoredFindings;
-    if (scryInquiry.discoveryMode === 'disrupt' || selectedMode === 'Contrast Discovery') {
+    if (
+      resultsTab !== 'saved_highlights' &&
+      (scryInquiry.discoveryMode === 'disrupt' || selectedMode === 'Contrast Discovery')
+    ) {
       return filterFindingsAgainstBoundaries(base, scryInquiry.excludedBoundaryLabels);
     }
     return base;
   }, [
     resultsTab,
     latestRunFindings,
+    savedHighlightFindings,
     scoredFindings,
     scryInquiry.discoveryMode,
     scryInquiry.excludedBoundaryLabels,
     selectedMode,
   ]);
 
-  // Sync Gemini Embeddings (gemini-embedding-2) for active query, zine tombstone documents, decisions & top findings
+  // Sync Gemini Embeddings (gemini-embedding-2)
   const handleSyncGeminiEmbeddings = async (
     extraTexts: string[] = [],
     options?: { userInitiated?: boolean }
@@ -563,30 +583,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         .slice(0, 6)
         .map((z) => extractZineSemanticSignals(z).semanticDocument)
         .filter(Boolean);
+      const trackedDefDocs = trackedDefinitions
+        .slice(0, 8)
+        .map((d) => `${d.term} ${d.definition}`.trim())
+        .filter(Boolean);
       const decisionNotes = archiveCorpus.tasteDecisions
         .slice(0, 4)
         .map((d) => [d.note, d.targetType, d.decision].filter(Boolean).join(' ').trim())
         .filter(Boolean);
-      const validatedInquiryDocs = archiveCorpus.validatedInquiries
-        .filter((inq) => inq.status !== 'archived')
-        .slice(0, 6)
-        .map((inq) =>
-          [
-            inq.title,
-            inq.structuredAssessment?.coreThesis,
-            ...(inq.structuredAssessment?.aestheticDimensions || []),
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .trim()
-        )
-        .filter(Boolean);
       const textsToEmbed = [
-        ...inputs.filter(Boolean),
+        ...contextualQuery.vectorInputs,
         ...extraTexts,
         ...zineDocs,
+        ...trackedDefDocs,
         ...decisionNotes,
-        ...validatedInquiryDocs,
         ...findings
           .slice(0, 6)
           .map((f) => `${f.title} ${f.creatorOrEra} ${f.category} ${f.retrievedEvidence}`),
@@ -626,7 +636,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     customMode?: ScryDiscoveryMode,
     customTarget?: 'web' | 'own_items' | 'shadow_memory'
   ) => {
-    const targetQuery = (customQuery ?? combinedQuery).trim();
+    const targetQuery = (
+      customQuery ??
+      (combinedQuery ? contextualQuery.queryString : contextualQuery.queryString)
+    ).trim();
     if (!targetQuery) return;
     const targetMode = customMode ?? selectedMode;
     const activeTarget = customTarget ?? searchTarget;
@@ -678,13 +691,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           ...findings.filter(
             (f) => !bundle.findings.some((nf) => nf.title === f.title)
           ),
-        ].slice(0, 24);
+        ].slice(0, 32);
         setFindings(merged);
         saveLocalScryFindings(merged, uid);
         notifyScryFindingsUpdated(uid);
-        if (bundle.directives.length > 0) {
-          setDirectives(bundle.directives);
-        }
         setScryAnalysisOutput(bundle.directAnswer || bundle.synthesisSummary);
         setActiveResults({
           query: targetQuery,
@@ -740,6 +750,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         });
         const enrichedFindings = res.findings.map((f, idx) => ({
           ...f,
+          dialecticPole,
           visualPreviewUrl:
             f.visualPreviewUrl && f.visualPreviewUrl.trim().length > 0
               ? f.visualPreviewUrl
@@ -756,13 +767,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           ...findings.filter(
             (f) => !enrichedFindings.some((nf) => nf.title === f.title)
           ),
-        ].slice(0, 24);
+        ].slice(0, 32);
         setFindings(merged);
         saveLocalScryFindings(merged, uid);
         notifyScryFindingsUpdated(uid);
-        if (res.directives.length > 0) {
-          setDirectives(res.directives);
-        }
         setScryAnalysisOutput(res.directAnswer);
         setActiveResults({
           query: targetQuery,
@@ -812,7 +820,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     } catch {
       setLastProviderFailure(true);
       setStatusMessage(
-        'External Scry provider could not complete this request. Your saved references remain ranked locally, and Own Archive / Shadow Memory retrieval remains available.'
+        'External Scry provider could not complete this request. Your saved references and tracked Zine definitions remain ranked locally, and Own Archive / Shadow Memory retrieval remains available.'
       );
     } finally {
       setIsSearching(false);
@@ -875,7 +883,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       findingId: finding.id,
       label: finding.title,
       creatorOrEra: finding.creatorOrEra,
-      retrievedEvidence: finding.retrievedEvidence,
+      retrievedEvidence: finding.linkedDefinition || finding.savedHighlightExcerpt || finding.retrievedEvidence,
       visualPreviewUrl:
         finding.visualPreviewUrl ||
         createScryFindingSvgPlate({
@@ -996,7 +1004,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
 
     setArchiveTick((t) => t + 1);
     setStatusMessage(
-      `Approved “${finding.title}” — added +1.15 positive attractor weight to your Taste Vector and Aesthetic Dossier.`
+      `Approved “${finding.title}” — added positive attractor weight to your Composite Taste Vector.`
     );
   };
 
@@ -1029,7 +1037,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     );
     setArchiveTick((t) => t + 1);
     setStatusMessage(
-      `Rejected “${finding.title}” — applied −0.85 negative repulsion weight to your Composite Taste Vector and excluded from Tailor lineage.`
+      `Rejected “${finding.title}” — applied negative repulsion weight to your Composite Taste Vector.`
     );
   };
 
@@ -1037,80 +1045,50 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
     queueScryLineageForTailor(uid, finding.title);
     setSavedTailorIds((prev) => ({ ...prev, [finding.id]: true }));
     setStatusMessage(
-      `Added “${finding.title}” to Tailor Cultural Lineage (Section 06).`
+      `Added “${finding.title}” to Tailor Cultural Lineage.`
     );
   };
 
-  const handleSaveFindingToPocket = async (finding: ResearchFinding) => {
-    await addToPocket(
-      uid,
-      'image',
-      {
-        imageUrl: finding.visualPreviewUrl,
-        prompt: `${finding.title} (${finding.creatorOrEra}) — ${finding.retrievedEvidence}`,
-        aspectRatio: '3:4',
-      },
-      {
-        folderId: 'folder_exhibitions',
-        source: 'user_stated',
-        approvalState: 'approved',
-      }
-    );
-    setSavedPocketIds((prev) => ({ ...prev, [finding.id]: true }));
-    setArchiveTick((t) => t + 1);
-  };
+  const exposureRatioPct = useMemo(() => {
+    const total =
+      exposureConcealmentSummary.exposureCount +
+      exposureConcealmentSummary.concealmentCount;
+    if (total === 0) return 50;
+    return Math.round((exposureConcealmentSummary.exposureCount / total) * 100);
+  }, [exposureConcealmentSummary]);
 
-  const handleApproveDirective = (dir: VisualDirective) => {
-    const now = Date.now();
-    const existingAnchors = getLocalAnchors(uid);
-    saveLocalAnchors(
-      [
-        {
-          id: `anc_dir_${dir.numberCode}_${now}`,
-          ownerId: uid,
-          createdAt: now,
-          updatedAt: now,
-          schemaVersion: 1,
-          source: 'user_stated',
-          approvalState: 'approved',
-          visibility: 'private',
-          label: dir.title,
-          anchorType: 'visual_motif',
-          description: dir.directiveQuote.replace(/^“|”$/g, ''),
-          linkedZineIds: [],
-          linkedAssetIds: [`scry_dir_${dir.numberCode}`],
-          usageCount: 1,
-        },
-        ...existingAnchors,
-      ],
-      uid
-    );
-    setApprovedDirectiveCodes((prev) => ({ ...prev, [dir.numberCode]: true }));
-    setArchiveTick((t) => t + 1);
-    setStatusMessage(
-      `Approved Visual Directive “${dir.numberCode}. ${dir.title}” as an active Semantic Anchor.`
-    );
-  };
+  const savedTrackedCount = useMemo(
+    () => trackedDefinitions.filter((d) => d.kind === 'Highlight' || d.savedToScry).length,
+    [trackedDefinitions]
+  );
+
+  const definitionOnlyCount = useMemo(
+    () => trackedDefinitions.filter((d) => d.kind !== 'Highlight').length,
+    [trackedDefinitions]
+  );
 
   return (
-    <ChamberInterior chamber="scry" className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-9 lg:py-11 space-y-8 lg:space-y-10 overflow-x-hidden">
-      {/* Chamber Header */}
+    <ChamberInterior
+      chamber="scry"
+      className="w-full max-w-7xl mx-auto px-4 sm:px-6 md:px-12 py-6 sm:py-9 lg:py-11 space-y-8 lg:space-y-10 overflow-x-hidden"
+    >
+      {/* Masthead */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-6">
         <div className="space-y-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300">
-            <span>CHAMBER 03 · OBSERVATORY · CULTURAL DISCOVERY & ARCHIVE INTELLIGENCE</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-nous-subtle tabular-nums">
-              {archiveCorpus.zines.length} Zines Indexed ·{' '}
-              {archiveCorpus.validatedInquiries.length} Validated Inquiries ·{' '}
-              {tasteVectorSummary.positiveCount} Vector Attractors
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-mono uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 tabular-nums">
+            <span>CHAMBER 03 · SCRY</span>
+            <span aria-hidden="true" className="opacity-45">·</span>
+            <span className="text-nous-subtle">
+              {archiveCorpus.zines.length} Zines · {definitionOnlyCount} Linked Definitions ·{' '}
+              {savedHighlightFindings.length} Saved Highlights ·{' '}
+              {tasteVectorSummary.positiveCount} Attractors
             </span>
           </div>
           <h1 className="font-serif italic text-4xl sm:text-6xl text-nous-text tracking-tight">
             Scry.
           </h1>
           <p className="font-sans text-xs text-nous-subtle max-w-2xl leading-relaxed">
-            Inspect cultural lineages, recurring archive motifs, and dialectical intersections (<code className="font-mono text-[#0D7A53]">::</code>). Retrieval method, local archive matches, deterministic classification, and unapproved model interpretation remain explicitly separated.
+            Synthesizes linked definitions and saved highlights surfacing across your Zines into a live Composite Taste Vector, navigated along the Exposure vs. Concealment dialectic (<code className="font-mono text-[#0D7A53]">::</code>).
           </p>
         </div>
 
@@ -1119,7 +1097,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             type="button"
             onClick={() => handleSyncGeminiEmbeddings([], { userInitiated: true })}
             disabled={isSyncingEmbeddings}
-            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            className="min-h-[40px] px-4 py-2 rounded-md border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             <RefreshCw
               size={12}
@@ -1134,108 +1112,38 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         </div>
       </header>
 
-      {/* Observatory Provenance & Retrieval Honesty Strip */}
-      <div
-        data-testid="scry-observatory-status"
-        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-5 sm:px-6 py-3.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+      {/* ================================================================= */}
+      {/* PILLAR 01: CONTEXTUAL INQUIRY (EXPOSURE VS. CONCEALMENT)          */}
+      {/* ================================================================= */}
+      <section
+        data-testid="scry-contextual-inquiry-section"
+        className="rounded-md p-5 sm:p-7 space-y-5 border border-nous-border bg-white dark:bg-[#121110]"
       >
-        <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
-          <span className="px-2.5 py-0.5 rounded-full bg-nous-base border border-nous-border text-nous-text font-semibold uppercase tracking-[0.14em]">
-            {searchTarget === 'web'
-              ? 'Scope: Web Archives'
-              : searchTarget === 'own_items'
-              ? 'Scope: Own Zines & Pocket'
-              : 'Scope: Shadow Memory'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {hasNeuralEmbeddings
-              ? 'Neural vector index synced'
-              : 'Local deterministic vector index active'}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>Saved findings stored on this device</span>
-        </div>
-        <p className="font-sans text-[11px] text-nous-subtle">
-          Embedding similarity scores rank relevance only and are never verified research. Local archive retrieval remains available even if external search fails.
-        </p>
-      </div>
-
-      {/* CONTEXTUAL HANDOFF & DISCOVERY ORIENTATION (Resonate / Bridge / Disrupt) */}
-      {scryInquiry.activeContext && (
-        <div
-          data-testid="scry-handoff-context-banner"
-          className="border border-current/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-        >
-          <div className="space-y-1">
-            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300">
-              {scryInquiry.activeContext.origin === 'taste_graph'
-                ? 'Continued from Aesthetic Dossier'
-                : scryInquiry.activeContext.origin === 'project'
-                ? 'Active project context'
-                : 'Contextual inquiry'}
-              {scryInquiry.activeContext.relatedNodeLabels.length > 0
-                ? ` · Linked to ${scryInquiry.activeContext.relatedNodeLabels.slice(0, 2).join(', ')}`
-                : ''}
-            </p>
-            <p className="font-serif text-base text-nous-text">
-              {scryInquiry.activeContext.label}
-            </p>
-            {scryInquiry.activeContext.summary && (
-              <p className="text-xs text-nous-subtle">{scryInquiry.activeContext.summary}</p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => scryInquiry.clearContext()}
-            className="text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text self-start sm:self-center cursor-pointer"
-          >
-            Clear context
-          </button>
-        </div>
-      )}
-
-      <ScryDiscoveryModes
-        activeMode={scryInquiry.discoveryMode}
-        excludedBoundaryCount={scryInquiry.excludedBoundaryLabels.length}
-        onSelectMode={(nextMode) => {
-          scryInquiry.setDiscoveryMode(nextMode);
-          setSelectedMode(mapIntuitionModeToLegacyScryMode(nextMode));
-        }}
-      />
-
-      <ScryInquiryStarters
-        starters={scryInquiry.initializationPlan.starters}
-        isPersonalized={scryInquiry.initializationPlan.isPersonalized}
-        onSelectStarter={(starter) => {
-          const applied = scryInquiry.applyStarter(starter);
-          if (applied.inputs.length > 0) setInputs(applied.inputs);
-          setSelectedMode(applied.legacyMode);
-        }}
-      />
-
-      {/* 1. UNIFIED DIALECTICAL CONSOLE (INPUT :: INPUT + 6 Discovery Modes) */}
-      <section className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-5 border border-nous-border/80 bg-white dark:bg-[#121110] shadow-md">
-        {/* Top Row: Console Title, :: Definition Toggle, and Scope Selector */}
+        {/* Top Row: Pillar Header & Scope Selector */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-nous-border pb-4">
-          <div className="flex flex-wrap items-baseline justify-between sm:justify-start gap-x-3 gap-y-1">
-            <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold">
-              01. Dialectical Vector Console <span className="whitespace-nowrap">(Input :: Input)</span>
-            </span>
-            <button
-              type="button"
-              aria-expanded={showColonDefinition}
-              onClick={() => setShowColonDefinition(!showColonDefinition)}
-              className="text-[10px] font-mono text-nous-subtle underline hover:text-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              {showColonDefinition ? 'Hide :: Vector Math' : 'How :: Vector Math Works'}
-            </button>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                01. Contextual Inquiry · Exposure vs. Concealment
+              </span>
+              <button
+                type="button"
+                aria-expanded={showColonDefinition}
+                onClick={() => setShowColonDefinition(!showColonDefinition)}
+                className="text-[10px] font-mono text-nous-subtle underline hover:text-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {showColonDefinition ? 'Hide :: Vector Math' : 'How :: Vector Math Works'}
+              </button>
+            </div>
+            <p className="font-mono text-[10px] text-nous-subtle">
+              {contextualQuery.poleCue}
+            </p>
           </div>
 
           <div
             role="group"
             aria-label="Retrieval Scope"
-            className="grid grid-cols-3 sm:inline-flex items-stretch sm:items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-nous-surface border border-nous-border w-full lg:w-auto"
+            className="grid grid-cols-3 sm:inline-flex items-stretch sm:items-center gap-1 p-1 rounded-md bg-nous-surface border border-nous-border w-full lg:w-auto"
           >
             {[
               { id: 'web', label: 'Web Archives' },
@@ -1248,10 +1156,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                   key={btn.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSearchTarget(btn.id as any)}
-                  className={`min-h-[38px] flex items-center justify-center px-2 sm:px-3.5 py-2 sm:py-1.5 rounded-xl sm:rounded-full font-mono text-[9px] sm:text-[10px] uppercase tracking-[0.06em] sm:tracking-wider text-center leading-tight transition-all sm:whitespace-nowrap cursor-pointer ${
+                  onClick={() => setSearchTarget(btn.id as 'web' | 'own_items' | 'shadow_memory')}
+                  className={`min-h-[36px] flex items-center justify-center px-2.5 sm:px-3 py-1.5 rounded-md font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.08em] text-center leading-tight transition-colors sm:whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#109E6C] text-white font-semibold shadow-2xs'
+                      ? 'bg-[#141413] text-white dark:bg-[#FAF8F5] dark:text-[#141413] font-semibold'
                       : 'text-nous-subtle hover:text-nous-text'
                   }`}
                 >
@@ -1262,13 +1170,102 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           </div>
         </div>
 
+        {/* Handoff Context Banner (when arriving from Dossier or Zine) */}
+        {scryInquiry.activeContext && (
+          <div
+            data-testid="scry-handoff-context-banner"
+            className="rounded-md border border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/70 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="space-y-0.5">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300">
+                {scryInquiry.activeContext.origin === 'taste_graph'
+                  ? 'Continued from Aesthetic Dossier'
+                  : scryInquiry.activeContext.origin === 'project'
+                  ? 'Active project context'
+                  : 'Contextual inquiry'}
+                {scryInquiry.activeContext.relatedNodeLabels.length > 0
+                  ? ` · Linked to ${scryInquiry.activeContext.relatedNodeLabels.slice(0, 2).join(', ')}`
+                  : ''}
+              </p>
+              <p className="font-serif italic text-base text-nous-text">
+                {scryInquiry.activeContext.label}
+              </p>
+              {scryInquiry.activeContext.summary && (
+                <p className="text-xs text-nous-subtle">{scryInquiry.activeContext.summary}</p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => scryInquiry.clearContext()}
+              className="text-[10px] font-mono uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text self-start sm:self-center cursor-pointer"
+            >
+              Clear context
+            </button>
+          </div>
+        )}
+
+        {/* Exposure vs. Concealment Dialectical Axis Selector */}
+        <div
+          role="radiogroup"
+          aria-label="Exposure vs. Concealment axis"
+          data-testid="scry-exposure-concealment-axis"
+          className="grid grid-cols-1 md:grid-cols-3 gap-2.5"
+        >
+          {DIALECTIC_POLES.map((pole) => {
+            const active = dialecticPole === pole.id;
+            return (
+              <button
+                key={pole.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`scry-pole-${pole.id}`}
+                onClick={() => setDialecticPole(pole.id)}
+                className={`p-3 rounded-md border text-left transition-colors cursor-pointer space-y-1 ${
+                  active
+                    ? 'border-[#0D7A53] bg-[#E6F7F0]/60 dark:bg-emerald-950/40 text-nous-text'
+                    : 'border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/50 text-nous-subtle hover:border-nous-text/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-mono text-[10px] uppercase tracking-[0.16em] font-semibold ${
+                      active ? 'text-[#0D7A53] dark:text-emerald-300' : 'text-nous-text'
+                    }`}
+                  >
+                    {pole.label}
+                  </span>
+                  {active && (
+                    <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300">
+                      Active Lens
+                    </span>
+                  )}
+                </div>
+                <p className="font-serif italic text-xs leading-snug opacity-85">
+                  {pole.gloss}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Discovery Modes */}
+        <ScryDiscoveryModes
+          activeMode={scryInquiry.discoveryMode}
+          excludedBoundaryCount={scryInquiry.excludedBoundaryLabels.length}
+          onSelectMode={(nextMode) => {
+            scryInquiry.setDiscoveryMode(nextMode);
+            setSelectedMode(mapIntuitionModeToLegacyScryMode(nextMode));
+          }}
+        />
+
         {showColonDefinition && (
-          <div className="p-4 rounded-2xl bg-[#E6F7F0]/70 dark:bg-zinc-800 border border-[#109E6C]/40 space-y-1.5 text-xs font-sans text-nous-text leading-relaxed">
-            <span className="font-mono text-[9px] font-bold text-[#0D7A53] uppercase tracking-wider block">
-              Dialectical Vector Arithmetic (`::`) & Embedding Bridge
+          <div className="p-4 rounded-md bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/40 space-y-1.5 text-xs font-sans text-nous-text leading-relaxed">
+            <span className="font-mono text-[9.5px] font-semibold text-[#0D7A53] uppercase tracking-[0.16em] block">
+              Dialectical Vector Arithmetic (::) & Exposure / Concealment Steering
             </span>
             <p>
-              Joining two or more concepts with <code className="font-mono font-bold">::</code> computes a combined semantic embedding vector in 64-dimensional projected space. In standard modes, Scry evaluates <code className="font-mono">normalize(vec(A) + vec(B) + 0.4·(A⊙B))</code> to surface references at the intersection of both worlds. In <em>Contrast Discovery</em> mode, it computes <code className="font-mono">normalize(vec(A) − 0.55·vec(B))</code> to isolate productive counterpoints.
+              Joining concepts with <code className="font-mono font-semibold">::</code> projects them into 64-dimensional semantic space alongside your Zine linked definitions and Save-to-Scry highlights. Standard modes evaluate <code className="font-mono">normalize(vec(A) + vec(B) + 0.4·(A⊙B))</code>; Disrupt / Contrast Discovery computes <code className="font-mono">normalize(vec(A) − 0.55·vec(B))</code>.
             </p>
           </div>
         )}
@@ -1279,19 +1276,19 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             <div key={idx} className="space-y-1.5">
               {idx > 0 && (
                 <div className="flex items-center justify-center py-0.5">
-                  <span className="font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53]">
+                  <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53]">
                     :: Dialectical Vector Join {idx}
                   </span>
                 </div>
               )}
               <div className="flex items-center gap-2">
-                <span className="w-6 sm:w-8 text-left sm:text-center font-mono text-[10px] font-semibold text-nous-subtle tabular-nums shrink-0">
+                <span className="w-7 text-left sm:text-center font-mono text-[10px] font-semibold text-nous-subtle tabular-nums shrink-0">
                   V0{idx + 1}
                 </span>
                 <div className="relative flex-1 min-w-0">
                   <Search
                     size={15}
-                    className="absolute left-3.5 sm:left-4 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none"
+                    className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nous-subtle pointer-events-none"
                   />
                   <input
                     type="text"
@@ -1307,10 +1304,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                     }}
                     placeholder={
                       idx === 0
-                        ? 'Primary concept, artist, architectural movement, or material...'
-                        : 'Intersecting motif or dialectical counterpoint...'
+                        ? 'Linked definition, material motif, artist, or architectural inquiry...'
+                        : 'Intersecting vector or Exposure / Concealment counterpoint...'
                     }
-                    className="w-full rounded-2xl sm:rounded-full bg-white dark:bg-zinc-800 border border-nous-border pl-10 sm:pl-11 pr-4 sm:pr-5 py-2.5 sm:py-3 font-serif text-[15px] sm:text-lg text-nous-text focus:outline-none focus:border-[#109E6C]"
+                    className="w-full rounded-md bg-white dark:bg-zinc-900 border border-nous-border pl-10 pr-4 py-2.5 font-serif text-base sm:text-lg text-nous-text focus:outline-none focus:border-[#109E6C]"
                   />
                 </div>
                 {inputs.length > 1 && (
@@ -1318,7 +1315,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                     type="button"
                     aria-label={`Remove vector ${idx + 1}`}
                     onClick={() => setInputs(inputs.filter((_, i) => i !== idx))}
-                    className="w-9 h-9 flex items-center justify-center rounded-full border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
+                    className="w-9 h-9 flex items-center justify-center rounded-md border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
                     title="Remove vector"
                   >
                     <X size={14} />
@@ -1329,43 +1326,41 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           ))}
         </div>
 
-        {/* Vector Action Strip: Add Vector, Auto-Suggest Shadow Counterpoint, Seed Studio, Run Scry */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 pt-1">
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+        {/* Vector Action Strip */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setInputs([...inputs, ''])}
-              className="px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl sm:rounded-full border border-dashed border-[#109E6C]/60 bg-white dark:bg-zinc-800 hover:bg-[#E6F7F0]/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer"
+              className="px-3.5 py-2 rounded-md border border-dashed border-[#109E6C]/60 bg-white dark:bg-zinc-900 hover:bg-[#E6F7F0]/50 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
             >
               <Plus size={12} className="shrink-0" />
-              <span>
-                Add Vector <span className="hidden sm:inline">(:: Input)</span>
-              </span>
+              <span>Add Vector (::)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSuggestShadowCounterpoint}
+              className="px-3.5 py-2 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-text font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Wand2 size={12} className="text-[#109E6C] shrink-0" />
+              <span>Suggest Counterpoint</span>
             </button>
 
             <button
               type="button"
               onClick={() =>
                 handleSeedStudioFromScry(
-                  `Dialectical study on ${combinedQuery} (${selectedMode}). Incorporate verified material provenance and measured negative space.`,
-                  combinedQuery
+                  `Dialectical study on ${contextualQuery.queryString} (${selectedMode}; lens: ${formatDialecticPoleLabel(
+                    dialecticPole
+                  )}). Ground in tracked Zine linked definitions and measured negative space.`,
+                  contextualQuery.queryString
                 )
               }
-              className="px-3 sm:px-4 py-2.5 sm:py-2 rounded-xl sm:rounded-full border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] text-nous-subtle hover:text-nous-text font-mono text-[9.5px] sm:text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer sm:order-3"
+              className="px-3.5 py-2 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
             >
               <ArrowUpRight size={12} className="text-[#109E6C] shrink-0" />
-              <span>
-                Seed <span className="hidden sm:inline">Zine Prompt in </span>Studio
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSuggestShadowCounterpoint}
-              className="col-span-2 sm:col-span-1 px-3.5 sm:px-4 py-2.5 sm:py-2 rounded-xl sm:rounded-full border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] text-nous-text font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all whitespace-nowrap cursor-pointer sm:order-2"
-            >
-              <Wand2 size={12} className="text-[#109E6C] shrink-0" />
-              <span>Suggest :: Shadow Counterpoint</span>
+              <span>Seed Studio</span>
             </button>
           </div>
 
@@ -1375,12 +1370,14 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               data-testid="scry-deep-research-toggle"
               aria-pressed={scryWorkbench === 'deep_research'}
               onClick={() =>
-                setScryWorkbench((prev) => (prev === 'deep_research' ? 'none' : 'deep_research'))
+                setScryWorkbench((prev) =>
+                  prev === 'deep_research' ? 'none' : 'deep_research'
+                )
               }
-              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer inline-flex items-center gap-2 ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-md border font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-2 ${
                 scryWorkbench === 'deep_research'
                   ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
-                  : 'border-[#0D7A53]/50 bg-white dark:bg-zinc-800 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0]/60'
+                  : 'border-[#0D7A53]/50 bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0]/60'
               }`}
             >
               <span>Deep Research</span>
@@ -1399,10 +1396,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               onClick={() =>
                 setScryWorkbench((prev) => (prev === 'document' ? 'none' : 'document'))
               }
-              className={`min-h-[42px] px-4 py-2 rounded-2xl sm:rounded-full border font-mono text-[10px] uppercase tracking-wider font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-md border font-mono text-[10px] uppercase tracking-wider font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 scryWorkbench === 'document'
                   ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-black'
-                  : 'border-nous-border bg-white dark:bg-zinc-800 text-nous-text hover:border-[#0D7A53]'
+                  : 'border-nous-border bg-white dark:bg-zinc-900 text-nous-text hover:border-[#0D7A53]'
               }`}
             >
               Analyze Doc
@@ -1412,24 +1409,35 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               type="button"
               onClick={() => handleRunScry()}
               disabled={isSearching}
-              className="w-full md:w-auto min-h-[44px] sm:min-h-[42px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-2xl sm:rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              className="w-full md:w-auto min-h-[42px] px-6 py-2.5 rounded-md bg-[#141413] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
             >
               {isSearching ? (
                 <Loader2 size={14} className="animate-spin text-[#109E6C]" />
               ) : (
                 <Compass size={14} className="text-[#109E6C]" />
               )}
-              <span>
-                {isSearching ? 'Scrying Archives...' : 'Run Scry Signal'}
-              </span>
+              <span>{isSearching ? 'Scrying...' : 'Run Scry Signal'}</span>
             </button>
           </div>
+        </div>
+
+        {/* Contextual Inquiry Starters */}
+        <div className="pt-2 border-t border-nous-border/70">
+          <ScryInquiryStarters
+            starters={scryInquiry.initializationPlan.starters}
+            isPersonalized={scryInquiry.initializationPlan.isPersonalized}
+            onSelectStarter={(starter) => {
+              const applied = scryInquiry.applyStarter(starter);
+              if (applied.inputs.length > 0) setInputs(applied.inputs);
+              setSelectedMode(applied.legacyMode);
+            }}
+          />
         </div>
 
         {scryWorkbench === 'deep_research' && (
           <div className="pt-2">
             <DeepResearchPanel
-              initialPrompt={combinedQuery}
+              initialPrompt={contextualQuery.queryString}
               onClose={() => setScryWorkbench('none')}
               onPromoteToStudio={({ prompt: rPrompt, reportText, citations }) => {
                 const citLines = citations
@@ -1497,7 +1505,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         )}
 
         {shadowCounterpointRationale && (
-          <div className="px-4 py-3 rounded-2xl bg-white dark:bg-zinc-800/90 border border-[#109E6C]/40 flex items-center justify-between gap-3 text-xs font-serif italic text-nous-text">
+          <div className="px-4 py-3 rounded-md bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/40 flex items-center justify-between gap-3 text-xs font-serif italic text-nous-text">
             <span>{shadowCounterpointRationale}</span>
             <button
               type="button"
@@ -1509,46 +1517,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           </div>
         )}
 
-        {/* 6 Discovery Modes Integrated Strip */}
-        <div className="pt-3 border-t border-nous-border space-y-2.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[10px] font-mono text-nous-subtle">
-            <span className="uppercase tracking-[0.18em]">
-              Discovery Mode & Active Vector Equation
-            </span>
-            <span className="text-[#0D7A53] dark:text-emerald-400 truncate max-w-full sm:max-w-xl">
-              {tasteVectorSummary.formulaExpression}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-            {SCRY_MODES.map((m) => {
-              const active = selectedMode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSelectedMode(m.id)}
-                  className={`min-w-0 p-2.5 sm:p-3 rounded-2xl border text-left transition-all flex flex-col justify-between gap-1 cursor-pointer ${
-                    active
-                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/70 text-[#0D7A53] dark:text-emerald-300 border-[#109E6C] shadow-2xs font-semibold'
-                      : 'bg-nous-surface border-nous-border text-nous-text hover:border-nous-text/50'
-                  }`}
-                >
-                  <span className="font-sans text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.1em] truncate">
-                    {m.label}
-                  </span>
-                  <span className="font-serif italic text-[11px] sm:text-xs opacity-80 leading-tight line-clamp-2">
-                    {m.description}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
+        {/* Active Results Return Card */}
         {activeResults && (
-          <div className="p-5 sm:p-6 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/45 space-y-4">
+          <div className="p-5 rounded-md bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/45 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 border-b border-nous-border pb-3">
               <div className="space-y-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
@@ -1563,7 +1534,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                       ? 'Shadow Memory Recall'
                       : activeResults.resultOrigin === 'own_archive'
                       ? 'Personal Archive Match'
-                      : 'Offline Fallback'}
+                      : 'Local Archive Synthesis'}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums text-nous-subtle">
@@ -1583,7 +1554,8 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                     const existingMatch = archiveCorpus.validatedInquiries.find(
                       (inq) =>
                         inq.status !== 'archived' &&
-                        (inq.originalThought.toLowerCase() === activeResults.query.toLowerCase() ||
+                        (inq.originalThought.toLowerCase() ===
+                          activeResults.query.toLowerCase() ||
                           inq.linkedScryQueries.some(
                             (q) => q.toLowerCase() === activeResults.query.toLowerCase()
                           ))
@@ -1613,19 +1585,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                         : `Promoted Scry search into durable Inquiry (${obj.id}) with ${obj.evidence_ids.length} attached evidence items.`
                     );
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-[#109E6C] bg-[#109E6C] hover:bg-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-white cursor-pointer whitespace-nowrap transition-colors"
+                  className="px-3 py-1.5 rounded-md border border-[#109E6C] bg-[#109E6C] hover:bg-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-white cursor-pointer whitespace-nowrap transition-colors"
                 >
                   Promote to Inquiry
                 </button>
-                {activeResults.resultOrigin === 'local_fallback' && (
-                  <button
-                    type="button"
-                    onClick={() => handleRunScry(activeResults.query, activeResults.mode, 'shadow_memory')}
-                    className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer whitespace-nowrap"
-                  >
-                    Try Shadow Memory
-                  </button>
-                )}
                 {activeResults.searchTarget !== 'web' && (
                   <button
                     type="button"
@@ -1633,7 +1596,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                       setSearchTarget('web');
                       handleRunScry(activeResults.query, activeResults.mode, 'web');
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer whitespace-nowrap"
+                    className="px-3 py-1.5 rounded-md border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer whitespace-nowrap"
                   >
                     Search Web Too
                   </button>
@@ -1655,14 +1618,16 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
             {promotedInquiryBanner && (
               <div
                 data-testid="scry-promoted-inquiry-banner"
-                className="px-3.5 py-2.5 rounded-[12px] border border-[#109E6C]/40 bg-[#E6F7F0]/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs"
+                className="px-3.5 py-2.5 rounded-md border border-[#109E6C]/40 bg-[#E6F7F0]/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs"
               >
                 <div className="min-w-0">
                   <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
                     Durable Inquiry Object · {promotedInquiryBanner.id}
                   </span>
                   <span className="font-mono text-[10px] text-nous-subtle ml-2 tabular-nums">
-                    {promotedInquiryBanner.queryCount} quer{promotedInquiryBanner.queryCount === 1 ? 'y' : 'ies'} · {promotedInquiryBanner.evidenceCount} evidence
+                    {promotedInquiryBanner.queryCount} quer
+                    {promotedInquiryBanner.queryCount === 1 ? 'y' : 'ies'} ·{' '}
+                    {promotedInquiryBanner.evidenceCount} evidence
                   </span>
                 </div>
                 {onSeedStudioPrompt && (
@@ -1678,12 +1643,10 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               </div>
             )}
 
-            {/* Direct Answer */}
             <p className="font-sans text-sm text-nous-text leading-relaxed max-w-3xl">
               {activeResults.directAnswer}
             </p>
 
-            {/* Key Takeaways */}
             {activeResults.keyTakeaways.length > 0 && (
               <div className="space-y-1.5 pt-1">
                 <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
@@ -1705,7 +1668,6 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               </div>
             )}
 
-            {/* Verified Web Grounding Sources */}
             {activeResults.groundedSources.length > 0 && (
               <div className="pt-3 border-t border-nous-border/70 space-y-1.5">
                 <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
@@ -1731,9 +1693,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         )}
 
         {!activeResults && scryAnalysisOutput && (
-          <div className="p-4 rounded-2xl bg-[#E6F7F0] dark:bg-zinc-800/80 border border-[#109E6C]/40 space-y-1.5">
+          <div className="p-4 rounded-md bg-[#FBF9F5] dark:bg-zinc-900 border border-[#109E6C]/40 space-y-1.5">
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] font-semibold">
                 Results Summary ({searchTarget.replace('_', ' ')})
               </span>
               <button
@@ -1750,12 +1712,12 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
           </div>
         )}
 
-        {/* Scry Inquiry Palimpsest Trail */}
+        {/* Recent Inquiry Palimpsest Trail */}
         {inquiryHistory.length > 0 && (
           <div className="pt-3 border-t border-nous-border/70 space-y-2">
-            <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-[0.18em] text-nous-subtle">
-              <span>Scry Inquiry Palimpsest Trail ({inquiryHistory.length})</span>
-              <span>Click to Restore Vector State</span>
+            <div className="flex items-center justify-between text-[9.5px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
+              <span>Inquiry Trail ({inquiryHistory.length})</span>
+              <span>Click to Restore</span>
             </div>
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {inquiryHistory.slice(0, 6).map((inq, idx) => (
@@ -1763,22 +1725,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                   key={inq.id}
                   type="button"
                   onClick={() => {
-                    setInputs(
-                      inq.inputs.length > 0 ? inq.inputs : [inq.query]
-                    );
+                    setInputs(inq.inputs.length > 0 ? inq.inputs : [inq.query]);
                     setSelectedMode(inq.mode);
                     setSearchTarget(inq.searchTarget);
                     handleRunScry(inq.query, inq.mode, inq.searchTarget);
                   }}
-                  className="px-3 py-1.5 rounded-full border border-nous-border bg-white dark:bg-zinc-800 hover:border-[#109E6C] text-left flex items-center gap-2 shrink-0 cursor-pointer transition-all"
+                  className="px-3 py-1.5 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] text-left flex items-center gap-2 shrink-0 cursor-pointer transition-colors"
                 >
-                  <span className="font-mono text-[8.5px] font-bold text-[#0D7A53]">
+                  <span className="font-mono text-[9px] font-semibold text-[#0D7A53] tabular-nums">
                     #{inquiryHistory.length - idx}
                   </span>
                   <span className="font-serif italic text-xs text-nous-text truncate max-w-[180px]">
                     {inq.query}
                   </span>
-                  <span className="font-mono text-[8px] uppercase tracking-wider text-nous-subtle">
+                  <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
                     {inq.mode}
                   </span>
                 </button>
@@ -1791,7 +1751,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
       {statusMessage && (
         <div
           role="status"
-          className="px-5 py-3.5 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="px-4 py-3 rounded-md bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <span className="min-w-0 break-words">{statusMessage}</span>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1801,9 +1761,9 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                   type="button"
                   onClick={() => {
                     setSearchTarget('own_items');
-                    handleRunScry(combinedQuery, selectedMode, 'own_items');
+                    handleRunScry(contextualQuery.queryString, selectedMode, 'own_items');
                   }}
-                  className="min-h-[38px] px-3 py-1.5 rounded-full border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
+                  className="min-h-[34px] px-3 py-1 rounded-md border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
                 >
                   Search Own Archive
                 </button>
@@ -1811,9 +1771,13 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                   type="button"
                   onClick={() => {
                     setSearchTarget('shadow_memory');
-                    handleRunScry(combinedQuery, 'Shadow Memory', 'shadow_memory');
+                    handleRunScry(
+                      contextualQuery.queryString,
+                      'Shadow Memory',
+                      'shadow_memory'
+                    );
                   }}
-                  className="min-h-[38px] px-3 py-1.5 rounded-full border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
+                  className="min-h-[34px] px-3 py-1 rounded-md border border-[#109E6C]/50 bg-nous-surface text-nous-text font-mono text-[9.5px] uppercase tracking-wider hover:border-[#109E6C] cursor-pointer whitespace-nowrap"
                 >
                   Try Shadow Memory
                 </button>
@@ -1826,7 +1790,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 setStatusMessage(null);
                 setLastProviderFailure(false);
               }}
-              className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
+              className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0 cursor-pointer"
             >
               <X size={14} />
             </button>
@@ -1834,338 +1798,248 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
         </div>
       )}
 
-      {/* 2. TWO-COLUMN TELEMETRY & FINDINGS WORKBENCH */}
+      {/* ================================================================= */}
+      {/* EDITORIAL TWO-COLUMN SPREAD: PILLARS 02 & 03 (LEFT) | 04 (RIGHT)  */}
+      {/* ================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-        {/* LEFT RAIL (5 Cols): Zine Archetype Tracker, Keyword Frequency Graph, Emergent Themes, and Composite Taste Vector */}
+        {/* LEFT COLUMN (5 COLS): PILLAR 02 (CENTROID + TRACKED DEFINITIONS) & PILLAR 03 (CLUSTERS) */}
         <aside className="lg:col-span-5 space-y-6">
-          {/* Panel 02: Zine Archetype Tracker */}
-          <ScryArchetypeTracker
-            personalZines={archiveCorpus.zines}
-            communityZines={communityZines}
-            currentUid={uid}
-            isLoadingCommunity={isLoadingCommunityZines}
-            onRefreshCommunity={refreshCommunityArchetypes}
-            onInjectArchetypeVector={(archetypeName, mode) =>
-              handleInjectKeywordIntoVectors(archetypeName, mode)
-            }
-            onSeedStudioFromArchetype={handleSeedStudioFromScry}
-          />
-
-          {/* Panel 03: Zine Keyword Frequency Graph */}
-          <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
+          {/* PILLAR 02: COMPOSITE TASTE VECTOR CENTROID + TRACKED ZINE LINKED DEFINITIONS */}
+          <section
+            data-testid="scry-composite-centroid-section"
+            className="rounded-md border border-nous-border bg-white dark:bg-[#121110] p-5 sm:p-6 space-y-5"
+          >
             <div className="flex items-start justify-between gap-2 border-b border-nous-border pb-3.5">
               <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
-                  <BarChart3 size={13} />
-                  <span>03. Zine Keyword Frequency Graph</span>
-                </div>
-                <p className="font-sans text-[11px] text-nous-subtle">
-                  Recurring Scry motifs surfaced across your Zines, plates, and Pocket. Click any bar to inject into <code className="font-mono">INPUT :: INPUT</code>.
-                </p>
-              </div>
-            </div>
-
-            {/* Temporal Cadence Filter Tabs */}
-            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border">
-              {[
-                { id: 'all', label: 'All Motifs' },
-                { id: 'rising', label: 'Rising' },
-                { id: 'core', label: 'Core Signature' },
-                { id: 'dormant_shadow', label: 'Dormant Shadow' },
-              ].map((tab) => {
-                const active = cadenceFilter === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setCadenceFilter(tab.id as any)}
-                    className={`flex-1 py-1.5 px-2 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-white dark:bg-zinc-900 text-nous-text font-semibold shadow-2xs'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Horizontal Frequency Bars */}
-            <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
-              {filteredKeywords.map((item) => {
-                const widthPct = Math.max(
-                  14,
-                  Math.round((item.count / maxKeywordCount) * 100)
-                );
-                const cadenceLabel =
-                  item.cadence === 'rising'
-                    ? 'Rising'
-                    : item.cadence === 'dormant_shadow'
-                    ? 'Dormant Shadow'
-                    : 'Core';
-                const cadenceColor =
-                  item.cadence === 'rising'
-                    ? 'text-amber-700 dark:text-amber-400'
-                    : item.cadence === 'dormant_shadow'
-                    ? 'text-zinc-500 dark:text-zinc-400'
-                    : 'text-[#0D7A53]';
-
-                return (
-                  <div
-                    key={item.keyword}
-                    className="p-3 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/60 border border-nous-border hover:border-[#109E6C]/60 transition-all space-y-2"
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleInjectKeywordIntoVectors(
-                            item.keyword,
-                            'replace_primary'
-                          )
-                        }
-                        className="font-serif italic text-base text-nous-text hover:text-[#109E6C] text-left truncate cursor-pointer"
-                        title={`Set "${item.keyword}" as Primary Vector`}
-                      >
-                        {item.keyword}
-                      </button>
-
-                      <div className="flex items-center gap-1.5 font-mono text-[9px] text-nous-subtle tabular-nums shrink-0">
-                        <span className={cadenceColor}>{cadenceLabel}</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.count} hits</span>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.tasteAffinity}% affinity</span>
-                      </div>
-                    </div>
-
-                    {/* Bar Visual */}
-                    <div className="w-full h-2 rounded-full bg-zinc-200/70 dark:bg-zinc-700/60 overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          item.cadence === 'rising'
-                            ? 'bg-amber-600'
-                            : item.cadence === 'dormant_shadow'
-                            ? 'bg-zinc-500'
-                            : 'bg-[#109E6C]'
-                        }`}
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-
-                    {/* Provenance + Quick Vector Injection Controls */}
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="font-mono text-[9px] text-nous-subtle truncate">
-                        {item.zineCount > 0
-                          ? `In ${item.zineCount} Zine${
-                              item.zineCount > 1 ? 's' : ''
-                            }: ${item.zineTitles.slice(0, 2).join(', ')}`
-                          : `Pocket & Shadow Trace (${item.category})`}
-                      </span>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleInjectKeywordIntoVectors(
-                              item.keyword,
-                              'replace_primary'
-                            )
-                          }
-                          className="px-2 py-0.5 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[8.5px] uppercase tracking-wider text-nous-text whitespace-nowrap cursor-pointer"
-                        >
-                          Set V01
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleInjectKeywordIntoVectors(
-                              item.keyword,
-                              'append_join'
-                            )
-                          }
-                          className="px-2 py-0.5 rounded-md bg-[#E6F7F0] hover:bg-[#109E6C] text-[#0D7A53] hover:text-white font-mono text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
-                        >
-                          + :: Join
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Panel B: Emergent Zine Theme Clusters */}
-          <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="space-y-1 border-b border-nous-border pb-3.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
-                <Layers size={13} />
-                <span>04. Emergent Zine Theme Clusters</span>
-              </div>
-              <p className="font-sans text-[11px] text-nous-subtle">
-                Co-occurring motif constellations synthesized across your published Zines and saved Pocket specimens.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              {emergentThemeClusters.map((cluster) => (
-                <div
-                  key={cluster.id}
-                  className="p-4 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/60 border border-nous-border space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-serif italic text-lg text-nous-text leading-snug">
-                        {cluster.title}
-                      </h3>
-                      <p className="font-sans text-xs text-nous-subtle mt-0.5">
-                        {cluster.subtitle}
-                      </p>
-                    </div>
-                    <span className="font-mono text-[10px] font-semibold text-[#0D7A53] tabular-nums shrink-0">
-                      {cluster.resonanceScore}% Taste Match
-                    </span>
-                  </div>
-
-                  {/* Unboxed clean motif list */}
-                  <div className="text-[10px] font-mono text-nous-text leading-relaxed">
-                    {cluster.keywords.map((kw, i) => (
-                      <React.Fragment key={kw}>
-                        {i > 0 && (
-                          <span className="mx-1.5 text-nous-subtle">·</span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleInjectKeywordIntoVectors(kw, 'append_join')
-                          }
-                          className="underline decoration-nous-border hover:decoration-[#109E6C] hover:text-[#109E6C] cursor-pointer"
-                        >
-                          {kw}
-                        </button>
-                      </React.Fragment>
-                    ))}
-                  </div>
-
-                  <div className="text-[9px] font-mono text-nous-subtle">
-                    <span>
-                      Zine Provenance: {cluster.sourceZineTitles.join(' / ')}
-                    </span>
-                    <span aria-hidden="true"> · </span>
-                    <span className="tabular-nums">
-                      {cluster.pocketCount} Pocket refs
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-nous-border/70">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInputs([
-                          cluster.dialecticalPair[0],
-                          cluster.dialecticalPair[1],
-                        ]);
-                        handleRunScry(
-                          `${cluster.dialecticalPair[0]} :: ${cluster.dialecticalPair[1]}`,
-                          selectedMode
-                        );
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-white dark:bg-zinc-900 border border-nous-border hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider text-nous-text flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                    >
-                      <Compass size={11} className="text-[#109E6C]" />
-                      <span>Collide Pair in ::</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSeedStudioFromScry(
-                          cluster.suggestedSeedPrompt,
-                          cluster.title
-                        )
-                      }
-                      className="px-3 py-1.5 rounded-full bg-[#141413] text-white font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
-                    >
-                      <ArrowUpRight size={11} className="text-[#109E6C]" />
-                      <span>Seed Zine in Studio</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Panel C: Composite Taste Vector & Embedding Centroid */}
-          <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-start justify-between gap-2 border-b border-nous-border pb-3.5">
-              <div className="space-y-1">
-                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53]">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
                   <Cpu size={13} />
-                  <span>05. Composite Taste Vector Centroid</span>
+                  <span>02. Composite Taste Vector Centroid</span>
                 </div>
-                <p className="font-mono text-[9px] text-nous-subtle" data-testid="scry-vector-model-label">
-                  Engine: {tasteVectorSummary.modelId}
+                <p
+                  className="font-mono text-[9.5px] text-nous-subtle"
+                  data-testid="scry-vector-model-label"
+                >
+                  {tasteVectorSummary.modelId} ·{' '}
+                  {tasteVectorSummary.embeddingOrigin === 'gemini_neural'
+                    ? 'Neural'
+                    : 'Local Index'}
                 </p>
                 {tasteVectorSummary.lineageSignalsCount && (
-                  <p className="font-mono text-[9px] text-nous-subtle/85 tabular-nums">
-                    Lineage: {tasteVectorSummary.lineageSignalsCount.tombstones} tombstones ·{' '}
-                    {tasteVectorSummary.lineageSignalsCount.archetypes} archetypes ·{' '}
-                    {tasteVectorSummary.lineageSignalsCount.touchpoints} touchpoints ·{' '}
-                    {tasteVectorSummary.lineageSignalsCount.tasteDecisions} taste decisions
+                  <p className="font-mono text-[9.5px] text-nous-subtle/85 tabular-nums">
+                    {tasteVectorSummary.lineageSignalsCount.linkedDefinitions ?? 0} linked definitions ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.savedHighlights ?? 0} saved highlights ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.tombstones} tombstones ·{' '}
+                    {tasteVectorSummary.lineageSignalsCount.tasteDecisions} decisions
                   </p>
                 )}
               </div>
               <span
-                className={`font-mono text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-full border shrink-0 ${
-                  tasteVectorSummary.embeddingOrigin === 'gemini_neural'
-                    ? 'border-[#109E6C]/40 bg-[#109E6C]/10 text-[#0D7A53]'
-                    : 'border-nous-border bg-nous-base text-nous-subtle'
-                }`}
+                data-testid="scry-ledger-persistence-badge"
+                className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle tabular-nums shrink-0"
               >
-                {tasteVectorSummary.embeddingOrigin === 'gemini_neural'
-                  ? 'Neural'
-                  : 'Local Fallback'}
+                {cloudLedgerSynced ? 'Cloud Synced' : 'Local'}
               </span>
             </div>
 
-            {/* 16-Bin Vector Signature Sparkline */}
-            <div className="p-3.5 rounded-2xl bg-[#141413] text-white space-y-2">
+            {/* 64-Dim Centroid Sparkline */}
+            <div className="p-3.5 rounded-md bg-[#141413] text-white space-y-2">
               <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400">
-                <span>CENTROID VECTOR PROJECTION (AXES 01–64)</span>
+                <span>CENTROID PROJECTION (AXES 01–64)</span>
                 <span className="text-[#109E6C] tabular-nums">
                   +{tasteVectorSummary.positiveCount} / −{tasteVectorSummary.negativeCount} POLES
                 </span>
               </div>
-              <div className="h-12 flex items-end gap-1 pt-2">
+              <div className="h-11 flex items-end gap-1 pt-1.5">
                 {tasteVectorSummary.centroidPreview.map((val, idx) => (
                   <div
                     key={idx}
-                    className="flex-1 bg-[#109E6C]/85 rounded-t-xs transition-all duration-300"
-                    style={{ height: `${ val }%` }}
+                    className="flex-1 bg-[#109E6C]/85 rounded-t-[2px] transition-all duration-300"
+                    style={{ height: `${val}%` }}
                     title={`Vector Band ${idx + 1}: ${val}% activation`}
                   />
                 ))}
               </div>
             </div>
 
-            {/* Explainable Aesthetic Dimension Provenance */}
+            {/* Exposure vs. Concealment Balance Meter */}
+            <div
+              data-testid="scry-exposure-concealment-balance"
+              className="p-3.5 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/70 border border-nous-border space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em]">
+                <span className="text-nous-subtle">Exposure vs. Concealment Balance</span>
+                <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                  {exposureConcealmentSummary.label}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-sm bg-zinc-200 dark:bg-zinc-800 overflow-hidden flex">
+                <div
+                  className="h-full bg-[#0D7A53] transition-all duration-300"
+                  style={{ width: `${exposureRatioPct}%` }}
+                  title={`Exposure: ${exposureConcealmentSummary.exposureCount}`}
+                />
+                <div
+                  className="h-full bg-[#141413] dark:bg-zinc-400 transition-all duration-300"
+                  style={{ width: `${100 - exposureRatioPct}%` }}
+                  title={`Concealment: ${exposureConcealmentSummary.concealmentCount}`}
+                />
+              </div>
+              <div className="flex items-center justify-between font-mono text-[9px] text-nous-subtle tabular-nums">
+                <span>Exposure ({exposureConcealmentSummary.exposureCount})</span>
+                <span>Balanced ({exposureConcealmentSummary.balancedCount})</span>
+                <span>Concealment ({exposureConcealmentSummary.concealmentCount})</span>
+              </div>
+            </div>
+
+            {/* Tracked Zine Vectors & Linked Definitions Ledger */}
+            <div
+              data-testid="scry-tracked-definitions-ledger"
+              className="space-y-3 pt-1 border-t border-nous-border"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text font-semibold">
+                    <BookOpen size={12} className="text-[#0D7A53]" />
+                    <span>Tracked Zine Vectors & Linked Definitions</span>
+                  </div>
+                  <span className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
+                    {trackedDefinitions.length} tracked
+                  </span>
+                </div>
+                <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
+                  Composite of linked inline definitions, <code className="font-mono">*star-tags</code>, and Save-to-Scry excerpts surfacing across your Zines.
+                </p>
+
+                {/* Filter Tabs */}
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#F7F4EE] dark:bg-zinc-900 border border-nous-border">
+                  {[
+                    { id: 'all', label: `All (${trackedDefinitions.length})` },
+                    { id: 'definitions', label: `Definitions (${definitionOnlyCount})` },
+                    { id: 'highlights', label: `Saved (${savedTrackedCount})` },
+                  ].map((tab) => {
+                    const active = trackedFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() =>
+                          setTrackedFilter(tab.id as 'all' | 'definitions' | 'highlights')
+                        }
+                        className={`py-1.5 px-2 rounded-md font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-zinc-800 text-nous-text font-semibold'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {filteredTrackedDefinitions.length === 0 ? (
+                <div className="p-4 rounded-md border border-dashed border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/40 text-xs text-nous-subtle space-y-1">
+                  <p className="font-serif italic text-sm text-nous-text">
+                    No tracked definitions in this view yet.
+                  </p>
+                  <p>
+                    Highlight any passage or open a linked margin definition inside a Zine and choose <strong>Save to Scry</strong> to anchor it here.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                  {filteredTrackedDefinitions.map((vec) => (
+                    <div
+                      key={vec.id}
+                      data-testid="scry-tracked-definition-item"
+                      className="p-3 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/60 border border-nous-border hover:border-[#109E6C]/60 transition-colors space-y-1.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInjectKeywordIntoVectors(vec.term, 'replace_primary')
+                          }
+                          className="font-serif italic text-base text-nous-text hover:text-[#0D7A53] text-left leading-snug cursor-pointer"
+                          title={`Set "${vec.term}" as Vector 01`}
+                        >
+                          {vec.term}
+                        </button>
+                        <span className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-400 tabular-nums shrink-0 font-semibold">
+                          {vec.tasteAffinity}%
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-nous-subtle tabular-nums">
+                        <span className="text-nous-text font-semibold">{vec.kind}</span>
+                        {vec.savedToScry && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                              Saved to Scry
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span>{formatDialecticPoleLabel(vec.dialecticPole)}</span>
+                        {vec.occurrenceCount > 1 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{vec.occurrenceCount}×</span>
+                          </>
+                        )}
+                      </div>
+
+                      <p className="font-serif text-xs text-nous-subtle leading-relaxed line-clamp-3">
+                        {vec.definition}
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-nous-border/60">
+                        <span className="font-mono text-[9px] text-nous-subtle truncate">
+                          {vec.sourceZineTitles.length > 0
+                            ? vec.sourceZineTitles.slice(0, 2).join(' · ')
+                            : 'Scry Archive'}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleInjectKeywordIntoVectors(vec.term, 'replace_primary')
+                            }
+                            className="px-2 py-0.5 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[8.5px] uppercase tracking-wider text-nous-text whitespace-nowrap cursor-pointer"
+                          >
+                            Set V01
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleInjectKeywordIntoVectors(vec.term, 'append_join')
+                            }
+                            className="px-2 py-0.5 rounded-md bg-[#E6F7F0] dark:bg-emerald-950/60 hover:bg-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:text-white font-mono text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                          >
+                            + :: Join
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Interpretable Dimension Provenance */}
             {tasteVectorSummary.dimensionProvenance &&
               tasteVectorSummary.dimensionProvenance.length > 0 && (
                 <div
                   data-testid="scry-dimension-provenance"
-                  className="space-y-2 pt-1 border-b border-nous-border pb-3.5"
+                  className="space-y-2.5 pt-3 border-t border-nous-border"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.15em] text-nous-subtle">
                       Interpretable Dimension Provenance
                     </span>
-                    <span
-                      data-testid="scry-ledger-persistence-badge"
-                      className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle tabular-nums"
-                    >
-                      {cloudLedgerSynced ? 'Cloud Ledger' : 'Device Local'} ·{' '}
+                    <span className="font-mono text-[9px] text-nous-subtle tabular-nums">
                       {archiveCorpus.tasteEvents.length} events
                     </span>
                   </div>
@@ -2176,24 +2050,16 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                           <span className="font-sans font-medium text-nous-text truncate">
                             {dim.label}
                           </span>
-                          <div className="flex items-center gap-1.5 shrink-0 font-mono text-[9px] tabular-nums">
-                            <span className="text-nous-subtle">
-                              {dim.origin === 'explicit_user'
-                                ? 'Confirmed'
-                                : dim.origin === 'mixed'
-                                ? 'Confirmed + Archive'
-                                : 'Inferred'}
-                              {' · '}
-                              {dim.observationCount} obs
-                            </span>
-                            <span className="text-[#0D7A53] font-semibold">
+                          <span className="font-mono text-[9px] text-nous-subtle tabular-nums shrink-0">
+                            {dim.observationCount} obs ·{' '}
+                            <strong className="text-[#0D7A53] dark:text-emerald-400">
                               {dim.score.toFixed(2)}
-                            </span>
-                          </div>
+                            </strong>
+                          </span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-nous-base overflow-hidden">
+                        <div className="h-1 w-full rounded-sm bg-nous-base overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-[#109E6C]"
+                            className="h-full bg-[#109E6C]"
                             style={{ width: `${Math.round(dim.score * 100)}%` }}
                           />
                         </div>
@@ -2208,530 +2074,648 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 </div>
               )}
 
-            {/* Positive Attractors & Negative Repulsors */}
-            <div className="space-y-3 text-xs">
-              <div>
-                <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] mb-1">
-                  Positive Vector Attractors (+Weight)
+            {/* Collapsible Positive Attractors & Negative Repulsors */}
+            <div className="pt-2 border-t border-nous-border">
+              <button
+                type="button"
+                aria-expanded={showVectorPoles}
+                onClick={() => setShowVectorPoles((v) => !v)}
+                className="w-full flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.15em] text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                <span>
+                  Vector Poles (+{tasteVectorSummary.topAttractors.length} / −
+                  {tasteVectorSummary.topRepulsors.length})
                 </span>
-                <div className="space-y-1">
-                  {tasteVectorSummary.topAttractors.map((node) => (
-                    <div
-                      key={node.id}
-                      className="flex items-center justify-between gap-2 text-[11px] font-sans text-nous-text"
-                    >
-                      <span className="truncate">{node.label}</span>
-                      <span className="font-mono text-[9px] text-[#0D7A53] tabular-nums shrink-0">
-                        +{node.weight.toFixed(2)} ({node.sourceType.replace(/_/g, ' ')})
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                {showVectorPoles ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              </button>
 
-              {tasteVectorSummary.topRepulsors.length > 0 && (
-                <div className="pt-2 border-t border-nous-border">
-                  <span className="block font-mono text-[9px] uppercase tracking-wider text-red-600 dark:text-red-400 mb-1">
-                    Negative Repulsion Poles (−Weight)
-                  </span>
+              {showVectorPoles && (
+                <div className="mt-3 space-y-3 text-xs">
                   <div className="space-y-1">
-                    {tasteVectorSummary.topRepulsors.map((node) => (
+                    <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53]">
+                      Positive Vector Attractors
+                    </span>
+                    {tasteVectorSummary.topAttractors.map((node) => (
                       <div
                         key={node.id}
-                        className="flex items-center justify-between gap-2 text-[11px] font-sans text-nous-subtle"
+                        className="flex items-center justify-between gap-2 text-[11px] font-sans text-nous-text"
                       >
                         <span className="truncate">{node.label}</span>
-                        <span className="font-mono text-[9px] text-red-600 dark:text-red-400 tabular-nums shrink-0">
-                          {node.weight.toFixed(2)} (
-                          {node.sourceType === 'taste_decision_rejected'
-                            ? 'taste decision'
-                            : 'rejected'}
-                          )
+                        <span className="font-mono text-[9px] text-[#0D7A53] tabular-nums shrink-0">
+                          +{node.weight.toFixed(2)} · {node.sourceType.replace(/_/g, ' ')}
                         </span>
                       </div>
                     ))}
                   </div>
+
+                  {tasteVectorSummary.topRepulsors.length > 0 && (
+                    <div className="pt-2 border-t border-nous-border space-y-1">
+                      <span className="block font-mono text-[9px] uppercase tracking-wider text-red-600 dark:text-red-400">
+                        Negative Repulsion Poles
+                      </span>
+                      {tasteVectorSummary.topRepulsors.map((node) => (
+                        <div
+                          key={node.id}
+                          className="flex items-center justify-between gap-2 text-[11px] font-sans text-nous-subtle"
+                        >
+                          <span className="truncate">{node.label}</span>
+                          <span className="font-mono text-[9px] text-red-600 dark:text-red-400 tabular-nums shrink-0">
+                            {node.weight.toFixed(2)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           </section>
-        </aside>
 
-        {/* RIGHT WORKBENCH CANVAS (7 Cols): Visual Directives & Cosine-Ranked Reference Findings */}
-        <div className="lg:col-span-7 space-y-8">
-          {/* Extracted Visual Directives */}
-          <section className="space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                05. Extracted Visual Directives · Structural Signals
-              </span>
-              <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                Proposed Structural Signals · Confirm to Anchor
-              </span>
+          {/* PILLAR 03: EMERGENT ZINE THEME CLUSTERS (GROUNDED IN LINKED DEFINITIONS) */}
+          <section
+            data-testid="scry-emergent-clusters-section"
+            className="rounded-md border border-nous-border bg-white dark:bg-[#121110] p-5 sm:p-6 space-y-4"
+          >
+            <div className="space-y-1 border-b border-nous-border pb-3.5">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                <Layers size={13} />
+                <span>03. Emergent Zine Theme Clusters</span>
+              </div>
+              <p className="font-sans text-[11px] text-nous-subtle">
+                Co-occurring constellations synthesized from your Zine linked definitions, saved highlights, and Pocket specimens.
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {directives.map((dir, idx) => (
+            <div className="space-y-3">
+              {emergentThemeClusters.map((cluster) => (
                 <div
-                  key={idx}
-                  className="min-w-0 w-full porcelain-card rounded-2xl p-5 flex flex-col justify-between space-y-4"
+                  key={cluster.id}
+                  data-testid="scry-theme-cluster-card"
+                  className="p-4 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/60 border border-nous-border space-y-3"
                 >
-                  <div className="space-y-3 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2 border-b border-nous-border pb-2.5">
-                      <div className="flex items-baseline gap-2 min-w-0">
-                        <span className="font-mono text-xs text-nous-subtle tabular-nums shrink-0">
-                          {dir.numberCode}.
-                        </span>
-                        <h3
-                          className={`font-serif italic text-xl truncate ${
-                            dir.isHighlighted ? 'text-[#109E6C]' : 'text-nous-text'
-                          }`}
-                        >
-                          {dir.title}
-                        </h3>
-                      </div>
-                      <span className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle shrink-0">
-                        {dir.category}
-                      </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-serif italic text-lg text-nous-text leading-snug">
+                        {cluster.title}
+                      </h3>
+                      <p className="font-sans text-xs text-nous-subtle mt-0.5">
+                        {cluster.subtitle}
+                      </p>
                     </div>
-
-                    <p className="font-serif italic text-sm text-nous-text leading-relaxed break-words">
-                      {dir.directiveQuote}
-                    </p>
+                    <div className="text-right shrink-0">
+                      <span className="block font-mono text-[10px] font-semibold text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                        {cluster.resonanceScore}% Match
+                      </span>
+                      {cluster.dialecticPole && (
+                        <span className="block font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
+                          {formatDialecticPoleLabel(cluster.dialecticPole)}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="pt-3 border-t border-nous-border flex flex-wrap items-center justify-between gap-2">
+                  {/* Linked Definitions Surfacing Inside This Cluster */}
+                  {cluster.linkedDefinitions && cluster.linkedDefinitions.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-nous-border/70">
+                      <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                        Linked Definitions in Cluster
+                      </span>
+                      <div className="space-y-1.5">
+                        {cluster.linkedDefinitions.slice(0, 3).map((def) => (
+                          <div
+                            key={def.id}
+                            className="text-xs leading-snug flex flex-col gap-0.5"
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleInjectKeywordIntoVectors(def.term, 'append_join')
+                                }
+                                className="font-serif italic text-sm text-nous-text underline decoration-nous-border hover:decoration-[#109E6C] hover:text-[#0D7A53] text-left cursor-pointer"
+                              >
+                                {def.term}
+                              </button>
+                              <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle shrink-0">
+                                {def.kind}
+                              </span>
+                            </div>
+                            <p className="font-sans text-[11px] text-nous-subtle line-clamp-2">
+                              {def.definition}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Unboxed motif list */}
+                  <div className="text-[10px] font-mono text-nous-text leading-relaxed">
+                    {cluster.keywords.map((kw, i) => (
+                      <React.Fragment key={kw}>
+                        {i > 0 && <span className="mx-1.5 text-nous-subtle">·</span>}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInjectKeywordIntoVectors(kw, 'append_join')
+                          }
+                          className="underline decoration-nous-border hover:decoration-[#109E6C] hover:text-[#109E6C] cursor-pointer"
+                        >
+                          {kw}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+
+                  <div className="text-[9.5px] font-mono text-nous-subtle tabular-nums">
+                    <span>Provenance: {cluster.sourceZineTitles.join(' / ')}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span>{cluster.pocketCount} refs</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-nous-border/70">
                     <button
                       type="button"
-                      onClick={() =>
-                        handleInjectKeywordIntoVectors(dir.title, 'append_join')
-                      }
-                      className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-[#109E6C] flex items-center gap-1 cursor-pointer"
+                      onClick={() => {
+                        setInputs([
+                          cluster.dialecticalPair[0],
+                          cluster.dialecticalPair[1],
+                        ]);
+                        handleRunScry(
+                          `${cluster.dialecticalPair[0]} :: ${cluster.dialecticalPair[1]}`,
+                          selectedMode
+                        );
+                      }}
+                      className="px-3 py-1.5 rounded-md bg-white dark:bg-zinc-900 border border-nous-border hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider text-nous-text flex items-center gap-1 whitespace-nowrap cursor-pointer"
                     >
-                      <Sparkles size={10} className="shrink-0" />
-                      <span>+ :: Vector</span>
+                      <Compass size={11} className="text-[#109E6C]" />
+                      <span>Collide Pair in ::</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => handleApproveDirective(dir)}
-                      disabled={approvedDirectiveCodes[dir.numberCode]}
-                      className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                        approvedDirectiveCodes[dir.numberCode]
-                          ? 'bg-[#109E6C] text-white'
-                          : 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/40 hover:bg-[#109E6C] hover:text-white'
-                      }`}
+                      onClick={() =>
+                        handleSeedStudioFromScry(
+                          cluster.suggestedSeedPrompt,
+                          cluster.title
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-md bg-[#141413] text-white font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
                     >
-                      <Check size={10} className="shrink-0" />
-                      <span>
-                        {approvedDirectiveCodes[dir.numberCode]
-                          ? 'Anchored'
-                          : 'Approve'}
-                      </span>
+                      <ArrowUpRight size={11} className="text-[#109E6C]" />
+                      <span>Seed Zine in Studio</span>
                     </button>
                   </div>
                 </div>
               ))}
             </div>
           </section>
+        </aside>
 
-          {/* Ranked Reference Findings */}
-          <section className="space-y-4">
-            <div className="flex flex-col gap-3 border-b border-nous-border pb-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                    06. Scry Results & Reference Findings
-                  </span>
-                  <span className="font-sans text-xs text-nous-subtle">
-                    {resultsTab === 'latest' && latestRunFindings.length > 0
-                      ? `Showing ${latestRunFindings.length} fresh result${latestRunFindings.length === 1 ? '' : 's'} returned for “${activeResults?.query}”.`
-                      : `Showing ${scoredFindings.length} saved findings ranked against your Taste Vector and active query.`}
-                  </span>
-                </div>
-
-                {/* Latest vs Saved Archive Switcher */}
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border self-start sm:self-auto">
-                  <button
-                    type="button"
-                    onClick={() => setResultsTab('latest')}
-                    disabled={latestRunFindings.length === 0}
-                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 ${
-                      resultsTab === 'latest' && latestRunFindings.length > 0
-                        ? 'bg-[#109E6C] text-white font-semibold'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    Latest Run ({latestRunFindings.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setResultsTab('archive')}
-                    className={`px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                      resultsTab === 'archive' || latestRunFindings.length === 0
-                        ? 'bg-white dark:bg-zinc-900 text-nous-text font-semibold shadow-2xs'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    All Saved ({scoredFindings.length})
-                  </button>
-                </div>
+        {/* RIGHT COLUMN (7 COLS): PILLAR 04 (SCRY RESULTS & REFERENCE FINDINGS) */}
+        <section
+          data-testid="scry-results-findings-section"
+          className="lg:col-span-7 space-y-5"
+        >
+          <div className="flex flex-col gap-3 border-b border-nous-border pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300">
+                  04. Scry Results & Reference Findings
+                </span>
+                <span className="font-sans text-xs text-nous-subtle">
+                  {resultsTab === 'latest' && latestRunFindings.length > 0
+                    ? `Showing ${latestRunFindings.length} result${latestRunFindings.length === 1 ? '' : 's'} for “${activeResults?.query}”.`
+                    : resultsTab === 'saved_highlights'
+                    ? `Showing ${savedHighlightFindings.length} Zine highlight${savedHighlightFindings.length === 1 ? '' : 's'} & linked definition${savedHighlightFindings.length === 1 ? '' : 's'} saved to Scry.`
+                    : `Showing ${scoredFindings.length} saved findings ranked against your Composite Taste Vector.`}
+                </span>
               </div>
 
-              {/* Sort Controls (for Archive browsing) */}
-              {(resultsTab === 'archive' || latestRunFindings.length === 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] text-nous-subtle">
-                    Sort saved findings by:
-                  </span>
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border">
-                    {[
-                      { id: 'alignment', label: 'Query Match' },
-                      { id: 'taste', label: 'Taste Resonance' },
-                      { id: 'tension', label: 'Dialectical Tension' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setFindingSortBy(opt.id as any)}
-                        className={`px-2.5 py-1 rounded-lg font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
-                          findingSortBy === opt.id
-                            ? 'bg-white dark:bg-zinc-900 text-nous-text font-semibold shadow-2xs'
-                            : 'text-nous-subtle hover:text-nous-text'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {/* 3-Way Switcher: Latest Run | Saved Highlights & Definitions | All Saved */}
+              <div className="flex flex-wrap items-center gap-1 p-1 rounded-md bg-[#F7F4EE] dark:bg-zinc-900 border border-nous-border self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setResultsTab('latest')}
+                  disabled={latestRunFindings.length === 0}
+                  className={`px-2.5 py-1.5 rounded-md font-mono text-[9.5px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer disabled:opacity-40 ${
+                    resultsTab === 'latest' && latestRunFindings.length > 0
+                      ? 'bg-[#109E6C] text-white font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Latest ({latestRunFindings.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="scry-tab-saved-highlights"
+                  onClick={() => setResultsTab('saved_highlights')}
+                  className={`px-2.5 py-1.5 rounded-md font-mono text-[9.5px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                    resultsTab === 'saved_highlights'
+                      ? 'bg-[#141413] text-white dark:bg-[#FAF8F5] dark:text-[#141413] font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Saved Highlights ({savedHighlightFindings.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResultsTab('archive')}
+                  className={`px-2.5 py-1.5 rounded-md font-mono text-[9.5px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                    resultsTab === 'archive' ||
+                    (resultsTab === 'latest' && latestRunFindings.length === 0)
+                      ? 'bg-white dark:bg-zinc-800 text-nous-text font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  All Saved ({scoredFindings.length})
+                </button>
+              </div>
             </div>
 
-            {displayedFindings.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/50 p-8 text-center space-y-2">
-                <p className="font-serif italic text-lg text-nous-text">
-                  No Scry findings yet.
-                </p>
-                <p className="font-sans text-xs text-nous-subtle">
-                  Enter a query above and click “Run Scry Signal” to return grounded cultural references, personal archive hits, or Shadow Memory matches.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {displayedFindings.map((finding, idx) => {
-                  const isInLatestRun = Boolean(
-                    activeResults?.findingIds.includes(finding.id)
-                  );
-                  const evidence = describeScryFindingEvidence(
-                    finding,
-                    isInLatestRun ? activeResults?.resultOrigin : null
-                  );
-                  const isApproved = evidence.approvalStateKind === 'approved';
-                  const isRejected = evidence.approvalStateKind === 'rejected';
-                  const isEvidenceOpen = Boolean(inspectedFindingIds[finding.id]);
-                  const rankNum = String(idx + 1).padStart(2, '0');
-                  return (
-                    <article
-                      key={finding.id}
-                      data-testid="scry-finding-card"
-                      className={`min-w-0 w-full overflow-hidden rounded-2xl border bg-nous-surface p-5 sm:p-6 space-y-4 transition-all ${
-                        isApproved
-                          ? 'border-[#109E6C] ring-1 ring-[#109E6C]/40'
-                          : isRejected
-                          ? 'border-nous-border opacity-70'
-                          : 'border-nous-border'
+            {/* Sort Controls */}
+            {(resultsTab !== 'latest' || latestRunFindings.length === 0) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] text-nous-subtle">
+                  Sort findings by:
+                </span>
+                <div className="flex items-center gap-1 p-1 rounded-md bg-[#F7F4EE] dark:bg-zinc-900 border border-nous-border">
+                  {[
+                    { id: 'alignment', label: 'Query Match' },
+                    { id: 'taste', label: 'Taste Resonance' },
+                    { id: 'tension', label: 'Dialectical Tension' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setFindingSortBy(opt.id as 'alignment' | 'taste' | 'tension')
+                      }
+                      className={`px-2.5 py-1 rounded-md font-mono text-[9px] uppercase tracking-wider transition-colors whitespace-nowrap cursor-pointer ${
+                        findingSortBy === opt.id
+                          ? 'bg-white dark:bg-zinc-800 text-nous-text font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
                       }`}
                     >
-                      {/* Clean Result Header: Rank + Explicit Retrieval Method, Evidence Status & Approval State */}
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                        <div className="space-y-1.5 min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-wider">
-                            <span className="font-semibold text-[#0D7A53] dark:text-emerald-400 tabular-nums">
-                              {rankNum}
-                            </span>
-                            <span className="px-2 py-0.5 rounded-full border border-nous-border bg-nous-base text-nous-text">
-                              {evidence.retrievalMethodLabel}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border ${
-                                evidence.originKind === 'external_grounded'
-                                  ? 'border-[#109E6C]/40 bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                                  : evidence.originKind === 'own_archive' ||
-                                    evidence.originKind === 'shadow_memory'
-                                  ? 'border-nous-border bg-nous-base text-nous-text'
-                                  : 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                              }`}
-                            >
-                              {evidence.evidenceStatusLabel}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full border font-semibold ${
-                                isApproved
-                                  ? 'border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300'
-                                  : isRejected
-                                  ? 'border-red-400/50 bg-red-500/10 text-red-600 dark:text-red-400'
-                                  : 'border-nous-border bg-nous-base text-nous-subtle'
-                              }`}
-                            >
-                              {evidence.approvalStateLabel}
-                            </span>
-                          </div>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
-                          <h3 className="font-serif italic text-2xl text-nous-text leading-snug break-words">
-                            {finding.title}
-                          </h3>
-                          <p className="font-mono text-[11px] text-nous-subtle break-words">
-                            {finding.creatorOrEra} · {finding.category}
-                          </p>
-                        </div>
+          {displayedFindings.length === 0 ? (
+            <div className="rounded-md border border-dashed border-nous-border bg-[#FBF9F5] dark:bg-zinc-900/50 p-8 text-center space-y-2">
+              <p className="font-serif italic text-lg text-nous-text">
+                {resultsTab === 'saved_highlights'
+                  ? 'No Zine highlights or linked definitions saved to Scry yet.'
+                  : 'No Scry findings yet.'}
+              </p>
+              <p className="font-sans text-xs text-nous-subtle max-w-md mx-auto">
+                {resultsTab === 'saved_highlights'
+                  ? 'Highlight any passage inside a Zine—or open an inline linked definition margin note—and click Save to Scry to track it as a live vector.'
+                  : 'Enter a contextual inquiry above and run Scry to return grounded cultural references, personal archive hits, or Shadow Memory matches.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {displayedFindings.map((finding, idx) => {
+                const isInLatestRun = Boolean(
+                  activeResults?.findingIds.includes(finding.id)
+                );
+                const evidence = describeScryFindingEvidence(
+                  finding,
+                  isInLatestRun ? activeResults?.resultOrigin : null
+                );
+                const isApproved = evidence.approvalStateKind === 'approved';
+                const isRejected = evidence.approvalStateKind === 'rejected';
+                const isSavedFromZine =
+                  finding.savedKind === 'highlight' ||
+                  finding.savedKind === 'linked_definition';
+                const isEvidenceOpen = Boolean(inspectedFindingIds[finding.id]);
+                const rankNum = String(idx + 1).padStart(2, '0');
 
-                        {/* Vector Similarity Heuristic (Explicitly Not Verified Research) + Tag Handle */}
-                        <div className="flex sm:flex-col items-start sm:items-end justify-between gap-1 shrink-0">
+                return (
+                  <article
+                    key={finding.id}
+                    data-testid="scry-finding-card"
+                    className={`min-w-0 w-full overflow-hidden rounded-md border bg-white dark:bg-[#121110] p-5 sm:p-6 space-y-4 transition-colors ${
+                      isApproved
+                        ? 'border-[#109E6C]'
+                        : isRejected
+                        ? 'border-nous-border opacity-70'
+                        : 'border-nous-border'
+                    }`}
+                  >
+                    {/* Header: Tabular Monospace Metadata Row (Zero Pill Clutter) */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle tabular-nums">
+                          <span className="font-semibold text-[#0D7A53] dark:text-emerald-400">
+                            {rankNum}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-nous-text font-semibold">
+                            {isSavedFromZine
+                              ? finding.savedKind === 'highlight'
+                                ? 'Saved Zine Highlight'
+                                : 'Saved Linked Definition'
+                              : evidence.retrievalMethodLabel}
+                          </span>
+                          {finding.dialecticPole && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatDialecticPoleLabel(finding.dialecticPole)}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true">·</span>
                           <span
-                            title={evidence.similarityNotice}
-                            className="font-mono text-[11px] tabular-nums text-[#0D7A53] dark:text-emerald-400 font-semibold"
+                            className={
+                              isApproved
+                                ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                                : isRejected
+                                ? 'text-red-600 dark:text-red-400 font-semibold'
+                                : ''
+                            }
                           >
-                            Match {finding.queryAlignmentScore ?? 84}% · Taste {finding.tasteResonanceScore ?? 82}%
-                          </span>
-                          <span className="font-mono text-[9px] text-nous-subtle">
-                            Similarity heuristic · Not verified research
-                          </span>
-                          <span className="font-mono text-[10px] text-nous-subtle">
-                            {formatScryTagHandle(finding.title)}
+                            {evidence.approvalStateLabel}
                           </span>
                         </div>
-                      </div>
 
-                      {/* Concise "Why this appeared" Explanation distinguishing Retrieved Reference vs Generated Interpretation */}
-                      {(() => {
-                        const why = explainWhyScryResultAppeared({
-                          finding,
-                          mode: mapLegacyScryModeToIntuitionMode(selectedMode),
-                          activeContext: scryInquiry.activeContext,
-                        });
-                        return (
-                          <div
-                            data-testid="scry-why-this-appeared"
-                            className="px-3.5 py-2 border-l-2 border-[#109E6C]/50 bg-current/[0.02] text-xs space-y-0.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.14em] opacity-65">
-                              <span>Why this appeared</span>
-                              <span>{why.epistemicLabel}</span>
-                            </div>
-                            <p className="text-nous-text/90 leading-relaxed">{why.summary}</p>
-                            {why.boundarySafeNote && (
-                              <p className="font-mono text-[10px] opacity-60">{why.boundarySafeNote}</p>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {/* Concise Relationship Explanation (Actual Matching Signal or Undocumented Notice) */}
-                      <div className="px-3.5 py-2.5 rounded-xl bg-[#E6F7F0]/60 dark:bg-emerald-950/35 border border-[#109E6C]/25">
-                        <p className="font-sans text-xs text-nous-text leading-relaxed">
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 font-semibold mr-2">
-                            Why it matches:
-                          </span>
-                          {evidence.relationshipExplanation}
+                        <h3 className="font-serif italic text-2xl text-nous-text leading-snug break-words">
+                          {finding.title}
+                        </h3>
+                        <p className="font-mono text-[10.5px] text-nous-subtle break-words">
+                          {finding.sourceZineTitle
+                            ? `From Zine: ${finding.sourceZineTitle} · ${finding.category}`
+                            : `${finding.creatorOrEra} · ${finding.category}`}
                         </p>
                       </div>
 
-                      {/* Source Link + Contextual Evidence Inspector Toggle */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-0.5 min-w-0">
-                        <a
-                          href={finding.sourceUri}
-                          target={finding.sourceUri?.startsWith('#') ? undefined : '_blank'}
-                          rel={finding.sourceUri?.startsWith('#') ? undefined : 'noreferrer'}
-                          className="text-[#0D7A53] dark:text-emerald-400 font-medium hover:underline flex items-center gap-1 min-w-0"
+                      <div className="flex sm:flex-col items-start sm:items-end justify-between gap-1 shrink-0">
+                        <span
+                          title={evidence.similarityNotice}
+                          className="font-mono text-[10.5px] tabular-nums text-[#0D7A53] dark:text-emerald-400 font-semibold"
                         >
-                          <span className="truncate">
-                            Source: {finding.sourceTitle}
-                          </span>
-                          {!finding.sourceUri?.startsWith('#') && (
-                            <ExternalLink size={11} className="shrink-0" />
-                          )}
-                        </a>
-
-                        <button
-                          type="button"
-                          data-testid="scry-inspect-evidence-btn"
-                          aria-expanded={isEvidenceOpen}
-                          onClick={() => toggleEvidenceInspector(finding.id)}
-                          className="min-h-[40px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-                        >
-                          <Eye size={12} className="text-[#109E6C]" />
-                          <span>{isEvidenceOpen ? 'Hide Evidence' : 'Inspect Evidence'}</span>
-                          {isEvidenceOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                        </button>
+                          Match {finding.queryAlignmentScore ?? 84}% · Taste{' '}
+                          {finding.tasteResonanceScore ?? 82}%
+                        </span>
+                        <span className="font-mono text-[9.5px] text-nous-subtle">
+                          {formatScryTagHandle(finding.title)}
+                        </span>
                       </div>
+                    </div>
 
-                      {/* Contextual Evidence & Provenance Inspector (Desktop contextual / Mobile explicitly opened) */}
-                      {isEvidenceOpen && (
-                        <div
-                          data-testid="scry-evidence-inspector"
-                          className="space-y-3 pt-2 border-t border-nous-border/70"
-                        >
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                            <div className="p-3.5 rounded-xl bg-nous-base border border-nous-border space-y-1.5 min-w-0">
-                              <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
-                                {evidence.evidencePanelTitle}
-                              </span>
-                              <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
-                                {finding.retrievedEvidence}
-                              </p>
-                            </div>
-
-                            <div className="p-3.5 rounded-xl bg-nous-base/60 border border-dashed border-nous-border space-y-1.5 min-w-0">
-                              <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
-                                Editorial Hypothesis (Unapproved Until Confirmed)
-                              </span>
-                              <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
-                                {finding.modelInterpretation}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-nous-subtle">
-                            <div className="flex flex-wrap items-center gap-2">
-                              {finding.matchedZineKeywords && finding.matchedZineKeywords.length > 0 && (
-                                <span>
-                                  Archive Echoes: {finding.matchedZineKeywords.slice(0, 3).join(' · ')}
-                                </span>
-                              )}
-                              {finding.proposedRelation && (
-                                <span>Proposed relation: {finding.proposedRelation}</span>
-                              )}
-                            </div>
-                            <span>{evidence.similarityNotice}</span>
-                          </div>
+                    {/* Saved Zine Excerpt or Linked Definition Block */}
+                    {isSavedFromZine &&
+                      (finding.savedHighlightExcerpt || finding.linkedDefinition) && (
+                        <div className="p-3.5 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/70 border border-nous-border space-y-1">
+                          <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                            {finding.savedKind === 'highlight'
+                              ? 'Highlighted Excerpt Tracked in Centroid'
+                              : 'Linked Definition Tracked in Centroid'}
+                          </span>
+                          <p className="font-serif italic text-[15px] text-nous-text leading-relaxed">
+                            “{finding.savedHighlightExcerpt || finding.linkedDefinition}”
+                          </p>
                         </div>
                       )}
 
-                      {/* Clean Action Bar */}
-                      <div className="pt-3.5 border-t border-nous-border flex flex-wrap items-center justify-between gap-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleApproveFinding(finding)}
-                            className={`min-h-[40px] py-1.5 px-3.5 rounded-lg font-sans text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
-                              isApproved
-                                ? 'bg-[#109E6C] text-white'
-                                : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/50 hover:bg-[#109E6C] hover:text-white'
-                            }`}
-                          >
-                            <Check size={13} className="shrink-0" />
-                            <span>{isApproved ? 'Approved' : 'Approve'}</span>
-                          </button>
+                    {/* Concise "Why this appeared" */}
+                    {(() => {
+                      const why = explainWhyScryResultAppeared({
+                        finding,
+                        mode: mapLegacyScryModeToIntuitionMode(selectedMode),
+                        activeContext: scryInquiry.activeContext,
+                      });
+                      return (
+                        <div
+                          data-testid="scry-why-this-appeared"
+                          className="px-3.5 py-2.5 rounded-md border border-nous-border/80 bg-[#FBF9F5] dark:bg-zinc-900/40 text-xs space-y-1"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                            <span>Why this appeared</span>
+                            <span>{why.epistemicLabel}</span>
+                          </div>
+                          <p className="text-nous-text/90 leading-relaxed">{why.summary}</p>
+                          {why.boundarySafeNote && (
+                            <p className="font-mono text-[9.5px] text-nous-subtle">
+                              {why.boundarySafeNote}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
 
-                          <button
-                            type="button"
-                            onClick={() => handleRejectFinding(finding)}
-                            className="min-h-[40px] py-1.5 px-3 rounded-lg border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-sans text-[11px] font-medium flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            <X size={13} className="shrink-0" />
-                            <span>Dismiss / Reject</span>
-                          </button>
+                    {/* Source Link + Evidence Toggle */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono pt-0.5 min-w-0">
+                      <a
+                        href={finding.sourceUri}
+                        target={finding.sourceUri?.startsWith('#') ? undefined : '_blank'}
+                        rel={finding.sourceUri?.startsWith('#') ? undefined : 'noreferrer'}
+                        className="text-[#0D7A53] dark:text-emerald-400 font-medium hover:underline flex items-center gap-1 min-w-0"
+                      >
+                        <span className="truncate">Source: {finding.sourceTitle}</span>
+                        {!finding.sourceUri?.startsWith('#') && (
+                          <ExternalLink size={11} className="shrink-0" />
+                        )}
+                      </a>
 
-                          <DestinationControls
-                            canonicalObjectId={finding.id}
-                            sourceType="scry_finding"
-                            sourceChamber="scry"
-                            title={finding.title}
-                            subtitle={[finding.category, finding.creatorOrEra].filter(Boolean).join(' · ')}
-                            summary={finding.relevanceSummary || finding.retrievedEvidence || finding.modelInterpretation}
-                            imageUrl={finding.visualPreviewUrl}
-                            tags={[
+                      <button
+                        type="button"
+                        data-testid="scry-inspect-evidence-btn"
+                        aria-expanded={isEvidenceOpen}
+                        onClick={() => toggleEvidenceInspector(finding.id)}
+                        className="min-h-[36px] px-3 py-1 rounded-md border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                      >
+                        <Eye size={12} className="text-[#109E6C]" />
+                        <span>{isEvidenceOpen ? 'Hide Evidence' : 'Inspect Evidence'}</span>
+                        {isEvidenceOpen ? (
+                          <ChevronUp size={12} />
+                        ) : (
+                          <ChevronDown size={12} />
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Evidence Inspector */}
+                    {isEvidenceOpen && (
+                      <div
+                        data-testid="scry-evidence-inspector"
+                        className="space-y-3 pt-2 border-t border-nous-border/70"
+                      >
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          <div className="p-3.5 rounded-md bg-nous-base border border-nous-border space-y-1.5 min-w-0">
+                            <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                              {evidence.evidencePanelTitle}
+                            </span>
+                            <p className="font-sans text-xs text-nous-text leading-relaxed break-words">
+                              {finding.retrievedEvidence}
+                            </p>
+                          </div>
+
+                          <div className="p-3.5 rounded-md bg-nous-base/60 border border-dashed border-nous-border space-y-1.5 min-w-0">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                              Editorial Hypothesis
+                            </span>
+                            <p className="font-serif italic text-sm text-nous-subtle leading-relaxed break-words">
+                              {finding.modelInterpretation}
+                            </p>
+                          </div>
+                        </div>
+
+                        {finding.matchedZineKeywords &&
+                          finding.matchedZineKeywords.length > 0 && (
+                            <p className="text-[10px] font-mono text-nous-subtle">
+                              Archive Echoes: {finding.matchedZineKeywords.slice(0, 4).join(' · ')}
+                            </p>
+                          )}
+                      </div>
+                    )}
+
+                    {/* Action Bar */}
+                    <div className="pt-3.5 border-t border-nous-border flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleApproveFinding(finding)}
+                          className={`min-h-[36px] py-1.5 px-3 rounded-md font-mono text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                            isApproved
+                              ? 'bg-[#109E6C] text-white'
+                              : 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/50 hover:bg-[#109E6C] hover:text-white'
+                          }`}
+                        >
+                          <Check size={12} className="shrink-0" />
+                          <span>{isApproved ? 'Approved' : 'Approve'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRejectFinding(finding)}
+                          className="min-h-[36px] py-1.5 px-3 rounded-md border border-nous-border hover:border-red-400 text-nous-subtle hover:text-red-600 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                          <X size={12} className="shrink-0" />
+                          <span>Dismiss</span>
+                        </button>
+
+                        <DestinationControls
+                          canonicalObjectId={finding.id}
+                          sourceType="scry_finding"
+                          sourceChamber="scry"
+                          title={finding.title}
+                          subtitle={[finding.category, finding.creatorOrEra]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          summary={
+                            finding.linkedDefinition ||
+                            finding.savedHighlightExcerpt ||
+                            finding.relevanceSummary ||
+                            finding.retrievedEvidence ||
+                            finding.modelInterpretation
+                          }
+                          imageUrl={finding.visualPreviewUrl}
+                          tags={
+                            [
                               finding.category,
                               ...(finding.matchedZineKeywords?.slice(0, 3) || []),
-                            ].filter(Boolean) as string[]}
-                            visibility="private"
-                            publicationAuthorized={false}
-                            variant="inline"
-                            showLabels
-                            size="md"
-                            uid={uid}
-                            onStateChange={(st) =>
-                              setSavedPocketIds((prev) => ({ ...prev, [finding.id]: st.inPocket }))
-                            }
-                          />
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleAddFindingToTailorLineage(finding)}
-                            disabled={savedTailorIds[finding.id]}
-                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                          >
-                            {savedTailorIds[finding.id] ? (
-                              <Check size={10} className="text-[#109E6C]" />
-                            ) : (
-                              <Plus size={10} className="text-[#109E6C]" />
-                            )}
-                            <span>{savedTailorIds[finding.id] ? 'In Tailor' : 'Tailor'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleInjectKeywordIntoVectors(finding.title, 'append_join')
-                            }
-                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                          >
-                            <Compass size={10} className="text-[#109E6C]" />
-                            <span>+ :: Join</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleBindFindingTagToStudio(finding)}
-                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
-                          >
-                            <Sparkles size={10} />
-                            <span>{evidence.bindActionLabel}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-testid="scry-share-9x16-btn"
-                            onClick={() =>
-                              openSocialShareCard9x16(
-                                buildScrySocialShareSpec({
-                                  ...finding,
-                                  provenanceLabel: evidence.evidenceStatusLabel,
-                                })
-                              )
-                            }
-                            className="min-h-[40px] py-1 px-2.5 rounded-lg border border-[#109E6C]/45 bg-[#FAF8F5] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-                            title="Generate 9:16 Social Share Card for this Scry specimen"
-                          >
-                            <Smartphone size={11} />
-                            <span>9:16 Card</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleSeedStudioFromScry(
-                                `Editorial study anchored in ${finding.title} (${finding.creatorOrEra}) ${formatScryTagHandle(finding.title)}: ${finding.retrievedEvidence}`,
-                                finding.title
-                              )
-                            }
-                            className="min-h-[40px] py-1 px-3 rounded-lg bg-[#141413] dark:bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
-                          >
-                            <ArrowUpRight size={11} />
-                            <span>Seed Studio</span>
-                          </button>
-                        </div>
+                            ].filter(Boolean) as string[]
+                          }
+                          visibility="private"
+                          publicationAuthorized={false}
+                          variant="inline"
+                          showLabels
+                          size="md"
+                          uid={uid}
+                          onStateChange={(st) =>
+                            setSavedPocketIds((prev) => ({
+                              ...prev,
+                              [finding.id]: st.inPocket,
+                            }))
+                          }
+                        />
                       </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleAddFindingToTailorLineage(finding)}
+                          disabled={savedTailorIds[finding.id]}
+                          className="min-h-[36px] py-1 px-2.5 rounded-md border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          {savedTailorIds[finding.id] ? (
+                            <Check size={10} className="text-[#109E6C]" />
+                          ) : (
+                            <Plus size={10} className="text-[#109E6C]" />
+                          )}
+                          <span>{savedTailorIds[finding.id] ? 'In Tailor' : 'Tailor'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInjectKeywordIntoVectors(finding.title, 'append_join')
+                          }
+                          className="min-h-[36px] py-1 px-2.5 rounded-md border border-nous-border bg-nous-base hover:border-[#109E6C] text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                        >
+                          <Compass size={10} className="text-[#109E6C]" />
+                          <span>+ :: Join</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleBindFindingTagToStudio(finding)}
+                          className="min-h-[36px] py-1 px-2.5 rounded-md border border-[#109E6C]/50 bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:bg-[#109E6C] hover:text-white transition-colors"
+                        >
+                          <Sparkles size={10} />
+                          <span>{evidence.bindActionLabel}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="scry-share-9x16-btn"
+                          onClick={() =>
+                            openSocialShareCard9x16(
+                              buildScrySocialShareSpec({
+                                ...finding,
+                                provenanceLabel: evidence.evidenceStatusLabel,
+                              })
+                            )
+                          }
+                          className="min-h-[36px] py-1 px-2.5 rounded-md border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 text-nous-text hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
+                          title="Generate 9:16 Social Share Card"
+                        >
+                          <Smartphone size={11} />
+                          <span>9:16 Card</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSeedStudioFromScry(
+                              `Editorial study anchored in ${finding.title} (${finding.creatorOrEra}) ${formatScryTagHandle(
+                                finding.title
+                              )}: ${
+                                finding.linkedDefinition ||
+                                finding.savedHighlightExcerpt ||
+                                finding.retrievedEvidence
+                              }`,
+                              finding.title
+                            )
+                          }
+                          className="min-h-[36px] py-1 px-3 rounded-md bg-[#141413] dark:bg-[#109E6C] text-white font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 whitespace-nowrap cursor-pointer hover:opacity-90"
+                        >
+                          <ArrowUpRight size={11} />
+                          <span>Seed Studio</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
     </ChamberInterior>
   );

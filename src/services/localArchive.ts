@@ -1067,7 +1067,26 @@ export const saveLocalTasteVersions = (
 
 export const LOCAL_ACTIVE_STUDIO_PALETTE_KEY = 'mimi_active_studio_palette_v1';
 
-export const getActiveStudioPalette = (uid: string = 'ghost_user'): string[] => {
+export const sanitizeStudioToneList = (raw: unknown, max: number = 9): string[] => {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= max) break;
+  }
+  return result;
+};
+
+export const readStoredActiveStudioPalette = (
+  uid: string = 'ghost_user'
+): string[] | null => {
   try {
     const raw =
       localStorage.getItem(scopedKey(LOCAL_ACTIVE_STUDIO_PALETTE_KEY, uid)) ||
@@ -1075,14 +1094,28 @@ export const getActiveStudioPalette = (uid: string = 'ghost_user'): string[] => 
       localStorage.getItem('mimi_active_studio_palette');
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.slice(0, 9);
+      const clean = sanitizeStudioToneList(parsed, 9);
+      if (clean.length > 0) {
+        return clean;
       }
     }
+  } catch {}
+  return null;
+};
+
+export const getActiveStudioPalette = (uid: string = 'ghost_user'): string[] => {
+  const stored = readStoredActiveStudioPalette(uid);
+  if (stored && stored.length > 0) {
+    return stored;
+  }
+  try {
     const localVersions = getLocalTasteVersions(uid);
-    const localReg = localVersions[0]?.calibration?.narrativeRegister;
-    if (Array.isArray(localReg) && localReg.length > 0) {
-      return localReg.slice(0, 9);
+    const localReg = sanitizeStudioToneList(
+      localVersions[0]?.calibration?.narrativeRegister,
+      9
+    );
+    if (localReg.length > 0) {
+      return localReg;
     }
   } catch {}
   return ['Chic', 'Cryptic', 'Academic'];
@@ -1093,14 +1126,16 @@ export const saveActiveStudioPalette = (
   uid: string = 'ghost_user'
 ) => {
   try {
-    const clean = Array.isArray(palette) ? palette.slice(0, 9) : ['Chic', 'Cryptic', 'Academic'];
+    const clean = sanitizeStudioToneList(palette, 9);
     const serialized = JSON.stringify(clean);
     safeStorageSet(scopedKey(LOCAL_ACTIVE_STUDIO_PALETTE_KEY, uid), serialized);
     safeStorageSet(LOCAL_ACTIVE_STUDIO_PALETTE_KEY, serialized);
     safeStorageSet('mimi_active_studio_palette', serialized);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('mimi_active_palette_changed', { detail: { registers: clean } })
+        new CustomEvent('mimi_active_palette_changed', {
+          detail: { uid, registers: clean },
+        })
       );
       window.dispatchEvent(new Event('storage'));
     }

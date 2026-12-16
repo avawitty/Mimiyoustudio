@@ -76,7 +76,16 @@ import {
   TasteGraphObservation,
 } from '../utils/editIntelligenceDesk';
 import { buildDefaultAccessions } from '../utils/editorialIntelligence';
-import { getLocalSpecimens, getLocalWardrobeItems, getLocalZines } from '../services/localArchive';
+import {
+  getLocalSpecimens,
+  getLocalWardrobeItems,
+  getLocalZines,
+  saveLocalAnchor,
+  saveLocalSpecimen,
+} from '../services/localArchive';
+import { buildSpecimenFromEditObject } from '../utils/specimenCabinetSync';
+import { SemanticMarkerMintModal } from './SemanticMarkerMintModal';
+import type { SpecimenRecord } from '../types';
 import {
   buildEditAlias,
   sendSavedEditToStudio,
@@ -159,6 +168,55 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   // Notifications & UI feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [shelvedEditSpecimenIds, setShelvedEditSpecimenIds] = useState<Set<string>>(() =>
+    new Set(getLocalSpecimens(uid).map((s) => s.id))
+  );
+  const [mintModalSpecimen, setMintModalSpecimen] = useState<SpecimenRecord | null>(null);
+
+  useEffect(() => {
+    const refreshShelved = () => {
+      setShelvedEditSpecimenIds(new Set(getLocalSpecimens(uid).map((s) => s.id)));
+    };
+    refreshShelved();
+    window.addEventListener('mimi:specimens-updated', refreshShelved);
+    return () => window.removeEventListener('mimi:specimens-updated', refreshShelved);
+  }, [uid]);
+
+  const toEditSpecimen = (obj: EditObject): SpecimenRecord => {
+    const primaryOffer = obj.commerceOffers?.[0];
+    return buildSpecimenFromEditObject(
+      uid,
+      {
+        id: obj.id,
+        title: obj.title,
+        brand: obj.brandOrMaker,
+        category: obj.category,
+        color: obj.color,
+        starTag: obj.starTag,
+        imageUrl: obj.mediaUrl,
+        materialNotes: obj.materials || obj.embedHighlights?.map((h) => `${h.label}: ${h.value}`).join(' · '),
+        conceptualBrief: obj.notes || obj.provenance?.whySaved,
+        productUrl: primaryOffer?.merchantUrl || obj.provenance?.originalUrl,
+        affiliateUrl: primaryOffer?.affiliateDisclosure ? primaryOffer?.merchantUrl : undefined,
+        merchant: primaryOffer?.merchantName || obj.brandOrMaker,
+        price: primaryOffer?.price,
+        tags: [obj.category, obj.brandOrMaker, obj.kind, ...(obj.semioticTags || [])].filter(Boolean) as string[],
+      },
+      { id: compilation.id, title: compilation.title }
+    );
+  };
+
+  const handleShelveEditObject = (obj: EditObject) => {
+    const spec = toEditSpecimen(obj);
+    saveLocalSpecimen(uid, spec);
+    setShelvedEditSpecimenIds((prev) => new Set([...prev, spec.id]));
+    setToastMessage(`Shelved "${obj.title}" in Specimen Cabinet (${spec.starTag}).`);
+    window.setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  const handleOpenMintForEditObject = (obj: EditObject) => {
+    setMintModalSpecimen(toEditSpecimen(obj));
+  };
 
   // Motifs and Tensions editor inputs
   const [newTensionInput, setNewTensionInput] = useState('');
@@ -1206,24 +1264,56 @@ ${activeObjects
                             </div>
 
                             {/* Actions */}
-                            <div className="px-4 py-2 border-t border-nous-border bg-nous-base/30 flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDossier(obj)}
-                                className="min-h-[44px] px-1 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
-                              >
-                                <span>Inspect Dossier</span>
-                                <ArrowRight size={12} />
-                              </button>
+                            <div className="px-4 py-2.5 border-t border-nous-border bg-nous-base/30 space-y-2">
+                              <div className="flex items-center gap-1.5">
+                                {(() => {
+                                  const expectedSpecId = `spec_edit_${obj.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 72)}`;
+                                  const isShelved = shelvedEditSpecimenIds.has(expectedSpecId);
+                                  return (
+                                    <button
+                                      type="button"
+                                      data-testid={`edit-shelve-cabinet-${obj.id}`}
+                                      onClick={() => handleShelveEditObject(obj)}
+                                      className={`flex-1 min-h-[30px] px-2.5 py-1 rounded-md border font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors cursor-pointer truncate ${
+                                        isShelved
+                                          ? 'border-[#3D5A47]/45 bg-[#3D5A47]/10 text-[#2E4837] dark:text-emerald-300'
+                                          : 'border-nous-border bg-nous-surface text-nous-text hover:border-nous-text'
+                                      }`}
+                                      title="Shelve full Edit object dossier (thumbnail, material notes, conceptual brief, product URL) into Specimen Cabinet"
+                                    >
+                                      {isShelved ? 'Shelved in Cabinet ✓' : 'Shelve in Specimen Cabinet'}
+                                    </button>
+                                  );
+                                })()}
+                                <button
+                                  type="button"
+                                  data-testid={`edit-mint-marker-${obj.id}`}
+                                  onClick={() => handleOpenMintForEditObject(obj)}
+                                  className="min-h-[30px] px-2.5 py-1 rounded-md border border-nous-border bg-nous-surface text-nous-subtle hover:border-nous-text hover:text-nous-text font-mono text-[9.5px] uppercase tracking-[0.12em] transition-colors cursor-pointer shrink-0"
+                                  title="Mint whole-item *star-tag and suggested material attribute Semantic Markers"
+                                >
+                                  *Mint Marker
+                                </button>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-nous-border/50">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDossier(obj)}
+                                  className="min-h-[32px] px-1 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span>Inspect Dossier</span>
+                                  <ArrowRight size={12} />
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => handleToggleSelectObject(obj.id)}
-                                className="min-h-[44px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
-                                title="Remove from active compilation"
-                              >
-                                Remove
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleSelectObject(obj.id)}
+                                  className="min-h-[32px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
+                                  title="Remove from active compilation"
+                                >
+                                  Remove
+                                </button>
+                              </div>
                             </div>
                           </article>
                         );
@@ -2618,6 +2708,40 @@ ${activeObjects
             updatedAt: new Date().toISOString(),
           }))
         }
+      />
+
+      {/* 5. Semantic Marker Minting Modal (Whole-Item + Suggested Material Attributes) */}
+      <SemanticMarkerMintModal
+        isOpen={Boolean(mintModalSpecimen)}
+        ownerId={uid}
+        specimen={mintModalSpecimen}
+        onClose={() => setMintModalSpecimen(null)}
+        onMintComplete={({ specimen, mintedMarkers, insertInStudio }) => {
+          saveLocalSpecimen(uid, specimen);
+          setShelvedEditSpecimenIds((prev) => new Set([...prev, specimen.id]));
+          for (const marker of mintedMarkers) {
+            saveLocalAnchor(uid, marker);
+          }
+          const tagsStr = mintedMarkers.map((m) => m.starTag).filter(Boolean).join(', ');
+          setToastMessage(
+            `Minted ${mintedMarkers.length} Semantic Marker${mintedMarkers.length === 1 ? '' : 's'} (${tagsStr}) into Chamber 07.`
+          );
+          window.setTimeout(() => setToastMessage(null), 4500);
+
+          if (insertInStudio && mintedMarkers[0]?.starTag) {
+            try {
+              localStorage.setItem('mimi_pending_star_tag', mintedMarkers[0].starTag);
+              window.dispatchEvent(
+                new CustomEvent('mimi:insert-star-tag', {
+                  detail: { starTag: mintedMarkers[0].starTag, openInspector: true },
+                })
+              );
+              window.dispatchEvent(
+                new CustomEvent('mimi:navigate-chamber', { detail: { chamber: 'studio' } })
+              );
+            } catch {}
+          }
+        }}
       />
       </fieldset>
     </ChamberInterior>

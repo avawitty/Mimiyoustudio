@@ -446,21 +446,30 @@ service cloud.firestore {
     }
 
     function isValidSpecimen(data, specimenId) {
-      return data.keys().hasAll([
-        'id', 'ownerId', 'name', 'specimenType', 'imageUrl', 'directives', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'name', 'specimenType', 'imageUrl', 'directives', 'createdAt'
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'specimenType', 'imageUrl', 'directives', 'createdAt'])
+      && data.keys().hasOnly([
+        'id', 'ownerId', 'name', 'specimenType', 'imageUrl', 'directives', 'createdAt',
+        'updatedAt', 'sourceType', 'sourceRecordId', 'starTag', 'category',
+        'paletteHex', 'materialNotes', 'conceptualBrief', 'productUrl',
+        'affiliateMeta', 'defaultVisibility'
       ])
-      && data.id is string && data.id == specimenId && isValidId(data.id)
-      && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+      && data.id == specimenId && isValidId(data.id)
+      && data.ownerId == request.auth.uid
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
-      && data.specimenType is string && (
-        data.specimenType == 'character' || data.specimenType == 'visual_reference' ||
-        data.specimenType == 'image_asset' || data.specimenType == 'motif' ||
-        data.specimenType == 'object' || data.specimenType == 'identity_model'
-      )
-      && data.imageUrl is string && data.imageUrl.size() >= 0 && data.imageUrl.size() <= 2000
-      && data.directives is string && data.directives.size() >= 0 && data.directives.size() <= 2000
+      && data.specimenType in ['character', 'visual_reference', 'image_asset', 'motif', 'object', 'identity_model']
+      && data.imageUrl is string && data.imageUrl.size() <= 2000
+      && data.directives is string && data.directives.size() <= 2000
+      && (!('sourceType' in data) || data.sourceType in ['wardrobe', 'edit', 'studio', 'pocket', 'cabinet'])
+      && (!('sourceRecordId' in data) || (data.sourceRecordId is string && data.sourceRecordId.size() <= 128))
+      && (!('starTag' in data) || (data.starTag is string && data.starTag.size() >= 2 && data.starTag.size() <= 80))
+      && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+      && (!('paletteHex' in data) || (data.paletteHex is list && data.paletteHex.size() <= 12 && (data.paletteHex.size() == 0 || data.paletteHex[0] is string)))
+      && (!('materialNotes' in data) || (data.materialNotes is string && data.materialNotes.size() <= 1200))
+      && (!('conceptualBrief' in data) || (data.conceptualBrief is string && data.conceptualBrief.size() <= 1600))
+      && (!('productUrl' in data) || isSafeHttpOrEmptyUrl(data.productUrl))
+      && (!('affiliateMeta' in data) || (data.affiliateMeta is map && data.affiliateMeta.keys().hasOnly(['merchant', 'brand', 'priceLabel', 'priceDisplay', 'currency', 'affiliateUrl', 'disclosure'])))
+      && (!('defaultVisibility' in data) || (data.defaultVisibility is map && data.defaultVisibility.keys().hasOnly(['showInlineInZine', 'showOutboundProductLink'])))
+      && (!('updatedAt' in data) || data.updatedAt is timestamp)
       && data.createdAt is timestamp;
     }
 
@@ -1552,8 +1561,20 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(specimenId) && existing().ownerId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isVerified() && isValidId(specimenId) && isValidSpecimen(incoming(), specimenId)
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isVerified() && isValidId(specimenId) && isValidSpecimen(incoming(), specimenId)
+        && existing().ownerId == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'specimenType', 'imageUrl', 'directives', 'updatedAt',
+          'sourceType', 'sourceRecordId', 'starTag', 'category',
+          'paletteHex', 'materialNotes', 'conceptualBrief', 'productUrl',
+          'affiliateMeta', 'defaultVisibility'
+        ]);
       allow delete: if isVerified() && isValidId(specimenId) && existing().ownerId == request.auth.uid;
     }
 
@@ -3219,7 +3240,155 @@ service cloud.firestore {
           );
       }
     }
+
+    // -------------------------------------------------------------------------
+    // User Stand Configuration, Public Stand Projections & Custom Domain Routes
+    // -------------------------------------------------------------------------
+    function isValidDomainKey(d) {
+      return d is string
+        && d.size() >= 4
+        && d.size() <= 253
+        && d.matches('^[a-z0-9][a-z0-9.-]*[a-z0-9]$');
+    }
+
+    function isValidStandConfigRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+          'syncWithBrandLikeness', 'customDomain', 'customDomainStatus',
+          'payload', 'schemaVersion', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+          'syncWithBrandLikeness', 'customDomain', 'customDomainStatus',
+          'payload', 'schemaVersion', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.handle is string
+        && data.handle.size() >= 1
+        && data.handle.size() <= 40
+        && data.publicationTitle is string
+        && data.publicationTitle.size() >= 1
+        && data.publicationTitle.size() <= 120
+        && data.layoutMode in ['broadsheet', 'archive_index', 'gallery_table']
+        && data.syncWithBrandLikeness is bool
+        && data.customDomain is string
+        && data.customDomain.size() <= 253
+        && data.customDomainStatus in ['unconfigured', 'pending_dns', 'verified_ssl_provisioning', 'active_https']
+        && data.payload is string
+        && data.payload.size() >= 2
+        && data.payload.size() <= 40000
+        && data.schemaVersion == 1;
+    }
+
+    function isValidPublicStandRecord(data, handleKey) {
+      return data.keys().hasAll([
+          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+          'payload', 'schemaVersion', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+          'customDomain', 'customDomainStatus', 'payload',
+          'schemaVersion', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.handle is string
+        && data.handle == handleKey
+        && data.publicationTitle is string
+        && data.publicationTitle.size() >= 1
+        && data.publicationTitle.size() <= 120
+        && data.layoutMode in ['broadsheet', 'archive_index', 'gallery_table']
+        && (!('customDomain' in data) || (data.customDomain is string && data.customDomain.size() <= 253))
+        && (!('customDomainStatus' in data) || data.customDomainStatus in ['unconfigured', 'pending_dns', 'verified_ssl_provisioning', 'active_https'])
+        && data.payload is string
+        && data.payload.size() >= 2
+        && data.payload.size() <= 40000
+        && data.schemaVersion == 1;
+    }
+
+    function isValidCustomDomainRouteRecord(data, domainKey) {
+      return data.keys().hasAll([
+          'ownerId', 'domain', 'handle', 'status', 'schemaVersion', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'domain', 'handle', 'status', 'schemaVersion', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.domain is string
+        && data.domain == domainKey
+        && isValidDomainKey(domainKey)
+        && data.handle is string
+        && isValidHandleFormat(data.handle)
+        && data.status in ['pending_dns', 'verified_ssl_provisioning', 'active_https']
+        && data.schemaVersion == 1;
+    }
+
+    match /users/{userId}/standConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(userId) && configId == 'default'
+        && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isSignedIn() && isValidId(userId) && configId == 'default'
+        && request.auth.uid == userId
+        && isValidStandConfigRecord(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId) && configId == 'default'
+        && request.auth.uid == userId
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && isValidStandConfigRecord(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'publicationTitle', 'layoutMode', 'syncWithBrandLikeness',
+          'customDomain', 'customDomainStatus', 'payload', 'schemaVersion', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(userId) && configId == 'default'
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /public_stands/{handleKey} {
+      allow get: if isValidHandleFormat(handleKey);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidHandleFormat(handleKey)
+        && isValidPublicStandRecord(incoming(), handleKey)
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidHandleFormat(handleKey)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && isValidPublicStandRecord(incoming(), handleKey)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'publicationTitle', 'layoutMode', 'customDomain', 'customDomainStatus',
+          'payload', 'schemaVersion', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidHandleFormat(handleKey)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /custom_domain_routes/{domainKey} {
+      allow get: if isValidDomainKey(domainKey);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidDomainKey(domainKey)
+        && isValidCustomDomainRouteRecord(incoming(), domainKey)
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidDomainKey(domainKey)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().domain == existing().domain
+        && isValidCustomDomainRouteRecord(incoming(), domainKey)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'handle', 'status', 'schemaVersion', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidDomainKey(domainKey)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
   }
 }
+
 
 

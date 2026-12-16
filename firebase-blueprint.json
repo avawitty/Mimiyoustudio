@@ -597,10 +597,70 @@
           "minLength": 0,
           "maxLength": 2000
         },
+        "sourceType": {
+          "type": "string",
+          "description": "Originating archive chamber.",
+          "enum": ["wardrobe", "edit", "studio", "pocket", "cabinet"]
+        },
+        "sourceRecordId": {
+          "type": "string",
+          "description": "Source garment or edit object identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "starTag": {
+          "type": "string",
+          "description": "Canonical *star-tag semantic marker.",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^\\*[a-z0-9][a-z0-9\\-_]{0,78}$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Garment or object category.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "paletteHex": {
+          "type": "array",
+          "description": "Bounded list of up to 12 hex color swatches."
+        },
+        "materialNotes": {
+          "type": "string",
+          "description": "Tactile fabric, weave, surface finish, or patina notes.",
+          "minLength": 0,
+          "maxLength": 1200
+        },
+        "conceptualBrief": {
+          "type": "string",
+          "description": "Conceptual summary or curatorial dossier brief.",
+          "minLength": 0,
+          "maxLength": 1600
+        },
+        "productUrl": {
+          "type": "string",
+          "description": "Optional outbound HTTPS product or provenance link.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "affiliateMeta": {
+          "type": "object",
+          "description": "Optional merchant/brand/price/affiliate disclosure metadata."
+        },
+        "defaultVisibility": {
+          "type": "object",
+          "description": "Default inline zine and outbound product URL visibility toggles."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
           "description": "Creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional last sync timestamp."
         }
       },
       "required": [
@@ -3381,6 +3441,81 @@
         "sha256",
         "updatedAt"
       ]
+    },
+    "StandConfigRecord": {
+      "title": "StandConfigRecord",
+      "description": "Owner-scoped User Stand, Brand Likeness sync, Custom Domain DNS status, and Open Graph configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "publicationTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "layoutMode": { "type": "string", "enum": ["broadsheet", "archive_index", "gallery_table"] },
+        "syncWithBrandLikeness": { "type": "boolean" },
+        "customDomain": { "type": "string", "maxLength": 253 },
+        "customDomainStatus": { "type": "string", "enum": ["unconfigured", "pending_dns", "verified_ssl_provisioning", "active_https"] },
+        "payload": { "type": "string", "minLength": 2, "maxLength": 40000 },
+        "schemaVersion": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "handle",
+        "publicationTitle",
+        "layoutMode",
+        "syncWithBrandLikeness",
+        "customDomain",
+        "customDomainStatus",
+        "payload",
+        "schemaVersion",
+        "updatedAt"
+      ]
+    },
+    "PublicStandRecord": {
+      "title": "PublicStandRecord",
+      "description": "PII-free public Stand publication projection keyed by lowercase curator handle for /@username, RSS feeds, and dynamic OG cards.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "handle": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "publicationTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "layoutMode": { "type": "string", "enum": ["broadsheet", "archive_index", "gallery_table"] },
+        "customDomain": { "type": "string", "maxLength": 253 },
+        "customDomainStatus": { "type": "string", "enum": ["unconfigured", "pending_dns", "verified_ssl_provisioning", "active_https"] },
+        "payload": { "type": "string", "minLength": 2, "maxLength": 40000 },
+        "schemaVersion": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "handle",
+        "publicationTitle",
+        "layoutMode",
+        "payload",
+        "schemaVersion",
+        "updatedAt"
+      ]
+    },
+    "CustomDomainRouteRecord": {
+      "title": "CustomDomainRouteRecord",
+      "description": "PII-free O(1) lookup mapping a verified custom domain hostname to a curator handle for Cloud Run host-header routing.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "domain": { "type": "string", "minLength": 4, "maxLength": 253, "pattern": "^[a-z0-9][a-z0-9.-]*[a-z0-9]$" },
+        "handle": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "status": { "type": "string", "enum": ["pending_dns", "verified_ssl_provisioning", "active_https"] },
+        "schemaVersion": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "domain",
+        "handle",
+        "status",
+        "schemaVersion",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -3631,6 +3766,18 @@
     "/users/{userId}/sticky_notes/{noteId}": {
       "schema": { "$ref": "#/entities/StickyNoteRecord" },
       "description": "Owner-scoped durable sticky notes left on zines, linked to source zines and optionally to saved Pocket editions."
+    },
+    "/users/{userId}/standConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StandConfigRecord" },
+      "description": "Owner-only User Stand configuration, Brand Likeness sync settings, Custom Domain verification status, and Open Graph personalization."
+    },
+    "/public_stands/{handleKey}": {
+      "schema": { "$ref": "#/entities/PublicStandRecord" },
+      "description": "PII-free public Stand publication projection keyed by lowercase handle for /@username, RSS/JSON feeds, and Open Graph previews (direct get only; list forbidden)."
+    },
+    "/custom_domain_routes/{domainKey}": {
+      "schema": { "$ref": "#/entities/CustomDomainRouteRecord" },
+      "description": "PII-free O(1) custom domain host-to-handle lookup map (direct get only; list forbidden; owner-only writes)."
     }
   }
 }

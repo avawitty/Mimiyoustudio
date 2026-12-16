@@ -72,6 +72,17 @@ import { isZineEligibleForComments } from '../utils/zineComments';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { buildArchetypeAnchorList } from '../utils/tombstoneAnchors';
+import { compileImagePlateReferenceDirectives } from '../utils/specimenCabinetSync';
+import { buildStarTagCatalog, StarTagCatalogItem } from '../utils/starTagLedger';
+import {
+  getLocalAnchors,
+  getLocalDolls,
+  getLocalSpecimens,
+  getLocalWardrobeItems,
+} from '../services/localArchive';
+import { EditionReferenceColophonStrip } from './InlineStarTagText';
+import { SpecimenReferenceInspectorModal } from './SpecimenReferenceInspectorModal';
+import type { InlineReferenceVisibility, ZineReferenceSnapshot } from '../types';
 import {
   AlertCircle,
   AlertTriangle,
@@ -186,6 +197,10 @@ import { InlineStickyNoteComposer } from './InlineStickyNoteComposer';
 import { FloatingSelectionPin } from './FloatingSelectionPin';
 import { InlineFootnoteProse } from './InlineFootnoteProse';
 import { buildEditionFootnotes, EditorialFootnote } from '../utils/editorialFootnotes';
+import {
+  saveHighlightToScry,
+  saveLinkedDefinitionToScry,
+} from '../utils/scryTrackedVectors';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 import { QuoteCardModal } from './QuoteCardModal';
 import { CirculateModal } from './CirculateModal';
@@ -327,7 +342,12 @@ const ActSpread: React.FC<{
   onDeleteAnnotation: (id: string) => void;
   footnotes?: EditorialFootnote[];
   onSaveFootnoteToPocket?: (footnote: EditorialFootnote) => Promise<void> | void;
+  onSaveFootnoteToScry?: (footnote: EditorialFootnote) => Promise<void> | void;
   onJumpToPlate?: (target: NonNullable<EditorialFootnote['jumpTarget']>) => void;
+  referenceManifest?: ZineReferenceSnapshot[];
+  fallbackStarCatalog?: StarTagCatalogItem[];
+  isAuthorView?: boolean;
+  onInspectReference?: (snapshot: ZineReferenceSnapshot) => void;
 }> = ({
   page,
   index,
@@ -362,7 +382,12 @@ const ActSpread: React.FC<{
   onDeleteAnnotation,
   footnotes = [],
   onSaveFootnoteToPocket,
+  onSaveFootnoteToScry,
   onJumpToPlate,
+  referenceManifest,
+  fallbackStarCatalog,
+  isAuthorView = false,
+  onInspectReference,
 }) => {
   const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
   const actRoman = romanNumerals[index] || String(index + 1);
@@ -556,7 +581,12 @@ const ActSpread: React.FC<{
               }
               containerStyle={tokens.margins.proseMeasureStyle}
               onSaveFootnoteToPocket={onSaveFootnoteToPocket}
+              onSaveFootnoteToScry={onSaveFootnoteToScry}
               onJumpToPlate={onJumpToPlate}
+              referenceManifest={referenceManifest}
+              fallbackStarCatalog={fallbackStarCatalog}
+              isAuthorView={isAuthorView}
+              onInspectReference={onInspectReference}
             />
           )}
 
@@ -778,6 +808,43 @@ export const AnalysisDisplay: React.FC<{
     'cover' | 'screenwrite' | number | null
   >(null);
   const [isEditingScreenwrite, setIsEditingScreenwrite] = useState(false);
+  const [inspectedInlineRef, setInspectedInlineRef] = useState<ZineReferenceSnapshot | null>(null);
+  const activeReferenceManifest: ZineReferenceSnapshot[] = useMemo(
+    () =>
+      (metadata.referenceManifest ||
+        (metadata.content as any)?.referenceManifest ||
+        []) as ZineReferenceSnapshot[],
+    [metadata]
+  );
+  const localFallbackStarCatalog = useMemo(
+    () =>
+      buildStarTagCatalog({
+        specimens: getLocalSpecimens(uid),
+        anchors: getLocalAnchors(uid),
+        dolls: getLocalDolls(uid),
+        wardrobeItems: getLocalWardrobeItems(uid),
+      }),
+    [uid]
+  );
+  const handleUpdateInlineRefVisibility = (
+    refId: string,
+    visibility: InlineReferenceVisibility
+  ) => {
+    const nextManifest = activeReferenceManifest.map((item) =>
+      item.id === refId ? { ...item, visibility } : item
+    );
+    setMetadata((prev) => ({
+      ...prev,
+      referenceManifest: nextManifest,
+      content: {
+        ...prev.content,
+        ...(nextManifest.length > 0 ? ({ referenceManifest: nextManifest } as any) : {}),
+      },
+    }));
+    setInspectedInlineRef((curr) =>
+      curr && curr.id === refId ? { ...curr, visibility } : curr
+    );
+  };
   const [rubricDecision, setRubricDecision] = useState<CalibratedDecisionResult | null>(null);
   const [rubricLoading, setRubricLoading] = useState(false);
   const [rubricError, setRubricError] = useState<string | null>(null);
@@ -1114,6 +1181,44 @@ export const AnalysisDisplay: React.FC<{
       setRevisionNotice(`Saved margin note "${fn.title}" to Pocket.`);
     } catch (err) {
       console.warn('Failed to save footnote to Pocket:', err);
+    }
+  };
+
+  const handleSaveHighlightToScry = async (quoteText: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    try {
+      const { alreadySaved } = saveHighlightToScry({
+        uid,
+        excerpt: cleanQuote,
+        zineId: metadata.id,
+        zineTitle: sanitizeEditorialCopy(metadata.title),
+      });
+      setRevisionNotice(
+        alreadySaved
+          ? 'Highlighted excerpt is already tracked in Scry.'
+          : 'Saved highlighted excerpt to Scry vectors.'
+      );
+    } catch (err) {
+      console.warn('Failed to save highlighted excerpt to Scry:', err);
+    }
+  };
+
+  const handleSaveFootnoteToScry = async (fn: EditorialFootnote) => {
+    try {
+      const { alreadySaved } = saveLinkedDefinitionToScry({
+        uid,
+        footnote: fn,
+        zineId: metadata.id,
+        zineTitle: sanitizeEditorialCopy(metadata.title),
+      });
+      setRevisionNotice(
+        alreadySaved
+          ? `"${fn.title}" is already tracked in Scry.`
+          : `Saved linked definition "${fn.title}" to Scry.`
+      );
+    } catch (err) {
+      console.warn('Failed to save linked definition to Scry:', err);
     }
   };
 
@@ -1915,14 +2020,69 @@ export const AnalysisDisplay: React.FC<{
           excludeDirectives: ref.excludeDirectives,
         }));
 
-      if (verifiedVisualRefs.length > 0) {
+      const manifestSnapshots = (
+        currentMeta.referenceManifest ||
+        (currentMeta.content as any)?.referenceManifest ||
+        []
+      ) as import('../types').ZineReferenceSnapshot[];
+      const imageRoutedPlateDirectives = compileImagePlateReferenceDirectives(
+        manifestSnapshots.map((snap) => ({
+          id: snap.id,
+          sourceObjectId: snap.specimenId || snap.id,
+          sourceType: 'specimen' as const,
+          objectName: snap.title,
+          previewUrl: snap.imageUrl,
+          roles: [],
+          scope: 'zine' as const,
+          influenceStrength: 0.85,
+          userInstruction: snap.directive || '',
+          starTag: snap.starTag,
+          originSourceType: snap.sourceType,
+          applicationTarget: snap.applicationTarget,
+          directive: snap.directive,
+          paletteHex: snap.paletteHex,
+          materialNotes: snap.materialNotes,
+          conceptualBrief: snap.conceptualBrief,
+          visibility: snap.visibility,
+        })),
+        {
+          isCover: target.target === 'cover',
+          plateIndex: typeof target.target === 'number' ? target.target : undefined,
+          plateTitle: targetPlate?.headline,
+        }
+      );
+
+      const routedPrompt = imageRoutedPlateDirectives.promptBlock
+        ? `${target.prompt}\n\n${imageRoutedPlateDirectives.promptBlock}`
+        : target.prompt;
+
+      const manifestVisualRefs = imageRoutedPlateDirectives.matchedBindings
+        .filter((b) => isResolvableConditioningImageUrl(b.previewUrl))
+        .map((b) => ({
+          objectId: b.sourceObjectId,
+          handle: b.starTag || b.objectName,
+          title: b.objectName,
+          role: 'object' as const,
+          imageInput: b.previewUrl!,
+          allowGeneration: true,
+          preserveDirectives: b.directive ? [b.directive] : undefined,
+        }));
+
+      const combinedVisualRefs = [
+        ...verifiedVisualRefs,
+        ...manifestVisualRefs.filter(
+          (mv) => !verifiedVisualRefs.some((vr) => vr.objectId === mv.objectId)
+        ),
+      ];
+
+      if (combinedVisualRefs.length > 0) {
         const translated = await translateVisualAssetWithProvider({
-          prompt: target.prompt,
+          prompt: routedPrompt,
           aspectRatio: target.aspectRatio,
           size: '1K',
           studioQuality: false,
           translationMode: 'translation',
-          referenceImages: verifiedVisualRefs,
+          referenceImages: combinedVisualRefs,
           allowFallbackToInterpretation: false,
         });
         if (plateLevelTreatment) {
@@ -1943,7 +2103,7 @@ export const AnalysisDisplay: React.FC<{
 
       if (plateLevelTreatment) {
         const res = await generateAndTreatZineImage({
-          prompt: target.prompt,
+          prompt: routedPrompt,
           aspectRatio: target.aspectRatio,
           size: '1K',
           studioQuality: false,
@@ -1953,7 +2113,7 @@ export const AnalysisDisplay: React.FC<{
         });
         return res.imageUrl;
       }
-      return generateZineImage(target.prompt, target.aspectRatio, '1K', false);
+      return generateZineImage(routedPrompt, target.aspectRatio, '1K', false);
     };
 
     try {
@@ -3796,9 +3956,10 @@ export const AnalysisDisplay: React.FC<{
         </div>
       </div>
 
-      {/* Floating Selection Bar for Quote Card Export, Pocket Saving & Sticky Notes */}
+      {/* Floating Selection Bar for Scry Vectors, Quote Card Export, Pocket Saving & Sticky Notes */}
       <FloatingSelectionPin
         containerRef={zineContainerRef}
+        onSaveToScry={(quote) => handleSaveHighlightToScry(quote)}
         onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
         onSaveToPocket={(quote) => handleSaveHighlightToPocket(quote)}
         onPinQuote={(quote) =>
@@ -5816,6 +5977,7 @@ export const AnalysisDisplay: React.FC<{
                   onDeleteAnnotation={handleDeleteAnnotation}
                   footnotes={editionFootnotes}
                   onSaveFootnoteToPocket={handleSaveFootnoteToPocket}
+                  onSaveFootnoteToScry={handleSaveFootnoteToScry}
                   onJumpToPlate={(target) => setReaderTab(target)}
                 />
               </AnimatedSpreadStage>
@@ -5823,6 +5985,13 @@ export const AnalysisDisplay: React.FC<{
           </section>
         ) : (
           <div className={activePresentationTokens.spacing.sectionGapClass}>
+            {activeReferenceManifest.length > 0 && (
+              <EditionReferenceColophonStrip
+                referenceManifest={activeReferenceManifest}
+                isAuthorView={metadata.userId === uid}
+                onInspectReference={(snap) => setInspectedInlineRef(snap)}
+              />
+            )}
             {metadata.content.pages.map((page, i) => {
               if (readerTab !== 'continuum' && readerTab !== i) return null;
               return (
@@ -5863,7 +6032,12 @@ export const AnalysisDisplay: React.FC<{
                     onDeleteAnnotation={handleDeleteAnnotation}
                     footnotes={editionFootnotes}
                     onSaveFootnoteToPocket={handleSaveFootnoteToPocket}
+                    onSaveFootnoteToScry={handleSaveFootnoteToScry}
                     onJumpToPlate={(target) => setReaderTab(target)}
+                    referenceManifest={activeReferenceManifest}
+                    fallbackStarCatalog={localFallbackStarCatalog}
+                    isAuthorView={metadata.userId === uid}
+                    onInspectReference={(snap) => setInspectedInlineRef(snap)}
                   />
                 </ScrollRevealPlate>
               );
@@ -6960,6 +7134,16 @@ export const AnalysisDisplay: React.FC<{
         onOpenQrCode={() => setShowQrModal(true)}
         onOpenEmbed={() => setShowEmbedModal(true)}
         onOpenPermissions={() => setShowExportModal(true)}
+      />
+
+      {/* Inline Zine Specimen Reference Inspector Modal */}
+      <SpecimenReferenceInspectorModal
+        isOpen={Boolean(inspectedInlineRef)}
+        mode="reader"
+        reference={inspectedInlineRef}
+        onClose={() => setInspectedInlineRef(null)}
+        canEditVisibilityInReader={metadata.userId === uid}
+        onUpdateReaderVisibility={handleUpdateInlineRefVisibility}
       />
 
       {/* Inline Sticky Note Composer Modal */}
