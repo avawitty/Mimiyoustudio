@@ -1,4 +1,5 @@
 import { ChamberInterior } from './ChamberInterior';
+import { ScryCentroidRadarChart } from './ScryCentroidRadarChart';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   PocketItem,
@@ -220,6 +221,7 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
   const [trackedFilter, setTrackedFilter] = useState<'all' | 'definitions' | 'highlights'>(
     'all'
   );
+  const [selectedRadarVectorId, setSelectedRadarVectorId] = useState<string | null>(null);
   const [showVectorPoles, setShowVectorPoles] = useState(false);
   const [cloudZines, setCloudZines] = useState<ZineMetadata[]>([]);
   const [cloudPocket, setCloudPocket] = useState<PocketItem[]>([]);
@@ -1841,25 +1843,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
               </span>
             </div>
 
-            {/* 64-Dim Centroid Sparkline */}
-            <div className="p-3.5 rounded-md bg-[#141413] text-white space-y-2">
-              <div className="flex items-center justify-between text-[9px] font-mono text-zinc-400">
-                <span>CENTROID PROJECTION (AXES 01–64)</span>
-                <span className="text-[#109E6C] tabular-nums">
-                  +{tasteVectorSummary.positiveCount} / −{tasteVectorSummary.negativeCount} POLES
-                </span>
-              </div>
-              <div className="h-11 flex items-end gap-1 pt-1.5">
-                {tasteVectorSummary.centroidPreview.map((val, idx) => (
-                  <div
-                    key={idx}
-                    className="flex-1 bg-[#109E6C]/85 rounded-t-[2px] transition-all duration-300"
-                    style={{ height: `${val}%` }}
-                    title={`Vector Band ${idx + 1}: ${val}% activation`}
-                  />
-                ))}
-              </div>
-            </div>
+            {/* Interactive Composite Taste Vector Centroid Radar */}
+            <ScryCentroidRadarChart
+              centroidPreview={tasteVectorSummary.centroidPreview}
+              positiveCount={tasteVectorSummary.positiveCount}
+              negativeCount={tasteVectorSummary.negativeCount}
+              trackedDefinitions={
+                filteredTrackedDefinitions.length >= 3
+                  ? filteredTrackedDefinitions
+                  : trackedDefinitions
+              }
+              selectedVectorId={selectedRadarVectorId}
+              onSelectVectorId={setSelectedRadarVectorId}
+              onInjectVector={handleInjectKeywordIntoVectors}
+            />
 
             {/* Exposure vs. Concealment Balance Meter */}
             <div
@@ -1949,12 +1946,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
-                  {filteredTrackedDefinitions.map((vec) => (
-                    <div
-                      key={vec.id}
-                      data-testid="scry-tracked-definition-item"
-                      className="p-3 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/60 border border-nous-border hover:border-[#109E6C]/60 transition-colors space-y-1.5"
-                    >
+                  {filteredTrackedDefinitions.map((vec) => {
+                    const isRadarSelected = selectedRadarVectorId === vec.id;
+                    return (
+                      <div
+                        key={vec.id}
+                        data-testid="scry-tracked-definition-item"
+                        onMouseEnter={() => setSelectedRadarVectorId(vec.id)}
+                        onClick={() => setSelectedRadarVectorId(vec.id)}
+                        className={`p-3 rounded-md bg-[#FBF9F5] dark:bg-zinc-900/60 border transition-colors space-y-1.5 ${
+                          isRadarSelected
+                            ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]/25 dark:border-emerald-400/80'
+                            : 'border-nous-border hover:border-[#109E6C]/60'
+                        }`}
+                      >
                       <div className="flex items-baseline justify-between gap-2">
                         <button
                           type="button"
@@ -2004,18 +2009,20 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() =>
-                              handleInjectKeywordIntoVectors(vec.term, 'replace_primary')
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleInjectKeywordIntoVectors(vec.term, 'replace_primary');
+                            }}
                             className="px-2 py-0.5 rounded-md border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#109E6C] font-mono text-[8.5px] uppercase tracking-wider text-nous-text whitespace-nowrap cursor-pointer"
                           >
                             Set V01
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              handleInjectKeywordIntoVectors(vec.term, 'append_join')
-                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleInjectKeywordIntoVectors(vec.term, 'append_join');
+                            }}
                             className="px-2 py-0.5 rounded-md bg-[#E6F7F0] dark:bg-emerald-950/60 hover:bg-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:text-white font-mono text-[8.5px] font-semibold uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
                           >
                             + :: Join
@@ -2023,7 +2030,8 @@ export const ScryChamber: React.FC<ScryChamberProps> = ({
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
