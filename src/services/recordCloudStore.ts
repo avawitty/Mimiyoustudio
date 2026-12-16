@@ -14,7 +14,9 @@ export const recordCloudStore: RecordCloudStore = {
   async list(uid, family) {
     const records: DurableRecord[] = [];
     const path = `users/${uid}/records/${family}/items`;
+    const MAX_RECORD_PAGES = 10;
     let cursor: any = null;
+    let pageCount = 0;
     try {
       do {
         const page = await getDocs(query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
@@ -29,7 +31,8 @@ export const recordCloudStore: RecordCloudStore = {
             data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
             deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });
         }
-        cursor = page.size === 100 ? page.docs.at(-1) : null;
+        pageCount += 1;
+        cursor = page.size === 100 && pageCount < MAX_RECORD_PAGES ? page.docs.at(-1) : null;
       } while (cursor);
       return records;
     } catch (error) {

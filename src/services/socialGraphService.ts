@@ -482,7 +482,7 @@ export function subscribeToMyFollows(
 
   const cleanUid = sanitizeSocialId(uid);
   const path = `users/${cleanUid}/follows`;
-  const q = query(collection(db, path), where('followerUid', '==', cleanUid));
+  const q = query(collection(db, path), where('followerUid', '==', cleanUid), limit(200));
 
   return onSnapshot(
     q,
@@ -589,7 +589,11 @@ export function subscribeToMyFriendships(
 
   const cleanUid = sanitizeSocialId(uid);
   const path = 'friendships_v2';
-  const q = query(collection(db, path), where('participants', 'array-contains', cleanUid));
+  const q = query(
+    collection(db, path),
+    where('participants', 'array-contains', cleanUid),
+    limit(200)
+  );
 
   return onSnapshot(
     q,
@@ -652,7 +656,7 @@ export function subscribeToMyFriendRequests(
   });
 
   const unsubIn = onSnapshot(
-    query(collection(db, path), where('toUid', '==', cleanUid)),
+    query(collection(db, path), where('toUid', '==', cleanUid), limit(100)),
     (snap) => {
       incomingMap.clear();
       snap.docs.forEach((d) => {
@@ -671,7 +675,7 @@ export function subscribeToMyFriendRequests(
   );
 
   const unsubOut = onSnapshot(
-    query(collection(db, path), where('fromUid', '==', cleanUid)),
+    query(collection(db, path), where('fromUid', '==', cleanUid), limit(100)),
     (snap) => {
       outgoingMap.clear();
       snap.docs.forEach((d) => {
@@ -705,7 +709,7 @@ export function subscribeToMyBlocks(
 
   const cleanUid = sanitizeSocialId(uid);
   const path = `users/${cleanUid}/blocks`;
-  const q = query(collection(db, path), where('blockerUid', '==', cleanUid));
+  const q = query(collection(db, path), where('blockerUid', '==', cleanUid), limit(200));
 
   return onSnapshot(
     q,
@@ -928,20 +932,23 @@ export async function blockCloudCurator(
 
   const blockPath = `users/${cleanUid}/blocks/${cleanTargetUid}`;
   try {
-    await setDoc(doc(db, 'users', cleanUid, 'blocks', cleanTargetUid), {
+    // Batch the block creation and follow removal into one atomic round-trip
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', cleanUid, 'blocks', cleanTargetUid), {
       blockerUid: cleanUid,
       blockedUid: cleanTargetUid,
       blockedHandle: clampString(normalizeHandleForLookup(targetHandle), 40),
       createdAt: serverTimestamp(),
     });
+    batch.delete(doc(db, 'users', cleanUid, 'follows', cleanTargetUid));
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, blockPath);
   }
 
-  // Also sever existing friendship and follow silently if present
+  // Sever mutual friendship if one exists (handled separately so missing doc doesn't reject the batch)
   const pairId = buildFriendshipPairId(cleanUid, cleanTargetUid);
   await deleteDoc(doc(db, 'friendships_v2', pairId)).catch(() => {});
-  await deleteDoc(doc(db, 'users', cleanUid, 'follows', cleanTargetUid)).catch(() => {});
 }
 
 export async function unblockCloudCurator(uid: string, targetUid: string): Promise<void> {

@@ -14,7 +14,9 @@ import {
   sendEmailVerification,
   verifyBeforeUpdateEmail,
   updatePassword,
+  onAuthStateChanged,
   signOut as firebaseSignOut,
+  type UserCredential,
 } from 'firebase/auth';
 import {
   initializeFirestore,
@@ -35,6 +37,7 @@ import {
   limit,
   serverTimestamp,
   runTransaction,
+  writeBatch,
   startAfter,
 } from 'firebase/firestore';
 import {
@@ -297,17 +300,144 @@ export const isCloudUser = (uid?: string | null): boolean => {
   );
 };
 
-export const signInWithGoogle = async () => {
-  const provider = new GoogleAuthProvider();
-  return signInWithPopup(auth, provider);
+export const GOOGLE_DRIVE_SCOPES: readonly string[] = [
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+  'https://www.googleapis.com/auth/drive',
+  'https://www.googleapis.com/auth/drive.activity',
+  'https://www.googleapis.com/auth/drive.activity.readonly',
+  'https://www.googleapis.com/auth/drive.appdata',
+  'https://www.googleapis.com/auth/drive.apps.readonly',
+  'https://www.googleapis.com/auth/drive.install',
+  'https://www.googleapis.com/auth/drive.meet.readonly',
+  'https://www.googleapis.com/auth/drive.metadata',
+  'https://www.googleapis.com/auth/drive.photos.readonly',
+  'https://www.googleapis.com/auth/drive.readonly',
+  'https://www.googleapis.com/auth/drive.scripts',
+];
+
+// Strictly in-memory OAuth access token cache (never persisted to localStorage/sessionStorage).
+let cachedGoogleAccessToken: string | null = null;
+const googleTokenListeners = new Set<(token: string | null) => void>();
+
+function setCachedGoogleAccessToken(token: string | null) {
+  cachedGoogleAccessToken = token;
+  googleTokenListeners.forEach((listener) => {
+    try {
+      listener(token);
+    } catch {
+      // Ignore listener errors
+    }
+  });
+}
+
+// Clear cached token automatically whenever Firebase Auth signs out.
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    setCachedGoogleAccessToken(null);
+  }
+});
+
+export const getGoogleDriveAccessToken = (): string | null => cachedGoogleAccessToken;
+
+export const hasGoogleDriveAccessToken = (): boolean => Boolean(cachedGoogleAccessToken);
+
+export const clearGoogleDriveAccessToken = (): void => {
+  setCachedGoogleAccessToken(null);
 };
 
-export const linkGoogleAccount = async () => {
-  if (!auth.currentUser) {
-    return signInWithGoogle();
-  }
+export const subscribeToGoogleDriveToken = (
+  listener: (token: string | null) => void
+): (() => void) => {
+  googleTokenListeners.add(listener);
+  return () => {
+    googleTokenListeners.delete(listener);
+  };
+};
+
+function createGoogleAuthProvider(includeDriveScopes = true, forceConsent = false): GoogleAuthProvider {
   const provider = new GoogleAuthProvider();
-  return linkWithPopup(auth.currentUser, provider);
+  if (includeDriveScopes) {
+    for (const scope of GOOGLE_DRIVE_SCOPES) {
+      provider.addScope(scope);
+    }
+  }
+  if (forceConsent) {
+    provider.setCustomParameters({ prompt: 'select_account' });
+  }
+  return provider;
+}
+
+function captureGoogleAccessTokenFromResult(result: UserCredential): string | null {
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  const accessToken = credential?.accessToken || null;
+  if (accessToken) {
+    setCachedGoogleAccessToken(accessToken);
+  }
+  return accessToken;
+}
+
+export const signInWithGoogle = async (includeDriveScopes = true): Promise<UserCredential> => {
+  try {
+    const provider = createGoogleAuthProvider(includeDriveScopes);
+    const result = await signInWithPopup(auth, provider);
+    captureGoogleAccessTokenFromResult(result);
+    return result;
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+};
+
+export const linkGoogleAccount = async (includeDriveScopes = true): Promise<UserCredential> => {
+  if (!auth.currentUser) {
+    return signInWithGoogle(includeDriveScopes);
+  }
+  const hasGoogle = auth.currentUser.providerData.some((p) => p.providerId === 'google.com');
+  try {
+    const provider = createGoogleAuthProvider(includeDriveScopes);
+    const result = hasGoogle
+      ? await reauthenticateWithPopup(auth.currentUser, provider)
+      : await linkWithPopup(auth.currentUser, provider);
+    captureGoogleAccessTokenFromResult(result);
+    return result;
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
+};
+
+export const connectGoogleDriveAccount = async (): Promise<{
+  credential: UserCredential;
+  accessToken: string;
+  wasNewlyLinked: boolean;
+}> => {
+  const currentUser = auth.currentUser;
+  const hadGoogle = Boolean(
+    currentUser?.providerData.some((p) => p.providerId === 'google.com')
+  );
+  try {
+    const provider = createGoogleAuthProvider(true, !hadGoogle);
+    let result: UserCredential;
+    if (!currentUser) {
+      result = await signInWithPopup(auth, provider);
+    } else if (!hadGoogle) {
+      result = await linkWithPopup(currentUser, provider);
+    } else {
+      result = await reauthenticateWithPopup(currentUser, provider);
+    }
+    const accessToken = captureGoogleAccessTokenFromResult(result);
+    if (!accessToken) {
+      throw new Error(
+        'Google connected, but no Drive access token was returned. Please retry and grant Google Drive access.'
+      );
+    }
+    return {
+      credential: result,
+      accessToken,
+      wasNewlyLinked: Boolean(currentUser && !hadGoogle),
+    };
+  } catch (error) {
+    throw new Error(formatFirebaseAuthError(error));
+  }
 };
 
 export interface CloudUserState {
@@ -1078,13 +1208,30 @@ export function hydrateCloudZine(data: any): ZineMetadata {
   };
 }
 
-async function fetchLegacyCollection(name: string, uid: string) {
+async function fetchLegacyCollection(
+  name: string,
+  uid: string,
+  maxPages = 5,
+  pageSize = 100
+) {
+  const safePageSize = Math.max(1, Math.min(100, pageSize));
+  const safeMaxPages = Math.max(1, Math.min(10, maxPages));
   const documents: any[] = [];
   let cursor: any = null;
+  let pagesFetched = 0;
   do {
-    const page = await getDocs(query(collection(db, name), where('userId', '==', sanitizeId(uid)), orderBy('createdAt', 'desc'), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+    const page = await getDocs(
+      query(
+        collection(db, name),
+        where('userId', '==', sanitizeId(uid)),
+        orderBy('createdAt', 'desc'),
+        ...(cursor ? [startAfter(cursor)] : []),
+        limit(safePageSize)
+      )
+    );
     documents.push(...page.docs);
-    cursor = page.size === 100 ? page.docs.at(-1) : null;
+    pagesFetched += 1;
+    cursor = page.size === safePageSize && pagesFetched < safeMaxPages ? page.docs.at(-1) : null;
   } while (cursor);
   return documents;
 }
@@ -1163,12 +1310,13 @@ export const fetchCommunityZines = async (count = 60): Promise<ZineMetadata[]> =
     console.warn('[Firebase] fetchCommunityZines shared_publications read skipped:', error);
   }
 
-  // 2. Legacy public zines collection (no orderBy composite index requirement; sorted in JS)
+  // 2. Legacy public zines collection (bounded to UI feed cap; sorted in JS)
+  const boundedCount = Math.max(1, Math.min(60, count));
   try {
     const q = query(
       collection(db, 'zines'),
       where('isPublic', '==', true),
-      limit(count)
+      limit(boundedCount)
     );
     const snap = await getDocs(q);
     const cloud = snap.docs
@@ -1348,17 +1496,19 @@ export const addEcho = async (zineId: string, echo: Omit<Echo, 'id'>): Promise<v
   }
 };
 
-export const fetchEchoes = async (zineId: string): Promise<Echo[]> => {
+export const fetchEchoes = async (zineId: string, maxItems = 100): Promise<Echo[]> => {
   const local = getLocalEchoes(zineId);
   if (!auth.currentUser || zineId.startsWith('zine_seed_') || zineId.startsWith('local_')) {
     return local;
   }
   const cleanZineId = sanitizeId(zineId);
+  const boundedLimit = Math.max(1, Math.min(200, maxItems));
   try {
     const q = query(
       collection(db, 'zines', cleanZineId, 'echoes'),
       where('zineId', '==', cleanZineId),
-      orderBy('createdAt', 'asc')
+      orderBy('createdAt', 'asc'),
+      limit(boundedLimit)
     );
     const snap = await getDocs(q);
     const cloud: Echo[] = snap.docs.map((d) => {
@@ -1855,6 +2005,12 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'Sign-in was canceled before completion.';
     case 'auth/unauthorized-domain':
       return 'This domain is not yet authorized in Firebase Authentication settings.';
+    case 'auth/credential-already-in-use':
+      return 'That Google account is already linked to another Mimi account. Sign out and sign in directly with Google, or pick a different Google account.';
+    case 'auth/provider-already-linked':
+      return 'A Google account is already linked to this Mimi account.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email under another sign-in method. Sign in with your email & password first, then link Google in Account Access.';
     case 'auth/network-request-failed':
       return 'Network error while reaching Firebase Authentication. Check your connection and retry.';
     default:
@@ -2007,6 +2163,7 @@ export async function changeAccountPassword(
 
 export async function signOutAccount(): Promise<void> {
   try {
+    setCachedGoogleAccessToken(null);
     await firebaseSignOut(auth);
   } catch (error) {
     throw new Error(formatFirebaseAuthError(error));
@@ -2136,45 +2293,60 @@ export async function syncTasteGraphToCloud(
     })
     .slice(0, 48);
 
+  // Determine existing document IDs in 2 bounded queries instead of up to 120 individual getDoc() round-trips
+  const [existingNodesSnap, existingEdgesSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'users', cleanUid, 'taste_graph_nodes'),
+        where('ownerId', '==', cleanUid),
+        limit(200)
+      )
+    ).catch(() => null),
+    getDocs(
+      query(
+        collection(db, 'users', cleanUid, 'taste_graph_edges'),
+        where('ownerId', '==', cleanUid),
+        limit(250)
+      )
+    ).catch(() => null),
+  ]);
+  const existingNodeIds = new Set<string>(existingNodesSnap?.docs.map((d) => d.id) || []);
+  const existingEdgeIds = new Set<string>(existingEdgesSnap?.docs.map((d) => d.id) || []);
+
   const syncedNodeIds = new Set<string>();
+  const batch = writeBatch(db);
   let nodesSynced = 0;
 
   for (const node of prioritizedNodes) {
     const payload = sanitizeTasteGraphNodeForCloud(node, cleanUid);
     syncedNodeIds.add(payload.id);
-    const path = `users/${cleanUid}/taste_graph_nodes/${payload.id}`;
-    try {
-      const docRef = doc(db, 'users', cleanUid, 'taste_graph_nodes', payload.id);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        await updateDoc(docRef, {
-          label: payload.label,
-          nodeType: payload.nodeType,
-          source: payload.source,
-          approvalState: payload.approvalState,
-          visibility: payload.visibility,
-          semanticRing: payload.semanticRing,
-          subtitle: payload.subtitle,
-          description: payload.description,
-          colorHex: payload.colorHex,
-          provenanceNote: payload.provenanceNote,
-          linkedEntityId: payload.linkedEntityId,
-          sourceChamber: payload.sourceChamber,
-          accessionCode: payload.accessionCode,
-          weight: payload.weight,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      nodesSynced += 1;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+    const docRef = doc(db, 'users', cleanUid, 'taste_graph_nodes', payload.id);
+    if (existingNodeIds.has(payload.id)) {
+      batch.update(docRef, {
+        label: payload.label,
+        nodeType: payload.nodeType,
+        source: payload.source,
+        approvalState: payload.approvalState,
+        visibility: payload.visibility,
+        semanticRing: payload.semanticRing,
+        subtitle: payload.subtitle,
+        description: payload.description,
+        colorHex: payload.colorHex,
+        provenanceNote: payload.provenanceNote,
+        linkedEntityId: payload.linkedEntityId,
+        sourceChamber: payload.sourceChamber,
+        accessionCode: payload.accessionCode,
+        weight: payload.weight,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     }
+    nodesSynced += 1;
   }
 
   let edgesSynced = 0;
@@ -2185,29 +2357,31 @@ export async function syncTasteGraphToCloud(
     if (!syncedNodeIds.has(payload.sourceNodeId) || !syncedNodeIds.has(payload.targetNodeId)) {
       continue;
     }
-    const path = `users/${cleanUid}/taste_graph_edges/${payload.id}`;
+    const docRef = doc(db, 'users', cleanUid, 'taste_graph_edges', payload.id);
+    if (existingEdgeIds.has(payload.id)) {
+      batch.update(docRef, {
+        relation: payload.relation,
+        approvalState: payload.approvalState,
+        source: payload.source,
+        rationale: payload.rationale,
+        weight: payload.weight,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    edgesSynced += 1;
+  }
+
+  if (nodesSynced > 0 || edgesSynced > 0) {
     try {
-      const docRef = doc(db, 'users', cleanUid, 'taste_graph_edges', payload.id);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        await updateDoc(docRef, {
-          relation: payload.relation,
-          approvalState: payload.approvalState,
-          source: payload.source,
-          rationale: payload.rationale,
-          weight: payload.weight,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      edgesSynced += 1;
+      await batch.commit();
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+      handleFirestoreError(error, OperationType.WRITE, `users/${cleanUid}/taste_graph_nodes`);
     }
   }
 
@@ -2305,40 +2479,49 @@ export async function saveSemanticEmbeddingsToCloud(
 ): Promise<number> {
   if (!isCloudUser(uid)) return 0;
   const cleanUid = sanitizeBlueprintId(uid, 'usr');
-  let persisted = 0;
+  const validPayloads = entries
+    .slice(0, 24)
+    .map((rawEntry) => sanitizeSemanticEmbeddingForCloud(rawEntry, cleanUid))
+    .filter((p): p is NonNullable<typeof p> => p !== null);
 
-  for (const rawEntry of entries.slice(0, 24)) {
-    const payload = sanitizeSemanticEmbeddingForCloud(rawEntry, cleanUid);
-    if (!payload) continue; // Strictly refuses deterministic_local fallbacks
-    const path = `users/${cleanUid}/semantic_embeddings/${payload.id}`;
-    try {
-      const docRef = doc(db, 'users', cleanUid, 'semantic_embeddings', payload.id);
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        await updateDoc(docRef, {
-          normalizedText: payload.normalizedText,
-          artifactType: payload.artifactType,
-          artifactId: payload.artifactId,
-          model: payload.model,
-          source: payload.source,
-          dimensions: payload.dimensions,
-          values: payload.values,
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(docRef, {
-          ...payload,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-      persisted += 1;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, path);
+  if (validPayloads.length === 0) return 0;
+
+  // Check existing embedding IDs in parallel, then commit all writes in one atomic writeBatch
+  const existingSnaps = await Promise.all(
+    validPayloads.map((payload) =>
+      getDoc(doc(db, 'users', cleanUid, 'semantic_embeddings', payload.id)).catch(() => null)
+    )
+  );
+
+  const batch = writeBatch(db);
+  validPayloads.forEach((payload, idx) => {
+    const docRef = doc(db, 'users', cleanUid, 'semantic_embeddings', payload.id);
+    if (existingSnaps[idx]?.exists()) {
+      batch.update(docRef, {
+        normalizedText: payload.normalizedText,
+        artifactType: payload.artifactType,
+        artifactId: payload.artifactId,
+        model: payload.model,
+        source: payload.source,
+        dimensions: payload.dimensions,
+        values: payload.values,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(docRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     }
-  }
+  });
 
-  return persisted;
+  try {
+    await batch.commit();
+    return validPayloads.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `users/${cleanUid}/semantic_embeddings`);
+  }
 }
 
 export async function fetchSemanticEmbeddingsFromCloud(

@@ -1,4 +1,4 @@
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import type { TailorCalibrationInput, UserProfile, ZineMetadata } from '../types';
 import {
@@ -249,80 +249,67 @@ export async function saveUserStandConfig(
 
   const signedInUid = auth?.currentUser?.uid;
   if (db && signedInUid && signedInUid === uid && !uid.startsWith('ghost_')) {
-    // 1. Persist owner-only standConfig at users/{uid}/standConfig/default
+    const prevDomain = normalizeStandDomain(options?.previousDomain || '');
+    const nextDomain = normalizeStandDomain(sanitized.customDomain.domain || '');
+
+    // Commit owner standConfig, public stand projection, and active custom domain route atomically
+    const batch = writeBatch(db);
     const configPath = `users/${uid}/standConfig/default`;
-    try {
-      await setDoc(doc(db, 'users', uid, 'standConfig', 'default'), {
+
+    batch.set(doc(db, 'users', uid, 'standConfig', 'default'), {
+      ownerId: uid,
+      handle: sanitized.handle,
+      publicationTitle: sanitized.publicationTitle,
+      layoutMode: sanitized.layoutMode,
+      syncWithBrandLikeness: sanitized.syncWithBrandLikeness,
+      customDomain: sanitized.customDomain.domain || '',
+      customDomainStatus: sanitized.customDomain.status,
+      payload: serializedConfig,
+      schemaVersion: 1,
+      updatedAt: serverTimestamp(),
+    });
+
+    if (sanitized.handle.length >= 3) {
+      batch.set(doc(db, 'public_stands', sanitized.handle), {
         ownerId: uid,
         handle: sanitized.handle,
         publicationTitle: sanitized.publicationTitle,
         layoutMode: sanitized.layoutMode,
-        syncWithBrandLikeness: sanitized.syncWithBrandLikeness,
         customDomain: sanitized.customDomain.domain || '',
         customDomainStatus: sanitized.customDomain.status,
-        payload: serializedConfig,
+        payload: serializedSnapshot,
         schemaVersion: 1,
         updatedAt: serverTimestamp(),
       });
+    }
+
+    if (nextDomain && sanitized.customDomain.status !== 'unconfigured' && sanitized.handle.length >= 3) {
+      batch.set(doc(db, 'custom_domain_routes', nextDomain), {
+        ownerId: uid,
+        domain: nextDomain,
+        handle: sanitized.handle,
+        status: sanitized.customDomain.status,
+        schemaVersion: 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
     } catch (error) {
       try {
         handleFirestoreError(error, OperationType.WRITE, configPath);
       } catch {
-        console.warn('[StandService] Failed writing users standConfig:', error);
+        console.warn('[StandService] Failed committing batched Stand config writes:', error);
       }
     }
 
-    // 2. Sync PII-free public stand projection at public_stands/{handle}
-    if (sanitized.handle.length >= 3) {
-      const publicPath = `public_stands/${sanitized.handle}`;
-      try {
-        await setDoc(doc(db, 'public_stands', sanitized.handle), {
-          ownerId: uid,
-          handle: sanitized.handle,
-          publicationTitle: sanitized.publicationTitle,
-          layoutMode: sanitized.layoutMode,
-          customDomain: sanitized.customDomain.domain || '',
-          customDomainStatus: sanitized.customDomain.status,
-          payload: serializedSnapshot,
-          schemaVersion: 1,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        try {
-          handleFirestoreError(error, OperationType.WRITE, publicPath);
-        } catch {
-          console.warn('[StandService] Failed writing public_stands projection:', error);
-        }
-      }
-    }
-
-    // 3. Maintain O(1) custom_domain_routes/{domain} lookup when domain is present
-    const prevDomain = normalizeStandDomain(options?.previousDomain || '');
-    const nextDomain = normalizeStandDomain(sanitized.customDomain.domain || '');
+    // Remove superseded custom domain route if the domain changed (kept outside batch in case doc didn't exist)
     if (prevDomain && prevDomain !== nextDomain) {
       try {
         await deleteDoc(doc(db, 'custom_domain_routes', prevDomain));
       } catch {
         // Ignore if not previously written
-      }
-    }
-    if (nextDomain && sanitized.customDomain.status !== 'unconfigured' && sanitized.handle.length >= 3) {
-      const routePath = `custom_domain_routes/${nextDomain}`;
-      try {
-        await setDoc(doc(db, 'custom_domain_routes', nextDomain), {
-          ownerId: uid,
-          domain: nextDomain,
-          handle: sanitized.handle,
-          status: sanitized.customDomain.status,
-          schemaVersion: 1,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (error) {
-        try {
-          handleFirestoreError(error, OperationType.WRITE, routePath);
-        } catch {
-          console.warn('[StandService] Failed writing custom_domain_routes:', error);
-        }
       }
     }
   }

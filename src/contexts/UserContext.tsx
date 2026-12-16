@@ -446,6 +446,13 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const linkAccount = async () => {
     const guest = profileRef.current;
     const result = await linkGoogleAccount();
+    setUser({
+      uid: result.user.uid,
+      email: result.user.email || undefined,
+      emailVerified: Boolean(result.user.emailVerified),
+      isAnonymous: result.user.isAnonymous,
+      providerIds: result.user.providerData.map((p) => p.providerId).filter(Boolean),
+    });
     // Preserve guest Tailor, workspace, and local archive work even if the linked account already exists.
     if (guest?.uid.startsWith('ghost_')) {
       await migrateTailorIdentity(guest.uid, result.user.uid).catch(() => {});

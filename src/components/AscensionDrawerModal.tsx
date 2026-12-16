@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   Eye,
   ImageOff,
   Layers,
+  Loader2,
   Plus,
   Search,
   ShieldAlert,
   ShieldCheck,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
+import { POCKET_UPLOAD_ACCEPT, uploadFileToPocket } from '../utils/pocketUpload';
 import {
   AscensionReferenceCategory,
   PlateReference,
@@ -45,6 +48,7 @@ interface AscensionDrawerModalProps {
   plateId?: string;
   initialFocusObjectId?: string | null;
   onSelectionsChange?: (selections: AscensionReferenceSelection[]) => void;
+  onAssetsIngested?: () => void;
   onBindToPlate?: (
     plateRef: PlateReference,
     asset: CanonicalAssetRef,
@@ -74,6 +78,7 @@ export const AscensionDrawerModal: React.FC<AscensionDrawerModalProps> = ({
   plateId,
   initialFocusObjectId = null,
   onSelectionsChange,
+  onAssetsIngested,
   onBindToPlate,
 }) => {
   const [selections, setSelections] = useState<AscensionReferenceSelection[]>([]);
@@ -83,10 +88,14 @@ export const AscensionDrawerModal: React.FC<AscensionDrawerModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [inspectedSelectionId, setInspectedSelectionId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [isDragOverDesk, setIsDragOverDesk] = useState(false);
+  const [isIngestingFiles, setIsIngestingFiles] = useState(false);
+  const [ingestTick, setIngestTick] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const eligibleAssets = useMemo(
     () => (isOpen ? listEligibleCanonicalAssets(uid) : []),
-    [isOpen, uid]
+    [isOpen, uid, ingestTick]
   );
 
   useEffect(() => {
@@ -129,6 +138,71 @@ export const AscensionDrawerModal: React.FC<AscensionDrawerModalProps> = ({
   const syncSelections = (next: AscensionReferenceSelection[]) => {
     setSelections(next);
     onSelectionsChange?.(next);
+  };
+
+  // Unified intake pipeline: local files, drag-and-drop assets, and future browser extension clippings
+  const handleIngestFiles = async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList || []).filter(Boolean);
+    if (incoming.length === 0 || isIngestingFiles) return;
+    setIsIngestingFiles(true);
+    setStatusNotice(null);
+    try {
+      let stagedCount = 0;
+      let latestSelections = getAscensionDrawerSelections(uid);
+      const failures: string[] = [];
+
+      for (const file of incoming) {
+        try {
+          const uploaded = await uploadFileToPocket({ uid, file });
+          const resolved = resolveCanonicalAssetById(uploaded.itemId, uid, 'pocket');
+          if (resolved) {
+            latestSelections = upsertAscensionSelection(uid, resolved, {
+              destination,
+              activeForGeneration: false,
+            });
+          }
+          stagedCount += 1;
+        } catch (err: any) {
+          failures.push(err?.message || `Failed to ingest ${file.name}`);
+        }
+      }
+
+      syncSelections(latestSelections);
+      setIngestTick((n) => n + 1);
+      onAssetsIngested?.();
+
+      if (stagedCount > 0) {
+        setStatusNotice(
+          `Ingested & staged ${stagedCount} ${stagedCount === 1 ? 'asset' : 'assets'} on the Ascension Desk${
+            failures.length > 0 ? ` (${failures.length} failed)` : ''
+          }.`
+        );
+      } else if (failures.length > 0) {
+        setStatusNotice(failures.join(' · '));
+      }
+    } finally {
+      setIsIngestingFiles(false);
+      setIsDragOverDesk(false);
+    }
+  };
+
+  const handleDeskDragOver = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDragOverDesk) setIsDragOverDesk(true);
+  };
+
+  const handleDeskDragLeave = (e: React.DragEvent) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setIsDragOverDesk(false);
+  };
+
+  const handleDeskDrop = (e: React.DragEvent) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    setIsDragOverDesk(false);
+    void handleIngestFiles(e.dataTransfer.files);
   };
 
   const handleStageAsset = (asset: CanonicalAssetRef, activateImmediately = false) => {
@@ -223,39 +297,88 @@ export const AscensionDrawerModal: React.FC<AscensionDrawerModalProps> = ({
       data-testid="ascension-drawer-modal"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-md animate-in fade-in duration-150"
     >
-      <div className="relative w-full max-w-5xl bg-nous-base text-nous-text rounded-3xl border border-nous-border shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        onDragOver={handleDeskDragOver}
+        onDragLeave={handleDeskDragLeave}
+        onDrop={handleDeskDrop}
+        className={`relative w-full max-w-5xl bg-nous-base text-nous-text rounded-2xl border shadow-2xl max-h-[92vh] flex flex-col overflow-hidden transition-colors ${
+          isDragOverDesk ? 'border-[#109E6C] ring-2 ring-[#109E6C]/40' : 'border-nous-border'
+        }`}
+      >
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={POCKET_UPLOAD_ACCEPT}
+          aria-label="Upload files to Ascension Desk"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files?.length) {
+              void handleIngestFiles(e.target.files);
+              e.target.value = '';
+            }
+          }}
+        />
+
+        {/* Drag-over intake scrim */}
+        {isDragOverDesk && (
+          <div className="pointer-events-none absolute inset-0 z-30 bg-[#109E6C]/10 backdrop-blur-[1px] flex items-center justify-center p-6">
+            <div className="px-6 py-4 rounded-xl bg-nous-surface border border-[#109E6C] shadow-lg text-center space-y-1">
+              <p className="font-serif italic text-xl text-nous-text">
+                Drop files onto the Ascension Desk
+              </p>
+              <p className="font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400">
+                Saves into Pocket and stages immediately for cover &amp; edition work
+              </p>
+            </div>
+          </div>
+        )}
+
         {/* Header */}
         <header className="px-5 sm:px-7 py-5 border-b border-nous-border bg-nous-surface flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400">
+            <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-nous-subtle tabular-nums">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#0D7A53] dark:text-emerald-400">
                 <Layers size={13} aria-hidden="true" />
-                <span>Ascension Drawer · Canonical Reference Selection</span>
+                <span>Ascension Desk</span>
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-nous-panel border border-nous-border font-mono text-[10px] text-nous-subtle tabular-nums">
-                {selections.length} staged · {activeCount} active
-              </span>
+              <span aria-hidden="true">·</span>
+              <span>{selections.length} staged</span>
+              <span aria-hidden="true">·</span>
+              <span>{activeCount} active</span>
             </div>
             <h2
               id="ascension-drawer-title"
               className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-tight"
             >
-              Stage &amp; Assign Canonical References
+              Cover &amp; Edition Intake Desk
             </h2>
             <p className="font-sans text-xs text-nous-subtle max-w-2xl leading-relaxed">
-              References bind directly by canonical ID across Pocket, Ascension Pile, Psyche
-              (authored conceptual identity), Specimen Cabinet, and Wardrobe without duplicating
-              or modifying source records.
+              Drop files or clippings here to ingest and stage them, or bind existing references by canonical ID without duplicating originals.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close Ascension Drawer"
-            className="min-h-[44px] min-w-[44px] rounded-full border border-nous-border bg-nous-panel flex items-center justify-center text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="ascension-desk-upload-plus-btn"
+              disabled={isIngestingFiles}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label="Add files to Ascension Desk"
+              title="Add local files to Ascension Desk"
+              className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#109E6C]/50 bg-[#109E6C]/10 hover:bg-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {isIngestingFiles ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+              <span>{isIngestingFiles ? 'Ingesting…' : 'Add files'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Ascension Desk"
+              className="min-h-[40px] min-w-[40px] rounded-lg border border-nous-border bg-nous-panel flex items-center justify-center text-nous-subtle hover:text-nous-text transition-colors cursor-pointer shrink-0"
+            >
+              <X size={17} />
+            </button>
+          </div>
         </header>
 
         {statusNotice && (
@@ -289,13 +412,26 @@ export const AscensionDrawerModal: React.FC<AscensionDrawerModalProps> = ({
             </div>
 
             {selections.length === 0 ? (
-              <div className="p-6 rounded-2xl border border-dashed border-nous-border bg-nous-surface/60 text-center space-y-1.5">
+              <div
+                onClick={() => !isIngestingFiles && fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !isIngestingFiles) {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="p-6 rounded-xl border border-dashed border-nous-border hover:border-[#109E6C] bg-nous-surface/60 text-center space-y-1.5 transition-colors cursor-pointer"
+              >
+                <div className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-nous-border bg-nous-panel text-[#0D7A53] dark:text-emerald-400 mx-auto mb-1">
+                  {isIngestingFiles ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                </div>
                 <p className="font-serif italic text-base text-nous-text">
-                  No canonical references staged in Ascension yet.
+                  Drop assets here or click + to ingest into your Ascension Desk
                 </p>
                 <p className="font-sans text-xs text-nous-subtle">
-                  Select any Pocket image, Ascension Pile specimen, Psyche persona, or Wardrobe
-                  garment below to assign its conditioning role and inspect its Reference Passport.
+                  Local files, images, PDFs, and future browser clippings land here first before you promote or compose with them.
                 </p>
               </div>
             ) : (

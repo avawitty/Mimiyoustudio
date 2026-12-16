@@ -9,11 +9,13 @@ import {
   FileImage,
   FileText,
   FolderArchive,
+  HardDrive,
   Layers,
   Loader2,
   Palette,
   X,
 } from 'lucide-react';
+import { openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
 import type { ZineMetadata } from '../types';
 import type { EditorialPresentation } from '../utils/editorialPresentation';
 import {
@@ -135,6 +137,45 @@ export const ZineBundleExportModal: React.FC<ZineBundleExportModalProps> = ({
       triggerEditorialHaptic('export_complete', { enabled: hapticsEnabled });
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to compile ZIP archive.');
+      triggerEditorialHaptic('boundary_resist', { enabled: hapticsEnabled });
+    } finally {
+      setIsBundling(false);
+    }
+  };
+
+  const handleCompileAndSaveToDrive = async () => {
+    if (!canBuild || isBundling) return;
+    setIsBundling(true);
+    setErrorMsg(null);
+    setReceipt(null);
+    setProgress({ percent: 5, stage: 'Preparing archival ZIP for Google Drive…' });
+    triggerEditorialHaptic('ui_detent', { enabled: hapticsEnabled });
+
+    try {
+      const result = await buildZineZipArchive(zine, options, (p) => setProgress(p));
+      if (!result.blob) {
+        throw new Error('Could not generate ZIP blob for Google Drive upload.');
+      }
+      setReceipt(result.summary);
+      triggerEditorialHaptic('export_complete', { enabled: hapticsEnabled });
+      openGoogleDriveSaveModal({
+        title: 'Save Zine Archive ZIP to Google Drive',
+        description: `Upload "${result.fileName}" (${result.summary.totalFiles} files · ${formatArchiveBytes(
+          result.summary.totalBytes
+        )}) to Google Drive.`,
+        defaultSubfolderPath: ['Mimi Archive', 'Zine Bundles'],
+        files: [
+          {
+            name: result.fileName,
+            mimeType: 'application/zip',
+            content: result.blob,
+            byteSizeHint: result.summary.totalBytes,
+            description: `Mimi archival zine bundle for ${zine.title}`,
+          },
+        ],
+      });
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to compile ZIP archive for Google Drive.');
       triggerEditorialHaptic('boundary_resist', { enabled: hapticsEnabled });
     } finally {
       setIsBundling(false);
@@ -545,6 +586,16 @@ export const ZineBundleExportModal: React.FC<ZineBundleExportModalProps> = ({
                   className="px-4 py-2 border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
                 >
                   Close
+                </button>
+                <button
+                  type="button"
+                  disabled={!canBuild || isBundling}
+                  data-testid="zip-save-drive-submit-btn"
+                  onClick={handleCompileAndSaveToDrive}
+                  className="px-4 py-2 border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C]/20 font-mono text-[10px] uppercase tracking-[0.16em] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                >
+                  <HardDrive size={13} className="shrink-0" />
+                  <span>Save to Drive</span>
                 </button>
                 <TactileEditorialButton
                   type="button"

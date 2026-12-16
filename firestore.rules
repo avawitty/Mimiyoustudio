@@ -1503,7 +1503,13 @@ service cloud.firestore {
             get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid ||
             isAdmin()
           );
-        allow list: if isSignedIn() && resource.data.zineId == zineId;
+        allow list: if isSignedIn() && resource.data.zineId == zineId
+          && exists(/databases/$(database)/documents/zines/$(zineId))
+          && (
+            get(/databases/$(database)/documents/zines/$(zineId)).data.isPublic == true ||
+            get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid ||
+            isAdmin()
+          );
         allow create: if isVerified() && isValidId(zineId) && isValidId(echoId)
           && isValidEchoRecord(incoming(), zineId, echoId)
           && incoming().createdAt == request.time
@@ -3332,11 +3338,11 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && configId == 'default'
         && (request.auth.uid == userId || isAdmin());
       allow list: if false;
-      allow create: if isSignedIn() && isValidId(userId) && configId == 'default'
+      allow create: if isVerified() && isValidId(userId) && configId == 'default'
         && request.auth.uid == userId
         && isValidStandConfigRecord(incoming(), userId)
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidId(userId) && configId == 'default'
+      allow update: if isVerified() && isValidId(userId) && configId == 'default'
         && request.auth.uid == userId
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
@@ -3346,17 +3352,18 @@ service cloud.firestore {
           'handle', 'publicationTitle', 'layoutMode', 'syncWithBrandLikeness',
           'customDomain', 'customDomainStatus', 'payload', 'schemaVersion', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidId(userId) && configId == 'default'
+      allow delete: if isVerified() && isValidId(userId) && configId == 'default'
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     match /public_stands/{handleKey} {
       allow get: if isValidHandleFormat(handleKey);
       allow list: if false;
-      allow create: if isSignedIn() && isValidHandleFormat(handleKey)
+      allow create: if isVerified() && isValidHandleFormat(handleKey)
+        && canUseHandle(handleKey)
         && isValidPublicStandRecord(incoming(), handleKey)
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidHandleFormat(handleKey)
+      allow update: if isVerified() && isValidHandleFormat(handleKey)
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && isValidPublicStandRecord(incoming(), handleKey)
@@ -3365,26 +3372,28 @@ service cloud.firestore {
           'publicationTitle', 'layoutMode', 'customDomain', 'customDomainStatus',
           'payload', 'schemaVersion', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidHandleFormat(handleKey)
+      allow delete: if isVerified() && isValidHandleFormat(handleKey)
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     match /custom_domain_routes/{domainKey} {
       allow get: if isValidDomainKey(domainKey);
       allow list: if false;
-      allow create: if isSignedIn() && isValidDomainKey(domainKey)
+      allow create: if isVerified() && isValidDomainKey(domainKey)
+        && canUseHandle(incoming().handle)
         && isValidCustomDomainRouteRecord(incoming(), domainKey)
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidDomainKey(domainKey)
+      allow update: if isVerified() && isValidDomainKey(domainKey)
         && existing().ownerId == request.auth.uid
         && incoming().ownerId == existing().ownerId
         && incoming().domain == existing().domain
+        && canUseHandle(incoming().handle)
         && isValidCustomDomainRouteRecord(incoming(), domainKey)
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'handle', 'status', 'schemaVersion', 'updatedAt'
         ]);
-      allow delete: if isSignedIn() && isValidDomainKey(domainKey)
+      allow delete: if isVerified() && isValidDomainKey(domainKey)
         && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }

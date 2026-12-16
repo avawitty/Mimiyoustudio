@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  HardDrive,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
 import { useOptionalTheme } from '../contexts/ThemeContext';
 import { useOptionalUser } from '../contexts/UserContext';
 import {
@@ -1661,6 +1663,47 @@ export const PngExportSheet: React.FC = () => {
                       <span>SHARE ONLY SLIDE {String(safeIndex + 1).padStart(2, '0')}</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    data-testid="png-export-save-drive-btn"
+                    onClick={() => {
+                      const filesToSave = isBatch ? request.assets : [activeAsset];
+                      openGoogleDriveSaveModal({
+                        title: isBatch
+                          ? `Save ${filesToSave.length} PNGs to Google Drive`
+                          : 'Save PNG to Google Drive',
+                        description: `Upload ${
+                          isBatch
+                            ? `all ${filesToSave.length} rendered slides`
+                            : `"${activeAsset.filename}"`
+                        } directly to Google Drive.`,
+                        defaultSubfolderPath: ['Mimi Archive', 'Image Exports'],
+                        files: filesToSave.map((item) => ({
+                          name: item.filename,
+                          mimeType: item.blob.type || 'image/png',
+                          content: item.blob,
+                          byteSizeHint: item.byteSize,
+                          description: item.label || request.title,
+                        })),
+                        onSaved: (res) => {
+                          setStatusMessage(
+                            `Saved ${res.uploadedFiles.length} ${
+                              res.uploadedFiles.length === 1 ? 'PNG' : 'PNGs'
+                            } to Google Drive folder "${res.folderName}".`
+                          );
+                        },
+                      });
+                    }}
+                    className="w-full sm:col-span-2 py-2.5 px-4 rounded-full border border-[#109E6C]/45 bg-[#109E6C]/10 hover:bg-[#109E6C]/18 text-[#0D7A53] dark:text-[#34D399] font-mono text-[10px] font-bold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <HardDrive size={13} />
+                    <span>
+                      {isBatch
+                        ? `SAVE ALL (${request.assets.length} PNGs) TO GOOGLE DRIVE`
+                        : 'SAVE PNG TO GOOGLE DRIVE'}
+                    </span>
+                  </button>
                 </div>
 
                 {renderSocialSharePreviewSection()}

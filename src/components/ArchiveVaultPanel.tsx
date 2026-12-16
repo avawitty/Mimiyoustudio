@@ -7,9 +7,11 @@ import {
   AlertTriangle,
   RefreshCw,
   ShieldCheck,
+  HardDrive,
   HardDriveDownload,
   RotateCcw,
 } from 'lucide-react';
+import { openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
 import {
   scanStorageInventory,
   createVaultSnapshot,
@@ -207,6 +209,54 @@ export const ArchiveVaultPanel: React.FC<ArchiveVaultPanelProps> = ({
     }
   };
 
+  const handleSaveArchiveToDrive = async () => {
+    setBusyAction('export');
+    setStatusBanner(null);
+    try {
+      const res = await exportArchiveBundle(
+        uid,
+        `Sovereign Archive (${new Date().toISOString()})`
+      );
+      if (!res.ok || !res.data) {
+        setStatusBanner({
+          tone: 'error',
+          message: `Archive export failed (${res.error?.reason || 'error'}): ${
+            res.error?.message || 'Could not export archive.'
+          }`,
+        });
+        return;
+      }
+      const serialized = JSON.stringify(res.data, null, 2);
+      setExportedJsonPreview(serialized);
+      const filename = `mimi-sovereign-archive-${uid}-${Date.now()}.json`;
+
+      openGoogleDriveSaveModal({
+        title: 'Save Sovereign Archive to Google Drive',
+        description: `Upload your checksummed Sovereign Archive (SHA-256 ${res.data.checksumSha256.slice(
+          0,
+          12
+        )}…) to Google Drive.`,
+        defaultSubfolderPath: ['Mimi Archive', 'Vault Snapshots'],
+        files: [
+          {
+            name: filename,
+            mimeType: 'application/json',
+            content: serialized,
+            description: 'Mimi SHA-256 verified Sovereign Archive snapshot',
+          },
+        ],
+        onSaved: (saved) => {
+          setStatusBanner({
+            tone: 'success',
+            message: `Saved ${filename} to Google Drive folder "${saved.folderName}".`,
+          });
+        },
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -312,6 +362,17 @@ export const ArchiveVaultPanel: React.FC<ArchiveVaultPanelProps> = ({
           >
             <Download size={12} />
             <span>Export Sovereign Archive</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="vault-save-sovereign-drive-btn"
+            onClick={handleSaveArchiveToDrive}
+            disabled={busyAction !== null}
+            className="px-3.5 py-1.5 rounded-xl border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C]/20 font-mono text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <HardDrive size={12} />
+            <span>Save Vault to Drive</span>
           </button>
         </div>
       </div>

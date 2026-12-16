@@ -10,13 +10,20 @@ import {
   ShieldCheck,
   AlertCircle,
   Download,
+  HardDrive,
   Trash2,
   RefreshCw,
 } from 'lucide-react';
 import { MailingListSignup } from './MailingListSignup';
 import { requestMimiUpdates } from '../services/mailingListClient';
 import { useUser } from '../contexts/UserContext';
-import { auth } from '../services/firebase';
+import {
+  auth,
+  connectGoogleDriveAccount,
+  hasGoogleDriveAccessToken,
+  subscribeToGoogleDriveToken,
+} from '../services/firebase';
+import { GoogleLogoMark, openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
 import {
   ACCOUNT_DELETION_CONFIRMATION_PHRASE,
   ACCOUNT_DELETION_RETENTION_EXCEPTIONS,
@@ -85,7 +92,13 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
   const [deletionConfirmInput, setDeletionConfirmInput] = useState('');
   const [deletionJob, setDeletionJob] = useState<AccountDeletionJobRecord | null>(null);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [hasDriveToken, setHasDriveToken] = useState<boolean>(() => hasGoogleDriveAccessToken());
+  const [isConnectingDrive, setIsConnectingDrive] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    return subscribeToGoogleDriveToken((token) => setHasDriveToken(Boolean(token)));
+  }, []);
 
   useEffect(() => {
     setAuthMode(initialAuthMode);
@@ -109,11 +122,36 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
     setNotice(null);
     try {
       await linkAccount();
-      reportNotice('success', 'Signed in with Google. Your Identity Vault now syncs across devices.');
+      setHasDriveToken(hasGoogleDriveAccessToken());
+      reportNotice(
+        'success',
+        isGhost
+          ? 'Signed in with Google. Your Identity Vault and Google Drive sync are ready.'
+          : 'Google account linked to your Mimi account. Google Drive & Picker are ready.'
+      );
     } catch (err: any) {
       reportNotice('error', err?.message || 'Google sign-in could not be completed.');
     } finally {
       setIsGoogleLoading(false);
+    }
+  };
+
+  const handleConnectGoogleDrive = async () => {
+    setIsConnectingDrive(true);
+    setNotice(null);
+    try {
+      const { wasNewlyLinked } = await connectGoogleDriveAccount();
+      setHasDriveToken(true);
+      reportNotice(
+        'success',
+        wasNewlyLinked
+          ? 'Google account linked and Google Drive connected for Studio, Pocket, and exports.'
+          : 'Google Drive connected for this session. You can now pick files and save exports directly to Drive.'
+      );
+    } catch (err: any) {
+      reportNotice('error', err?.message || 'Could not connect Google Drive.');
+    } finally {
+      setIsConnectingDrive(false);
     }
   };
 
@@ -315,20 +353,25 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
     }
   };
 
+  const buildPortableArchivePayload = () => {
+    if (!user) return null;
+    return {
+      schema: 'mimi.portable_archive.v1',
+      exportedAt: new Date().toISOString(),
+      account: {
+        uid: user.uid,
+        email: user.email || null,
+        emailVerified: Boolean(user.emailVerified),
+        providerIds: user.providerIds || [],
+      },
+      localArchiveKeys: Object.keys(localStorage).filter((k) => k.includes('mimi')),
+    };
+  };
+
   const handleExportPortableArchive = () => {
-    if (!user) return;
+    const payload = buildPortableArchivePayload();
+    if (!payload || !user) return;
     try {
-      const payload = {
-        schema: 'mimi.portable_archive.v1',
-        exportedAt: new Date().toISOString(),
-        account: {
-          uid: user.uid,
-          email: user.email || null,
-          emailVerified: Boolean(user.emailVerified),
-          providerIds: user.providerIds || [],
-        },
-        localArchiveKeys: Object.keys(localStorage).filter((k) => k.includes('mimi')),
-      };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -340,6 +383,28 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
     } catch (err: any) {
       reportNotice('error', err?.message || 'Could not export portable archive.');
     }
+  };
+
+  const handleSavePortableArchiveToDrive = () => {
+    const payload = buildPortableArchivePayload();
+    if (!payload || !user) return;
+    const filename = `mimi-account-export-${user.uid.slice(0, 8)}.json`;
+    openGoogleDriveSaveModal({
+      title: 'Save Account Archive to Google Drive',
+      description: 'Back up your portable Mimi account manifest directly into Google Drive.',
+      defaultSubfolderPath: ['Mimi Archive', 'Backups'],
+      files: [
+        {
+          name: filename,
+          mimeType: 'application/json',
+          content: JSON.stringify(payload, null, 2),
+          description: 'Mimi portable account archive manifest',
+        },
+      ],
+      onSaved: (res) => {
+        reportNotice('success', `Saved ${filename} to Google Drive folder "${res.folderName}".`);
+      },
+    });
   };
 
   const handleRequestOrResumeDeletion = async (mode: 'start' | 'resume') => {
@@ -480,10 +545,14 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
               data-testid="vault-google-signin-btn"
               onClick={handleGoogleContinue}
               disabled={isGoogleLoading}
-              className="inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl bg-nous-text text-nous-base text-xs font-sans font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-2.5 px-5 py-2.5 rounded-xl border border-[#747775]/40 bg-white text-[#1F1F1F] hover:bg-[#F8F9FA] text-xs font-sans font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
             >
-              {isGoogleLoading ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-              <span>{isGoogleLoading ? 'Connecting…' : 'Continue with Google'}</span>
+              {isGoogleLoading ? (
+                <Loader2 size={14} className="animate-spin text-[#4285F4]" />
+              ) : (
+                <GoogleLogoMark className="w-4 h-4" />
+              )}
+              <span>{isGoogleLoading ? 'Connecting…' : 'Sign in with Google'}</span>
             </button>
           </div>
 
@@ -779,6 +848,48 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
               Update Email Address
             </button>
 
+            {!hasGoogleProvider ? (
+              <button
+                type="button"
+                data-testid="vault-link-google-btn"
+                onClick={handleGoogleContinue}
+                disabled={isGoogleLoading}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-[#747775]/40 bg-white text-[#1F1F1F] hover:bg-[#F8F9FA] text-xs font-sans font-semibold shadow-xs transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                {isGoogleLoading ? (
+                  <Loader2 size={13} className="animate-spin text-[#4285F4]" />
+                ) : (
+                  <GoogleLogoMark className="w-3.5 h-3.5" />
+                )}
+                <span>{isGoogleLoading ? 'Linking Google…' : 'Link Google Account'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="vault-connect-drive-btn"
+                onClick={handleConnectGoogleDrive}
+                disabled={isConnectingDrive}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                  hasDriveToken
+                    ? 'border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-[#109E6C]'
+                    : 'border-nous-border bg-nous-base/60 text-nous-text hover:border-nous-text'
+                }`}
+              >
+                {isConnectingDrive ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <HardDrive size={13} />
+                )}
+                <span>
+                  {isConnectingDrive
+                    ? 'Connecting Drive…'
+                    : hasDriveToken
+                      ? 'Google Drive Connected'
+                      : 'Connect Google Drive'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleExportPortableArchive}
@@ -786,6 +897,16 @@ export const AccountAccessPanel: React.FC<AccountAccessPanelProps> = ({
             >
               <Download size={13} />
               <span>Export Archive JSON</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="vault-save-archive-drive-btn"
+              onClick={handleSavePortableArchiveToDrive}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 text-xs font-sans font-medium text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <HardDrive size={13} />
+              <span>Save Archive to Drive</span>
             </button>
 
             <button

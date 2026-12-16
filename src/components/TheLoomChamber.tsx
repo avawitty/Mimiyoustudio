@@ -44,6 +44,7 @@ import {
 import { LoomWorkspaceOverview } from './loom/LoomWorkspaceOverview';
 import { LoomFoundationsView } from './loom/LoomFoundationsView';
 import { LoomCampaignCompiler } from './loom/LoomCampaignCompiler';
+import { LoomShareKitStudio } from './loom/LoomShareKitStudio';
 
 export type LoomSectionTab =
   | 'doctrine'
@@ -54,6 +55,7 @@ export type LoomSectionTab =
   | 'continuum';
 
 export type LoomWorkspaceView =
+  | 'share_kit'
   | 'overview'
   | 'foundation_doctrine'
   | 'foundation_audience'
@@ -90,7 +92,10 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
 }) => {
   const ownerId = uid || 'ghost_user';
 
-  const [view, setView] = useState<LoomWorkspaceView>('overview');
+  const [view, setView] = useState<LoomWorkspaceView>('share_kit');
+  const [shareKitZineId, setShareKitZineId] = useState<string | null>(
+    incomingZineHandoff?.id || zines[0]?.id || null
+  );
   const [doctrines, setDoctrines] = useState<LoomBrandDoctrine[]>([]);
   const [audiences, setAudiences] = useState<LoomAudienceSegment[]>([]);
   const [campaigns, setCampaigns] = useState<LoomCampaignRecord[]>([]);
@@ -258,44 +263,21 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
     [ownerId]
   );
 
-  // Explicit Studio Edition -> The Loom Stage 1 Translate handoff
+  // Explicit Studio / Archive Edition -> The Loom Share Kit handoff
   const consumedZineHandoffRef = useRef<string | null>(null);
   useEffect(() => {
-    if (isLoading || !incomingZineHandoff) return;
+    if (!incomingZineHandoff) return;
     const handoffKey = `${incomingZineHandoff.id}_${incomingZineHandoff.timestamp || incomingZineHandoff.revisionNumber || 0}`;
     if (consumedZineHandoffRef.current === handoffKey) return;
     consumedZineHandoffRef.current = handoffKey;
 
-    const draft = createLoomCampaignFromZine({
-      uid: ownerId,
-      zine: incomingZineHandoff,
-      doctrine: activeDoctrine,
-      audiences,
-      calibrationMode: defaultCalibrationMode,
-      tailorCalibration,
-    });
-    persistCampaign(draft);
-    lastOpenedCampaignIdRef.current = draft.id;
-    setActiveCampaignId(draft.id);
-    setView('compiler');
+    setShareKitZineId(incomingZineHandoff.id);
+    setView('share_kit');
     setErrorMessage(null);
-    setStatusMessage(
-      `Originated Translate campaign from "${incomingZineHandoff.title || 'Untitled Edition'}". Review Stage 1 inputs before compiling Direction.`
-    );
+    setStatusMessage(null);
     resetScrollToTop();
     onConsumeZineHandoff?.();
-  }, [
-    isLoading,
-    incomingZineHandoff,
-    ownerId,
-    activeDoctrine,
-    audiences,
-    defaultCalibrationMode,
-    tailorCalibration,
-    persistCampaign,
-    resetScrollToTop,
-    onConsumeZineHandoff,
-  ]);
+  }, [incomingZineHandoff, resetScrollToTop, onConsumeZineHandoff]);
 
   // --- Overview Actions ---
   const handleOpenCampaign = useCallback(
@@ -650,6 +632,34 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
     );
   }, [activeCampaign, activeCampaignDoctrine, liftSpec, persistCampaign]);
 
+  if (view === 'share_kit') {
+    return (
+      <LoomShareKitStudio
+        uid={ownerId}
+        zines={zines}
+        pocketItems={pocketItems}
+        initialZineId={shareKitZineId}
+        onOpenLegacyCampaigns={() => {
+          setView('overview');
+          resetScrollToTop();
+        }}
+        onOpenStudio={
+          onDispatchToChamber
+            ? () =>
+                onDispatchToChamber({
+                  targetChamber: 'studio',
+                  campaignId: 'share_kit',
+                  campaignName: 'Share Kit Studio',
+                  campaignRef: 'share_kit',
+                  assetTitle: 'New Edition',
+                  directivePrompt: '',
+                })
+            : undefined
+        }
+      />
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
@@ -667,6 +677,23 @@ export const TheLoomChamber: React.FC<TheLoomChamberProps> = ({
 
   return (
     <div className="min-h-screen bg-stone-50/70 dark:bg-zinc-950 text-stone-900 dark:text-zinc-100">
+      {/* Return Strip back to Primary Share Kit Studio */}
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 flex items-center justify-between gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setView('share_kit');
+            resetScrollToTop();
+          }}
+          className="text-xs font-medium text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 underline underline-offset-4 cursor-pointer"
+        >
+          ← Back to Share Kit Studio
+        </button>
+        <span className="text-xs font-mono text-stone-400 dark:text-zinc-500">
+          Campaign Dossiers Archive
+        </span>
+      </div>
+
       {/* Feedback Banner */}
       {(statusMessage || errorMessage) && (
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">

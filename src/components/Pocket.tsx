@@ -81,10 +81,13 @@ import {
   Tag,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronUp,
   ChevronRight,
   CheckSquare,
   Square,
+  Star,
+  GripVertical,
   Smartphone,
   Edit2,
   Compass,
@@ -106,7 +109,13 @@ import {
   Download,
   FolderPlus,
   StickyNote,
+  HardDrive,
 } from 'lucide-react';
+import {
+  type DriveUploadFileSpec,
+  sanitizeDriveFilename,
+} from '../services/googleDriveService';
+import { openGoogleDriveSaveModal } from './GoogleDriveSaveModal';
 import {
   calculatePocketCapacity,
   generateDynamicRefractionAudit,
@@ -177,8 +186,7 @@ export const Pocket: React.FC<{
   const [pendingDeleteItemId, setPendingDeleteItemId] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
-  // Direct Pocket Upload (images, videos, audio, files) + Curated Folder Assignment
-  const [showUploadPanel, setShowUploadPanel] = useState(false);
+  // Ascension Desk Intake (images, videos, audio, files, clippings) + Curated Folder Assignment
   const [uploadTargetFolderId, setUploadTargetFolderId] = useState<string>('');
   const [uploadNewFolderName, setUploadNewFolderName] = useState('');
   const [uploadNote, setUploadNote] = useState('');
@@ -679,7 +687,10 @@ export const Pocket: React.FC<{
     };
   }, [items, handleRepairPocketImage]);
 
-  const handleUploadFilesToPocket = async (fileList: FileList | File[]) => {
+  const handleUploadFilesToPocket = async (
+    fileList: FileList | File[],
+    options?: { stageInAscension?: boolean }
+  ) => {
     const selectedFiles = Array.from(fileList || []).filter(Boolean);
     if (selectedFiles.length === 0 || isUploadingFiles) return;
 
@@ -725,13 +736,13 @@ export const Pocket: React.FC<{
         .map((t) => t.trim())
         .filter(Boolean);
 
-      const uploadedResults: string[] = [];
+      const uploadedResults: Array<{ itemId: string; fileName: string }> = [];
       const failures: string[] = [];
 
       for (let i = 0; i < selectedFiles.length; i++) {
         const file = selectedFiles[i];
         setUploadProgressLabel(
-          `Uploading ${i + 1} of ${selectedFiles.length}: ${file.name}`
+          `Ingesting ${i + 1} of ${selectedFiles.length}: ${file.name}`
         );
         try {
           const result = await uploadFileToPocket({
@@ -741,7 +752,7 @@ export const Pocket: React.FC<{
             note: uploadNote.trim() || undefined,
             tags: parsedTags,
           });
-          uploadedResults.push(result.fileName);
+          uploadedResults.push({ itemId: result.itemId, fileName: result.fileName });
         } catch (err: any) {
           failures.push(err?.message || `Failed to upload ${file.name}`);
         }
@@ -750,14 +761,31 @@ export const Pocket: React.FC<{
       const refreshedItems = await fetchPocketItems(uid);
       setItems(refreshedItems);
 
+      if (options?.stageInAscension && uploadedResults.length > 0) {
+        uploadedResults.forEach(({ itemId }) => {
+          const match = refreshedItems.find((it) => it.id === itemId);
+          if (match) {
+            upsertAscensionSelection(uid, resolvePocketAsset(match), {
+              destination: 'zine_image_plate',
+              activeForGeneration: false,
+            });
+          }
+        });
+        setAscensionSelections(getAscensionDrawerSelections(uid));
+      }
+
       if (uploadedResults.length > 0) {
         const folderSuffix = resolvedFolderName
           ? ` into “${resolvedFolderName}”`
           : '';
         setStatusNotice(
-          `Uploaded ${uploadedResults.length} ${
-            uploadedResults.length === 1 ? 'file' : 'files'
-          }${folderSuffix}.`
+          options?.stageInAscension
+            ? `Ingested & staged ${uploadedResults.length} ${
+                uploadedResults.length === 1 ? 'asset' : 'assets'
+              } via Ascension Desk${folderSuffix}.`
+            : `Saved ${uploadedResults.length} ${
+                uploadedResults.length === 1 ? 'file' : 'files'
+              }${folderSuffix}.`
         );
         setUploadNote('');
         setUploadTagsInput('');
@@ -771,6 +799,291 @@ export const Pocket: React.FC<{
       setIsUploadingFiles(false);
       setUploadProgressLabel(null);
     }
+  };
+
+  // Trophy Case Showcase & Ascension Desk drag-and-drop state
+  const [isDragOverAscensionDock, setIsDragOverAscensionDock] = useState(false);
+  const [isDragOverShowcase, setIsDragOverShowcase] = useState(false);
+  const [draggingPocketItemId, setDraggingPocketItemId] = useState<string | null>(null);
+  const [showcaseDragOverItemId, setShowcaseDragOverItemId] = useState<string | null>(null);
+
+  // Future browser clipping extension ingestion hook (routes into Ascension Desk pipeline)
+  useEffect(() => {
+    const onExtensionClipping = (event: Event) => {
+      const custom = event as CustomEvent<{ files?: File[] }>;
+      if (custom.detail?.files?.length) {
+        void handleUploadFilesToPocket(custom.detail.files, { stageInAscension: true });
+      }
+    };
+    window.addEventListener('mimi:clipping-ingest', onExtensionClipping);
+    return () => window.removeEventListener('mimi:clipping-ingest', onExtensionClipping);
+  }, [uid, activeFolderId, folders]);
+
+  const showcaseItems = useMemo(() => {
+    return items
+      .filter((item) => Boolean(item.pinned))
+      .sort((a, b) => {
+        const orderA = typeof a.showcaseOrder === 'number' ? a.showcaseOrder : Number.MAX_SAFE_INTEGER;
+        const orderB = typeof b.showcaseOrder === 'number' ? b.showcaseOrder : Number.MAX_SAFE_INTEGER;
+        if (orderA !== orderB) return orderA - orderB;
+        return (b.savedAt || 0) - (a.savedAt || 0);
+      });
+  }, [items]);
+
+  const persistShowcaseOrder = async (orderedPinnedItems: PocketItem[]) => {
+    const orderMap = new Map<string, number>();
+    orderedPinnedItems.forEach((it, idx) => orderMap.set(it.id, idx));
+
+    // Optimistic local state update for instant visual response
+    setItems((prev) =>
+      prev.map((it) =>
+        orderMap.has(it.id)
+          ? { ...it, pinned: true, showcaseOrder: orderMap.get(it.id)! }
+          : it
+      )
+    );
+
+    let latest = items;
+    for (let i = 0; i < orderedPinnedItems.length; i += 1) {
+      const target = orderedPinnedItems[i];
+      latest = await updateCompletePocket(uid, target.id, {
+        pinned: true,
+        showcaseOrder: i,
+      });
+    }
+    setItems(latest);
+  };
+
+  const handleToggleShowcasePin = async (item: PocketItem) => {
+    const nextPinned = !item.pinned;
+    const nextOrder = nextPinned ? showcaseItems.length : undefined;
+
+    setItems((prev) =>
+      prev.map((it) =>
+        it.id === item.id ? { ...it, pinned: nextPinned, showcaseOrder: nextOrder } : it
+      )
+    );
+
+    const updated = await updateCompletePocket(uid, item.id, {
+      pinned: nextPinned,
+      showcaseOrder: nextOrder,
+    });
+    setItems(updated);
+
+    const title = describePocketArtifact(item).title;
+    setStatusNotice(
+      nextPinned
+        ? `Added “${title}” to your Trophy Case showcase.`
+        : `Removed “${title}” from Trophy Case (kept safely in Pocket).`
+    );
+  };
+
+  const handlePinSelectedToShowcase = async () => {
+    if (selectedItemIds.size === 0) return;
+    const existingIds = new Set(showcaseItems.map((i) => i.id));
+    const additions = items.filter((i) => selectedItemIds.has(i.id) && !existingIds.has(i.id));
+    if (additions.length === 0) {
+      setStatusNotice('Selected items are already pinned in your Trophy Case.');
+      return;
+    }
+    const nextOrdered = [...showcaseItems, ...additions];
+    await persistShowcaseOrder(nextOrdered);
+    setStatusNotice(
+      `Pinned ${additions.length} ${additions.length === 1 ? 'piece' : 'pieces'} to your Trophy Case showcase.`
+    );
+  };
+
+  const handleDropIntoShowcase = async (sourceItemId: string, beforeItemId?: string | null) => {
+    const sourceItem = items.find((i) => i.id === sourceItemId);
+    if (!sourceItem) return;
+
+    const currentWithoutSource = showcaseItems.filter((i) => i.id !== sourceItemId);
+    let insertIdx = currentWithoutSource.length;
+    if (beforeItemId) {
+      const foundIdx = currentWithoutSource.findIndex((i) => i.id === beforeItemId);
+      if (foundIdx >= 0) insertIdx = foundIdx;
+    }
+
+    const nextOrdered = [
+      ...currentWithoutSource.slice(0, insertIdx),
+      sourceItem,
+      ...currentWithoutSource.slice(insertIdx),
+    ];
+
+    await persistShowcaseOrder(nextOrdered);
+    setStatusNotice(
+      sourceItem.pinned
+        ? `Reordered “${describePocketArtifact(sourceItem).title}” in Trophy Case.`
+        : `Showcased “${describePocketArtifact(sourceItem).title}” in your Trophy Case.`
+    );
+  };
+
+  const handleMoveShowcaseItem = async (itemId: string, direction: -1 | 1) => {
+    const idx = showcaseItems.findIndex((i) => i.id === itemId);
+    if (idx < 0) return;
+    const swapIdx = idx + direction;
+    if (swapIdx < 0 || swapIdx >= showcaseItems.length) return;
+    const nextOrdered = [...showcaseItems];
+    const [moved] = nextOrdered.splice(idx, 1);
+    nextOrdered.splice(swapIdx, 0, moved);
+    await persistShowcaseOrder(nextOrdered);
+  };
+
+  const handleComposeWithItems = (targetItems: PocketItem[]) => {
+    if (targetItems.length > 0) {
+      targetItems.forEach((sel) => {
+        upsertAscensionSelection(uid, resolvePocketAsset(sel), {
+          destination: 'zine_image_plate',
+          activeForGeneration: false,
+        });
+      });
+      setAscensionSelections(getAscensionDrawerSelections(uid));
+    }
+    onComposeInStudio?.();
+  };
+
+  const handleSaveFolderToGoogleDrive = (targetFolder?: PocketFolder | null) => {
+    const resolvedFolder =
+      targetFolder !== undefined
+        ? targetFolder
+        : activeFolderId !== 'all'
+          ? folders.find((f) => f.id === activeFolderId) || null
+          : null;
+
+    const folderItems = resolvedFolder
+      ? items.filter((i) => i.folderId === resolvedFolder.id)
+      : items;
+
+    if (folderItems.length === 0) {
+      setStatusNotice('Add at least one artifact before saving this folder to Google Drive.');
+      return;
+    }
+
+    const folderLabel = resolvedFolder ? resolvedFolder.name : 'All Pocket Objects';
+    const safeFolderSlug = sanitizeDriveFilename(folderLabel, 'Pocket');
+    const exportedAt = new Date().toISOString();
+
+    const markdownLines: string[] = [
+      `# ${folderLabel}`,
+      '',
+      `Exported from Mimi Pocket on ${exportedAt}`,
+      `Artifacts: ${folderItems.length}`,
+      '',
+      '---',
+      '',
+    ];
+
+    const files: DriveUploadFileSpec[] = [];
+
+    folderItems.forEach((item, idx) => {
+      const c = item.content || {};
+      const label =
+        c.fileName ||
+        c.zineTitle ||
+        c.plateHeadline ||
+        c.scriptHeadline ||
+        c.editionTitle ||
+        `Artifact ${idx + 1}`;
+      markdownLines.push(`## ${idx + 1}. ${label}`);
+      if (item.type) markdownLines.push(`- **Type:** ${item.type}`);
+      if (c.tags && c.tags.length > 0) markdownLines.push(`- **Tags:** ${c.tags.join(', ')}`);
+      if (c.sourceChamber) markdownLines.push(`- **Chamber:** ${c.sourceChamber}`);
+      if (c.prompt) markdownLines.push(`- **Note / Prompt:** ${c.prompt}`);
+      const textBody = c.textExcerpt || c.scriptBody || c.omenText || '';
+      if (textBody) {
+        markdownLines.push('', textBody.slice(0, 4000));
+      }
+      markdownLines.push('');
+
+      // Attach visual/media blobs (up to 25 assets per batch)
+      const mediaUrl = c.imageUrl || c.coverImageUrl || c.fileUrl || c.posterImageUrl;
+      if (mediaUrl && files.length < 25) {
+        const indexPrefix = String(idx + 1).padStart(2, '0');
+        const safeTitle = sanitizeDriveFilename(label, `artifact-${indexPrefix}`).slice(0, 60);
+        const mimeMatch = mediaUrl.match(/^data:([^;]+);base64,/i);
+        const mimeType = c.mimeType || (mimeMatch ? mimeMatch[1] : 'image/png');
+        const ext =
+          mimeType.includes('jpeg') || mimeType.includes('jpg')
+            ? 'jpg'
+            : mimeType.includes('webp')
+              ? 'webp'
+              : mimeType.includes('gif')
+                ? 'gif'
+                : mimeType.includes('pdf')
+                  ? 'pdf'
+                  : 'png';
+
+        files.push({
+          name: `${indexPrefix}-${safeTitle}.${ext}`,
+          mimeType,
+          description: `Pocket artifact from ${folderLabel}`,
+          content: async () => {
+            const resp = await fetch(mediaUrl);
+            if (!resp.ok) throw new Error(`Could not package media for ${label}`);
+            return resp.blob();
+          },
+        });
+      }
+    });
+
+    const manifestPayload = {
+      schema: 'mimi.pocket_folder_export.v1',
+      exportedAt,
+      folder: resolvedFolder
+        ? { id: resolvedFolder.id, name: resolvedFolder.name, description: resolvedFolder.description }
+        : { id: 'all', name: 'All Pocket Objects' },
+      itemCount: folderItems.length,
+      items: folderItems.map((item) => {
+        const c = item.content || {};
+        return {
+          id: item.id,
+          title:
+            c.fileName ||
+            c.zineTitle ||
+            c.plateHeadline ||
+            c.scriptHeadline ||
+            c.editionTitle ||
+            'Untitled',
+          type: item.type,
+          tags: c.tags || [],
+          prompt: c.prompt || '',
+          textExcerpt: c.textExcerpt || c.scriptBody || c.omenText || '',
+          sourceChamber: c.sourceChamber || item.source || '',
+          savedAt: item.savedAt,
+          hasMediaAsset: Boolean(c.imageUrl || c.coverImageUrl || c.fileUrl),
+        };
+      }),
+    };
+
+    const batchFiles: DriveUploadFileSpec[] = [
+      {
+        name: `${safeFolderSlug}-dossier.md`,
+        mimeType: 'text/markdown',
+        content: markdownLines.join('\n'),
+        description: `Archival Markdown dossier for Pocket folder ${folderLabel}`,
+      },
+      {
+        name: `${safeFolderSlug}-index.json`,
+        mimeType: 'application/json',
+        content: JSON.stringify(manifestPayload, null, 2),
+        description: `Structured JSON manifest for Pocket folder ${folderLabel}`,
+      },
+      ...files,
+    ];
+
+    openGoogleDriveSaveModal({
+      title: `Save "${folderLabel}" to Google Drive`,
+      description: `Exports a structured dossier, JSON index, and ${files.length} attached media ${
+        files.length === 1 ? 'asset' : 'assets'
+      } into Google Drive.`,
+      defaultSubfolderPath: ['Mimi Archive', 'Pocket', safeFolderSlug],
+      files: batchFiles,
+      onSaved: (res) => {
+        setStatusNotice(
+          `Saved "${folderLabel}" (${res.uploadedFiles.length} files) to Google Drive folder "${res.folderName}".`
+        );
+      },
+    });
   };
 
   const handleToggleItemAnchorImpl = async (item: PocketItem, anchorId: string) => {
@@ -1544,11 +1857,11 @@ export const Pocket: React.FC<{
         if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
           e.preventDefault();
           setIsDragOverPocket(false);
-          handleUploadFilesToPocket(e.dataTransfer.files);
+          void handleUploadFilesToPocket(e.dataTransfer.files, { stageInAscension: true });
         }
       }}
     >
-      {/* Hidden Global Multi-File Picker for Pocket Uploads */}
+      {/* Hidden Multi-File Picker routed through Ascension Desk intake */}
       <input
         ref={pocketUploadInputRef}
         data-testid="pocket-upload-file-input"
@@ -1559,7 +1872,7 @@ export const Pocket: React.FC<{
         onChange={(e) => {
           const files = e.target.files;
           if (files && files.length > 0) {
-            handleUploadFilesToPocket(files);
+            void handleUploadFilesToPocket(files, { stageInAscension: true });
           }
           e.target.value = '';
         }}
@@ -1573,10 +1886,10 @@ export const Pocket: React.FC<{
         >
           <Upload size={32} className="text-[#109E6C]" aria-hidden="true" />
           <p className="font-serif italic text-3xl text-nous-text">
-            Drop files into {activeFolderId === 'all' ? 'The Pocket' : activeFolderName}
+            Drop files into Ascension Desk
           </p>
           <p className="font-sans text-sm text-nous-subtle">
-            Images, videos, audio clips, PDFs, and notes save directly into your curated archive.
+            Assets save into {activeFolderId === 'all' ? 'The Pocket' : activeFolderName} and stage automatically in the Ascension Desk.
           </p>
         </div>
       )}
@@ -1672,219 +1985,335 @@ export const Pocket: React.FC<{
             <span className="font-mono text-xs text-nous-subtle tabular-nums">
               {totalIndexed} {totalIndexed === 1 ? 'artifact' : 'artifacts'} · {folders.length}{' '}
               {folders.length === 1 ? 'folder' : 'folders'}
+              {showcaseItems.length > 0 ? ` · ${showcaseItems.length} showcased` : ''}
             </span>
           </div>
           <p className="font-sans text-sm text-nous-subtle leading-relaxed">
-            Upload images, videos, audio, and documents to build curated reference folders, or collect specimens across chambers.
+            Curate your most-reached-for specimens into the showcase below, or drop incoming assets onto the Ascension Desk.
           </p>
         </div>
 
-        {/* Primary Contextual Action + Upload + Ascension Drawer + Refraction */}
+        {/* Header White Space: Ascension Desk Intake Dropzone + Quiet Archive Utilities */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            data-testid="pocket-upload-btn"
-            aria-expanded={showUploadPanel}
-            onClick={() => setShowUploadPanel((prev) => !prev)}
-            className={`min-h-[44px] px-5 py-2.5 rounded-full font-sans text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-              showUploadPanel
-                ? 'bg-[#0D7A53] text-white'
-                : 'bg-[#109E6C] hover:bg-[#0D7A53] text-white shadow-xs'
+          {/* Ascension Desk: Drag-and-drop intake surface + compact '+' local upload trigger */}
+          <div
+            data-testid="pocket-ascension-desk-dock"
+            onDragOver={(e) => {
+              const hasFiles = e.dataTransfer?.types?.includes('Files');
+              const hasPocketCard = e.dataTransfer?.types?.includes('application/x-mimi-pocket-item');
+              if (!hasFiles && !hasPocketCard) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = 'copy';
+              if (!isDragOverAscensionDock) setIsDragOverAscensionDock(true);
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              setIsDragOverAscensionDock(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDragOverAscensionDock(false);
+              if (e.dataTransfer?.files?.length) {
+                void handleUploadFilesToPocket(e.dataTransfer.files, { stageInAscension: true });
+                return;
+              }
+              const draggedId = e.dataTransfer?.getData('application/x-mimi-pocket-item');
+              if (draggedId) {
+                const match = items.find((i) => i.id === draggedId);
+                if (match) {
+                  upsertAscensionSelection(uid, resolvePocketAsset(match), {
+                    destination: 'zine_image_plate',
+                    activeForGeneration: false,
+                  });
+                  setAscensionSelections(getAscensionDrawerSelections(uid));
+                  setStatusNotice(
+                    `Staged “${describePocketArtifact(match).title}” on the Ascension Desk.`
+                  );
+                }
+              }
+            }}
+            className={`min-h-[44px] pl-3.5 pr-1.5 py-1 rounded-xl border border-dashed flex items-center gap-2.5 transition-colors ${
+              isDragOverAscensionDock
+                ? 'border-[#109E6C] bg-[#109E6C]/14 text-[#0D7A53] dark:text-emerald-300'
+                : 'border-nous-border hover:border-[#109E6C]/70 bg-nous-surface text-nous-text'
             }`}
           >
-            <Upload size={14} aria-hidden="true" />
-            <span>{showUploadPanel ? 'Close Uploader' : 'Upload to Pocket'}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="pocket-open-ascension-drawer"
-            onClick={() => {
-              setAscensionFocusObjectId(null);
-              setShowAscensionDrawer(true);
-            }}
-            className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#109E6C]/45 bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-semibold hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-          >
-            <Layers size={14} aria-hidden="true" />
-            <span>Ascension Drawer ({ascensionSelections.length})</span>
-          </button>
-          {onComposeInStudio && (
             <button
               type="button"
-              onClick={onComposeInStudio}
-              className="min-h-[44px] px-5 py-2.5 rounded-full bg-nous-text text-nous-base font-sans text-sm font-medium hover:opacity-90 whitespace-nowrap shrink-0 transition-opacity cursor-pointer shadow-xs"
+              data-testid="pocket-open-ascension-drawer"
+              onClick={() => {
+                setAscensionFocusObjectId(null);
+                setShowAscensionDrawer(true);
+              }}
+              className="flex items-center gap-2 text-left cursor-pointer py-1 whitespace-nowrap"
             >
-              Compose with Pocket →
+              {isUploadingFiles ? (
+                <Loader2 size={14} className="animate-spin text-[#109E6C] shrink-0" aria-hidden="true" />
+              ) : (
+                <Layers size={14} className="text-[#0D7A53] dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              )}
+              <span className="font-sans text-xs font-medium text-nous-text">
+                {isUploadingFiles
+                  ? uploadProgressLabel || 'Ingesting…'
+                  : isDragOverAscensionDock
+                    ? 'Drop to stage'
+                    : 'Ascension Desk'}
+              </span>
+              <span className="font-mono text-[11px] text-nous-subtle tabular-nums">
+                {ascensionSelections.length}
+              </span>
             </button>
-          )}
+            <button
+              type="button"
+              data-testid="pocket-ascension-plus-upload-btn"
+              disabled={isUploadingFiles}
+              onClick={(e) => {
+                e.stopPropagation();
+                pocketUploadInputRef.current?.click();
+              }}
+              aria-label="Add files to Ascension Desk"
+              title="Add files or clippings via Ascension Desk"
+              className="w-8 h-8 rounded-lg border border-nous-border bg-nous-base hover:border-[#109E6C] hover:bg-[#109E6C] hover:text-white text-nous-text flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-45"
+            >
+              <Plus size={14} aria-hidden="true" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            data-testid="pocket-save-folder-drive-btn"
+            disabled={items.length === 0}
+            onClick={() => handleSaveFolderToGoogleDrive()}
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-45"
+          >
+            <HardDrive size={13} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+            <span>{activeFolderId !== 'all' ? 'Save Folder' : 'Save to Drive'}</span>
+          </button>
+
           <button
             type="button"
             onClick={() => handleRunRefraction()}
             disabled={isCalibrating || items.length === 0}
-            className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-45"
+            className="min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer disabled:opacity-45"
           >
             {isCalibrating ? (
               <>
-                <Loader2 size={14} className="animate-spin text-[#109E6C]" />
+                <Loader2 size={13} className="animate-spin text-[#109E6C]" />
                 <span>Refracting…</span>
               </>
             ) : (
               <>
-                <Sparkles size={14} className="text-[#109E6C]" />
-                <span>Refract Collection</span>
+                <Sparkles size={13} className="text-[#109E6C]" />
+                <span>Refract</span>
               </>
             )}
           </button>
         </div>
       </header>
 
-      {/* Direct Upload & Curated Folder Composer Panel */}
-      {showUploadPanel && (
-        <section
-          aria-label="Upload media and files to Pocket"
-          data-testid="pocket-upload-panel"
-          className="rounded-3xl border border-nous-border bg-nous-surface paper-card p-5 sm:p-6 space-y-5 shadow-xs"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-nous-border pb-4">
-            <div className="space-y-1">
-              <h2 className="font-serif italic text-2xl text-nous-text leading-tight">
-                Upload to Pocket &amp; Curated Folders
-              </h2>
-              <p className="font-sans text-xs text-nous-subtle">
-                Images, video clips, audio recordings, PDFs, Markdown, and text documents (up to 24 MB each).
-              </p>
-            </div>
+      {/* Trophy Case: Pinned Most-Reached-For Showcase Strip (Drag-and-Drop + Manual Ordering) */}
+      <section
+        aria-label="Trophy Case pinned showcase"
+        data-testid="pocket-trophy-case-showcase"
+        onDragOver={(e) => {
+          if (!e.dataTransfer?.types?.includes('application/x-mimi-pocket-item')) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          if (!isDragOverShowcase) setIsDragOverShowcase(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setIsDragOverShowcase(false);
+          setShowcaseDragOverItemId(null);
+        }}
+        onDrop={(e) => {
+          const draggedId = e.dataTransfer?.getData('application/x-mimi-pocket-item');
+          setIsDragOverShowcase(false);
+          setShowcaseDragOverItemId(null);
+          if (!draggedId) return;
+          e.preventDefault();
+          void handleDropIntoShowcase(draggedId, null);
+        }}
+        className={`rounded-2xl border transition-colors p-4 sm:p-5 space-y-3 ${
+          isDragOverShowcase
+            ? 'border-[#109E6C] bg-[#109E6C]/8'
+            : 'border-nous-border/80 bg-nous-surface/70'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-baseline gap-2.5 min-w-0">
+            <h2 className="font-serif italic text-xl text-nous-text leading-none">
+              Trophy Case
+            </h2>
+            <span className="font-mono text-[11px] text-nous-subtle tabular-nums">
+              {showcaseItems.length === 0
+                ? 'Most reached for · Drag any Pocket card here'
+                : `${showcaseItems.length} pinned · Drag to reorder`}
+            </span>
+          </div>
+
+          {showcaseItems.length > 0 && onComposeInStudio && (
             <button
               type="button"
-              onClick={() => setShowUploadPanel(false)}
-              aria-label="Close upload panel"
-              className="min-h-[36px] min-w-[36px] rounded-full border border-nous-border flex items-center justify-center text-nous-subtle hover:text-nous-text cursor-pointer"
+              data-testid="pocket-compose-showcase-btn"
+              onClick={() => handleComposeWithItems(showcaseItems)}
+              className="font-sans text-xs font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline underline-offset-4 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <X size={15} />
+              Compose with Trophy Case →
             </button>
+          )}
+        </div>
+
+        {showcaseItems.length === 0 ? (
+          <div
+            className={`py-4 px-4 rounded-xl border border-dashed text-center transition-colors ${
+              isDragOverShowcase
+                ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                : 'border-nous-border/70 bg-nous-base/40 text-nous-subtle'
+            }`}
+          >
+            <p className="font-sans text-xs">
+              {isDragOverShowcase
+                ? 'Release to pin this piece into your Trophy Case showcase'
+                : 'Drag your go-to references here—or tap the star on any card below—to keep them visible at the top of Pocket.'}
+            </p>
           </div>
+        ) : (
+          <div className="flex items-stretch gap-3 overflow-x-auto pb-1 -mx-1 px-1">
+            {showcaseItems.map((item, idx) => {
+              const desc = describePocketArtifact(item);
+              const thumb =
+                item.content.imageUrl ||
+                item.content.coverImageUrl ||
+                item.content.posterImageUrl;
+              const isDropTarget = showcaseDragOverItemId === item.id;
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-            {/* Dropzone */}
-            <div className="lg:col-span-6 flex flex-col">
-              <button
-                type="button"
-                disabled={isUploadingFiles}
-                onClick={() => pocketUploadInputRef.current?.click()}
-                className="flex-1 min-h-[180px] p-6 rounded-2xl border border-dashed border-nous-border hover:border-[#109E6C] bg-nous-base/60 hover:bg-nous-panel/60 transition-colors flex flex-col items-center justify-center text-center gap-3 cursor-pointer disabled:opacity-60"
-              >
-                {isUploadingFiles ? (
-                  <>
-                    <Loader2 size={24} className="animate-spin text-[#109E6C]" aria-hidden="true" />
-                    <div className="space-y-1">
-                      <p className="font-sans text-sm font-medium text-nous-text">
-                        {uploadProgressLabel || 'Uploading files…'}
-                      </p>
-                      <p className="font-sans text-xs text-nous-subtle">
-                        Saving securely to your Pocket archive
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <Upload size={22} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
-                    <div className="space-y-1">
-                      <p className="font-sans text-sm font-medium text-nous-text">
-                        Drop files here or click to browse
-                      </p>
-                      <p className="font-sans text-xs text-nous-subtle">
-                        Images · Videos · Audio · PDFs &amp; Documents
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] text-[#0D7A53] dark:text-emerald-400">
-                      Select multiple files at once
-                    </span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {/* Curated Folder Target + Optional Notes & Tags */}
-            <div className="lg:col-span-6 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="pocket-upload-folder-select"
-                    className="block font-sans text-xs font-medium text-nous-text"
-                  >
-                    Destination folder
-                  </label>
-                  <select
-                    id="pocket-upload-folder-select"
-                    value={uploadTargetFolderId}
-                    onChange={(e) => setUploadTargetFolderId(e.target.value)}
-                    disabled={Boolean(uploadNewFolderName.trim())}
-                    className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C] disabled:opacity-50"
-                  >
-                    <option value="">Default folder by media type</option>
-                    {folders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="pocket-upload-new-folder"
-                    className="flex items-center gap-1.5 font-sans text-xs font-medium text-nous-text"
-                  >
-                    <FolderPlus size={13} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
-                    <span>Or create new folder</span>
-                  </label>
-                  <input
-                    id="pocket-upload-new-folder"
-                    type="text"
-                    value={uploadNewFolderName}
-                    onChange={(e) => setUploadNewFolderName(e.target.value)}
-                    placeholder="e.g. Autumn Film References"
-                    className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="pocket-upload-note"
-                  className="block font-sans text-xs font-medium text-nous-text"
+              return (
+                <div
+                  key={item.id}
+                  draggable
+                  data-testid={`pocket-showcase-card-${item.id}`}
+                  onDragStart={(e) => {
+                    setDraggingPocketItemId(item.id);
+                    e.dataTransfer.setData('application/x-mimi-pocket-item', item.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => {
+                    setDraggingPocketItemId(null);
+                    setIsDragOverShowcase(false);
+                    setShowcaseDragOverItemId(null);
+                  }}
+                  onDragOver={(e) => {
+                    if (!e.dataTransfer?.types?.includes('application/x-mimi-pocket-item')) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (showcaseDragOverItemId !== item.id) {
+                      setShowcaseDragOverItemId(item.id);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    const draggedId = e.dataTransfer?.getData('application/x-mimi-pocket-item');
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDragOverShowcase(false);
+                    setShowcaseDragOverItemId(null);
+                    if (draggedId && draggedId !== item.id) {
+                      void handleDropIntoShowcase(draggedId, item.id);
+                    }
+                  }}
+                  className={`group relative w-[200px] sm:w-[216px] shrink-0 rounded-xl border bg-nous-base/90 p-2.5 flex items-center gap-2.5 transition-all cursor-grab active:cursor-grabbing ${
+                    isDropTarget
+                      ? 'border-[#109E6C] ring-2 ring-[#109E6C]/40'
+                      : inspectedItemId === item.id
+                        ? 'border-[#109E6C]'
+                        : 'border-nous-border hover:border-nous-text/50'
+                  }`}
                 >
-                  Curatorial note (optional)
-                </label>
-                <input
-                  id="pocket-upload-note"
-                  type="text"
-                  value={uploadNote}
-                  onChange={(e) => setUploadNote(e.target.value)}
-                  placeholder="Context, lighting note, credit, or why you're keeping this…"
-                  className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
-                />
-              </div>
+                  {/* Thumbnail or Archival Swatch */}
+                  <button
+                    type="button"
+                    onClick={() => setInspectedItemId(item.id)}
+                    aria-label={`Inspect showcased item ${desc.title}`}
+                    className="w-12 h-12 rounded-lg overflow-hidden border border-nous-border/70 bg-nous-panel shrink-0 flex items-center justify-center cursor-pointer"
+                  >
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={desc.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : item.type === 'palette' && item.content.colors?.length ? (
+                      <div className="w-full h-full flex">
+                        {item.content.colors.slice(0, 4).map((hex, cIdx) => (
+                          <span
+                            key={`${item.id}-c-${cIdx}`}
+                            className="flex-1 h-full"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <FileText size={16} className="text-nous-subtle" aria-hidden="true" />
+                    )}
+                  </button>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="pocket-upload-tags"
-                  className="block font-sans text-xs font-medium text-nous-text"
-                >
-                  Tags (optional, comma-separated)
-                </label>
-                <input
-                  id="pocket-upload-tags"
-                  type="text"
-                  value={uploadTagsInput}
-                  onChange={(e) => setUploadTagsInput(e.target.value)}
-                  placeholder="reference, soundscape, texture, moodboard"
-                  className="w-full min-h-[42px] rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-sans text-xs text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-[#109E6C]"
-                />
-              </div>
-            </div>
+                  {/* Title & Subtle Controls */}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => setInspectedItemId(item.id)}
+                      className="block w-full text-left font-serif italic text-sm text-nous-text truncate hover:text-[#0D7A53] dark:hover:text-emerald-400 cursor-pointer"
+                    >
+                      {desc.title}
+                    </button>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                        {String(idx + 1).padStart(2, '0')} · {item.type.replace('_', ' ')}
+                      </span>
+                      <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100 transition-opacity">
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveShowcaseItem(item.id, -1)}
+                            aria-label={`Move ${desc.title} left`}
+                            title="Move left"
+                            className="p-0.5 rounded text-nous-subtle hover:text-nous-text cursor-pointer"
+                          >
+                            <ChevronLeft size={12} />
+                          </button>
+                        )}
+                        {idx < showcaseItems.length - 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveShowcaseItem(item.id, 1)}
+                            aria-label={`Move ${desc.title} right`}
+                            title="Move right"
+                            className="p-0.5 rounded text-nous-subtle hover:text-nous-text cursor-pointer"
+                          >
+                            <ChevronRight size={12} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleShowcasePin(item)}
+                          aria-label={`Remove ${desc.title} from Trophy Case`}
+                          title="Remove from Trophy Case"
+                          className="p-0.5 rounded text-nous-subtle hover:text-rose-600 cursor-pointer"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       {/* Desktop 2-Column Spatial Architecture: Left Navigation Rail + Right Main Retrieval & 4-Col Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
@@ -2078,6 +2507,15 @@ export const Pocket: React.FC<{
                         </span>
                       </button>
                       <div className="flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveFolderToGoogleDrive(f)}
+                          aria-label={`Save folder ${f.name} to Google Drive`}
+                          title="Save folder to Google Drive"
+                          className="p-1 rounded-lg text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:bg-nous-panel cursor-pointer"
+                        >
+                          <HardDrive size={11} />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleStartRenameFolder(f)}
@@ -2735,11 +3173,35 @@ export const Pocket: React.FC<{
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {onComposeInStudio && (
+                    <button
+                      type="button"
+                      data-testid="pocket-selection-compose-btn"
+                      onClick={() => {
+                        const selected = items.filter((i) => selectedItemIds.has(i.id));
+                        handleComposeWithItems(selected);
+                      }}
+                      className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Compose with Pocket ({selectedItemIds.size}) →</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="pocket-selection-pin-showcase-btn"
+                    onClick={() => void handlePinSelectedToShowcase()}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Star size={13} className="text-[#0D7A53] dark:text-emerald-400" aria-hidden="true" />
+                    <span>Pin to Trophy Case</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={handleRefractSelectedItems}
                     disabled={isCalibrating}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 cursor-pointer disabled:opacity-45"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 cursor-pointer disabled:opacity-45 whitespace-nowrap"
                   >
                     <Sparkles size={13} className="text-emerald-400" aria-hidden="true" />
                     <span>Refract ({selectedItemIds.size})</span>
@@ -2838,11 +3300,11 @@ export const Pocket: React.FC<{
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                   <button
                     type="button"
-                    onClick={() => setShowUploadPanel(true)}
+                    onClick={() => pocketUploadInputRef.current?.click()}
                     className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
-                    <Upload size={14} aria-hidden="true" />
-                    <span>Upload Images, Video, Audio or Files</span>
+                    <Plus size={14} aria-hidden="true" />
+                    <span>Add Files via Ascension Desk</span>
                   </button>
                   {onComposeInStudio && (
                     <button
@@ -2919,7 +3381,21 @@ export const Pocket: React.FC<{
                     return (
                       <article
                         key={item.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDraggingPocketItemId(item.id);
+                          e.dataTransfer.setData('application/x-mimi-pocket-item', item.id);
+                          e.dataTransfer.effectAllowed = 'copyMove';
+                        }}
+                        onDragEnd={() => {
+                          setDraggingPocketItemId(null);
+                          setIsDragOverShowcase(false);
+                          setIsDragOverAscensionDock(false);
+                          setShowcaseDragOverItemId(null);
+                        }}
                         className={`mimi-card p-3.5 sm:p-5 flex flex-col justify-between gap-3 sm:gap-4 transition-all ${
+                          draggingPocketItemId === item.id ? 'opacity-60' : ''
+                        } ${
                           isInspected
                             ? 'ring-2 ring-[#109E6C] border-[#109E6C]'
                             : isSelected
@@ -2929,23 +3405,53 @@ export const Pocket: React.FC<{
                       >
                         {/* Card Top Control Row */}
                         <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSelectItem(item.id)}
-                            aria-label={`Select artifact ${desc.title}`}
-                            aria-pressed={isSelected}
-                            className="min-h-[34px] inline-flex items-center gap-1.5 font-sans text-xs text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
-                          >
-                            {isSelected ? (
-                              <CheckSquare size={15} className="text-[#109E6C]" aria-hidden="true" />
-                            ) : (
-                              <Square size={15} className="text-nous-subtle" aria-hidden="true" />
-                            )}
-                            <span>{isSelected ? 'Selected' : 'Select'}</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSelectItem(item.id)}
+                              aria-label={`Select artifact ${desc.title}`}
+                              aria-pressed={isSelected}
+                              className="min-h-[34px] inline-flex items-center gap-1.5 font-sans text-xs text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                            >
+                              {isSelected ? (
+                                <CheckSquare size={15} className="text-[#109E6C]" aria-hidden="true" />
+                              ) : (
+                                <Square size={15} className="text-nous-subtle" aria-hidden="true" />
+                              )}
+                              <span>{isSelected ? 'Selected' : 'Select'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              data-testid={`pocket-pin-showcase-${item.id}`}
+                              onClick={() => void handleToggleShowcasePin(item)}
+                              aria-label={
+                                item.pinned
+                                  ? `Remove ${desc.title} from Trophy Case`
+                                  : `Pin ${desc.title} to Trophy Case`
+                              }
+                              aria-pressed={Boolean(item.pinned)}
+                              title={
+                                item.pinned
+                                  ? 'Pinned in Trophy Case (click to unpin)'
+                                  : 'Pin to Trophy Case showcase'
+                              }
+                              className={`min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                                item.pinned
+                                  ? 'text-[#0D7A53] dark:text-emerald-400 bg-[#109E6C]/12'
+                                  : 'text-nous-subtle hover:text-nous-text hover:bg-nous-panel'
+                              }`}
+                            >
+                              <Star
+                                size={13}
+                                fill={item.pinned ? 'currentColor' : 'none'}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
 
-                          <span className="font-mono text-[10px] text-nous-subtle truncate max-w-[55%]">
-                            {desc.originLabel}
+                          <span className="font-mono text-[10px] text-nous-subtle truncate max-w-[48%] inline-flex items-center gap-1">
+                            <GripVertical size={11} className="opacity-45 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{desc.originLabel}</span>
                           </span>
                         </div>
 
@@ -3244,26 +3750,27 @@ export const Pocket: React.FC<{
                 Clear
               </button>
             )}
-            {onComposeInStudio && (
+            {onComposeInStudio && selectedItemIds.size > 0 && (
               <button
                 type="button"
                 data-testid="pocket-send-to-studio-btn"
                 onClick={() => {
-                  if (selectedItemIds.size > 0) {
-                    const selected = items.filter((i) => selectedItemIds.has(i.id));
-                    selected.forEach((sel) => {
-                      upsertAscensionSelection(uid, resolvePocketAsset(sel), {
-                        destination: 'zine_image_plate',
-                        activeForGeneration: false,
-                      });
-                    });
-                    setAscensionSelections(getAscensionDrawerSelections(uid));
-                  }
-                  onComposeInStudio();
+                  const selected = items.filter((i) => selectedItemIds.has(i.id));
+                  handleComposeWithItems(selected);
                 }}
-                className="min-h-[40px] px-5 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-2xs"
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-2xs whitespace-nowrap"
               >
-                Send to Studio
+                Compose with Pocket ({selectedItemIds.size}) →
+              </button>
+            )}
+            {onComposeInStudio && selectedItemIds.size === 0 && showcaseItems.length > 0 && (
+              <button
+                type="button"
+                data-testid="pocket-send-to-studio-btn"
+                onClick={() => handleComposeWithItems(showcaseItems)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Compose with Trophy Case →
               </button>
             )}
           </>
@@ -3271,8 +3778,8 @@ export const Pocket: React.FC<{
       >
         <span className="font-sans text-xs text-nous-subtle">
           {selectedItemIds.size > 0
-            ? 'Selected artifacts stage cleanly into Ascension Drawer without modifying originals.'
-            : 'Select reference cards to stage them into Studio or inspect provenance.'}
+            ? 'Selected pieces stage cleanly onto the Ascension Desk for Studio composition.'
+            : 'Select cards to reveal Compose with Pocket, or drag favorites into your Trophy Case.'}
         </span>
       </ChamberContinuityTray>
 
@@ -3612,6 +4119,9 @@ export const Pocket: React.FC<{
         destination="zine_image_plate"
         initialFocusObjectId={ascensionFocusObjectId}
         onSelectionsChange={(next) => setAscensionSelections(next)}
+        onAssetsIngested={() => {
+          void fetchPocketItems(uid).then((refreshed) => setItems(refreshed));
+        }}
       />
     </div>
   );

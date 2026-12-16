@@ -92,6 +92,8 @@ export interface PdfDistributionRequest {
   watermark?: boolean;
   expectedPageCount?: number;
   generatePdf?: (config: PdfExportConfig) => Promise<PdfExportAsset>;
+  zine?: ZineMetadata | null;
+  manifest?: PublicationEditionManifest | null;
   createdAt: number;
 }
 
@@ -2223,6 +2225,8 @@ export function openPdfExportConfigurator(params: {
   initialLayoutPreset?: PdfLayoutPreset;
   initialWatermark?: boolean;
   expectedPageCount?: number;
+  zine?: ZineMetadata | null;
+  manifest?: PublicationEditionManifest | null;
   generatePdf: (config: PdfExportConfig) => Promise<PdfExportAsset>;
 }): PdfDistributionOutcome {
   const paperSize: PdfPaperSize = params.initialPaperSize === 'letter' ? 'letter' : 'a4';
@@ -2252,6 +2256,8 @@ export function openPdfExportConfigurator(params: {
     layoutPreset,
     watermark,
     expectedPageCount: params.expectedPageCount,
+    zine: params.zine ?? null,
+    manifest: params.manifest ?? null,
     generatePdf: params.generatePdf,
     createdAt: Date.now(),
   };
@@ -2262,7 +2268,7 @@ export function openPdfExportConfigurator(params: {
     ok: true,
     pageCount: params.expectedPageCount || 0,
     sheetOpened: true,
-    message: 'Choose format, reading theme, and imprint in PDF Export Sheet to generate.',
+    message: 'Opened Interactive Monograph Print Dialogue.',
   };
 }
 
@@ -2275,6 +2281,8 @@ export function distributePdfAsset(
   options?: {
     autoDownload?: boolean;
     generatePdf?: (config: PdfExportConfig) => Promise<PdfExportAsset>;
+    zine?: ZineMetadata | null;
+    manifest?: PublicationEditionManifest | null;
   }
 ): PdfDistributionOutcome {
   const request: PdfDistributionRequest = {
@@ -2289,6 +2297,8 @@ export function distributePdfAsset(
     layoutPreset: asset.layoutPreset || 'monograph',
     watermark: Boolean(asset.watermarked),
     expectedPageCount: asset.pageCount,
+    zine: options?.zine ?? null,
+    manifest: options?.manifest ?? null,
     generatePdf: options?.generatePdf,
     createdAt: Date.now(),
   };

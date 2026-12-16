@@ -589,7 +589,7 @@ export async function exportZineAsPrintReadyPdf(params: {
   if (params.configureBeforeGenerate !== false && !params.autoDownload) {
     return openPdfExportConfigurator({
       title: resolvedManifest.title || params.zine?.title || 'Untitled Monograph',
-      subtitle: 'Choose print or 4:5 social reader format, reading theme, and layout before generating.',
+      subtitle: 'Live vector print dialogue — swap fonts, colors, spacing, and plates before printing or saving.',
       shareText: `${resolvedManifest.title} — Print-Ready Archival Monograph PDF`,
       initialPaperSize: params.paperSize || 'a4',
       initialOrientation: params.orientation || 'portrait',
@@ -597,6 +597,8 @@ export async function exportZineAsPrintReadyPdf(params: {
       initialPdfTheme: params.pdfTheme || 'alabaster',
       initialLayoutPreset: params.layoutPreset || 'monograph',
       expectedPageCount,
+      zine: params.zine ?? null,
+      manifest: resolvedManifest,
       generatePdf,
     });
   }
@@ -612,6 +614,8 @@ export async function exportZineAsPrintReadyPdf(params: {
     return distributePdfAsset(asset, {
       autoDownload: params.autoDownload,
       generatePdf,
+      zine: params.zine ?? null,
+      manifest: resolvedManifest,
     });
   } catch (err) {
     return {

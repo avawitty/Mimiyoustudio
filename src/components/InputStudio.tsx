@@ -291,7 +291,12 @@ import {
   Film,
   Search,
   Compass,
+  HardDrive,
 } from 'lucide-react';
+import {
+  fetchDriveFileAsImportedAsset,
+  openGoogleDrivePicker,
+} from '../services/googleDriveService';
 import { DailyTransmission } from './DailyTransmission';
 import { TONE_TAGS, SEED_ZINES } from '../utils/zineLogic';
 import {
@@ -1107,6 +1112,61 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   const handleUniversalFileUpload = (files: FileList | File[]) => {
     ingestFilesThroughAperture(files, 'aperture_modal', false);
+  };
+
+  const [isPickingFromDrive, setIsPickingFromDrive] = useState(false);
+  const [drivePickerStatus, setDrivePickerStatus] = useState<string | null>(null);
+
+  const handlePickFromGoogleDrive = async () => {
+    if (isPickingFromDrive) return;
+    setIsPickingFromDrive(true);
+    setDrivePickerStatus(null);
+    try {
+      const picked = await openGoogleDrivePicker({
+        mode: 'files',
+        multiselect: true,
+        title: 'Pick Studio references from Google Drive',
+      });
+      if (picked.length === 0) return;
+
+      const importedFiles: File[] = [];
+      const docSnippets: string[] = [];
+
+      for (const item of picked) {
+        const asset = await fetchDriveFileAsImportedAsset(item);
+        if (asset.file) {
+          importedFiles.push(asset.file);
+        }
+        if (
+          asset.textContent &&
+          (item.mimeType.startsWith('application/vnd.google-apps.') ||
+            asset.mimeType.startsWith('text/'))
+        ) {
+          const excerpt = asset.textContent.trim().slice(0, 1200);
+          if (excerpt) {
+            docSnippets.push(`[Drive: ${item.name}]\n${excerpt}`);
+          }
+        }
+      }
+
+      if (importedFiles.length > 0) {
+        handleUniversalFileUpload(importedFiles);
+      }
+      if (docSnippets.length > 0) {
+        setInput((prev) => {
+          const base = prev.trim();
+          const joined = docSnippets.join('\n\n');
+          return base ? `${base}\n\n${joined}` : joined;
+        });
+      }
+      setDrivePickerStatus(
+        `Attached ${picked.length} ${picked.length === 1 ? 'file' : 'files'} from Google Drive.`
+      );
+    } catch (err: any) {
+      setDrivePickerStatus(err?.message || 'Could not import from Google Drive.');
+    } finally {
+      setIsPickingFromDrive(false);
+    }
   };
 
   const [isMediaDrawerOpen, setIsMediaDrawerOpen] = useState(false);
@@ -5889,6 +5949,31 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                 <button
                   type="button"
+                  data-testid="studio-attach-google-drive-btn"
+                  disabled={isPickingFromDrive}
+                  onClick={() => {
+                    setIsAttachmentMenuOpen(false);
+                    void handlePickFromGoogleDrive();
+                  }}
+                  className="p-3 rounded-xl bg-white dark:bg-stone-800 border border-[#109E6C]/45 hover:border-[#109E6C] text-left cursor-pointer flex items-start gap-2.5 disabled:opacity-50"
+                >
+                  {isPickingFromDrive ? (
+                    <Loader2 size={15} className="animate-spin text-[#109E6C] shrink-0 mt-0.5" />
+                  ) : (
+                    <HardDrive size={15} className="text-[#0D7A53] shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10.5px] font-bold text-nous-text block">
+                      {isPickingFromDrive ? 'Opening Drive…' : 'Pick from Google Drive'}
+                    </span>
+                    <span className="font-sans text-[11px] text-nous-subtle block">
+                      Import images, PDFs, or Google Docs directly into Studio
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
                   data-testid="studio-attach-link-btn"
                   onClick={() => {
                     setIsAttachmentMenuOpen(false);
@@ -8183,17 +8268,46 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       + Add material
                     </span>
                     <span className="font-sans text-[11px] text-nous-subtle mt-0.5">
-                      Images, links, audio, or saved Pocket items
+                      Images, links, audio, Drive files, or saved Pocket items
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-4 gap-2">
+                  {drivePickerStatus && (
+                    <div className="px-2.5 py-1.5 rounded-lg border border-[#109E6C]/35 bg-[#109E6C]/8 text-[11px] font-sans text-nous-text flex items-center justify-between gap-2">
+                      <span className="truncate">{drivePickerStatus}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDrivePickerStatus(null)}
+                        aria-label="Dismiss Drive status"
+                        className="text-nous-subtle hover:text-nous-text shrink-0 cursor-pointer"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-5 gap-1.5">
                     <button
                       type="button"
                       onClick={() => mediaInputRef.current?.click()}
                       className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
                     >
                       Upload
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="studio-desktop-google-drive-btn"
+                      disabled={isPickingFromDrive}
+                      onClick={() => void handlePickFromGoogleDrive()}
+                      title="Pick images, PDFs, or Docs from Google Drive"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
+                    >
+                      {isPickingFromDrive ? (
+                        <Loader2 size={11} className="animate-spin text-[#109E6C]" />
+                      ) : (
+                        <HardDrive size={11} className="text-[#0D7A53]" />
+                      )}
+                      <span>Drive</span>
                     </button>
                     <button
                       type="button"

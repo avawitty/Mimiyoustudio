@@ -13,6 +13,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
@@ -773,38 +774,42 @@ async function writePublicationChunks(
   ownerId: string,
   chunks: PublicationManifestChunk[]
 ): Promise<void> {
-  const CONCURRENCY = 4;
-  for (let i = 0; i < chunks.length; i += CONCURRENCY) {
-    const batch = chunks.slice(i, i + CONCURRENCY);
-    await Promise.all(
-      batch.map(async (chunk) => {
-        const chunkPath = `${SHARED_PUBLICATIONS_COLLECTION}/${routeKey}/${SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION}/${chunk.chunkId}`;
-        const chunkRef = doc(
-          db,
-          SHARED_PUBLICATIONS_COLLECTION,
-          routeKey,
-          SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
-          chunk.chunkId
+  // Batch up to 10 chunks per commit (~1.8 MiB max, well below Firestore's 10 MiB batch limit)
+  const CHUNKS_PER_BATCH = 10;
+  for (let i = 0; i < chunks.length; i += CHUNKS_PER_BATCH) {
+    const slice = chunks.slice(i, i + CHUNKS_PER_BATCH);
+    const batch = writeBatch(db);
+    for (const chunk of slice) {
+      const chunkRef = doc(
+        db,
+        SHARED_PUBLICATIONS_COLLECTION,
+        routeKey,
+        SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+        chunk.chunkId
+      );
+      batch.set(chunkRef, {
+        routeKey,
+        ownerId,
+        version: chunk.version,
+        chunkIndex: chunk.chunkIndex,
+        chunkCount: chunk.chunkCount,
+        data: chunk.data,
+        sha256: chunk.sha256,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        handleFirestoreError(
+          err,
+          OperationType.WRITE,
+          `${SHARED_PUBLICATIONS_COLLECTION}/${routeKey}/${SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION}`
         );
-        try {
-          await setDoc(chunkRef, {
-            routeKey,
-            ownerId,
-            version: chunk.version,
-            chunkIndex: chunk.chunkIndex,
-            chunkCount: chunk.chunkCount,
-            data: chunk.data,
-            sha256: chunk.sha256,
-            updatedAt: serverTimestamp(),
-          });
-        } catch (err: any) {
-          if (err?.code === 'permission-denied') {
-            handleFirestoreError(err, OperationType.WRITE, chunkPath);
-          }
-          throw err;
-        }
-      })
-    );
+      }
+      throw err;
+    }
   }
 }
 
@@ -813,19 +818,40 @@ async function cleanupSupersededChunks(
   previousEnvelope: ChunkedPublicationEnvelopeV2 | null
 ): Promise<void> {
   if (!previousEnvelope || previousEnvelope.chunkCount <= 0) return;
-  const deletions: Array<Promise<void>> = [];
-  for (let idx = 0; idx < previousEnvelope.chunkCount; idx++) {
-    const chunkId = buildPublicationChunkId(previousEnvelope.version, idx);
-    const chunkRef = doc(
-      db,
-      SHARED_PUBLICATIONS_COLLECTION,
-      routeKey,
-      SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
-      chunkId
-    );
-    deletions.push(deleteDoc(chunkRef).catch(() => undefined));
+  const CHUNKS_PER_BATCH = 50;
+  for (let start = 0; start < previousEnvelope.chunkCount; start += CHUNKS_PER_BATCH) {
+    const end = Math.min(previousEnvelope.chunkCount, start + CHUNKS_PER_BATCH);
+    const batch = writeBatch(db);
+    for (let idx = start; idx < end; idx++) {
+      const chunkId = buildPublicationChunkId(previousEnvelope.version, idx);
+      const chunkRef = doc(
+        db,
+        SHARED_PUBLICATIONS_COLLECTION,
+        routeKey,
+        SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+        chunkId
+      );
+      batch.delete(chunkRef);
+    }
+    try {
+      await batch.commit();
+    } catch {
+      // Fallback to best-effort individual cleanup if any chunk was already removed
+      const deletions: Array<Promise<void>> = [];
+      for (let idx = start; idx < end; idx++) {
+        const chunkId = buildPublicationChunkId(previousEnvelope.version, idx);
+        const chunkRef = doc(
+          db,
+          SHARED_PUBLICATIONS_COLLECTION,
+          routeKey,
+          SHARED_PUBLICATION_CHUNKS_SUBCOLLECTION,
+          chunkId
+        );
+        deletions.push(deleteDoc(chunkRef).catch(() => undefined));
+      }
+      await Promise.all(deletions);
+    }
   }
-  await Promise.all(deletions);
 }
 
 function tryExtractChunkedEnvelope(payloadJson: string | undefined): ChunkedPublicationEnvelopeV2 | null {

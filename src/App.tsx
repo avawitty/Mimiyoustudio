@@ -188,6 +188,7 @@ const PngExportSheet = lazy(() =>
 const PdfExportSheet = lazy(() =>
   import('./components/PdfExportSheet').then((m) => ({ default: m.PdfExportSheet }))
 );
+import { GoogleDriveSaveModal } from './components/GoogleDriveSaveModal';
 
 const ChamberLoadingFallback: React.FC = () => (
   <div className="max-w-5xl mx-auto px-6 py-16 flex items-center justify-center">
@@ -240,6 +241,7 @@ const LazyExportSheetsGate: React.FC = () => {
           <PdfExportSheet />
         </Suspense>
       )}
+      <GoogleDriveSaveModal />
     </>
   );
 };
@@ -1048,7 +1050,7 @@ const MainApp: React.FC<MainAppProps> = ({
     { id: 'mirror', label: 'MIRROR', description: '5-Part Contemplative Daily Synthesis', icon: <Eye size={10} className="opacity-70" /> },
     { id: 'darkroom', label: 'DARKROOM', description: 'Image Reading, Treatment Recipes & Sonic Decoupling' },
     { id: 'clique', label: 'PROSCENIUM', description: 'Public Exhibitions, Curated Works & Private Circles', icon: <Radio size={10} className="opacity-70" /> },
-    { id: 'the_loom', label: 'THE LOOM', description: 'Campaign Intelligence, Platform Dossiers & Deduplicated Asset Manifest', icon: <Layers size={10} className="opacity-70" /> },
+    { id: 'the_loom', label: 'THE LOOM', description: 'Share Kit Studio, Editorial Share Cards & Styled QR Routing', icon: <Layers size={10} className="opacity-70" /> },
     { id: 'foundry', label: 'THE FOUNDRY', description: 'Grounded Stand-In Plate Architecture, Imprint Signatures & Surface Craft', icon: <Stamp size={10} className="opacity-70" /> },
     { id: 'colophon', label: 'COLOPHON', description: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide', icon: <Feather size={10} className="opacity-70" /> },
   ];

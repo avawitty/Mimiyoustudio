@@ -1095,6 +1095,7 @@ export interface PocketItem {
   approvalState?: ApprovalState;
   archived?: boolean;
   pinned?: boolean;
+  showcaseOrder?: number;
   type:
     | 'image'
     | 'video'
