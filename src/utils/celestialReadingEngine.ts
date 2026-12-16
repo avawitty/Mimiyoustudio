@@ -12,6 +12,16 @@ import {
   ZODIAC_SIGNS,
   type ZodiacSign,
 } from './celestialLogic';
+import {
+  ASTROLOGY_REFERENCE_VERSION,
+  composeBigThreeSituationReading,
+  computePersonalSolarTransitContact,
+  computeSolarSeasonNote,
+  computeVerifiedNatalAspectNote,
+  extractReliableNatalLongitudes,
+  getPlacementReference,
+  type AstrologyInputSource,
+} from '../data/astrologyReadingReference';
 
 export interface ZodiacSignMetadata {
   sign: ZodiacSign;
@@ -421,36 +431,27 @@ function describeElementalInterplay(
   };
 }
 
-function describeSignAspect(
+/**
+ * Sign-only relational note (m:rule-natal-aspect):
+ * Two signs or repeated placements alone do NOT establish a degree-based aspect.
+ * Degree-based aspects are only computed when reliable natal longitudes exist.
+ */
+function describeSignRelation(
   signA: ZodiacSignMetadata,
   roleA: string,
   signB: ZodiacSignMetadata,
   roleB: string
 ): string {
-  const idxA = ZODIAC_SIGNS.indexOf(signA.sign);
-  const idxB = ZODIAC_SIGNS.indexOf(signB.sign);
-  if (idxA < 0 || idxB < 0) return '';
-  const rawDiff = Math.abs(idxA - idxB);
-  const diff = Math.min(rawDiff, 12 - rawDiff);
-
-  switch (diff) {
-    case 0:
-      return `${signA.sign} ${roleA} conjunct ${signB.sign} ${roleB} (0°) — total fusion of intent and instinct; what you mean to build and what you feel immediately reinforce one another.`;
-    case 1:
-      return `${signA.sign} ${roleA} adjacent to ${signB.sign} ${roleB} (30° semi-sextile) — consecutive signs with contrasting mechanics, creating quiet creative friction that sharpens nuance.`;
-    case 2:
-      return `${signA.sign} ${roleA} sextile ${signB.sign} ${roleB} (60°) — cooperative creative aperture; ideas translate smoothly between ${signA.element.toLowerCase()} focus and ${signB.element.toLowerCase()} atmosphere.`;
-    case 3:
-      return `${signA.sign} ${roleA} square ${signB.sign} ${roleB} (90°) — catalytic dramatic tension; the push-pull between ${signA.sign} and ${signB.sign} gives your editorial work real edge and urgency.`;
-    case 4:
-      return `${signA.sign} ${roleA} trine ${signB.sign} ${roleB} (120°) — effortless harmonic flow within ${signA.element}; guard against coasting by introducing one unexpected formal constraint.`;
-    case 5:
-      return `${signA.sign} ${roleA} quincunx ${signB.sign} ${roleB} (150°) — an off-axis, inventive pairing that refuses clichés and thrives on surprising visual or narrative juxtapositions.`;
-    case 6:
-      return `${signA.sign} ${roleA} opposite ${signB.sign} ${roleB} (180°) — full polarity across the wheel; your strongest editions hold both poles in deliberate counterweight rather than picking one.`;
-    default:
-      return '';
+  if (signA.sign === signB.sign) {
+    return `${signA.sign} appears on both ${roleA} and ${roleB} — same sign theme expressed through two different roles rather than a degree-verified conjunction.`;
   }
+  if (signA.element === signB.element) {
+    return `${signA.sign} ${roleA} and ${signB.sign} ${roleB} share the ${signA.element.toLowerCase()} element, letting intent and tone reinforce each other across different modalities (${signA.modality.toLowerCase()} vs. ${signB.modality.toLowerCase()}).`;
+  }
+  if (signA.modality === signB.modality) {
+    return `${signA.sign} ${roleA} and ${signB.sign} ${roleB} share ${signA.modality.toLowerCase()} pacing across ${signA.element.toLowerCase()} and ${signB.element.toLowerCase()}, inviting deliberate counterweight between two approaches.`;
+  }
+  return `${signA.sign} ${roleA} (${signA.element.toLowerCase()}) and ${signB.sign} ${roleB} (${signB.element.toLowerCase()}) bring distinct rhythms to the same moment without assuming a degree-based natal aspect.`;
 }
 
 function buildElementalBreakdownAndInvitation(
@@ -556,6 +557,9 @@ export function synthesizeInformedCosmicReading(params: {
   seedPrompt?: string | null;
   activeScryTags?: string[];
   sourceKind?: 'personal_natal' | 'personal_manual' | 'issue_creation_chart';
+  ephemeris?: AstronomicalEphemerisData | null;
+  transitDate?: Date | number;
+  situationContext?: 'editorial' | 'mirror' | 'sky';
 }): CelestialBigThreeSynthesis {
   const sun = getZodiacMeta(params.sunSign);
   const moon = getZodiacMeta(params.moonSign);
@@ -613,21 +617,73 @@ export function synthesizeInformedCosmicReading(params: {
   const creativeDirective = `${contextLead}${tagSuffix}: ${baseDirective}${secondaryNote}`;
 
   const rulershipParts = [
-    sun ? `${sun.ruler} rules your ${sun.sign} Sun (${sun.archetype})` : null,
-    moon ? `${moon.ruler} governs your ${moon.sign} Moon` : null,
-    rising ? `${rising.ruler} frames your ${rising.sign} Rising threshold` : null,
+    sun ? `${sun.ruler} is the traditional sign ruler of ${sun.sign} Sun` : null,
+    moon ? `${moon.ruler} is the traditional sign ruler of ${moon.sign} Moon` : null,
+    rising ? `${rising.ruler} is the traditional sign ruler of ${rising.sign} Rising` : null,
   ].filter(Boolean);
   const planetaryRulershipNote =
     rulershipParts.length > 0
-      ? `${rulershipParts.join(' · ')}. Together these rulers set the balance between authorship, emotional register, and visual staging.`
+      ? `${rulershipParts.join(' · ')}. Traditional rulers inform the symbolic language here without supplying those planets’ natal positions.`
       : undefined;
 
-  const aspectNotes = [
-    sun && moon ? describeSignAspect(sun, 'Sun', moon, 'Moon') : '',
-    sun && rising ? describeSignAspect(sun, 'Sun', rising, 'Rising') : '',
-    !sun && moon && rising ? describeSignAspect(moon, 'Moon', rising, 'Rising') : '',
+  const reliableNatalLongitudes =
+    params.sourceKind === 'personal_natal'
+      ? extractReliableNatalLongitudes(params.ephemeris)
+      : {};
+
+  const verifiedNatalAspectNote = computeVerifiedNatalAspectNote(reliableNatalLongitudes, 6);
+  const signRelationNotes = [
+    sun && moon ? describeSignRelation(sun, 'Sun', moon, 'Moon') : '',
+    sun && rising ? describeSignRelation(sun, 'Sun', rising, 'Rising') : '',
+    !sun && moon && rising ? describeSignRelation(moon, 'Moon', rising, 'Rising') : '',
   ].filter(Boolean);
-  const aspectualTension = aspectNotes.length > 0 ? aspectNotes.join(' ') : undefined;
+  const aspectualTension =
+    verifiedNatalAspectNote || (signRelationNotes.length > 0 ? signRelationNotes.join(' ') : undefined);
+
+  const solarSeason = computeSolarSeasonNote({
+    date: params.transitDate,
+    ...(params.sourceKind === 'issue_creation_chart' && params.ephemeris
+      ? {
+          transitingSunLongitude: params.ephemeris.solarLongitudeDeg,
+          transitingSunSign: params.ephemeris.sunSign,
+        }
+      : {}),
+  });
+
+  const personalSolarTransit =
+    params.sourceKind === 'personal_natal'
+      ? computePersonalSolarTransitContact({
+          transitInstantUtc:
+            params.transitDate instanceof Date
+              ? params.transitDate
+              : typeof params.transitDate === 'number'
+              ? new Date(params.transitDate)
+              : new Date(),
+          transitingSunLongitude: solarSeason.transitingSunLongitude,
+          natalLongitudes: reliableNatalLongitudes,
+          orbLimitDegrees: 1,
+        })
+      : null;
+
+  const inputSource: AstrologyInputSource =
+    params.sourceKind === 'personal_manual' ? 'user_entry' : 'calculation';
+
+  const composed = composeBigThreeSituationReading({
+    sunSign: sun?.sign || null,
+    moonSign: moon?.sign || null,
+    risingSign: rising?.sign || null,
+    source: inputSource,
+    zineTitle: cleanTitle || null,
+    situationContext:
+      params.situationContext ||
+      (params.sourceKind === 'issue_creation_chart' ? 'sky' : 'editorial'),
+    solarSeason,
+    personalSolarTransit,
+  });
+
+  const sunPlacementRef = sun ? getPlacementReference('sun', sun.sign) : null;
+  const moonPlacementRef = moon ? getPlacementReference('moon', moon.sign) : null;
+  const risingPlacementRef = rising ? getPlacementReference('asc', rising.sign) : null;
 
   const editorialResonance = primary
     ? `${
@@ -642,9 +698,9 @@ export function synthesizeInformedCosmicReading(params: {
       }`
     : undefined;
 
-  const ritualPrompt = primary
+  const ritualPrompt = composed.reflectionQuestion || (primary
     ? `Calibration practice: pair one ${primary.materials[0]?.toLowerCase() || 'tactile'} reference with a single sentence that resists your ${primary.sign} shadow habit (${primary.shadowTension.split(';')[0].toLowerCase()}).`
-    : undefined;
+    : undefined);
 
   const shadowTension = [
     sun ? `${sun.sign} Sun watchpoint: ${sun.shadowTension}` : null,
@@ -655,15 +711,15 @@ export function synthesizeInformedCosmicReading(params: {
 
   return {
     headline,
-    sunVoice: sun
+    sunVoice: sunPlacementRef?.promptText || (sun
       ? sun.sunVoice
-      : 'Add a Sun sign or birth date to anchor core creative drive.',
-    moonVoice: moon
+      : 'Add a Sun sign or birth date to anchor what feels worth putting your name on.'),
+    moonVoice: moonPlacementRef?.promptText || (moon
       ? moon.moonVoice
-      : 'Add birth time & location (or choose a Moon sign manually) to map emotional atmosphere.',
-    risingVoice: rising
+      : 'Add birth time & location (or choose a Moon sign manually) to map what helps you settle honestly.'),
+    risingVoice: risingPlacementRef?.promptText || (rising
       ? rising.risingVoice
-      : 'Add birth time & city (or pick your Rising sign manually) to calibrate your outward frame.',
+      : 'Add birth time & city (or pick your Rising sign manually) to calibrate your opening move.'),
     interplay,
     creativeDirective,
     lunarPhaseNote,
@@ -676,6 +732,12 @@ export function synthesizeInformedCosmicReading(params: {
     missingElementInvitation,
     editorialResonance,
     ritualPrompt,
+    situationalReading: composed.situationalReading,
+    reflectionQuestion: composed.reflectionQuestion,
+    whyThisReading: composed.whyThisReading,
+    solarSeason,
+    personalSolarTransit,
+    referenceVersion: ASTROLOGY_REFERENCE_VERSION,
   };
 }
 
@@ -1178,6 +1240,9 @@ export function buildIssueCreationCelestialPlate(params: {
     seedPrompt: params.seedPrompt,
     activeScryTags: params.activeScryTags,
     sourceKind: 'issue_creation_chart',
+    ephemeris,
+    transitDate: createdDate,
+    situationContext: 'editorial',
   });
 
   const dateLabel = formatCreationDateLabel(createdDate);
@@ -1258,6 +1323,8 @@ export function buildZinePlateFromPersonalProfile(
     seedPrompt: context?.seedPrompt,
     activeScryTags: context?.activeScryTags,
     sourceKind: isManual ? 'personal_manual' : 'personal_natal',
+    ephemeris: isManual ? null : celestialProfile.astronomical || null,
+    situationContext: 'editorial',
   });
 
   const defaultInclude =
@@ -1345,6 +1412,9 @@ export function buildLiveSkyTransitReading(nowMs = Date.now()): {
     risingSign: null,
     lunarPhaseLabel,
     sourceKind: 'issue_creation_chart',
+    ephemeris,
+    transitDate: now,
+    situationContext: 'sky',
   });
 
   const swatches = buildChromaticSwatchesForBigThree(sunSign, moonSign, null);

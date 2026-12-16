@@ -274,7 +274,7 @@ export function computeJulianDay(
   return utcMs / 86_400_000 + 2440587.5;
 }
 
-function computeApparentSolarLongitude(jd: number): number {
+export function computeApparentSolarLongitude(jd: number): number {
   const T = (jd - 2451545.0) / 36525.0;
   const L0 = normalizeDegrees(280.46646 + 36000.76983 * T + 0.0003032 * T * T);
   const M = normalizeDegrees(357.5291092 + 35999.0502909 * T - 0.0001536 * T * T);

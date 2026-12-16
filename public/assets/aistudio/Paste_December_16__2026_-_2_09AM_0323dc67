@@ -1,0 +1,243 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@vocab": "https://schema.org/",
+    "m": {
+      "@id": "https://www.mimi.you/ns/astrology#",
+      "@prefix": true
+    }
+  },
+  "@graph": [
+    {
+      "@id": "m:celestial-calibration-v1",
+      "@type": "CreativeWork",
+      "name": "Mimi Celestial Calibration | Reading reference",
+      "version": "1.0",
+      "inLanguage": "en",
+      "description": "An editorial reference for modern Western tropical astrology. Each association is a symbolic prompt for reflection. The worked chart is fictional. The Mimi namespace identifies local vocabulary.",
+      "citation": [
+        {"@id": "https://www.astro.com/astrology/in_intro_e.htm"},
+        {"@id": "https://schema.org/DefinedTermSet"},
+        {"@id": "https://kerykeion.net/python-library/docs/v6"}
+      ]
+    },
+
+    {"@id":"m:points","@type":"DefinedTermSet","name":"Natal points and interpretive roles","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:sun","@type":"DefinedTerm","name":"Sun","description":"What feels worth choosing or putting your name on?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:moon","@type":"DefinedTerm","name":"Moon","description":"What helps you feel settled enough to respond honestly?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:asc","@type":"DefinedTerm","name":"Ascendant (Rising)","description":"What is your first move in an unfamiliar setting?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:mercury","@type":"DefinedTerm","name":"Mercury","description":"How might someone work through a question or put it into words?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:venus","@type":"DefinedTerm","name":"Venus","description":"What makes an exchange, object, or relationship feel appealing?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:mars","@type":"DefinedTerm","name":"Mars","description":"How might someone pursue a desire or draw a line?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:jupiter","@type":"DefinedTerm","name":"Jupiter","description":"Where might someone look for room to grow?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:saturn","@type":"DefinedTerm","name":"Saturn","description":"What needs practice, structure, or a limit?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:uranus","@type":"DefinedTerm","name":"Uranus","description":"Where might a familiar pattern invite an experiment?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:neptune","@type":"DefinedTerm","name":"Neptune","description":"Where might imagination soften a distinction?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:pluto","@type":"DefinedTerm","name":"Pluto","description":"What does changing an entrenched arrangement ask of someone?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:mc","@type":"DefinedTerm","name":"Midheaven","description":"What kind of public contribution might someone explore?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:dc","@type":"DefinedTerm","name":"Descendant","description":"What might someone seek in a close counterpart?","inDefinedTermSet":{"@id":"m:points"}},
+    {"@id":"m:ic","@type":"DefinedTerm","name":"Imum Coeli","description":"What kind of private foundation might someone return to?","inDefinedTermSet":{"@id":"m:points"}},
+
+    {"@id":"m:elements","@type":"DefinedTermSet","name":"Elements","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:modes","@type":"DefinedTermSet","name":"Modalities","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:fire","@type":"DefinedTerm","name":"fire","description":"Act to find out.","inDefinedTermSet":{"@id":"m:elements"}},
+    {"@id":"m:earth","@type":"DefinedTerm","name":"earth","description":"Give an idea tangible form.","inDefinedTermSet":{"@id":"m:elements"}},
+    {"@id":"m:air","@type":"DefinedTerm","name":"air","description":"Find meaning by comparing or exchanging ideas.","inDefinedTermSet":{"@id":"m:elements"}},
+    {"@id":"m:water","@type":"DefinedTerm","name":"water","description":"Notice emotional tone and association.","inDefinedTermSet":{"@id":"m:elements"}},
+    {"@id":"m:cardinal","@type":"DefinedTerm","name":"cardinal","description":"Begin or redirect.","inDefinedTermSet":{"@id":"m:modes"}},
+    {"@id":"m:fixed","@type":"DefinedTerm","name":"fixed","description":"Sustain or deepen.","inDefinedTermSet":{"@id":"m:modes"}},
+    {"@id":"m:mutable","@type":"DefinedTerm","name":"mutable","description":"Adapt or translate.","inDefinedTermSet":{"@id":"m:modes"}},
+
+    {"@id":"m:signs","@type":"DefinedTermSet","name":"Zodiac signs","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:placements","@type":"DefinedTermSet","name":"Big Three writing reference · 36 placements","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+
+    {"@id":"m:aries","@type":"DefinedTerm","name":"Aries","description":"Try the first move.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:fire"},"m:modality":{"@id":"m:cardinal"},"m:traditionalRuler":{"@id":"m:mars"}},
+    {"@id":"m:sun-aries","@type":"DefinedTerm","name":"Aries Sun","description":"Choose a project where you can make the first attempt.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:aries"}},
+    {"@id":"m:moon-aries","@type":"DefinedTerm","name":"Aries Moon","description":"A direct answer can bring relief after an ambiguous exchange.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:aries"}},
+    {"@id":"m:asc-aries","@type":"DefinedTerm","name":"Aries Rising","description":"You might break an awkward silence by volunteering to go first.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:aries"}},
+
+    {"@id":"m:taurus","@type":"DefinedTerm","name":"Taurus","description":"Stay with what feels worth keeping.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:earth"},"m:modality":{"@id":"m:fixed"},"m:traditionalRuler":{"@id":"m:venus"}},
+    {"@id":"m:sun-taurus","@type":"DefinedTerm","name":"Taurus Sun","description":"You may take pride in making something people can keep using.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:taurus"}},
+    {"@id":"m:moon-taurus","@type":"DefinedTerm","name":"Taurus Moon","description":"The familiar weight of a mug or the same song twice might help you settle.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:taurus"}},
+    {"@id":"m:asc-taurus","@type":"DefinedTerm","name":"Taurus Rising","description":"You might take a moment to get comfortable before joining in.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:taurus"}},
+
+    {"@id":"m:gemini","@type":"DefinedTerm","name":"Gemini","description":"Put two possibilities in conversation.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:air"},"m:modality":{"@id":"m:mutable"},"m:traditionalRuler":{"@id":"m:mercury"}},
+    {"@id":"m:sun-gemini","@type":"DefinedTerm","name":"Gemini Sun","description":"A question with two plausible answers may keep you interested for days.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:gemini"}},
+    {"@id":"m:moon-gemini","@type":"DefinedTerm","name":"Gemini Moon","description":"Talking it through with someone who lets you change your mind may help.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:gemini"}},
+    {"@id":"m:asc-gemini","@type":"DefinedTerm","name":"Gemini Rising","description":"You might open with a question that gives a stranger an easy way in.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:gemini"}},
+
+    {"@id":"m:cancer","@type":"DefinedTerm","name":"Cancer","description":"Build a sense of belonging.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:water"},"m:modality":{"@id":"m:cardinal"},"m:traditionalRuler":{"@id":"m:moon"}},
+    {"@id":"m:sun-cancer","@type":"DefinedTerm","name":"Cancer Sun","description":"You might choose to keep a shared story or tradition alive.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:cancer"}},
+    {"@id":"m:moon-cancer","@type":"DefinedTerm","name":"Cancer Moon","description":"A familiar voice may make a difficult conversation easier to begin.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:cancer"}},
+    {"@id":"m:asc-cancer","@type":"DefinedTerm","name":"Cancer Rising","description":"You might notice who has yet to be introduced.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:cancer"}},
+
+    {"@id":"m:leo","@type":"DefinedTerm","name":"Leo","description":"Give something a recognizable signature.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:fire"},"m:modality":{"@id":"m:fixed"},"m:traditionalRuler":{"@id":"m:sun"}},
+    {"@id":"m:sun-leo","@type":"DefinedTerm","name":"Leo Sun","description":"You may want the finished piece to carry one unmistakably personal decision.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:leo"}},
+    {"@id":"m:moon-leo","@type":"DefinedTerm","name":"Leo Moon","description":"A specific word of appreciation may stay with you longer than applause.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:leo"}},
+    {"@id":"m:asc-leo","@type":"DefinedTerm","name":"Leo Rising","description":"You might welcome someone with a story they can step into.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:leo"}},
+
+    {"@id":"m:virgo","@type":"DefinedTerm","name":"Virgo","description":"Notice which adjustment would help.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:earth"},"m:modality":{"@id":"m:mutable"},"m:traditionalRuler":{"@id":"m:mercury"}},
+    {"@id":"m:sun-virgo","@type":"DefinedTerm","name":"Virgo Sun","description":"You might happily spend the last hour making one important detail work.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:virgo"}},
+    {"@id":"m:moon-virgo","@type":"DefinedTerm","name":"Virgo Moon","description":"Naming the small thing you can fix can make an untidy afternoon feel manageable.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:virgo"}},
+    {"@id":"m:asc-virgo","@type":"DefinedTerm","name":"Virgo Rising","description":"You might notice the caption nobody can read and quietly move it.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:virgo"}},
+
+    {"@id":"m:libra","@type":"DefinedTerm","name":"Libra","description":"Bring another perspective into the decision.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:air"},"m:modality":{"@id":"m:cardinal"},"m:traditionalRuler":{"@id":"m:venus"}},
+    {"@id":"m:sun-libra","@type":"DefinedTerm","name":"Libra Sun","description":"You may care about giving two distinct voices room in the same piece.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:libra"}},
+    {"@id":"m:moon-libra","@type":"DefinedTerm","name":"Libra Moon","description":"Hearing each person get a fair turn may let you relax into a conversation.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:libra"}},
+    {"@id":"m:asc-libra","@type":"DefinedTerm","name":"Libra Rising","description":"You might introduce two people by naming a question they both care about.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:libra"}},
+
+    {"@id":"m:scorpio","@type":"DefinedTerm","name":"Scorpio","description":"Stay with a question beneath the surface.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:water"},"m:modality":{"@id":"m:fixed"},"m:traditionalRuler":{"@id":"m:mars"}},
+    {"@id":"m:sun-scorpio","@type":"DefinedTerm","name":"Scorpio Sun","description":"You might follow a difficult question long after the easy answer arrives.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:scorpio"}},
+    {"@id":"m:moon-scorpio","@type":"DefinedTerm","name":"Scorpio Moon","description":"A private conversation with one trusted person may give you room to speak plainly.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:scorpio"}},
+    {"@id":"m:asc-scorpio","@type":"DefinedTerm","name":"Scorpio Rising","description":"You might listen for what matters to someone before offering a detail of your own.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:scorpio"}},
+
+    {"@id":"m:sagittarius","@type":"DefinedTerm","name":"Sagittarius","description":"Test an idea in a wider context.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:fire"},"m:modality":{"@id":"m:mutable"},"m:traditionalRuler":{"@id":"m:jupiter"}},
+    {"@id":"m:sun-sagittarius","@type":"DefinedTerm","name":"Sagittarius Sun","description":"You may choose work that lets an unfamiliar place or viewpoint change the brief.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:sagittarius"}},
+    {"@id":"m:moon-sagittarius","@type":"DefinedTerm","name":"Sagittarius Moon","description":"A walk that takes you somewhere new may help put a difficult moment in perspective.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:sagittarius"}},
+    {"@id":"m:asc-sagittarius","@type":"DefinedTerm","name":"Sagittarius Rising","description":"You might ask how someone came to be here.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:sagittarius"}},
+
+    {"@id":"m:capricorn","@type":"DefinedTerm","name":"Capricorn","description":"Give a commitment a workable structure.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:earth"},"m:modality":{"@id":"m:cardinal"},"m:traditionalRuler":{"@id":"m:saturn"}},
+    {"@id":"m:sun-capricorn","@type":"DefinedTerm","name":"Capricorn Sun","description":"You may want to build something another person can rely on after you leave.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:capricorn"}},
+    {"@id":"m:moon-capricorn","@type":"DefinedTerm","name":"Capricorn Moon","description":"Knowing what is yours to handle tomorrow may help you put today down.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:capricorn"}},
+    {"@id":"m:asc-capricorn","@type":"DefinedTerm","name":"Capricorn Rising","description":"You might start by finding out who needs what and by when.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:capricorn"}},
+
+    {"@id":"m:aquarius","@type":"DefinedTerm","name":"Aquarius","description":"Look for another way to organize the whole.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:air"},"m:modality":{"@id":"m:fixed"},"m:traditionalRuler":{"@id":"m:saturn"}},
+    {"@id":"m:sun-aquarius","@type":"DefinedTerm","name":"Aquarius Sun","description":"You might question a shared rule, then spend real time designing an alternative.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:aquarius"}},
+    {"@id":"m:moon-aquarius","@type":"DefinedTerm","name":"Aquarius Moon","description":"Stepping back to see a pattern may make room for a more personal response.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:aquarius"}},
+    {"@id":"m:asc-aquarius","@type":"DefinedTerm","name":"Aquarius Rising","description":"You might notice an unwritten rule and ask who decided it.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:aquarius"}},
+
+    {"@id":"m:pisces","@type":"DefinedTerm","name":"Pisces","description":"Follow an image or feeling across boundaries.","inDefinedTermSet":{"@id":"m:signs"},"m:element":{"@id":"m:water"},"m:modality":{"@id":"m:mutable"},"m:traditionalRuler":{"@id":"m:jupiter"}},
+    {"@id":"m:sun-pisces","@type":"DefinedTerm","name":"Pisces Sun","description":"You might choose an image for its ability to hold several feelings at once.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:sun"},"m:sign":{"@id":"m:pisces"}},
+    {"@id":"m:moon-pisces","@type":"DefinedTerm","name":"Pisces Moon","description":"Music may help you recognize a feeling before you can name it.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:moon"},"m:sign":{"@id":"m:pisces"}},
+    {"@id":"m:asc-pisces","@type":"DefinedTerm","name":"Pisces Rising","description":"You might pick up the room's mood and match its pace before speaking.","inDefinedTermSet":{"@id":"m:placements"},"m:point":{"@id":"m:asc"},"m:sign":{"@id":"m:pisces"}},
+
+    {"@id":"m:houses","@type":"DefinedTermSet","name":"Houses · optional full-chart topics","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:house-1","@type":"DefinedTerm","name":"House 1","description":"Presentation and first approaches","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-2","@type":"DefinedTerm","name":"House 2","description":"Personal resources and possessions","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-3","@type":"DefinedTerm","name":"House 3","description":"Local exchange, learning and siblings","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-4","@type":"DefinedTerm","name":"House 4","description":"Home, ancestry and private foundations","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-5","@type":"DefinedTerm","name":"House 5","description":"Play, creation and pleasure","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-6","@type":"DefinedTerm","name":"House 6","description":"Daily work, care and routines","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-7","@type":"DefinedTerm","name":"House 7","description":"Partnerships and one-to-one agreements","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-8","@type":"DefinedTerm","name":"House 8","description":"Shared resources, obligations and inheritances","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-9","@type":"DefinedTerm","name":"House 9","description":"Travel, advanced learning and worldviews","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-10","@type":"DefinedTerm","name":"House 10","description":"Vocation, reputation and public responsibility","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-11","@type":"DefinedTerm","name":"House 11","description":"Friends, groups and collective hopes","inDefinedTermSet":{"@id":"m:houses"}},
+    {"@id":"m:house-12","@type":"DefinedTerm","name":"House 12","description":"Retreat, seclusion and hidden matters","inDefinedTermSet":{"@id":"m:houses"}},
+
+    {"@id":"m:aspects","@type":"DefinedTermSet","name":"Major degree-based aspects","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {"@id":"m:conjunction","@type":"DefinedTerm","name":"Conjunction","description":"Read two roles acting together.","inDefinedTermSet":{"@id":"m:aspects"},"m:angleDegrees":0},
+    {"@id":"m:sextile","@type":"DefinedTerm","name":"Sextile","description":"Explore an opportunity to bring two roles into contact.","inDefinedTermSet":{"@id":"m:aspects"},"m:angleDegrees":60},
+    {"@id":"m:square","@type":"DefinedTerm","name":"Square","description":"Look for two demands competing for a decision.","inDefinedTermSet":{"@id":"m:aspects"},"m:angleDegrees":90},
+    {"@id":"m:trine","@type":"DefinedTerm","name":"Trine","description":"Look for an easy exchange between two roles.","inDefinedTermSet":{"@id":"m:aspects"},"m:angleDegrees":120},
+    {"@id":"m:opposition","@type":"DefinedTerm","name":"Opposition","description":"Consider what would give two counterbalancing roles a fair turn.","inDefinedTermSet":{"@id":"m:aspects"},"m:angleDegrees":180},
+
+    {"@id":"m:rules","@type":"DefinedTermSet","name":"Reading and data rules","isPartOf":{"@id":"m:celestial-calibration-v1"}},
+    {
+      "@id": "m:rule-inputs",
+      "@type": "DefinedTerm",
+      "name": "Use supplied Big Three",
+      "description": "Accept each supplied point and sign independently. Record its source as user entry, chart import or calculation. If a point is missing, write from the others. Confirm the zodiac convention on imports.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-uncertain-time",
+      "@type": "DefinedTerm",
+      "name": "Handle uncertain birth time",
+      "description": "To calculate angles or houses, use birthplace coordinates and a reliably timed birth instant with its historical timezone. For approximate times, retain only positions stable across the uncertainty window. For solar or lunar sign changes during an unknown birth time, leave the sign unresolved or ask for it.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-scope",
+      "@type": "DefinedTerm",
+      "name": "Choose eligible material",
+      "description": "For a sign-only reading retrieve one entry per supplied placement. Sign, element, modality and traditional ruler can explain a choice of language. A ruler assignment does not supply that planet's natal placement. Use extra planets, houses and aspects only when supplied or calculated.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-deduplicate",
+      "@type": "DefinedTerm",
+      "name": "Give each sentence a new job",
+      "description": "Canonicalize Rising and Ascendant to asc. Deduplicate repeated records for the same point and sign. Preserve the same sign on two different points. State a shared theme once, then show how each role changes its expression. Keep the overview for the interaction between placements.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-style",
+      "@type": "DefinedTerm",
+      "name": "Compose a reading",
+      "description": "Pick one recognizable situation. Show the first move, the personal stake and the condition that helps someone settle, using whichever roles are available. Write two to four sentences, vary their openings and finish with an optional question. Use tentative language and cite supporting placement IDs internally.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-natal-aspect",
+      "@type": "DefinedTerm",
+      "name": "Identify an aspect",
+      "description": "Require compatible zodiac longitudes and an explicit orb policy or a sourced aspect record. Orb is the absolute difference between the shortest angular separation and the aspect angle. Two signs or two repeated placements alone do not establish a degree-based aspect.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-season",
+      "@type": "DefinedTerm",
+      "name": "Solar season",
+      "description": "With a dated ephemeris position for the Sun, mention its sign as a general seasonal note. Save the timestamp, timezone or UTC, zodiac convention and source. An ingress is the instant the Sun crosses into the sign. Use a verified ingress time for a timed claim.",
+      "inDefinedTermSet": {"@id":"m:rules"},
+      "m:requiredFields": ["transitInstantUtc", "transitingSunSign", "zodiac", "ephemerisSource"]
+    },
+    {
+      "@id": "m:rule-transit",
+      "@type": "DefinedTerm",
+      "name": "Personal solar transit",
+      "description": "Require a dated transiting Sun longitude and a reliable natal target longitude in the same zodiac and reference frame. Save the target, aspect, orb, source, timestamp and orb policy. A practical editorial default is to display one closest qualifying major contact within 1 degree. Show exact timing or applying/separating status only when calculated from motion over time.",
+      "inDefinedTermSet": {"@id":"m:rules"},
+      "m:requiredFields": [
+        "transitInstantUtc", "transitingSunLongitude", "natalTarget", "natalTargetLongitude",
+        "zodiac", "referenceFrame", "ephemerisSource", "orbLimitDegrees"
+      ]
+    },
+    {
+      "@id": "m:rule-solar-house",
+      "@type": "DefinedTerm",
+      "name": "Sun moving through a house",
+      "description": "Require calculated natal house boundaries and a declared house system, or use explicitly declared whole-sign houses with a known Rising sign. Locate the dated Sun in that system. Give one relevant life area.",
+      "inDefinedTermSet": {"@id":"m:rules"}
+    },
+    {
+      "@id": "m:rule-solar-return",
+      "@type": "DefinedTerm",
+      "name": "Solar return",
+      "description": "The transiting Sun reaches the natal Sun's longitude again. Give the return time only after computing the crossing. A return chart with angles and houses also needs the chosen return location and house system.",
+      "inDefinedTermSet": {"@id":"m:rules"},
+      "m:requiredFields": ["natalSunLongitude", "calculatedReturnInstantUtc", "zodiac", "ephemerisSource"]
+    },
+
+    {
+      "@id": "m:worked-example",
+      "@type": "CreativeWork",
+      "name": "A fictional chart at a first editorial meeting",
+      "isPartOf": {"@id":"m:celestial-calibration-v1"},
+      "about": [
+        {"@id":"m:sun-libra"},
+        {"@id":"m:asc-libra"},
+        {"@id":"m:moon-taurus"}
+      ],
+      "text": "At a first editorial meeting, you might draw the quietest person in by asking which image they would keep. Their answer may matter enough to change the spread you put your name on. After everyone leaves, playing the same record while you lay out the pages could help you hear your own preference again.",
+      "m:readingQuestion": "Which part of the spread feels most like yours after everyone has had a say?",
+      "m:editorNote": "Libra Rising opens the conversation. Libra Sun gives the exchange a continuing creative purpose. Taurus Moon supplies the private return to a familiar rhythm."
+    },
+    {
+      "@id": "m:solar-example",
+      "@type": "CreativeWork",
+      "name": "Fictional solar contact for illustrating the calculation",
+      "isPartOf": {"@id":"m:celestial-calibration-v1"},
+      "m:exampleOnly": true,
+      "m:transitingSunLongitude": 135.5,
+      "m:natalTarget": {"@id":"m:moon"},
+      "m:natalTargetLongitude": 45,
+      "m:aspect": {"@id":"m:square"},
+      "m:orbDegrees": 0.5,
+      "m:orbLimitDegrees": 1,
+      "description": "At these invented longitudes the separation is 90.5 degrees. The Sun is half a degree from a square to the natal Moon. This arithmetic example has no date and is ineligible for a live reading.",
+      "text": "If something calls for your attention today, what familiar part of the day would you still like to keep?"
+    }
+  ]
+}

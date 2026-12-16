@@ -2762,6 +2762,7 @@ export const generateQuickNoteMirrorReading = async (params: {
   droppedNote: string;
   personalizationEnabled?: boolean;
   approvedSummary?: string;
+  astrologyContext?: string;
 }): Promise<QuickNoteMirrorReading> => {
   const cleanNote = params.droppedNote.trim();
   if (!cleanNote) {
@@ -2772,6 +2773,7 @@ export const generateQuickNoteMirrorReading = async (params: {
     droppedNote: cleanNote,
     personalizationEnabled: params.personalizationEnabled ?? true,
     approvedSummary: params.approvedSummary || '',
+    astrologyContext: params.astrologyContext || '',
   });
 };
 
@@ -2780,6 +2782,7 @@ export const generateContemplativeMirrorReading = async (params: {
   personalizationEnabled: boolean;
   approvedSummary?: string;
   recentTitles: string[];
+  astrologyContext?: string;
 }): Promise<MirrorReading> => {
   const base = buildDefaultMirrorReading(params.ownerId, params.personalizationEnabled);
   type ReadingResponse = Omit<Partial<MirrorReading>, 'recurringCreativeTension'> & {

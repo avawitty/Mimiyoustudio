@@ -77,6 +77,10 @@ import {
   hasConfiguredCelestialProfile,
 } from "./src/utils/celestialReadingEngine";
 import {
+  ASTROLOGY_REFERENCE_JSONLD,
+  buildAstrologyPromptReferenceBlock,
+} from "./src/data/astrologyReadingReference";
+import {
   buildZineCompositionDirective,
   normalizeCreativeDirectionMode,
   resolveEditionProvocation,
@@ -3622,7 +3626,7 @@ Write one complete, articulate editorial paragraph per plate.
           "whisper";
       const bypassAxisAndTailor = isRawMode || effectiveAxisInfluence === "off";
 
-      const calibrationDirective = isRawMode
+      const baseCalibrationDirective = isRawMode
         ? `RAW DEFAULT MODE ACTIVE (🫧 CLEAR STATE): All background account data, user taste profiles, and Tailor constraints are CLEARED. Generate an unconstrained default LLM Zine created purely from the user's explicit text input and uploaded media files.`
         : effectiveAxisInfluence === "off"
         ? `AXIS & PROFILE CALIBRATION BYPASSED (PURE QUERY & INTENT MODE): Do NOT impose background profile Season, Processing Mode, Core Need, or Taste Inspirations onto this issue. Let the user's query and Compositional Intent lead 100%.`
@@ -3631,6 +3635,27 @@ Write one complete, articulate editorial paragraph per plate.
         : effectiveAxisInfluence === "balanced"
         ? `User Axis Calibration (BALANCED TASTE LENS — Query & Intent still govern structure): Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`
         : `User Axis Calibration (ANCHORED SIGNATURE): Season=${userProfile?.currentSeason || "blooming"}, Mode=${userProfile?.processingMode || "movie"}, Need=${userProfile?.coreNeed || "truth"}, Inspirations=${userProfile?.tasteProfile?.inspirations || "minimalism"}.`;
+
+      const astrologyReferenceBlock =
+        !bypassAxisAndTailor && hasConfiguredCelestialProfile(userProfile?.celestialProfile)
+          ? buildAstrologyPromptReferenceBlock({
+              sunSign: userProfile?.celestialProfile?.sunSign,
+              moonSign: userProfile?.celestialProfile?.moonSign,
+              risingSign: userProfile?.celestialProfile?.risingSign,
+              ephemeris:
+                userProfile?.celestialProfile?.inputMode === "manual_big_three"
+                  ? null
+                  : userProfile?.celestialProfile?.astronomical || null,
+              source:
+                userProfile?.celestialProfile?.inputMode === "manual_big_three"
+                  ? "user_entry"
+                  : "calculation",
+            })
+          : "";
+
+      const calibrationDirective = astrologyReferenceBlock
+        ? `${baseCalibrationDirective}\n\n${astrologyReferenceBlock}`
+        : baseCalibrationDirective;
 
       const resolvedBrandLikeness = resolveBrandLikenessOverlay({
         rawModeActive: bypassAxisAndTailor,
@@ -11106,7 +11131,12 @@ Evaluate visual coherence across lighting, contrast, color temperature, saturati
         personalizationEnabled = true,
         approvedSummary = "",
         recentTitles = [],
+        astrologyContext = "",
       } = req.body || {};
+      const cleanAstrologyContext =
+        personalizationEnabled && typeof astrologyContext === "string" && astrologyContext.trim()
+          ? `\n\nOptional symbolic Big Three reading reference (use lightly as a subtle interpretive lens; follow its double-sign deduplication and tentative language rules; never fabricate degree aspects or birth details):\n${astrologyContext.trim().slice(0, 1800)}`
+          : "";
       const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
       const candidateModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
 
@@ -11120,8 +11150,8 @@ Evaluate visual coherence across lighting, contrast, color temperature, saturati
         }
 
         const anchorContext =
-          personalizationEnabled && approvedSummary
-            ? `Optional studio context (only reference subtly if directly resonant): ${String(approvedSummary).slice(0, 400)}.`
+          personalizationEnabled && (approvedSummary || cleanAstrologyContext)
+            ? `Optional studio context (only reference subtly if directly resonant): ${String(approvedSummary || "None").slice(0, 400)}.${cleanAstrologyContext}`
             : "Read the dropped sentence on its own terms without inventing personal history.";
 
         let parsedQuick: Record<string, any> | null = null;
@@ -11216,7 +11246,7 @@ Reflect this exact sentence back through the Obsidian Mirror with precision, lit
       }
 
       const contextText = personalizationEnabled
-        ? `User Approved Style & Anchors: ${approvedSummary || "Porcelain & Ivory, Carlo Scarpa, 35mm Silver Halide"}. Recent Issues: [${Array.isArray(recentTitles) ? recentTitles.join(", ") : ""}].`
+        ? `User Approved Style & Anchors: ${approvedSummary || "Porcelain & Ivory, Carlo Scarpa, 35mm Silver Halide"}. Recent Issues: [${Array.isArray(recentTitles) ? recentTitles.join(", ") : ""}].${cleanAstrologyContext}`
         : `Personalization is DISABLED. Generate a contemplative studio-wide editorial reading grounded in museum architecture and print craft without referencing personal history.`;
 
       let parsedDaily: Record<string, any> | null = null;
@@ -12222,6 +12252,12 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         error: error?.message || "Edition is not eligible for public semantic JSON-LD.",
       });
     }
+  });
+
+  app.get("/mimi-astrology-reading-reference.jsonld", (_req, res) => {
+    res.setHeader("Content-Type", "application/ld+json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    return res.status(200).send(JSON.stringify(ASTROLOGY_REFERENCE_JSONLD, null, 2));
   });
 
   const resolveRequestAssetOrigin = (req: express.Request): string => {

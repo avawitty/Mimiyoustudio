@@ -50,6 +50,7 @@ import {
   hasConfiguredCelestialProfile,
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
+import { buildAstrologyPromptReferenceBlock } from '../data/astrologyReadingReference';
 import type { CelestialProfile } from '../types';
 import { describeObsidianMirrorMode } from '../utils/interiorContinuity';
 
@@ -208,6 +209,8 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
   const liveSkyTransit = useMemo(() => buildLiveSkyTransitReading(), [chamberMode]);
   const hasPersonalCosmic = hasConfiguredCelestialProfile(profile?.celestialProfile);
 
+  const [showWhyThisReading, setShowWhyThisReading] = useState(false);
+
   const activeCosmicReading = useMemo(() => {
     if (cosmicLens === 'personal' && hasPersonalCosmic && profile?.celestialProfile) {
       const cp = profile.celestialProfile;
@@ -217,6 +220,8 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
         risingSign: cp.risingSign,
         lunarPhaseLabel: liveSkyTransit.lunarPhaseLabel,
         sourceKind: cp.inputMode === 'manual_big_three' ? 'personal_manual' : 'personal_natal',
+        ephemeris: cp.inputMode === 'manual_big_three' ? null : cp.astronomical || null,
+        situationContext: 'mirror',
       });
       return {
         mode: 'personal' as const,
@@ -243,6 +248,20 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
       synthesis: liveSkyTransit.synthesis,
     };
   }, [cosmicLens, hasPersonalCosmic, profile?.celestialProfile, liveSkyTransit]);
+
+  const mirrorAstrologyPromptContext = useMemo(() => {
+    if (!personalizationEnabled || !hasPersonalCosmic || !profile?.celestialProfile) {
+      return '';
+    }
+    const cp = profile.celestialProfile;
+    return buildAstrologyPromptReferenceBlock({
+      sunSign: cp.sunSign,
+      moonSign: cp.moonSign,
+      risingSign: cp.risingSign,
+      ephemeris: cp.inputMode === 'manual_big_three' ? null : cp.astronomical || null,
+      source: cp.inputMode === 'manual_big_three' ? 'user_entry' : 'calculation',
+    });
+  }, [personalizationEnabled, hasPersonalCosmic, profile?.celestialProfile]);
 
   const handleSaveMirrorCosmicProfile = async (nextCelestial: CelestialProfile | null) => {
     setCosmicSaving(true);
@@ -290,6 +309,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
         personalizationEnabled,
         approvedSummary: latestApproved?.styleDna.summaryStatement,
         recentTitles: anchors,
+        astrologyContext: mirrorAstrologyPromptContext,
       });
 
       const updatedHistory = saveLocalMirrorReading(uid, generated);
@@ -322,6 +342,7 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
         droppedNote: candidate,
         personalizationEnabled,
         approvedSummary: latestApproved?.styleDna.summaryStatement,
+        astrologyContext: mirrorAstrologyPromptContext,
       });
       setQuickReading(result);
       setQuickReadingHistory((prev) => {
@@ -1920,27 +1941,127 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
 
             {/* Right 7 Columns: Numbered Cosmic Reading Breakdown */}
             <div className="lg:col-span-7 space-y-6 min-w-0">
-              {/* 01 · The Big Three */}
+              {/* 01 · In One Moment (Situational Big Three Reading + Why This Reading?) */}
+              {activeCosmicReading.synthesis.situationalReading && (
+                <div className="space-y-3 border-b border-neutral-800 pb-5">
+                  <span className="block font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] text-emerald-400">
+                    01 · IN ONE MOMENT
+                  </span>
+                  <p className="font-serif text-lg sm:text-[19px] text-neutral-100 leading-relaxed">
+                    {activeCosmicReading.synthesis.situationalReading}
+                  </p>
+                  {activeCosmicReading.synthesis.reflectionQuestion && (
+                    <p className="font-serif italic text-[15px] text-emerald-300/95 leading-relaxed">
+                      {activeCosmicReading.synthesis.reflectionQuestion}
+                    </p>
+                  )}
+
+                  {activeCosmicReading.synthesis.whyThisReading &&
+                    activeCosmicReading.synthesis.whyThisReading.entries.length > 0 && (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowWhyThisReading((prev) => !prev)}
+                          aria-expanded={showWhyThisReading}
+                          className="w-full flex items-center justify-between gap-2 text-left py-1.5 border-t border-neutral-800/80 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                        >
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em]">
+                            Why this reading? ·{' '}
+                            {activeCosmicReading.synthesis.whyThisReading.entries
+                              .map((e) => e.label)
+                              .join(' · ')}
+                          </span>
+                          {showWhyThisReading ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        </button>
+
+                        {showWhyThisReading && (
+                          <div className="mt-2.5 space-y-3 rounded-xl border border-neutral-800 bg-black/70 p-4">
+                            {activeCosmicReading.synthesis.whyThisReading.sharedSignNotes.length >
+                              0 && (
+                              <div className="space-y-1 border-b border-neutral-800 pb-2.5">
+                                <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-emerald-400">
+                                  Repeated Sign Distinction
+                                </span>
+                                {activeCosmicReading.synthesis.whyThisReading.sharedSignNotes.map(
+                                  (note, idx) => (
+                                    <p
+                                      key={idx}
+                                      className="font-sans text-xs text-neutral-300 leading-relaxed"
+                                    >
+                                      {note}
+                                    </p>
+                                  )
+                                )}
+                              </div>
+                            )}
+
+                            <dl className="divide-y divide-neutral-800/80">
+                              {activeCosmicReading.synthesis.whyThisReading.entries.map((entry) => (
+                                <div key={entry.placementId} className="py-2 first:pt-0 last:pb-0 space-y-1">
+                                  <dt className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <span className="font-serif text-sm text-white">
+                                      {entry.label}
+                                    </span>
+                                    <span className="font-mono text-[9px] tracking-wider text-neutral-400">
+                                      {entry.placementId} · {entry.modality} {entry.element} · ruler: {entry.traditionalRuler}
+                                    </span>
+                                  </dt>
+                                  <dd className="space-y-0.5">
+                                    <p className="font-sans text-[11px] text-neutral-400">
+                                      {entry.roleQuestion}
+                                    </p>
+                                    <p className="font-serif text-[13px] text-neutral-200 leading-relaxed">
+                                      {entry.promptText}
+                                    </p>
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-neutral-800 text-[10.5px] text-neutral-400">
+                              <span className="font-sans">
+                                {activeCosmicReading.synthesis.whyThisReading.epistemicNote}
+                              </span>
+                              <a
+                                href={activeCosmicReading.synthesis.whyThisReading.referenceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-mono text-[9px] uppercase tracking-[0.16em] text-emerald-400 underline underline-offset-4 hover:text-emerald-300"
+                              >
+                                Reference JSON-LD (v{activeCosmicReading.synthesis.whyThisReading.referenceVersion})
+                              </a>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                </div>
+              )}
+
+              {/* 02 · The Big Three */}
               <div className="space-y-3 border-b border-neutral-800 pb-5">
-                <span className="block font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] text-emerald-400">
-                  01 · THE BIG THREE
+                <span className="block font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
+                  02 · THE BIG THREE
                 </span>
                 <div className="grid sm:grid-cols-3 gap-3">
                   {[
                     {
+                      label: 'Rising',
+                      question: 'First move in an unfamiliar setting',
+                      sign: activeCosmicReading.risingSign,
+                      voice: activeCosmicReading.synthesis.risingVoice,
+                    },
+                    {
                       label: 'Sun',
+                      question: 'Worth putting your name on',
                       sign: activeCosmicReading.sunSign,
                       voice: activeCosmicReading.synthesis.sunVoice,
                     },
                     {
                       label: 'Moon',
+                      question: 'What helps you settle honestly',
                       sign: activeCosmicReading.moonSign,
                       voice: activeCosmicReading.synthesis.moonVoice,
-                    },
-                    {
-                      label: 'Rising',
-                      sign: activeCosmicReading.risingSign,
-                      voice: activeCosmicReading.synthesis.risingVoice,
                     },
                   ].map((slot) => {
                     const meta = getZodiacMeta(slot.sign);
@@ -1958,7 +2079,10 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                         <p className="font-serif italic text-xl text-white">
                           {meta ? meta.sign : 'Not set'}
                         </p>
-                        <p className="font-sans text-[11.5px] text-neutral-400 leading-relaxed">
+                        <p className="font-mono text-[8.5px] uppercase tracking-[0.12em] text-neutral-500">
+                          {slot.question}
+                        </p>
+                        <p className="font-sans text-[11.5px] text-neutral-300 leading-relaxed">
                           {slot.voice}
                         </p>
                       </div>
@@ -1967,22 +2091,34 @@ export const ObsidianMirror: React.FC<ObsidianMirrorProps> = ({
                 </div>
               </div>
 
-              {/* 02 · Elemental & Modal Interplay */}
-              <div className="space-y-2 border-b border-neutral-800 pb-5">
-                <span className="block font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
-                  02 · ELEMENTAL &amp; MODAL INTERPLAY
-                </span>
-                <p className="font-serif text-lg text-neutral-100 leading-relaxed">
-                  {activeCosmicReading.synthesis.interplay}
-                </p>
-              </div>
-
-              {/* 03 · Lunar Cadence, Shadow & Creative Directive */}
+              {/* 03 · Solar Season, Personal Transit & Creative Directive */}
               <div className="space-y-3">
                 <span className="block font-mono text-[9.5px] font-semibold uppercase tracking-[0.22em] text-neutral-400">
-                  03 · SKY WEATHER &amp; CREATIVE DIRECTIVE
+                  03 · SOLAR SEASON &amp; CREATIVE DIRECTIVE
                 </span>
-                <p className="font-sans text-sm text-neutral-200 leading-relaxed">
+                {activeCosmicReading.synthesis.solarSeason && (
+                  <p className="font-serif text-base text-neutral-100 leading-relaxed">
+                    {activeCosmicReading.synthesis.solarSeason.seasonalNote}
+                  </p>
+                )}
+                {activeCosmicReading.synthesis.personalSolarTransit && (
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3.5 space-y-1">
+                    <p className="font-serif text-sm text-white leading-relaxed">
+                      {activeCosmicReading.synthesis.personalSolarTransit.summary}{' '}
+                      <span className="italic text-emerald-300">
+                        {activeCosmicReading.synthesis.personalSolarTransit.reflectionPrompt}
+                      </span>
+                    </p>
+                    <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-neutral-400">
+                      {activeCosmicReading.synthesis.personalSolarTransit.aspect} · orb{' '}
+                      {activeCosmicReading.synthesis.personalSolarTransit.orbDegrees}° (≤
+                      {activeCosmicReading.synthesis.personalSolarTransit.orbLimitDegrees}° policy) ·{' '}
+                      {activeCosmicReading.synthesis.personalSolarTransit.zodiac} ·{' '}
+                      {activeCosmicReading.synthesis.personalSolarTransit.transitInstantUtc.slice(0, 10)} UTC
+                    </p>
+                  </div>
+                )}
+                <p className="font-sans text-sm text-neutral-300 leading-relaxed">
                   {activeCosmicReading.synthesis.creativeDirective}
                 </p>
                 {activeCosmicReading.synthesis.lunarPhaseNote && (

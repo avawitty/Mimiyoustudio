@@ -519,6 +519,8 @@ export const defaultCelestialProvider: CelestialProvider = {
       zineTitle: input.zineTitle,
       activeScryTags: input.activeScryTags,
       sourceKind: 'personal_natal',
+      ephemeris,
+      situationContext: 'editorial',
     });
 
     return {

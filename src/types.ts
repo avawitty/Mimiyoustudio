@@ -195,6 +195,61 @@ export interface CelestialElementalEntry {
   note: string;
 }
 
+export interface CelestialWhyThisReadingEntry {
+  placementId: string;
+  pointId: string;
+  pointLabel: string;
+  signId: string;
+  signName: string;
+  label: string;
+  roleQuestion: string;
+  promptText: string;
+  signTheme: string;
+  element: 'fire' | 'earth' | 'air' | 'water';
+  modality: 'cardinal' | 'fixed' | 'mutable';
+  traditionalRuler: string;
+  source: 'user_entry' | 'chart_import' | 'calculation';
+}
+
+export interface CelestialWhyThisReading {
+  referenceId: string;
+  referenceUrl: string;
+  referenceVersion: string;
+  entries: CelestialWhyThisReadingEntry[];
+  sharedSignNotes: string[];
+  appliedRules: string[];
+  epistemicNote: string;
+}
+
+export interface CelestialSolarSeasonNote {
+  transitInstantUtc: string;
+  transitingSunSign: string;
+  transitingSunLongitude: number;
+  zodiac: 'tropical';
+  ephemerisSource: string;
+  seasonalNote: string;
+}
+
+export interface CelestialPersonalSolarTransit {
+  transitInstantUtc: string;
+  transitingSunLongitude: number;
+  natalTarget: 'asc' | 'sun' | 'moon';
+  natalTargetId: string;
+  natalTargetLabel: string;
+  natalTargetLongitude: number;
+  aspect: string;
+  aspectId: string;
+  aspectAngleDegrees: number;
+  separationDegrees: number;
+  orbDegrees: number;
+  orbLimitDegrees: number;
+  zodiac: 'tropical';
+  referenceFrame: 'geocentric';
+  ephemerisSource: string;
+  summary: string;
+  reflectionPrompt: string;
+}
+
 export interface CelestialBigThreeSynthesis {
   headline: string;
   sunVoice: string;
@@ -212,6 +267,12 @@ export interface CelestialBigThreeSynthesis {
   missingElementInvitation?: string;
   editorialResonance?: string;
   ritualPrompt?: string;
+  situationalReading?: string;
+  reflectionQuestion?: string;
+  whyThisReading?: CelestialWhyThisReading;
+  solarSeason?: CelestialSolarSeasonNote;
+  personalSolarTransit?: CelestialPersonalSolarTransit | null;
+  referenceVersion?: string;
 }
 
 export interface CelestialInputSnapshot {

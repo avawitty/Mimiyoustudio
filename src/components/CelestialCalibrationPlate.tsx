@@ -97,17 +97,13 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(defaultExpanded);
-
-  // Strictly omit module from DOM when disabled, unauthorized, or excluded in reading mode
-  if (
-    plate.enabled === false ||
-    plate.isUserAuthorized === false ||
-    (isReadingMode && plate.includedInPublication === false)
-  ) {
-    return null;
-  }
+  const [showWhyThisReading, setShowWhyThisReading] = useState(false);
 
   const synthesis = useMemo(() => {
+    const transitMs =
+      plate.createdAtIso && !Number.isNaN(Date.parse(plate.createdAtIso))
+        ? Date.parse(plate.createdAtIso)
+        : createdAtMs;
     const computed = synthesizeInformedCosmicReading({
       sunSign: plate.sunSign,
       moonSign: plate.moonSign,
@@ -119,6 +115,9 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
       seedPrompt,
       activeScryTags: plate.activeScryTags,
       sourceKind: plate.sourceKind,
+      ephemeris: plate.astronomical || null,
+      transitDate: transitMs,
+      situationContext: 'editorial',
     });
     if (plate.bigThreeSynthesis) {
       return {
@@ -135,10 +134,22 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
         editorialResonance:
           plate.bigThreeSynthesis.editorialResonance || computed.editorialResonance,
         ritualPrompt: plate.bigThreeSynthesis.ritualPrompt || computed.ritualPrompt,
+        situationalReading:
+          plate.bigThreeSynthesis.situationalReading || computed.situationalReading,
+        reflectionQuestion:
+          plate.bigThreeSynthesis.reflectionQuestion || computed.reflectionQuestion,
+        whyThisReading: plate.bigThreeSynthesis.whyThisReading || computed.whyThisReading,
+        solarSeason: plate.bigThreeSynthesis.solarSeason || computed.solarSeason,
+        personalSolarTransit:
+          plate.bigThreeSynthesis.personalSolarTransit !== undefined
+            ? plate.bigThreeSynthesis.personalSolarTransit
+            : computed.personalSolarTransit,
+        referenceVersion:
+          plate.bigThreeSynthesis.referenceVersion || computed.referenceVersion,
       };
     }
     return computed;
-  }, [plate, zineTitle, zineArchetype, zineTone, seedPrompt]);
+  }, [plate, zineTitle, zineArchetype, zineTone, seedPrompt, createdAtMs]);
 
   const swatches = useMemo(() => {
     if (plate.chromaticCalibration && plate.chromaticCalibration.length > 0) {
@@ -156,6 +167,15 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
       .materialAffinity;
   }, [plate.materialAffinity, plate.sunSign, plate.moonSign, plate.risingSign]);
 
+  // Strictly omit module from DOM when disabled, unauthorized, or excluded in reading mode
+  if (
+    plate.enabled === false ||
+    plate.isUserAuthorized === false ||
+    (isReadingMode && plate.includedInPublication === false)
+  ) {
+    return null;
+  }
+
   const includedOnShare = plate.includedInPublication !== false;
   const sourceLabel =
     plate.sourceLabel ||
@@ -167,25 +187,28 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
 
   const triadSlots = [
     {
+      key: 'rising',
+      label: 'Rising',
+      role: 'First Move',
+      question: 'What is your first move in an unfamiliar setting?',
+      sign: plate.risingSign || '',
+      voice: synthesis.risingVoice,
+    },
+    {
       key: 'sun',
       label: 'Sun',
-      role: 'Core Drive',
+      role: 'Worth Claiming',
+      question: 'What feels worth choosing or putting your name on?',
       sign: plate.sunSign,
       voice: synthesis.sunVoice,
     },
     {
       key: 'moon',
       label: 'Moon',
-      role: 'Inner Weather',
+      role: 'How You Settle',
+      question: 'What helps you feel settled enough to respond honestly?',
       sign: plate.moonSign || '',
       voice: synthesis.moonVoice,
-    },
-    {
-      key: 'rising',
-      label: 'Rising',
-      role: 'Outer Frame',
-      sign: plate.risingSign || '',
-      voice: synthesis.risingVoice,
     },
   ];
 
@@ -427,10 +450,14 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                         </div>
                         {meta && (
                           <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8]">
-                            {meta.archetype} · Ruled by {meta.ruler}
+                            {meta.archetype} · Traditional Ruler: {meta.ruler}
                           </p>
                         )}
                       </div>
+
+                      <p className="font-sans text-[11px] text-[#5B5565] dark:text-[#B8B0C8] leading-snug">
+                        {slot.question}
+                      </p>
                     </div>
 
                     <p className="font-serif text-[15px] text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
@@ -446,21 +473,136 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
               <div className="lg:col-span-7 rounded-xl border border-[#6D3FA6]/18 dark:border-[#A78BFA]/18 bg-[#FAF8FD] dark:bg-[#1E1B27] p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 pb-3">
                   <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                    Chart Synthesis &amp; Edition Reading
+                    Edition Reading &amp; Chart Synthesis
                   </span>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
                     {synthesis.elementalSummary}
                   </span>
                 </div>
 
-                <p className="font-serif italic text-lg sm:text-xl text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
-                  {synthesis.interplay}
-                </p>
+                {/* Situational Big Three Reading (2–4 sentences + closing question) */}
+                {synthesis.situationalReading ? (
+                  <div className="space-y-3">
+                    <p className="font-serif text-lg sm:text-[19px] text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
+                      {synthesis.situationalReading}
+                    </p>
+                    {synthesis.reflectionQuestion && (
+                      <p className="font-serif italic text-[15.5px] text-[#5B2D90] dark:text-[#DDD6FE] leading-relaxed pt-2 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                        {synthesis.reflectionQuestion}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="font-serif italic text-lg sm:text-xl text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
+                    {synthesis.interplay}
+                  </p>
+                )}
+
+                {/* Traceable "Why this reading?" disclosure */}
+                {synthesis.whyThisReading && synthesis.whyThisReading.entries.length > 0 && (
+                  <div className="pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowWhyThisReading((prev) => !prev)}
+                      aria-expanded={showWhyThisReading}
+                      className="no-print w-full flex items-center justify-between gap-2 text-left py-1 text-[#5B2D90] dark:text-[#C4B5FD] hover:text-[#171413] dark:hover:text-white transition-colors cursor-pointer"
+                    >
+                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] font-semibold">
+                        Why this reading? · {synthesis.whyThisReading.entries.map((e) => e.label).join(' · ')}
+                      </span>
+                      {showWhyThisReading ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                    </button>
+
+                    {showWhyThisReading && (
+                      <div className="space-y-3 pt-1">
+                        {synthesis.whyThisReading.sharedSignNotes.length > 0 && (
+                          <div className="p-3 rounded-lg border border-[#6D3FA6]/15 dark:border-[#A78BFA]/20 bg-white/80 dark:bg-white/[0.03] space-y-1">
+                            <span className="block font-mono text-[9px] uppercase tracking-[0.16em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                              Repeated Sign Distinction
+                            </span>
+                            {synthesis.whyThisReading.sharedSignNotes.map((note, idx) => (
+                              <p
+                                key={idx}
+                                className="font-sans text-xs text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed"
+                              >
+                                {note}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+
+                        <dl className="divide-y divide-[#6D3FA6]/12 dark:divide-[#A78BFA]/15 border-t border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                          {synthesis.whyThisReading.entries.map((entry) => (
+                            <div key={entry.placementId} className="py-2.5 space-y-1">
+                              <dt className="flex flex-wrap items-baseline justify-between gap-2">
+                                <span className="font-serif font-medium text-sm text-[#171413] dark:text-[#F5F3F8]">
+                                  {entry.label}
+                                </span>
+                                <span className="font-mono text-[9.5px] tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
+                                  {entry.placementId} · {entry.modality} {entry.element} · ruler: {entry.traditionalRuler}
+                                </span>
+                              </dt>
+                              <dd className="space-y-0.5">
+                                <p className="font-sans text-[11px] text-[#5B5565] dark:text-[#B8B0C8]">
+                                  Question: {entry.roleQuestion}
+                                </p>
+                                <p className="font-serif text-[13.5px] text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
+                                  {entry.promptText}
+                                </p>
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#5B5565] dark:text-[#B8B0C8]">
+                          <p className="font-sans leading-relaxed max-w-lg">
+                            {synthesis.whyThisReading.epistemicNote}
+                          </p>
+                          <a
+                            href={synthesis.whyThisReading.referenceUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#5B2D90] dark:text-[#C4B5FD] underline underline-offset-4 hover:opacity-80"
+                          >
+                            Reference JSON-LD (v{synthesis.whyThisReading.referenceVersion})
+                          </a>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Solar Season (general) & Personal Solar Transit (verified natal degrees only) */}
+                {(synthesis.solarSeason || synthesis.personalSolarTransit) && (
+                  <div className="space-y-2 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
+                    <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
+                      Solar Season &amp; Transits
+                    </span>
+                    {synthesis.solarSeason && (
+                      <p className="font-serif text-[14.5px] text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
+                        {synthesis.solarSeason.seasonalNote}
+                      </p>
+                    )}
+                    {synthesis.personalSolarTransit && (
+                      <div className="pt-1.5 space-y-1">
+                        <p className="font-serif text-[14.5px] text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
+                          {synthesis.personalSolarTransit.summary}{' '}
+                          <span className="italic text-[#5B2D90] dark:text-[#DDD6FE]">
+                            {synthesis.personalSolarTransit.reflectionPrompt}
+                          </span>
+                        </p>
+                        <p className="font-mono text-[9.5px] uppercase tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
+                          {synthesis.personalSolarTransit.aspect} · orb {synthesis.personalSolarTransit.orbDegrees}° (≤{synthesis.personalSolarTransit.orbLimitDegrees}° policy) · {synthesis.personalSolarTransit.zodiac} · {synthesis.personalSolarTransit.transitInstantUtc.slice(0, 10)} UTC
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {synthesis.aspectualTension && (
                   <div className="space-y-1.5 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                      Aspect Geometry
+                      Placement Relation
                     </span>
                     <p className="font-serif text-[15px] text-[#2B2730] dark:text-[#E5E0EE] leading-relaxed">
                       {synthesis.aspectualTension}
@@ -486,11 +628,6 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                   <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
                     {synthesis.creativeDirective}
                   </p>
-                  {synthesis.ritualPrompt && (
-                    <p className="font-mono text-[10.5px] text-[#5B5565] dark:text-[#B8B0C8] leading-relaxed pt-1.5">
-                      {synthesis.ritualPrompt}
-                    </p>
-                  )}
                 </div>
               </div>
 
