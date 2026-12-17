@@ -7,7 +7,7 @@ import {
 } from './sharedPublicationStore';
 import { assertReviewedPublicationSource } from '../utils/publicationSource';
 import { recordLiveEditionSynced } from '../utils/liveEditionSync';
-import { fetchCompleteIssues, workspaceRecords } from './workspaceRecords';
+import { workspaceRecords } from './workspaceRecords';
 
 export interface PublishConfirmedOptions {
   allowComments?: boolean;
@@ -58,18 +58,16 @@ export async function publishConfirmedEdition(
   // Strict privacy invariant: only published public Proscenium editions are indexable.
   const effectiveAllowSearchIndexing = visibility === 'public';
 
-  // Ensure the owner's issue record is synced in workspace records when available, without blocking
-  // cloud publication if the zine originated in studio/local state before first issue sync.
+  // Read local workspace issue metadata without triggering a full-account cloud pull.
   let sourceChangeId: string | undefined;
   if (visibility !== 'private') {
     try {
-      await fetchCompleteIssues(ownerId);
       const source = (await workspaceRecords.records(ownerId, 'issues', false)).find(
         (record) => record.id === zine.id && !record.deleted
       );
       if (source) {
         assertReviewedPublicationSource(zine, source.data as ZineMetadata | undefined);
-        sourceChangeId = await workspaceRecords.confirmSynced(ownerId, 'issues', zine.id, source.changeId);
+        sourceChangeId = source.changeId;
       }
     } catch {
       // Non-fatal: /shared_publications persists the exact reviewed projection directly under ownerId.
@@ -94,30 +92,66 @@ export async function publishConfirmedEdition(
     throw new Error('The account changed during publication. Check the original account before retrying.');
   }
 
-  // 2. Mirror to server publication control store whenever configured, including private revocations
-  //    so no stale server mirror can remain active after a creator revokes a publication.
-  if (visibility === 'private' || sourceChangeId) {
-    try {
-      const response = await fetch('/api/publications/publish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...headers },
-        body: JSON.stringify({
-          zine: { id: zine.id },
-          visibility,
-          ...(sourceChangeId ? { sourceChangeId } : {}),
-          approvedForPublication: true,
-          allowComments: options.allowComments,
-          allowDownload: options.allowDownload ?? options.allowDownloadPdf,
-          allowEmbed: visibility === 'private' ? false : options.allowEmbed,
-          allowSearchIndexing: effectiveAllowSearchIndexing,
-        }),
-      });
-      if (response.ok) {
-        await response.json().catch(() => null);
-      }
-    } catch {
-      // Non-fatal: Firestore /shared_publications is already authoritative and server.ts reads it via REST fallback.
+  // 2. Evict server-side publication cache and mirror to the server store.
+  //    Await immediately on `private` revocation so external routes return 404 right away;
+  //    for `public`/`unlisted`, Firestore is already authoritative so run non-blocking for instant UX.
+  const routeKeysToInvalidate = Array.from(
+    new Set(
+      [
+        cloudResult.publication.slug,
+        cloudResult.publication.shareToken,
+        options.existingSlug,
+        options.existingShareToken,
+        zine.slug,
+      ]
+        .map((key) => String(key || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  const syncServerPublicationState = async () => {
+    const tasks: Array<Promise<unknown>> = [];
+
+    if (routeKeysToInvalidate.length > 0) {
+      tasks.push(
+        fetch('/api/publications/cache-invalidate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({ routeKeys: routeKeysToInvalidate }),
+        }).catch(() => null)
+      );
     }
+
+    if (visibility === 'private' || sourceChangeId) {
+      tasks.push(
+        fetch('/api/publications/publish', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...headers },
+          body: JSON.stringify({
+            zine: { id: zine.id },
+            visibility,
+            ...(sourceChangeId ? { sourceChangeId } : {}),
+            approvedForPublication: true,
+            allowComments: options.allowComments,
+            allowDownload: options.allowDownload ?? options.allowDownloadPdf,
+            allowEmbed: visibility === 'private' ? false : options.allowEmbed,
+            allowSearchIndexing: effectiveAllowSearchIndexing,
+          }),
+        })
+          .then((response) => (response.ok ? response.json().catch(() => null) : null))
+          .catch(() => null)
+      );
+    }
+
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks);
+    }
+  };
+
+  if (visibility === 'private') {
+    await syncServerPublicationState();
+  } else {
+    void syncServerPublicationState();
   }
 
   recordLiveEditionSynced(zine, visibility, {

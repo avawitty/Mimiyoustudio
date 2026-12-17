@@ -192,16 +192,16 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
   };
 
   return (
-    <div data-testid="reader-archive-frontispiece" className="space-y-12">
-      {/* Image-Forward Monograph Threshold */}
+    <div data-testid="reader-archive-frontispiece" className="space-y-8 sm:space-y-12">
+      {/* Image-Forward Monograph Threshold — Title-first on mobile, asymmetric 2-col on desktop */}
       <section
         data-testid="monograph-threshold-hero"
-        className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch border-b border-[#D8D3CA] pb-10"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 lg:gap-10 items-stretch border-b border-neutral-200 pb-8 sm:pb-10"
       >
-        {/* Left: Dominant 4:5 Hero Artwork Anchor */}
+        {/* Left (Desktop) / Below Title (Mobile): Dominant Hero Artwork Anchor */}
         {coverImageUrl && (
-          <figure className="lg:col-span-5 flex flex-col justify-between gap-2.5">
-            <div className="flex-1 overflow-hidden border border-[#D8D3CA] bg-[#141413] aspect-[4/5] lg:aspect-auto lg:min-h-[460px]">
+          <figure className="order-2 lg:order-1 lg:col-span-5 flex flex-col justify-between gap-2">
+            <div className="flex-1 overflow-hidden rounded-xl sm:rounded-none border border-neutral-200 bg-neutral-950 aspect-[5/4] sm:aspect-[4/5] lg:aspect-auto lg:min-h-[460px]">
               <img
                 src={coverImageUrl}
                 alt={title}
@@ -209,7 +209,7 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
                 className="w-full h-full object-cover object-center block"
               />
             </div>
-            <figcaption className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E6A63] tabular-nums">
+            <figcaption className="flex items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-500 tabular-nums">
               <span>{frontispiece.accessionCode}</span>
               <span>
                 {platesCount} {platesCount === 1 ? 'Plate' : 'Plates'}
@@ -218,11 +218,11 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
           </figure>
         )}
 
-        {/* Right: Monumental Editorial Title, Treatment Emblem, Primary Actions & Enclosed Instruments */}
+        {/* Right (Desktop) / First Above-the-Fold (Mobile): Editorial Title, Actions & Enclosed Instruments */}
         <div
-          className={`${
+          className={`order-1 lg:order-2 ${
             coverImageUrl ? 'lg:col-span-7' : 'lg:col-span-12'
-          } flex flex-col justify-between gap-7 py-1`}
+          } flex flex-col justify-between gap-5 sm:gap-7 py-0.5 sm:py-1`}
         >
           <div className="space-y-5">
             {/* Unboxed Publisher Header & Issue Fraction */}

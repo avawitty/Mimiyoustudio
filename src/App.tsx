@@ -654,6 +654,7 @@ const MainApp: React.FC<MainAppProps> = ({
         sessionProvenance?: StudioSessionProvenance;
         outputType?: StudioOutputType;
         editorialPresentation?: EditorialPresentation;
+        idiolectContext?: import('./utils/idiolectPromptCompiler').IdiolectPromptPacket;
         validatedInquiryId?: string;
         autoRevealImagesOnOpen?: boolean;
         liveCulturalContext?: import('./types').StudioCulturalContextBrief;

@@ -328,7 +328,7 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     rawMode: input.rawMode,
     brandHouseName: effectiveBrandHouseName,
   });
-  const effectiveLinguisticSig = effectiveTailorDna ? input.linguisticSignatureEnabled : false;
+  const effectiveLinguisticSig = input.rawMode ? false : input.linguisticSignatureEnabled;
   const effectiveTasteGraph = effectiveTailorDna ? input.tasteGraphEnabled : false;
   const effectiveDossier = effectiveTailorDna ? input.aestheticDossierEnabled : false;
   const effectivePalette = effectiveTailorDna ? input.paletteMaterialityEnabled : false;
@@ -677,6 +677,17 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
       id: 'chip_dna',
       label: 'Personal Tailor',
       valueLabel: effectiveBrandLikeness ? 'Active (Dual)' : 'Active',
+      panelKey: 'dna',
+      kind: 'behavior',
+      removable: true,
+    });
+  }
+
+  if (effectiveLinguisticSig) {
+    activeChips.push({
+      id: 'chip_idiolect',
+      label: 'Idiolect',
+      valueLabel: 'Voice & phrasing active',
       panelKey: 'dna',
       kind: 'behavior',
       removable: true,

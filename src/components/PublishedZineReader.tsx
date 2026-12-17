@@ -48,7 +48,10 @@ import {
   Sparkles,
   Type,
   GalleryHorizontal,
+  LogIn,
+  X,
 } from 'lucide-react';
+import { AccountAccessPanel } from './AccountAccessPanel';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
@@ -225,6 +228,28 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const { user, profile } = useUser();
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
+  const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
+  const [isReaderAuthModalOpen, setIsReaderAuthModalOpen] = useState(false);
+  const isGhostVisitor =
+    !user || user.isAnonymous || (user.uid || '').startsWith('ghost_');
+
+  useEffect(() => {
+    if (!isGhostVisitor && isReaderAuthModalOpen) {
+      setIsReaderAuthModalOpen(false);
+    }
+  }, [isGhostVisitor, isReaderAuthModalOpen]);
+
+  useEffect(() => {
+    if (!isReaderAuthModalOpen && !isMobileControlsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsReaderAuthModalOpen(false);
+        setIsMobileControlsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isReaderAuthModalOpen, isMobileControlsOpen]);
 
   useEffect(() => {
     if (!isExportMenuOpen) return;
@@ -832,10 +857,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
   if (!zine && isCheckingCloud) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] text-[#141413] flex items-center justify-center p-6">
+      <div className="min-h-screen bg-white text-[#0A0A0A] flex items-center justify-center p-6">
         <div className="text-center space-y-4">
           <Loader2 size={24} className="animate-spin text-[#0D7A53] mx-auto" />
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#6E6A63]">
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-neutral-500">
             RESOLVING CANONICAL EDITION ({slugOrToken})...
           </p>
         </div>
@@ -845,8 +870,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
 
   if (!zine) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] text-[#141413] flex items-center justify-center p-6">
-        <div className="max-w-lg w-full p-8 sm:p-10 border border-[#D8D3CA] bg-white text-center space-y-5">
+      <div className="min-h-screen bg-white text-[#0A0A0A] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full p-8 sm:p-10 border border-neutral-200 bg-white text-center space-y-5">
           <div className="flex justify-center">
             <MimiWordmark height={32} variant="ink" />
           </div>
@@ -860,19 +885,19 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           <h1 className="font-serif italic text-3xl sm:text-4xl">
             {embedBlockedNotice ? 'Embed Unavailable' : 'Unresolved Publication'}
           </h1>
-          <p className="font-sans text-sm text-[#6E6A63] leading-relaxed">
+          <p className="font-sans text-sm text-neutral-600 leading-relaxed">
             {embedBlockedNotice
               ? embedBlockedNotice
               : isUnavailable
               ? 'The publication service could not confirm access. Check your connection and retry; no cached private edition has been substituted.'
-              : <>The requested zine edition (<span className="font-mono text-[#141413]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.</>}
+              : <>The requested zine edition (<span className="font-mono text-[#0A0A0A]">{slugOrToken}</span>) is private, withdrawn from public circulation, or does not exist in the Proscenium archive.</>}
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
             {onOpenFieldGuide && (
               <button
                 type="button"
                 onClick={() => onOpenFieldGuide()}
-                className="px-5 py-2.5 bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-widest flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 bg-[#109E6C] text-white font-mono text-[10px] uppercase tracking-widest flex items-center gap-1.5 hover:bg-[#0D7A53] transition-colors cursor-pointer"
               >
                 <Compass size={13} />
                 <span>Browse Field Guide</span>
@@ -882,7 +907,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               <button
                 type="button"
                 onClick={onExitReader}
-                className="px-5 py-2.5 bg-[#141413] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 transition-opacity cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 bg-[#0A0A0A] text-white font-mono text-[10px] uppercase tracking-widest hover:opacity-90 transition-opacity cursor-pointer"
               >
                 Enter Curatorial Studio
               </button>
@@ -1461,7 +1486,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   );
 
   return (
-    <div ref={readerContainerRef} className="min-h-screen bg-[#FAF8F5] text-[#141413] pb-28">
+    <div ref={readerContainerRef} className="min-h-screen bg-white text-[#0A0A0A] pb-28">
       <FloatingSelectionPin
         containerRef={readerContainerRef}
         onSaveToScry={(quote) => handleSaveReaderHighlightToScry(quote)}
@@ -1471,7 +1496,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       {readerHighlightNotice && (
         <div
           role="status"
-          className="no-print fixed bottom-5 right-5 z-[220] px-4 py-2.5 rounded-xl bg-[#141413] text-[#FAF8F5] font-mono text-[10px] uppercase tracking-[0.14em] shadow-lg border border-white/15"
+          className="no-print fixed bottom-5 right-5 z-[220] px-4 py-2.5 rounded-xl bg-[#0A0A0A] text-white font-mono text-[10px] uppercase tracking-[0.14em] shadow-lg border border-white/15"
         >
           {readerHighlightNotice}
         </div>
@@ -1486,33 +1511,314 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         />
       )}
 
-      {/* Condensed Four-Group Reader Top Bar (Read · Presentation · Collect · Export) */}
+      {/* Stark-White Sticky Header (Mobile-Native 1-Row Bar + Toggleable Drawer; Desktop Full Toolbar) */}
       <header
         data-testid="reader-top-bar"
         data-title-bar-layout={titleBarLayout}
-        className={`zine-title-bar no-print sticky top-0 z-30 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#D8D3CA] px-3 sm:px-6 lg:px-8 transition-all duration-150 ${
+        className={`zine-title-bar no-print sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-neutral-200 px-4 sm:px-6 lg:px-8 transition-all duration-150 ${
           titleBarLayout === 'compact'
-            ? 'py-1.5'
+            ? 'sm:py-1.5'
             : titleBarLayout === 'expanded'
-            ? 'py-2.5 sm:py-3'
-            : 'py-2 sm:py-2.5'
+            ? 'sm:py-3'
+            : 'sm:py-2.5'
         }`}
       >
         {/* Reading Progress Bar */}
-        <div className="absolute top-0 left-0 w-full h-[2px] bg-[#D8D3CA]/30">
+        <div className="absolute top-0 left-0 w-full h-[2px] bg-neutral-200/70">
           <div
-            className="h-full bg-[#109E6C] transition-all duration-150"
+            className="h-full bg-[#0A0A0A] transition-all duration-150"
             style={{ width: `${scrollProgress}%` }}
           />
         </div>
 
+        {/* Mobile-First Single-Row Top Bar (< 640px, 56px height) */}
+        <div className="sm:hidden h-14 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onOpenInZineReader ? handleOpenInZineReadView : onExitReader}
+            aria-label="Open Mimi"
+            className="min-h-[44px] flex items-center gap-2 pr-2 cursor-pointer"
+          >
+            <MimiWordmark height={18} variant="ink" className="shrink-0" />
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="reader-mobile-controls-toggle"
+              aria-expanded={isMobileControlsOpen}
+              aria-controls="reader-mobile-controls-drawer"
+              onClick={() => {
+                triggerEditorialHaptic('ui_detent', {
+                  enabled: editionPresentationTokens.hapticsEnabled,
+                });
+                setIsMobileControlsOpen((prev) => !prev);
+              }}
+              className={`min-h-[40px] px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                isMobileControlsOpen
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
+                  : 'border-neutral-300 bg-white text-[#0A0A0A] active:bg-neutral-100'
+              }`}
+            >
+              {isMobileControlsOpen ? <X size={13} /> : <Sliders size={13} />}
+              <span>Controls</span>
+            </button>
+
+            {isGhostVisitor ? (
+              <button
+                type="button"
+                data-testid="reader-header-signin-btn"
+                onClick={() => setIsReaderAuthModalOpen(true)}
+                className="min-h-[40px] px-3.5 rounded-full bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <LogIn size={12} />
+                <span>Sign In</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="reader-mobile-open-app-btn"
+                onClick={onOpenInZineReader ? handleOpenInZineReadView : onExitReader}
+                className="min-h-[40px] px-3.5 rounded-full bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Sparkles size={12} />
+                <span>Open App</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Mobile Expandable Controls Drawer */}
+        {isMobileControlsOpen && (
+          <div
+            id="reader-mobile-controls-drawer"
+            data-testid="reader-mobile-controls-drawer"
+            className="sm:hidden border-t border-neutral-200 bg-white py-3.5 space-y-3.5 max-h-[75svh] overflow-y-auto"
+          >
+            {/* Primary App Handoff */}
+            {onOpenInZineReader && (
+              <button
+                type="button"
+                data-testid="reader-mobile-drawer-open-app"
+                onClick={() => {
+                  setIsMobileControlsOpen(false);
+                  handleOpenInZineReadView();
+                }}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-[#0A0A0A] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Sparkles size={13} />
+                <span>Open in Mimi App</span>
+              </button>
+            )}
+
+            {/* Reading Format Switcher */}
+            <div className="space-y-1.5">
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                Reading Format
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewStyle('monograph');
+                    setIsMobileControlsOpen(false);
+                  }}
+                  className={`min-h-[42px] px-2.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.12em] cursor-pointer transition-colors ${
+                    viewStyle === 'monograph'
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                      : 'bg-white text-neutral-700 border-neutral-200'
+                  }`}
+                >
+                  Scroll
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewStyle('spread');
+                    setIsMobileControlsOpen(false);
+                  }}
+                  className={`min-h-[42px] px-2.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.12em] cursor-pointer transition-colors ${
+                    viewStyle === 'spread'
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                      : 'bg-white text-neutral-700 border-neutral-200'
+                  }`}
+                >
+                  Spread
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewStyle('lightbox');
+                    setIsMobileControlsOpen(false);
+                  }}
+                  className={`min-h-[42px] px-2.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.12em] tabular-nums cursor-pointer transition-colors ${
+                    viewStyle === 'lightbox'
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                      : 'bg-white text-neutral-700 border-neutral-200'
+                  }`}
+                >
+                  Plates ({manifest.plates.length})
+                </button>
+              </div>
+            </div>
+
+            {/* Archival Grammar & Type Calibration */}
+            <div className="space-y-1.5">
+              <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-neutral-500">
+                Typography &amp; Layout
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {ORDERED_ARCHIVAL_GRAMMARS.map((grammar) => {
+                  const isSelected =
+                    activeGrammarOverride === grammar.id && !readerPresentationOverride;
+                  return (
+                    <button
+                      key={grammar.id}
+                      type="button"
+                      onClick={() => {
+                        triggerEditorialHaptic('preset_select', {
+                          enabled: editionPresentationTokens.hapticsEnabled,
+                        });
+                        setReaderPresentationOverride(null);
+                        setActiveGrammarOverride((prev) =>
+                          prev === grammar.id ? null : grammar.id
+                        );
+                      }}
+                      className={`min-h-[38px] px-3 rounded-lg border font-mono text-[10px] uppercase tracking-[0.12em] cursor-pointer transition-colors ${
+                        isSelected
+                          ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                          : 'bg-white text-neutral-700 border-neutral-200'
+                      }`}
+                    >
+                      {grammar.name}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsTypographyPanelOpen((prev) => !prev);
+                    setIsMobileControlsOpen(false);
+                  }}
+                  className={`min-h-[38px] px-3 rounded-lg border font-mono text-[10px] uppercase tracking-[0.12em] flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isTypographyPanelOpen
+                      ? 'bg-[#0A0A0A] text-white border-[#0A0A0A] font-semibold'
+                      : 'bg-white text-neutral-700 border-neutral-200'
+                  }`}
+                >
+                  <Type size={12} />
+                  <span>Type &amp; Margins</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Reader Utilities Grid */}
+            <div className="grid grid-cols-2 gap-2 pt-1 border-t border-neutral-200">
+              <button
+                type="button"
+                onClick={handleSaveToPocket}
+                disabled={isSavingPocket}
+                className={`min-h-[44px] px-3 rounded-xl border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isSavedToPocket
+                    ? 'border-[#0D7A53] bg-[#0D7A53] text-white font-semibold'
+                    : 'border-neutral-200 bg-white text-[#0A0A0A]'
+                }`}
+              >
+                {isSavedToPocket ? <Check size={13} /> : <Bookmark size={13} />}
+                <span>{isSavedToPocket ? 'Saved' : 'Save Pocket'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleCopyReaderLink();
+                }}
+                className="min-h-[44px] px-3 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {copiedUrl ? <Check size={13} className="text-[#0D7A53]" /> : <Share2 size={13} />}
+                <span>{copiedUrl ? 'Link Copied' : 'Share Link'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileControlsOpen(false);
+                  setIsReadAloudOpen((prev) => !prev);
+                }}
+                className="min-h-[44px] px-3 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <BookAudio size={13} className="text-[#0D7A53]" />
+                <span>{isReadAloudOpen ? 'Close Audio' : 'Read Aloud'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileControlsOpen(false);
+                  openTranslationModal('app');
+                }}
+                className="min-h-[44px] px-3 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Globe size={13} />
+                <span>Translate ({targetLanguage.toUpperCase()})</span>
+              </button>
+
+              {(publication?.allowDownload ?? true) && (
+                <button
+                  type="button"
+                  disabled={isExportingPdf}
+                  onClick={async () => {
+                    setIsMobileControlsOpen(false);
+                    setIsExportingPdf(true);
+                    try {
+                      const outcome = await exportZineAsPrintReadyPdf({ manifest, zine });
+                      if (!outcome.ok) {
+                        triggerA4PdfPrint(manifest, zine);
+                      }
+                    } finally {
+                      setIsExportingPdf(false);
+                    }
+                  }}
+                  className="min-h-[44px] px-3 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isExportingPdf ? (
+                    <Loader2 size={13} className="animate-spin text-[#0D7A53]" />
+                  ) : (
+                    <Printer size={13} />
+                  )}
+                  <span>Print PDF</span>
+                </button>
+              )}
+
+              {(onOpenFieldGuide || onExitReader) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileControlsOpen(false);
+                    if (onOpenFieldGuide) {
+                      onOpenFieldGuide();
+                    } else if (onExitReader) {
+                      onExitReader();
+                    }
+                  }}
+                  className="min-h-[44px] px-3 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Compass size={13} className="text-[#0D7A53]" />
+                  <span>{onOpenFieldGuide ? 'Proscenium' : 'Studio'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Desktop & Tablet Full Reader Toolbar (>= 640px) */}
         <div
-          className={`${
+          className={`hidden sm:flex ${
             titleBarLayout === 'expanded' ? 'max-w-[1480px]' : 'max-w-[1400px]'
-          } mx-auto flex flex-col ${
+          } mx-auto ${
             titleBarLayout === 'compact'
-              ? 'gap-1.5 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2'
-              : 'gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap sm:items-center sm:justify-between sm:gap-2.5'
+              ? 'flex-row flex-wrap xl:flex-nowrap items-center justify-between gap-2'
+              : 'flex-row flex-wrap xl:flex-nowrap items-center justify-between gap-2.5'
           }`}
         >
           {/* Left Identity & Navigation */}
@@ -1522,7 +1828,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 type="button"
                 onClick={() => onOpenFieldGuide()}
                 aria-label="Field Guide"
-                className="px-2 sm:px-2.5 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="px-2 sm:px-2.5 py-1.5 border border-neutral-200 bg-white hover:border-[#0A0A0A] text-[#0A0A0A] font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Compass size={12} className="text-[#0D7A53]" />
                 <span className="hidden sm:inline">Field Guide</span>
@@ -2046,20 +2352,31 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 </div>
               )}
               </div>
+              {isGhostVisitor && (
+                <button
+                  type="button"
+                  data-testid="reader-desktop-signin-btn"
+                  onClick={() => setIsReaderAuthModalOpen(true)}
+                  className="px-3 py-1.5 bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <LogIn size={11} />
+                  <span>Sign In</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Dedicated Title Typography Row for Stacked and Expanded Layouts */}
+        {/* Dedicated Title Typography Row for Stacked and Expanded Layouts (Desktop/Tablet) */}
         {titleBarLayout !== 'compact' && (
           <div
             data-testid="reader-title-bar-typography-row"
-            className={`${
+            className={`hidden sm:block ${
               titleBarLayout === 'expanded' ? 'max-w-[1480px]' : 'max-w-[1400px]'
-            } mx-auto border-t border-[#E5E0D8] transition-all duration-150 ${
+            } mx-auto border-t border-neutral-200 transition-all duration-150 ${
               titleBarLayout === 'expanded'
-                ? 'mt-2.5 pt-2.5 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 xl:gap-0 xl:divide-x xl:divide-[#E5E0D8] items-start'
-                : 'mt-2 pt-2 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2'
+                ? 'mt-2.5 pt-2.5 sm:grid sm:grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 xl:gap-0 xl:divide-x xl:divide-neutral-200 items-start'
+                : 'mt-2 pt-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2'
             }`}
           >
             {titleBarLayout === 'expanded' ? (
@@ -2560,8 +2877,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               manifest.plates.length > 0 ? (boundedPlateIdx + 1) / manifest.plates.length : 1;
 
             return (
-              <section className="border border-[#D8D3CA] bg-white shadow-sm overflow-hidden">
-                <div className="relative px-5 sm:px-8 py-3 border-b border-[#E5E0D8] bg-[#FAF8F5] flex flex-wrap items-center justify-between gap-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63]">
+              <section className="border border-neutral-200 bg-white overflow-hidden">
+                <div className="relative px-4 sm:px-8 py-3 border-b border-neutral-200 bg-white flex flex-wrap items-center justify-between gap-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
                   <span className="truncate">
                     {toEditorialTitleCase(zine.title)} · {editionPresentationTokens.presetDef.name}
                   </span>
@@ -2572,7 +2889,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       role="group"
                       aria-label="Spread page transition style"
                       data-testid="spread-transition-mode-toggle"
-                      className="inline-flex items-center rounded-md border border-[#D8D3CA] bg-white p-0.5 tracking-wider"
+                      className="inline-flex items-center rounded-md border border-neutral-200 bg-white p-0.5 tracking-wider"
                     >
                       {(
                         [
@@ -2591,7 +2908,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             className={`relative px-2.5 py-1 rounded-[4px] font-mono text-[9.5px] uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                               isActive
                                 ? 'text-white font-semibold'
-                                : 'text-[#6E6A63] hover:text-[#141413]'
+                                : 'text-neutral-500 hover:text-[#0A0A0A]'
                             }`}
                           >
                             {isActive && (
@@ -2603,7 +2920,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                     ? { duration: 0 }
                                     : { duration: 0.18, ease: ARCHIVAL_EASE }
                                 }
-                                className="absolute inset-0 rounded-[4px] bg-[#141413]"
+                                className="absolute inset-0 rounded-[4px] bg-[#0A0A0A]"
                               />
                             )}
                             <Icon size={11} className="relative z-10 shrink-0" aria-hidden="true" />
@@ -2623,10 +2940,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   {/* Subtle Compositor-Only Reading Depth Hairline */}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#E5E0D8]/60 overflow-hidden"
+                    className="absolute inset-x-0 bottom-0 h-[2px] bg-neutral-200/70 overflow-hidden"
                   >
                     <motion.div
-                      className="h-full w-full bg-[#0D7A53] origin-left"
+                      className="h-full w-full bg-[#0A0A0A] origin-left"
                       animate={{ scaleX: spreadProgressRatio }}
                       transition={
                         prefersReducedMotion
@@ -2654,11 +2971,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   <div className="grid grid-cols-1 lg:grid-cols-12 min-h-[540px] bg-white">
                     <div
                       style={editionPresentationTokens.margins.platePaddingStyle}
-                      className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-[#E5E0D8] bg-[#F4EEE6]/60 flex flex-col justify-between gap-4"
+                      className="lg:col-span-7 border-b lg:border-b-0 lg:border-r border-neutral-200 bg-neutral-50 flex flex-col justify-between gap-4"
                     >
                       {activePlate.imageUrl ? (
                         <figure className="space-y-2.5 my-auto">
-                          <div className="overflow-hidden border border-[#D8D3CA] bg-[#141413]">
+                          <div className="overflow-hidden border border-neutral-200 bg-neutral-950">
                             <img
                               src={activePlate.imageUrl}
                               alt={activePlate.headline}
@@ -2668,14 +2985,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           </div>
                           <figcaption
                             style={editionPresentationTokens.optical.captionStyle}
-                            className="font-serif italic text-[#6E6A63]"
+                            className="font-serif italic text-neutral-500"
                           >
                             Fig. {String(activePlate.plateNumber).padStart(2, '0')} —{' '}
                             {activePlate.subhead || activePlate.plateCode}
                           </figcaption>
                         </figure>
                       ) : (
-                        <div className="my-auto p-10 border border-dashed border-[#D8D3CA] text-center font-serif italic text-[#6E6A63]">
+                        <div className="my-auto p-10 border border-dashed border-neutral-300 text-center font-serif italic text-neutral-500">
                           {activePlate.plateCode}
                         </div>
                       )}
@@ -2800,7 +3117,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           data-optical-scale={editionPresentationTokens.optical.scalePct}
           data-margin-preset={editionPresentationTokens.margins.preset}
           style={editionPresentationTokens.margins.canvasMarginStyle}
-          className={`max-w-5xl mx-auto pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
+          className={`max-w-5xl mx-auto bg-white pt-4 sm:pt-10 ${editionPresentationTokens.spacing.sectionGapClass}`}
         >
           {isTypographyPanelOpen && (
             <div className="pb-2">
@@ -2818,12 +3135,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           {publicationStatus.noticeText && (
             <div
               data-testid="reader-unpublished-draft-banner"
-              className="border-b border-[#D8D3CA] pb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.14em] text-[#524E48]"
+              className="border-b border-neutral-200 pb-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] tracking-[0.14em] text-neutral-600"
             >
-              <span className="uppercase font-semibold text-[#141413]">
+              <span className="uppercase font-semibold text-[#0A0A0A]">
                 {publicationStatus.badgeLabel}
               </span>
-              <span className="font-sans text-xs text-[#524E48]">
+              <span className="font-sans text-xs text-neutral-600">
                 {publicationStatus.noticeText}
               </span>
             </div>
@@ -2874,31 +3191,38 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             />
           ) : (
             <>
-              {/* Edition Masthead + Cover Hero Showcase (Zine Editorial Glamour) */}
+              {/* First Page of Monograph: Stark-White Mobile-Native Editorial Opening */}
               <section
-                className={`space-y-8 border-b border-[#D8D3CA] pb-12 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
+                className={`space-y-5 sm:space-y-8 border-b border-neutral-200 pb-8 sm:pb-12 flex flex-col ${editionPresentationTokens.mastheadAlignClass}`}
               >
-                <div className="w-full flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em] text-[#6E6A63] border-b border-[#E5E0D8] pb-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span>
+                <div className="w-full flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.16em] sm:tracking-[0.22em] text-neutral-500 border-b border-neutral-200 pb-2.5">
+                  <div className="flex items-center gap-1.5 min-w-0 truncate">
+                    {zine.userHandle ? (
+                      <span className="text-[#0A0A0A] font-semibold truncate">
+                        @{zine.userHandle.replace(/^@/, '')}
+                      </span>
+                    ) : (
+                      <span className="text-[#0A0A0A] font-semibold truncate">
+                        {zine.content.episodeCode || 'MIMI MONOGRAPH'}
+                      </span>
+                    )}
+                    <span className="hidden sm:inline text-neutral-400">·</span>
+                    <span className="hidden sm:inline truncate">
                       {zine.content.episodeCode ||
                         zine.content.tombstone?.accession_note ||
                         'MIMI EDITORIAL EDITION'}
                       {zine.content.editorialRegister ? ` · ${zine.content.editorialRegister}` : ''}
                     </span>
-                    {zine.userHandle && (
-                      <span className="text-[#141413] font-semibold">
-                        · @{zine.userHandle.replace(/^@/, '')}
-                      </span>
-                    )}
                   </div>
-                  <span className="text-[#0D7A53] font-semibold">
-                    {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
+                  <span className="text-[#0D7A53] font-semibold whitespace-nowrap shrink-0 tabular-nums">
+                    <span className="hidden sm:inline">
+                      {rawZine && !rawZine.isPublic ? 'DRAFT REVIEW' : effectiveVisibility.toUpperCase()} EDITION ·{' '}
+                    </span>
                     {manifest.plates.length} {manifest.plates.length === 1 ? 'PLATE' : 'PLATES'}
                   </span>
                 </div>
 
-                <div className="space-y-3 w-full max-w-4xl">
+                <div className="space-y-2.5 sm:space-y-3 w-full max-w-4xl">
                   <EditorialZineMasthead
                     title={zine.title}
                     subtitle={manifest.subtitle || zine.subtitle}
@@ -2915,11 +3239,11 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     verticalRhythm={activeTitleVerticalRhythm}
                     color={activeTitleColor}
                     textShadow={activeTitleTextShadow}
-                    className="text-[#141413]"
+                    className="text-[#0A0A0A]"
                   />
                 </div>
 
-                {/* Editorial Cover Artwork Showcase (Intro -> Cover -> Essay -> Screenwrite -> Acts) */}
+                {/* Editorial Cover Artwork Showcase — Mobile 5:4 Frame, Desktop 3:4 Monograph Plate */}
                 {(() => {
                   const heroCoverImage =
                     customCoverUrl || manifest.coverMediaUrl || zine.coverImageUrl || null;
@@ -2927,40 +3251,83 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   return (
                     <figure
                       data-testid="monograph-cover-hero"
-                      className="w-full max-w-2xl mx-auto space-y-3 pt-2"
+                      className="w-full max-w-2xl mx-auto space-y-2.5 pt-0.5 sm:pt-2"
                     >
-                      <div className="relative overflow-hidden rounded-[16px] border border-[#D8D3CA] bg-[#121214] shadow-[0_24px_60px_-32px_rgba(20,20,19,0.55)] aspect-[4/5] sm:aspect-[3/4]">
+                      <div className="relative overflow-hidden rounded-xl sm:rounded-2xl border border-neutral-200 bg-neutral-950 aspect-[5/4] sm:aspect-[3/4]">
                         <img
                           src={heroCoverImage}
                           alt={`${zine.title} cover plate`}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-top"
                         />
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 via-black/20 to-transparent" />
-                        <div className="absolute bottom-4 inset-x-5 flex items-end justify-between gap-3 text-white">
-                          <div className="space-y-0.5 min-w-0">
-                            <span className="block font-mono text-[9px] uppercase tracking-[0.26em] text-white/75">
-                              COVER PLATE · {manifest.provenanceCode}
-                            </span>
-                            <span className="block font-serif italic text-base sm:text-lg text-white/95 truncate">
-                              {toEditorialTitleCase(zine.title)}
-                            </span>
-                          </div>
-                          {zine.tone && (
-                            <span className="shrink-0 px-2.5 py-1 rounded-full bg-white/15 backdrop-blur-md border border-white/25 font-mono text-[9px] uppercase tracking-[0.18em] text-white">
-                              {String(zine.tone)}
-                            </span>
-                          )}
-                        </div>
                       </div>
+                      <figcaption className="flex items-center justify-between gap-3 px-0.5 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-500">
+                        <span className="truncate">
+                          Cover Plate · {manifest.provenanceCode}
+                        </span>
+                        {zine.tone && (
+                          <span className="shrink-0 text-[#0A0A0A]">
+                            {String(zine.tone)}
+                          </span>
+                        )}
+                      </figcaption>
                     </figure>
                   );
                 })()}
 
+                {/* Mobile First-Page Thumb-Zone Action Strip (< 640px) */}
+                <div
+                  data-testid="monograph-mobile-action-strip"
+                  className="sm:hidden w-full grid grid-cols-3 gap-2 pt-1"
+                >
+                  {onOpenInZineReader ? (
+                    <button
+                      type="button"
+                      onClick={handleOpenInZineReadView}
+                      className="min-h-[44px] px-2.5 rounded-xl bg-[#0A0A0A] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles size={12} />
+                      <span>Open App</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setViewStyle('spread')}
+                      className="min-h-[44px] px-2.5 rounded-xl bg-[#0A0A0A] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <BookOpen size={12} />
+                      <span>Spread</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleSaveToPocket}
+                    disabled={isSavingPocket}
+                    className={`min-h-[44px] px-2.5 rounded-xl border font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer ${
+                      isSavedToPocket
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-neutral-200 bg-white text-[#0A0A0A]'
+                    }`}
+                  >
+                    {isSavedToPocket ? <Check size={12} /> : <Bookmark size={12} />}
+                    <span>{isSavedToPocket ? 'Saved' : 'Pocket'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyReaderLink}
+                    className="min-h-[44px] px-2.5 rounded-xl border border-neutral-200 bg-white text-[#0A0A0A] font-mono text-[10px] font-semibold uppercase tracking-[0.12em] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedUrl ? <Check size={12} className="text-[#0D7A53]" /> : <Share2 size={12} />}
+                    <span>{copiedUrl ? 'Copied' : 'Share'}</span>
+                  </button>
+                </div>
+
                 {(manifest.abstract || zine.abstract) && (
                   <p
                     style={{ fontFamily: editionPresentationTokens.fonts.body }}
-                    className={`${editionPresentationTokens.fonts.bodyClass} text-base sm:text-lg text-[#262523] ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
+                    className={`${editionPresentationTokens.fonts.bodyClass} text-[15.5px] sm:text-lg text-neutral-800 ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
                   >
                     {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
                   </p>
@@ -2970,7 +3337,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   <blockquote
                     data-testid="reader-threshold-quote"
                     style={{ fontFamily: editionPresentationTokens.fonts.heading }}
-                    className={`${editionPresentationTokens.fonts.headingClass} text-xl sm:text-2xl md:text-[26px] text-[#2C2A27] leading-relaxed border-y border-[#D8D3CA] py-6 max-w-2xl`}
+                    className={`${editionPresentationTokens.fonts.headingClass} text-lg sm:text-2xl md:text-[26px] text-[#0A0A0A] leading-relaxed border-y border-neutral-200 py-5 sm:py-6 max-w-2xl`}
                   >
                     “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
                   </blockquote>
@@ -4215,6 +4582,42 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         reference={inspectedReaderRef}
         onClose={() => setInspectedReaderRef(null)}
       />
+
+      {/* In-Place Stark-White Sign In / Create Account Modal (User Acquisition from Shared Links) */}
+      {isReaderAuthModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in to Mimi"
+          data-testid="reader-auth-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsReaderAuthModalOpen(false);
+            }
+          }}
+          className="no-print fixed inset-0 z-[260] bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div className="w-full sm:max-w-lg max-h-[90svh] overflow-y-auto bg-white text-[#0A0A0A] rounded-t-3xl sm:rounded-2xl border border-neutral-200 p-5 sm:p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-neutral-200 pb-3.5">
+              <div className="space-y-1">
+                <MimiWordmark height={20} variant="ink" />
+                <p className="font-sans text-xs text-neutral-600">
+                  Sign in to save monographs to your Pocket, open in the app, and craft your own issues.
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close sign in dialog"
+                onClick={() => setIsReaderAuthModalOpen(false)}
+                className="min-h-[44px] min-w-[44px] rounded-full border border-neutral-200 flex items-center justify-center text-neutral-600 hover:text-[#0A0A0A] hover:border-[#0A0A0A] transition-colors cursor-pointer shrink-0"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <AccountAccessPanel initialAuthMode="signin" />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

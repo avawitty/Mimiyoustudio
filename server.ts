@@ -80,6 +80,7 @@ import {
   ASTROLOGY_REFERENCE_JSONLD,
   buildAstrologyPromptReferenceBlock,
 } from "./src/data/astrologyReadingReference";
+import { sanitizeIdiolectPromptPacketForServer } from "./src/utils/idiolectPromptCompiler";
 import {
   buildZineCompositionDirective,
   normalizeCreativeDirectionMode,
@@ -2926,13 +2927,18 @@ ${wiki.summary ? `Reference Notes:\n${wiki.summary}\n` : ""}Return strict JSON w
             }\n`
           : "";
 
+      const guestIdiolect = sanitizeIdiolectPromptPacketForServer(body.idiolectContext);
+      const guestIdiolectBlock = guestIdiolect.enabled
+        ? `\n${guestIdiolect.promptBlock}\n`
+        : "";
+
       const guestFreedomMode =
         guestGatewayPacket?.structureFreedom?.value?.mode ||
         rawGuestIntent?.structureFreedom ||
         "query_led";
 
       const { response, modelUsed } = await callGuestTextModel(
-        `${guestCompositionDirective}${langLine}${guestGroundingBlock}
+        `${guestCompositionDirective}${langLine}${guestIdiolectBlock}${guestGroundingBlock}
 
 FORMAT: Concise, sharp zine issue (Lite Guest Preview · ${guestFreedomMode.toUpperCase()} structure).
 Requirements:
@@ -3780,6 +3786,19 @@ Write one complete, articulate editorial paragraph per plate.
           ? `SUPPLIED VISUAL & REFERENCE ASSETS:\n- ${sanitizedMedia.textualDescriptors.join("\n- ")}`
           : "";
 
+      const sanitizedIdiolect = !isRawMode
+        ? sanitizeIdiolectPromptPacketForServer(options.idiolectContext)
+        : {
+            enabled: false,
+            directives: [],
+            rhetoricalHabits: [],
+            cadenceSummary: null,
+            promptBlock: "",
+          };
+      const idiolectDirectiveBlock = sanitizedIdiolect.enabled
+        ? sanitizedIdiolect.promptBlock
+        : "";
+
       const intelFlags = studioConfig?.studio?.intelligence;
       const intelligenceDirective = !isRawMode
         ? intelFlags
@@ -3787,12 +3806,16 @@ Write one complete, articulate editorial paragraph per plate.
               resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
                 ? `(${resolvedBrandLikeness.overlay.brandName})`
                 : ""
-            }, IdiolectLinguisticSignature=${Boolean(intelFlags.linguisticSignature)}, AestheticDossier=${Boolean(intelFlags.aestheticDossier)}, PaletteMateriality=${Boolean(intelFlags.paletteMateriality)}, VisualGrammar=${Boolean(intelFlags.visualGrammar)}.`
+            }, IdiolectLinguisticSignature=${Boolean(intelFlags.linguisticSignature || sanitizedIdiolect.enabled)}${
+              sanitizedIdiolect.directives.length > 0
+                ? `(${sanitizedIdiolect.directives.length} approved directions)`
+                : ""
+            }, AestheticDossier=${Boolean(intelFlags.aestheticDossier)}, PaletteMateriality=${Boolean(intelFlags.paletteMateriality)}, VisualGrammar=${Boolean(intelFlags.visualGrammar)}.`
           : `INTELLIGENCE MODULES: BrandLikeness=${resolvedBrandLikeness.enabled}${
               resolvedBrandLikeness.enabled && resolvedBrandLikeness.overlay?.brandName
                 ? `(${resolvedBrandLikeness.overlay.brandName})`
                 : ""
-            }.`
+            }, IdiolectLinguisticSignature=${sanitizedIdiolect.enabled}.`
         : "";
 
       const outputTypeDirective = `OUTPUT FORMAT TARGET: ${String(outputType).toUpperCase()}. Structure tone, pacing, and structuralConclusion to satisfy this format while completing all required Zine JSON schema fields.`;
@@ -4184,6 +4207,7 @@ ${outputTypeDirective}
 ${languageDirective}
 ${calibrationDirective}
 ${tailorBlock}
+${idiolectDirectiveBlock}
 ${lensesDirective}
 ${intelligenceDirective}
 
@@ -6497,7 +6521,7 @@ INSTRUCTIONS:
 1. Synthesize 3 to 5 evidence-grounded Idiolect Observations across lexical, syntactic, pragmatic, discursive, or temporal categories. Every claim MUST link to an exact excerpt from the provided samples.
 2. Group the corpus into 2 to 4 recurring Semantic Clusters (recurring concepts or physical/tactile metaphors).
 3. Produce 2 Linguistic Refractions: for a chosen sample, present its Original Text, key structural annotations, stated intent, and a Refracted Translation adapted for a clear curatorial or publication context.
-4. Formulate 3 actionable Studio Directives that reflect this author's natural cadence and rhetorical strengths.
+4. Formulate 3 concrete, topic-transferable Studio Writing Directions (approvedDirectives) describing specific phrasing, pacing, and rhetorical moves drawn from the corpus (for example: "Follow a direct question with a short fragment that makes the reader reconsider what they just heard"). Each direction must give a concrete way to phrase new prose on any unrelated subject without copying old topics or motifs.
 
 CORPUS:
 ${corpusContext}`;
@@ -11939,18 +11963,79 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
   })();
 
   const SHARED_ROUTE_KEY_REGEX = /^(?:shr_[A-Za-z0-9_-]{24,96}|[a-z0-9][a-z0-9-]{1,95})$/;
+  const SHARED_PUBLICATION_REST_CACHE_TTL_MS = 60_000;
+  const SHARED_PUBLICATION_REST_CACHE_MAX = 200;
+  const sharedPublicationRestCache = new Map<string, { record: any; expiresAt: number }>();
+  const sharedPublicationRestInflight = new Map<string, { token: symbol; promise: Promise<any> }>();
+
+  const normalizeSharedPublicationCacheKey = (rawKey: unknown): string | null => {
+    const trimmed = String(rawKey || "").replace(/^\/?(z|s)\//, "").trim();
+    if (!trimmed) return null;
+    const isToken = trimmed.startsWith("shr_");
+    const lookupKey = isToken ? trimmed : trimmed.toLowerCase();
+    return SHARED_ROUTE_KEY_REGEX.test(lookupKey) ? lookupKey : null;
+  };
+
+  const invalidateSharedPublicationRestCache = (keys: Iterable<unknown>): number => {
+    let invalidated = 0;
+    for (const rawKey of keys) {
+      const lookupKey = normalizeSharedPublicationCacheKey(rawKey);
+      if (!lookupKey) continue;
+      for (const embedFlag of [0, 1]) {
+        const cacheKey = `${lookupKey}|embed=${embedFlag}`;
+        if (sharedPublicationRestCache.delete(cacheKey)) invalidated++;
+        sharedPublicationRestInflight.delete(cacheKey);
+      }
+    }
+    return invalidated;
+  };
+
+  const getCachedSharedPublicationRest = (cacheKey: string): any | null => {
+    const hit = sharedPublicationRestCache.get(cacheKey);
+    if (!hit) return null;
+    if (Date.now() >= hit.expiresAt) {
+      sharedPublicationRestCache.delete(cacheKey);
+      return null;
+    }
+    // Refresh LRU order
+    sharedPublicationRestCache.delete(cacheKey);
+    sharedPublicationRestCache.set(cacheKey, hit);
+    return hit.record;
+  };
+
+  const setCachedSharedPublicationRest = (cacheKey: string, record: any): void => {
+    if (!record || record?.publication?.visibility === "private") return;
+    if (sharedPublicationRestCache.has(cacheKey)) {
+      sharedPublicationRestCache.delete(cacheKey);
+    } else if (sharedPublicationRestCache.size >= SHARED_PUBLICATION_REST_CACHE_MAX) {
+      const oldestKey = sharedPublicationRestCache.keys().next().value;
+      if (oldestKey) sharedPublicationRestCache.delete(oldestKey);
+    }
+    sharedPublicationRestCache.set(cacheKey, {
+      record,
+      expiresAt: Date.now() + SHARED_PUBLICATION_REST_CACHE_TTL_MS,
+    });
+  };
 
   const fetchPublicSharedPublicationViaFirestoreRest = async (key: string, embed = false) => {
     if (!firestorePublicConfig) return null;
-    const trimmed = String(key || "").trim();
-    const isToken = trimmed.startsWith("shr_");
-    const lookupKey = isToken ? trimmed : trimmed.toLowerCase();
-    if (!SHARED_ROUTE_KEY_REGEX.test(lookupKey)) return null;
+    const lookupKey = normalizeSharedPublicationCacheKey(key);
+    if (!lookupKey) return null;
+
+    const cacheKey = `${lookupKey}|embed=${embed ? 1 : 0}`;
+    const cached = getCachedSharedPublicationRest(cacheKey);
+    if (cached) return cached;
+
+    const inflight = sharedPublicationRestInflight.get(cacheKey);
+    if (inflight) return inflight.promise;
 
     const endpoint =
       `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firestorePublicConfig.projectId)}` +
       `/databases/${encodeURIComponent(firestorePublicConfig.databaseId)}` +
       `/documents/shared_publications/${encodeURIComponent(lookupKey)}`;
+
+    const inflightToken = Symbol(cacheKey);
+    const fetchPromise = (async () => {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
@@ -12064,7 +12149,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
             .slice(0, 16)
         : [];
 
-      return {
+      const resolvedRecord = {
         ...projected,
         publication: {
           id: `pub_${str("zineId") || slug}`,
@@ -12083,12 +12168,24 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           cloudBacked: true,
         },
       };
+      // Only cache if this exact inflight request wasn't invalidated mid-flight by a revocation
+      if (sharedPublicationRestInflight.get(cacheKey)?.token === inflightToken) {
+        setCachedSharedPublicationRest(cacheKey, resolvedRecord);
+      }
+      return resolvedRecord;
     } catch (error) {
       if (error instanceof PublicationError) throw error;
       return null;
     } finally {
       clearTimeout(timer);
+      if (sharedPublicationRestInflight.get(cacheKey)?.token === inflightToken) {
+        sharedPublicationRestInflight.delete(cacheKey);
+      }
     }
+    })();
+
+    sharedPublicationRestInflight.set(cacheKey, { token: inflightToken, promise: fetchPromise });
+    return fetchPromise;
   };
   // Immutable institution-authored fixtures remain separate from mutable account publications.
   const publicZineStore = new Map<string, any>();
@@ -12150,8 +12247,37 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     } catch { return res.status(401).json({ error: "Sign in before publishing." }); }
     if (!caller.emailVerified) return res.status(403).json({ error: "Verify your email before publishing." });
     if (publicZineStore.has(req.body?.zine?.slug)) return res.status(409).json({ error: "Institutional slugs cannot be overwritten." });
-    try { return res.json(await publicationControl.publish(caller.uid, req.body)); }
-    catch (error) { return publicationFailure(res, error); }
+    try {
+      const result = await publicationControl.publish(caller.uid, req.body);
+      invalidateSharedPublicationRestCache([
+        req.body?.zine?.slug,
+        req.body?.zine?.shareToken,
+        req.body?.existingSlug,
+        req.body?.existingShareToken,
+        result?.publication?.slug,
+        result?.publication?.shareToken,
+      ]);
+      return res.json(result);
+    } catch (error) { return publicationFailure(res, error); }
+  });
+
+  app.post("/api/publications/cache-invalidate", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      if (publicationTokenVerifier) {
+        const verified = await publicationTokenVerifier(req.headers.authorization);
+        if (!verified.ok || !verified.caller) {
+          return res.status(401).json({ error: "Sign in before invalidating publication cache." });
+        }
+      } else {
+        await commerceService.authenticateCaller(req.headers.authorization);
+      }
+    } catch {
+      return res.status(401).json({ error: "Sign in before invalidating publication cache." });
+    }
+    const rawKeys = Array.isArray(req.body?.routeKeys) ? req.body.routeKeys.slice(0, 20) : [];
+    const invalidated = invalidateSharedPublicationRestCache(rawKeys);
+    return res.json({ ok: true, invalidated });
   });
 
   const readPublication = async (key: string, embed = false) => {
@@ -13779,24 +13905,36 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
   if (serveFrontend && process.env.NODE_ENV !== "production") {
     process.env.DISABLE_HMR = "true";
-    const vitePromise = (async () => {
-      const { createServer: createViteServer } = await import("vite");
-      return createViteServer({
-        server: {
-          middlewareMode: true,
-          hmr: false,
-          allowedHosts: true,
-          watch: null,
-        },
-        appType: "spa",
-      });
-    })();
-    vitePromise.catch((err) => {
-      console.error("[Mimi Vite] Failed to initialize Vite dev middleware:", err);
+    let vitePromise: Promise<any> | null = null;
+    const getViteServer = () => {
+      if (!vitePromise) {
+        vitePromise = (async () => {
+          const { createServer: createViteServer } = await import("vite");
+          return createViteServer({
+            server: {
+              middlewareMode: true,
+              hmr: false,
+              ws: false,
+              allowedHosts: true,
+              watch: null,
+            },
+            appType: "spa",
+          });
+        })();
+        vitePromise.catch((err) => {
+          console.error("[Mimi Vite] Failed to initialize Vite dev middleware:", err);
+          vitePromise = null;
+        });
+      }
+      return vitePromise;
+    };
+    // Warm Vite immediately after HTTP listen() completes so port 3000 binds without delay.
+    setImmediate(() => {
+      void getViteServer();
     });
     app.get("/z/:slug", async (req, res, next) => {
       try {
-        const vite = await vitePromise;
+        const vite = await getViteServer();
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
@@ -13821,7 +13959,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     });
     app.get("/s/:token", async (req, res, next) => {
       try {
-        const vite = await vitePromise;
+        const vite = await getViteServer();
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         res.setHeader("Cache-Control", "no-store");
@@ -13845,7 +13983,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         return next();
       }
       try {
-        const vite = await vitePromise;
+        const vite = await getViteServer();
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const result = await tryInjectStandHtmlResponse({
@@ -13872,7 +14010,6 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       try {
         const segments = req.path.split("/").filter(Boolean);
         if (segments.length > 1) return next();
-        const vite = await vitePromise;
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const probe = await tryInjectStandHtmlResponse({
           ctx: standServerCtx,
@@ -13881,6 +14018,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           issueSlug: segments[0] || undefined,
         });
         if (!probe.matched) return next();
+        const vite = await getViteServer();
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
         const enriched = await tryInjectStandHtmlResponse({
           ctx: standServerCtx,
@@ -13949,7 +14087,7 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         .send(viteClientNoHmrShim);
     });
     app.use((req, res, next) => {
-      vitePromise
+      getViteServer()
         .then((vite) => vite.middlewares(req, res, next))
         .catch(next);
     });

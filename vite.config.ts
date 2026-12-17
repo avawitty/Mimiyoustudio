@@ -42,7 +42,9 @@ export default defineConfig(() => {
       },
     },
     optimizeDeps: {
+      entries: ['index.html'],
       include: ['react', 'react-dom'],
+      exclude: ['heic-to'],
     },
     build: {
       chunkSizeWarningLimit: 900,
@@ -68,6 +70,8 @@ export default defineConfig(() => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      // In Vite 8, ws must also be disabled when HMR is off so port 24678 is never bound.
+      ws: process.env.DISABLE_HMR === 'true' ? false : undefined,
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },

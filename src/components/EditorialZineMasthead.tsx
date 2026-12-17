@@ -241,17 +241,17 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
       if (charCount <= 34) return 'text-[clamp(2.45rem,5.4vw,3.9rem)] leading-[0.91]';
       return 'text-[clamp(2.1rem,4.5vw,3.25rem)] leading-[0.95]';
     }
-    // Hero scale — unmistakable editorial zine masthead presence on mobile & desktop
+    // Hero scale — crisp mobile monograph sizing above the fold, monumental on desktop
     if (charCount <= 16) {
-      return 'text-[clamp(3.6rem,13vw,7.5rem)] leading-[0.84]';
+      return 'text-[clamp(2.35rem,10.5vw,7rem)] leading-[0.9] sm:leading-[0.84]';
     }
     if (charCount <= 28) {
-      return 'text-[clamp(3.15rem,11vw,6.4rem)] leading-[0.87]';
+      return 'text-[clamp(2.1rem,9vw,6rem)] leading-[0.93] sm:leading-[0.87]';
     }
     if (charCount <= 44) {
-      return 'text-[clamp(2.75rem,9vw,5.25rem)] leading-[0.9]';
+      return 'text-[clamp(1.85rem,7.6vw,5rem)] leading-[0.96] sm:leading-[0.9]';
     }
-    return 'text-[clamp(2.35rem,7.2vw,4.35rem)] leading-[0.94]';
+    return 'text-[clamp(1.65rem,6.4vw,4.2rem)] leading-[1.0] sm:leading-[0.94]';
   };
 
   const scaleClass = getScaleClass();

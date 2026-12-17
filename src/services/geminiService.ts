@@ -388,6 +388,7 @@ export const createZine = async (
     standaloneDollBinding?: import('../types').VerifiedDollConditioningBinding | null;
     availableDolls?: import('../types').DollRecord[];
     availableTreatments?: TreatmentRecipe[];
+    idiolectContext?: import('../utils/idiolectPromptCompiler').IdiolectPromptPacket;
     rawUserPrompt?: string;
   } = {}
 ): Promise<ZineContent> => {
@@ -547,6 +548,7 @@ export const createZine = async (
           biosemiotics: options.biosemiotics,
           obsidianMirror: options.obsidianMirror,
           useSearch: Boolean(options.useSearch),
+          idiolectContext: options.idiolectContext?.enabled ? options.idiolectContext : undefined,
         }),
       });
     } else {

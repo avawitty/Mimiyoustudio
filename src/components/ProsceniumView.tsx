@@ -4,6 +4,7 @@ import {
   ZineMetadata,
   CliqueRole,
   FoundationalOverrideRecord,
+  PublicationStatus,
   SeasonalStudioBridgePayload,
   TreatmentRecipe,
 } from '../types';
@@ -15,11 +16,14 @@ import {
 } from '../services/firebase';
 import {
   subscribeToPublicProsceniumEditions,
+  getStoredStableShareToken,
 } from '../services/sharedPublicationStore';
 import {
   getFieldGuideCollection,
   getFoundationalOverrides,
   getLocalZines,
+  getZinePublication,
+  saveZinePublication,
   resetFoundationalOverride,
   buildZineSlug,
   buildCanonicalZinePath,
@@ -97,6 +101,7 @@ import {
   Upload,
   Code2,
   MessageSquare,
+  Lock,
 } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { DirectShareModal, type DirectShareTarget } from './DirectShareModal';
@@ -263,6 +268,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   const [myRecentZines, setMyRecentZines] = useState<ZineMetadata[]>([]);
   const [loadingMyRecentZines, setLoadingMyRecentZines] = useState(false);
   const [quickPublishingId, setQuickPublishingId] = useState<string | null>(null);
+  const [makingPrivateZineId, setMakingPrivateZineId] = useState<string | null>(null);
+  const [confirmingShelfPrivateId, setConfirmingShelfPrivateId] = useState<string | null>(null);
+  const [confirmingCirculationPrivateId, setConfirmingCirculationPrivateId] = useState<string | null>(null);
   const [quickPublishFeedback, setQuickPublishFeedback] = useState<{
     zineId: string;
     tone: 'ok' | 'err';
@@ -349,6 +357,67 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       });
     } finally {
       setQuickPublishingId(null);
+    }
+  };
+
+  const handleMakeZinePrivate = async (zine: ZineMetadata) => {
+    if (makingPrivateZineId) return;
+    setMakingPrivateZineId(zine.id);
+    setQuickPublishFeedback(null);
+    const existingPub = getZinePublication(zine.id);
+    try {
+      const snapshot = await circulateZineDraft(zine, 'private', {
+        authorHandle: handle,
+        sourceType: 'issue',
+        existingSlug: existingPub?.slug || zine.slug,
+        existingShareToken:
+          existingPub?.shareToken || getStoredStableShareToken(zine.id),
+      });
+      saveZinePublication({
+        id: existingPub?.id || `pub_${zine.id}`,
+        zineId: zine.id,
+        revisionId: `rev_${zine.revisionNumber || 1}`,
+        slug: snapshot.shareSlug || existingPub?.slug || zine.slug || buildZineSlug(zine.title, zine.id),
+        visibility: 'private',
+        shareToken: snapshot.shareToken || existingPub?.shareToken || getStoredStableShareToken(zine.id) || '',
+        publishedAt: new Date().toISOString(),
+        allowComments: false,
+        allowDownload: false,
+        allowEmbed: false,
+        allowSearchIndexing: false,
+      });
+
+      const privateZine: ZineMetadata = {
+        ...zine,
+        isPublic: false,
+        visibility: 'private',
+        publicationStatus: PublicationStatus.PRIVATE,
+      };
+      setCommunityZines((prev) => prev.filter((item) => item.id !== zine.id));
+      setLiveCloudPublicZines((prev) => (prev ? prev.filter((item) => item.id !== zine.id) : prev));
+      setMyRecentZines((prev) => prev.map((item) => (item.id === zine.id ? privateZine : item)));
+      setMyPublications(getCirculatedPublications());
+      setConfirmingShelfPrivateId(null);
+      setConfirmingCirculationPrivateId(null);
+      showNotice(`“${zine.title || 'Edition'}” removed from Proscenium and set to Private.`);
+      setQuickPublishFeedback({
+        zineId: zine.id,
+        tone: 'ok',
+        message: 'Removed from Proscenium and set to Private — external links revoked.',
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Could not revoke this edition right now. Check your connection and retry.';
+      showNotice(message, 'err');
+      setQuickPublishFeedback({
+        zineId: zine.id,
+        tone: 'err',
+        message,
+      });
+    } finally {
+      setMakingPrivateZineId(null);
     }
   };
 
@@ -1437,7 +1506,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                           type="button"
                           data-testid={`quick-publish-public-${zine.id}`}
                           onClick={() => void handleQuickPublishToPublic(zine)}
-                          disabled={Boolean(quickPublishingId)}
+                          disabled={Boolean(quickPublishingId) || Boolean(makingPrivateZineId)}
                           className="px-2.5 py-1 rounded-lg bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[9px] font-semibold uppercase tracking-wider inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           {isPublishingThis ? (
@@ -1447,6 +1516,46 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                           )}
                           <span>{isPublishingThis ? 'Publishing…' : 'Publish to Public'}</span>
                         </button>
+                      )}
+                      {(isPublicNow || isUnlistedNow) && (
+                        confirmingShelfPrivateId === zine.id ? (
+                          <>
+                            <button
+                              type="button"
+                              data-testid={`quick-confirm-private-${zine.id}`}
+                              disabled={makingPrivateZineId === zine.id}
+                              onClick={() => void handleMakeZinePrivate(zine)}
+                              className="px-2.5 py-1 rounded-lg bg-[#6E1E24] hover:bg-[#85252c] text-white font-mono text-[9px] font-semibold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+                            >
+                              {makingPrivateZineId === zine.id ? (
+                                <Loader2 size={10} className="animate-spin" />
+                              ) : (
+                                <Lock size={10} />
+                              )}
+                              <span>{makingPrivateZineId === zine.id ? 'Removing…' : 'Confirm Private'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={makingPrivateZineId === zine.id}
+                              onClick={() => setConfirmingShelfPrivateId(null)}
+                              className="px-2 py-1 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[9px] uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            data-testid={`quick-make-private-${zine.id}`}
+                            disabled={Boolean(makingPrivateZineId)}
+                            onClick={() => setConfirmingShelfPrivateId(zine.id)}
+                            className="px-2.5 py-1 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:border-[#6E1E24]/60 hover:text-[#6E1E24] dark:hover:text-rose-300 font-mono text-[9px] uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            title="Remove from Proscenium and revoke external links"
+                          >
+                            <Lock size={10} />
+                            <span>Make Private</span>
+                          </button>
+                        )
                       )}
                       <button
                         type="button"
@@ -2350,6 +2459,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     onOpenEmbed={(target) => setEmbedTargetZine(target)}
                     onOpenComments={(target) => setCommentTargetZine(target)}
                     onShareToFriends={openShareModalForZine}
+                    onMakePrivate={handleMakeZinePrivate}
+                    isMakingPrivate={makingPrivateZineId === featuredZine.id}
                     isFollowingAuthor={followedUidSet.has(featuredZine.userId)}
                     onToggleFollowAuthor={(z) =>
                       handleToggleFollow({
@@ -2382,6 +2493,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         onOpenEmbed={(target) => setEmbedTargetZine(target)}
                         onOpenComments={(target) => setCommentTargetZine(target)}
                         onShareToFriends={openShareModalForZine}
+                        onMakePrivate={handleMakeZinePrivate}
+                        isMakingPrivate={makingPrivateZineId === zine.id}
                         isFollowingAuthor={followedUidSet.has(zine.userId)}
                         onToggleFollowAuthor={(z) =>
                           handleToggleFollow({
@@ -3322,7 +3435,53 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {entry.isOwn &&
+                          entry.sourceZine &&
+                          entry.audience !== 'private' &&
+                          entry.sourceZine.edition !== 'foundational' && (
+                            confirmingCirculationPrivateId === entry.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={makingPrivateZineId === entry.sourceZine.id}
+                                  onClick={() => void handleMakeZinePrivate(entry.sourceZine!)}
+                                  className="px-2.5 py-2 rounded-xl bg-[#6E1E24] hover:bg-[#85252c] text-white font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                                >
+                                  {makingPrivateZineId === entry.sourceZine.id ? (
+                                    <Loader2 size={11} className="animate-spin" />
+                                  ) : (
+                                    <Lock size={11} />
+                                  )}
+                                  <span>
+                                    {makingPrivateZineId === entry.sourceZine.id
+                                      ? 'Removing…'
+                                      : 'Confirm Private'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={makingPrivateZineId === entry.sourceZine.id}
+                                  onClick={() => setConfirmingCirculationPrivateId(null)}
+                                  className="px-2 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={Boolean(makingPrivateZineId)}
+                                onClick={() => setConfirmingCirculationPrivateId(entry.id)}
+                                className="px-2.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:border-[#6E1E24]/60 hover:text-[#6E1E24] dark:hover:text-rose-300 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                                title="Remove from Proscenium and make Private"
+                              >
+                                <Lock size={11} />
+                                <span>Make Private</span>
+                              </button>
+                            )
+                          )}
+
                         <button
                           type="button"
                           onClick={() => openShareModalForCirculation(entry)}

@@ -51,6 +51,7 @@ export type EditorialCheckpointInput =
       activeProofCode?: string | null;
       activeProofLabel?: string | null;
       aestheticCalibrationSummary?: string;
+      idiolectSummary?: string;
       sonicDirectionSummary?: string;
       editorialLayoutSummary?: string;
       compositionalIntentSummary?: string;
@@ -168,6 +169,14 @@ export function buildEditorialCheckpoint(
             : 'neutral',
       },
     ];
+
+    if (input.idiolectSummary) {
+      facts.push({
+        label: 'Idiolect (Account Dossier)',
+        value: input.idiolectSummary,
+        emphasis: 'positive',
+      });
+    }
 
     if (input.compositionalIntentSummary) {
       facts.push({

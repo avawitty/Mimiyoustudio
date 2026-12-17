@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2 } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
@@ -13,6 +13,8 @@ interface PublicationCardProps {
   onOpenEmbed?: (zine: ZineMetadata) => void;
   onOpenComments?: (zine: ZineMetadata) => void;
   onShareToFriends?: (zine: ZineMetadata) => void;
+  onMakePrivate?: (zine: ZineMetadata) => Promise<void> | void;
+  isMakingPrivate?: boolean;
   isFollowingAuthor?: boolean;
   onToggleFollowAuthor?: (zine: ZineMetadata) => void;
   isOwnZine?: boolean;
@@ -26,6 +28,8 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   onOpenEmbed,
   onOpenComments,
   onShareToFriends,
+  onMakePrivate,
+  isMakingPrivate = false,
   isFollowingAuthor = false,
   onToggleFollowAuthor,
   isOwnZine = false,
@@ -37,6 +41,26 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [likesCount, setLikesCount] = useState(zine.likes || 12);
   const [hasLiked, setHasLiked] = useState(false);
+  const [confirmingPrivate, setConfirmingPrivate] = useState(false);
+
+  const canMakePrivate = Boolean(
+    isOwnZine &&
+      audience === 'proscenium' &&
+      onMakePrivate &&
+      zine.edition !== 'foundational' &&
+      zine.userId &&
+      zine.userId !== 'system'
+  );
+
+  const handleConfirmMakePrivate = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!onMakePrivate || isMakingPrivate) return;
+    try {
+      await onMakePrivate(zine);
+    } finally {
+      setConfirmingPrivate(false);
+    }
+  };
 
   const coverUrl =
     zine.coverImageUrl ||
@@ -192,8 +216,8 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             </div>
 
             {/* Action Bar */}
-            <div className="flex items-center justify-between pt-6 border-t border-white/10">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-white/10">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleLike}
@@ -254,12 +278,57 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                     <span>Embed</span>
                   </button>
                 )}
+
+                {canMakePrivate && (
+                  confirmingPrivate ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        data-testid="proscenium-featured-confirm-private-btn"
+                        disabled={isMakingPrivate}
+                        onClick={(e) => void handleConfirmMakePrivate(e)}
+                        className="px-3 py-2 rounded-full border border-rose-400/70 bg-[#6E1E24] text-white font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#85252c] transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {isMakingPrivate ? <Loader2 size={12} className="animate-spin" /> : <Lock size={12} />}
+                        <span>{isMakingPrivate ? 'Removing…' : 'Confirm Private'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isMakingPrivate}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmingPrivate(false);
+                        }}
+                        className="px-2.5 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:text-white font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="proscenium-featured-make-private-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmingPrivate(true);
+                      }}
+                      className="px-3 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
+                      title="Remove from Proscenium and make Private"
+                    >
+                      <Lock size={12} />
+                      <span>Make Private</span>
+                    </button>
+                  )
+                )}
               </div>
 
               <button
                 type="button"
                 onClick={onOpen}
-                className="px-5 py-2.5 rounded-full bg-white text-black font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-rose-100 hover:text-[#6E1E24] transition-all"
+                className="px-5 py-2.5 rounded-full bg-white text-black font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-rose-100 hover:text-[#6E1E24] transition-all shrink-0"
               >
                 <span>OPEN ISSUE</span>
                 <ArrowUpRight size={13} />
@@ -403,6 +472,50 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             >
               <Code2 size={13} />
             </button>
+          )}
+          {canMakePrivate && (
+            confirmingPrivate ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1"
+              >
+                <button
+                  type="button"
+                  data-testid="proscenium-card-confirm-private-btn"
+                  disabled={isMakingPrivate}
+                  onClick={(e) => void handleConfirmMakePrivate(e)}
+                  className="px-2.5 py-1.5 rounded-full border border-rose-400/70 bg-[#6E1E24] font-mono text-[9px] font-semibold uppercase tracking-wider text-white hover:bg-[#85252c] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                >
+                  {isMakingPrivate ? <Loader2 size={10} className="animate-spin" /> : <Lock size={10} />}
+                  <span>{isMakingPrivate ? 'Removing…' : 'Private'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isMakingPrivate}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmingPrivate(false);
+                  }}
+                  className="px-2 py-1.5 rounded-full border border-white/20 bg-white/5 font-mono text-[9px] uppercase tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="proscenium-card-make-private-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setConfirmingPrivate(true);
+                }}
+                aria-label="Remove from Proscenium and make Private"
+                title="Remove from Proscenium and make Private"
+                className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-rose-400/70 hover:text-rose-200 transition-colors cursor-pointer"
+              >
+                <Lock size={13} />
+              </button>
+            )
           )}
           <button
             type="button"

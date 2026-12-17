@@ -1,7 +1,12 @@
 import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
 import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
-import { fetchCompleteDrafts, fetchCompleteTreatmentRecipes, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { fetchCompleteDrafts, fetchCompleteIdiolect, fetchCompleteTreatmentRecipes, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { IdiolectGestureIcon } from './IdiolectGestureIcon';
+import {
+  compileIdiolectPromptPacket,
+  type IdiolectPromptPacket,
+} from '../utils/idiolectPromptCompiler';
 import { fetchAuthoredCollection } from '../services/collectionPersistence';
 import { buildDefaultWardrobeItems } from '../utils/wardrobeIntelligence';
 import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialSeed';
@@ -424,6 +429,7 @@ interface InputStudioProps {
       directiveProvenance?: PalimpsestDirectiveProvenance;
       studioConfig?: StudioSessionConfig;
       sessionProvenance?: StudioSessionProvenance;
+      idiolectContext?: IdiolectPromptPacket;
       outputType?: StudioOutputType;
       editorialPresentation?: EditorialPresentation;
       validatedInquiryId?: string;
@@ -503,10 +509,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
   };
 
-  // Idiolect & Linguistic Signature state
+  // Idiolect & Linguistic Signature state (Account Dossier reading)
   const [idiolectSignature, setIdiolectSignature] = useState<LinguisticSignatureRecord>(() =>
     getLocalLinguisticSignature(uid)
   );
+  const [accountDossierSnapshot, setAccountDossierSnapshot] = useState(() => getLocalDossier(uid));
   const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
   const [isPromptHighlighted, setIsPromptHighlighted] = useState(false);
   const [isPromptFocused, setIsPromptFocused] = useState(false);
@@ -523,6 +530,23 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   useEffect(() => {
     setValidatedInquiriesCount(getLocalValidatedInquiries(uid).length);
+    setIdiolectSignature(getLocalLinguisticSignature(uid));
+    setAccountDossierSnapshot(getLocalDossier(uid));
+    let cancelled = false;
+    if (uid && uid !== 'ghost_user') {
+      fetchCompleteIdiolect(uid)
+        .then((hydrated) => {
+          if (!cancelled && hydrated) {
+            setIdiolectSignature(hydrated);
+          }
+        })
+        .catch(() => {
+          // Non-fatal: local idiolect snapshot remains active
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [uid]);
 
   useEffect(() => {
@@ -531,7 +555,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       const custom = e as CustomEvent<{ signature: LinguisticSignatureRecord | null; uid: string }>;
       if (custom.detail?.signature) {
         setIdiolectSignature(custom.detail.signature);
+      } else {
+        setIdiolectSignature(getLocalLinguisticSignature(uid));
       }
+      setAccountDossierSnapshot(getLocalDossier(uid));
+    };
+    const handleDossierSync = () => {
+      setAccountDossierSnapshot(getLocalDossier(uid));
+      setIdiolectSignature(getLocalLinguisticSignature(uid));
     };
     const handleFocusStudioInput = () => {
       setIsPromptHighlighted(true);
@@ -545,13 +576,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       }
     };
     window.addEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+    window.addEventListener('mimi_dossier_updated', handleDossierSync);
     window.addEventListener('mimi:focus-studio-input', handleFocusStudioInput);
     return () => {
       if (highlightTimer) window.clearTimeout(highlightTimer);
       window.removeEventListener('mimi_idiolect_signature_changed', handleSigChanged);
+      window.removeEventListener('mimi_dossier_updated', handleDossierSync);
       window.removeEventListener('mimi:focus-studio-input', handleFocusStudioInput);
     };
-  }, []);
+  }, [uid]);
 
   const resolveStudioToneTagsSync = useCallback((): string[] => {
     // 1. Live Tailor Active Studio Palette (highest priority — updated immediately on every Tailor toggle)
@@ -3055,6 +3088,29 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     return Array.from(pool).slice(0, 10);
   }, [approvedAnchors, allContinuumZines]);
 
+  // Account Dossier Idiolect prompt packet — applies approved phrasing, pacing, and rhetorical habits before generation
+  const idiolectPromptPacket = useMemo(
+    () =>
+      compileIdiolectPromptPacket({
+        enabled: linguisticSigEnabled,
+        rawMode: rawModeActive,
+        linguisticSignature: idiolectSignature,
+        dossier: accountDossierSnapshot,
+      }),
+    [linguisticSigEnabled, rawModeActive, idiolectSignature, accountDossierSnapshot]
+  );
+  const isIdiolectChipActive = Boolean(linguisticSigEnabled && !rawModeActive);
+  const handleToggleIdiolectChip = useCallback(() => {
+    setAccountDossierSnapshot(getLocalDossier(uid));
+    setIdiolectSignature(getLocalLinguisticSignature(uid));
+    if (rawModeActive) {
+      setRawModeActive(false);
+      setLinguisticSigEnabled(true);
+      return;
+    }
+    setLinguisticSigEnabled((prev) => !prev);
+  }, [rawModeActive, uid]);
+
   // Compiled Studio Session State (Pure Compiler — deferred so typing never blocks the main thread)
   const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
   const compiledSession = useMemo(
@@ -4018,6 +4074,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       activeProofCode: activeApprovedProofCode,
       activeProofLabel: activeTasteVersion?.label || null,
       aestheticCalibrationSummary: aestheticCalibrationSummary.label,
+      idiolectSummary: idiolectPromptPacket.enabled
+        ? idiolectPromptPacket.directives.length > 0
+          ? `${idiolectPromptPacket.sourceLabel} — ${idiolectPromptPacket.directives[0]}`
+          : idiolectPromptPacket.sourceLabel
+        : undefined,
       compositionalIntentSummary,
       gatewayPostureSummary,
       directiveConflicts: activePacket.conflicts.map((c) => ({
@@ -4457,6 +4518,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         directiveProvenance,
         studioConfig: compiledSession.config,
         sessionProvenance: compiledSession.provenance,
+        idiolectContext: idiolectPromptPacket,
         outputType,
         editorialPresentation: editionPresentation,
         validatedInquiryId: activeValidatedInquiry?.id,
@@ -6481,6 +6543,66 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     />
                   </span>
                 </motion.button>
+
+                {/* 7. Idiolect — Account Dossier Phrasing, Pacing & Rhetorical Habits Toggle */}
+                <div className="relative group/idiolect shrink-0">
+                  <motion.button
+                    type="button"
+                    data-testid="studio-toolbar-idiolect-btn"
+                    aria-pressed={isIdiolectChipActive}
+                    aria-describedby="studio-idiolect-tooltip"
+                    aria-label={
+                      isIdiolectChipActive
+                        ? 'Disable Idiolect phrasing, pacing, and rhetorical habits'
+                        : 'Enable Idiolect phrasing, pacing, and rhetorical habits'
+                    }
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                    transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
+                    onClick={handleToggleIdiolectChip}
+                    title="Use my phrasing, pacing, and rhetorical habits in this draft."
+                    className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                      isIdiolectChipActive
+                        ? 'bg-[#4B1D3F] hover:bg-[#5E244F] text-[#FAF5F8] border-[#6E2C5D] shadow-2xs'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-[#6E2C5D]'
+                    }`}
+                  >
+                    <IdiolectGestureIcon
+                      size={14}
+                      className={`shrink-0 transition-colors duration-150 ${
+                        isIdiolectChipActive ? 'text-[#F5DCEB]' : 'text-current'
+                      }`}
+                    />
+                    <span>Idiolect</span>
+                    {isIdiolectChipActive && (
+                      <Check
+                        size={12}
+                        strokeWidth={2.5}
+                        aria-hidden="true"
+                        data-testid="studio-toolbar-idiolect-check"
+                        className="shrink-0 text-[#F3D9EA]"
+                      />
+                    )}
+                  </motion.button>
+
+                  <div
+                    id="studio-idiolect-tooltip"
+                    role="tooltip"
+                    className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-[#6E2C5D]/40 bg-[#1B1118] px-3 py-2 text-left text-[#FAF5F8] shadow-lg opacity-0 translate-y-1 group-hover/idiolect:opacity-100 group-hover/idiolect:translate-y-0 group-focus-within/idiolect:opacity-100 group-focus-within/idiolect:translate-y-0 transition-all duration-150"
+                  >
+                    <p className="text-[11px] leading-snug font-normal text-[#FAF5F8]">
+                      Use my phrasing, pacing, and rhetorical habits in this draft.
+                    </p>
+                    {idiolectPromptPacket.directives.length > 0 && (
+                      <p className="mt-1 font-mono text-[9.5px] tracking-wide text-[#E6BFD9]/85">
+                        Account Dossier · {idiolectPromptPacket.directives.length}{' '}
+                        {idiolectPromptPacket.directives.length === 1
+                          ? 'approved direction'
+                          : 'approved directions'}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* Reset Composition */}

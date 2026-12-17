@@ -672,6 +672,23 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </button>
             </div>
 
+            {/* Direct Mobile Sign In CTA for signed-out visitors opening shared links in-app */}
+            {isGhostEntry && (
+              <button
+                type="button"
+                data-testid="mobile-header-signin-btn"
+                onClick={() => {
+                  triggerHaptic('selection');
+                  setIsDrawerOpen(false);
+                  setIsMobileOverflowOpen(false);
+                  onOpenOnboarding();
+                }}
+                className="sm:hidden h-10 px-3.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
+              >
+                <span>Sign In</span>
+              </button>
+            )}
+
             {/* Mobile Overflow '···' Button (Visible only on sm:hidden) */}
             <button
               type="button"

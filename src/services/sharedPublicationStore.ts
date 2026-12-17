@@ -357,6 +357,29 @@ function isHydratableLocalMediaUrl(value: unknown): value is string {
   return isInlineRasterOrAudioDataUrl(trimmed);
 }
 
+const UPLOADED_MEDIA_URL_CACHE_MAX = 180;
+const uploadedMediaUrlCache = new Map<string, string>();
+
+function getCachedUploadedMediaUrl(cacheKey: string): string | undefined {
+  const hit = uploadedMediaUrlCache.get(cacheKey);
+  if (!hit) return undefined;
+  // Refresh insertion order for lightweight LRU eviction
+  uploadedMediaUrlCache.delete(cacheKey);
+  uploadedMediaUrlCache.set(cacheKey, hit);
+  return hit;
+}
+
+function setCachedUploadedMediaUrl(cacheKey: string, url: string): void {
+  if (!/^https?:\/\//i.test(url)) return;
+  if (uploadedMediaUrlCache.has(cacheKey)) {
+    uploadedMediaUrlCache.delete(cacheKey);
+  } else if (uploadedMediaUrlCache.size >= UPLOADED_MEDIA_URL_CACHE_MAX) {
+    const oldestKey = uploadedMediaUrlCache.keys().next().value;
+    if (oldestKey) uploadedMediaUrlCache.delete(oldestKey);
+  }
+  uploadedMediaUrlCache.set(cacheKey, url);
+}
+
 /**
  * Hydrates inline base64 images, blob: URLs, and audio on an edition to durable
  * publicly readable Firebase Storage URLs (`/public/{ownerId}/publications/...`),
@@ -380,10 +403,20 @@ export async function hydrateEditionMediaForCloudPublication(
     const existing = dedupedUploads.get(trimmed);
     if (existing) return existing;
 
+    const isBlobUrl = trimmed.startsWith('blob:');
+    const sig = hashShortDataSignature(trimmed);
+    const cacheKey = isBlobUrl
+      ? null
+      : `${ownerId}:${trimmed.length}:${sig}:${trimmed.slice(-24)}`;
+    if (cacheKey) {
+      const cachedUrl = getCachedUploadedMediaUrl(cacheKey);
+      if (cachedUrl) {
+        return Promise.resolve(cachedUrl);
+      }
+    }
+
     const task = (async () => {
       const isAudio = trimmed.startsWith('data:audio/');
-      const isBlobUrl = trimmed.startsWith('blob:');
-      const sig = hashShortDataSignature(trimmed);
       const filename = `${cleanZineId}_${slotName}_${sig}`;
       try {
         const uploadedUrl = await uploadMediaToStorage(
@@ -394,6 +427,7 @@ export async function hydrateEditionMediaForCloudPublication(
           { scope: 'public' }
         );
         if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+          if (cacheKey) setCachedUploadedMediaUrl(cacheKey, uploadedUrl);
           return uploadedUrl;
         }
       } catch {
@@ -406,6 +440,7 @@ export async function hydrateEditionMediaForCloudPublication(
             filename
           );
           if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+            if (cacheKey) setCachedUploadedMediaUrl(cacheKey, fallbackUrl);
             return fallbackUrl;
           }
         } catch {
@@ -969,67 +1004,9 @@ async function upsertRouteDoc(
   const ref = doc(db, SHARED_PUBLICATIONS_COLLECTION, routeKey);
   const docPath = `${SHARED_PUBLICATIONS_COLLECTION}/${routeKey}`;
 
-  // Pre-check existing document state so we know the next version before encoding chunks/hashes.
-  let preCheckExisting: SharedPublicationRecord | null = null;
-  try {
-    const snap = await getDoc(ref);
-    if (snap.exists()) {
-      preCheckExisting = snap.data() as SharedPublicationRecord;
-    }
-  } catch (err) {
-    const code = classifyFirestoreErrorCode(err);
-    if (code === 'permission-denied') {
-      const canProbe = await canProbeNewSharedPublicationRoute(routeKind).catch(() => false);
-      if (canProbe) {
-        return {
-          version: 0,
-          conflict: true,
-          conflictReason: 'foreign-private',
-          zine: projectedZine,
-          storageMode: 'inline',
-          chunkCount: 0,
-        };
-      }
-      handleFirestoreError(err, OperationType.GET, docPath);
-    }
-    if (isNetworkOrTransientFirestoreError(err)) {
-      throw new PublicationStoreError(
-        'NETWORK_UNAVAILABLE',
-        'Unable to connect to cloud publication storage. Check your connection and try again.',
-        err
-      );
-    }
-    throw new PublicationStoreError(
-      'VALIDATION_ERROR',
-      err instanceof Error ? err.message : 'Unable to check publication route availability.',
-      err
-    );
-  }
-
-  if (preCheckExisting) {
-    if (preCheckExisting.ownerId !== ownerId) {
-      return {
-        version: 0,
-        conflict: true,
-        conflictReason: 'foreign-owner',
-        zine: projectedZine,
-        storageMode: 'inline',
-        chunkCount: 0,
-      };
-    }
-    if (preCheckExisting.zineId !== baseFields.zineId) {
-      return {
-        version: 0,
-        conflict: true,
-        conflictReason: 'same-account-other-zine',
-        zine: projectedZine,
-        storageMode: 'inline',
-        chunkCount: 0,
-      };
-    }
-  }
-
-  const candidateVersion = preCheckExisting ? Math.max(1, (preCheckExisting.version || 1) + 1) : 1;
+  // Encode once upfront (pure CPU) so the inline fast path commits in a single Firestore
+  // transaction RTT without a redundant pre-check getDoc round-trip.
+  const candidateVersion = 1;
   const encoded = await encodePublicationManifest(projectedZine, candidateVersion);
 
   const finalizedFields: RouteDocBaseFields = {
@@ -1044,10 +1021,12 @@ async function upsertRouteDoc(
   if (encoded.storageMode === 'inline') {
     let committedVersion = candidateVersion;
     let previousEnvelope: ChunkedPublicationEnvelopeV2 | null = null;
+    let sawExistingDoc = false;
     try {
       const txResult = await runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
         if (snap.exists()) {
+          sawExistingDoc = true;
           const existing = snap.data() as SharedPublicationRecord;
           if (existing.ownerId !== ownerId) {
             return { conflict: true as const, reason: 'foreign-owner' as const, version: 0, prevEnv: null };
@@ -1085,7 +1064,20 @@ async function upsertRouteDoc(
     } catch (err) {
       const code = classifyFirestoreErrorCode(err);
       if (code === 'permission-denied') {
-        handleFirestoreError(err, preCheckExisting ? OperationType.UPDATE : OperationType.CREATE, docPath);
+        if (!sawExistingDoc) {
+          const canProbe = await canProbeNewSharedPublicationRoute(routeKind).catch(() => false);
+          if (canProbe) {
+            return {
+              version: 0,
+              conflict: true,
+              conflictReason: 'foreign-private',
+              zine: projectedZine,
+              storageMode: 'inline',
+              chunkCount: 0,
+            };
+          }
+        }
+        handleFirestoreError(err, sawExistingDoc ? OperationType.UPDATE : OperationType.CREATE, docPath);
       }
       if (isNetworkOrTransientFirestoreError(err)) {
         throw new PublicationStoreError(
@@ -1118,10 +1110,12 @@ async function upsertRouteDoc(
   // 1) Atomically claim or verify ownership of the parent document before writing chunks.
   let stagedVersion = candidateVersion;
   let previousEnvelope: ChunkedPublicationEnvelopeV2 | null = null;
+  let sawExistingChunkedDoc = false;
   try {
     const stageResult = await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       if (snap.exists()) {
+        sawExistingChunkedDoc = true;
         const existing = snap.data() as SharedPublicationRecord;
         if (existing.ownerId !== ownerId) {
           return { conflict: true as const, reason: 'foreign-owner' as const, version: 0, prevEnv: null };
@@ -1174,7 +1168,20 @@ async function upsertRouteDoc(
   } catch (err) {
     const code = classifyFirestoreErrorCode(err);
     if (code === 'permission-denied') {
-      handleFirestoreError(err, preCheckExisting ? OperationType.UPDATE : OperationType.CREATE, docPath);
+      if (!sawExistingChunkedDoc) {
+        const canProbe = await canProbeNewSharedPublicationRoute(routeKind).catch(() => false);
+        if (canProbe) {
+          return {
+            version: 0,
+            conflict: true,
+            conflictReason: 'foreign-private',
+            zine: projectedZine,
+            storageMode: 'chunked',
+            chunkCount: 0,
+          };
+        }
+      }
+      handleFirestoreError(err, sawExistingChunkedDoc ? OperationType.UPDATE : OperationType.CREATE, docPath);
     }
     if (isNetworkOrTransientFirestoreError(err)) {
       throw new PublicationStoreError(
@@ -1625,18 +1632,10 @@ export async function publishSharedEditionToCloud(
     finalProjectedZine = slugWrite.zine;
     finalKeywords = baseFields.searchKeywords || [];
 
-    // 2. Keep the companion /s/{shareToken} route active (as unlisted/noindex) so previously shared unlisted links stay alive
+    // 2. Keep companion /s/{shareToken} route active, revoke rotated tokens, and mirror legacy flag in parallel
     const companionTokenPayload = buildProjectionAndBaseFields(resolvedSlug, 'unlisted');
-    let tokenWrite = await upsertRouteDoc(
-      resolvedShareToken,
-      'token',
-      companionTokenPayload.projected,
-      companionTokenPayload.baseFields,
-      ownerId
-    );
-    if (tokenWrite.conflict) {
-      resolvedShareToken = getOrCreateStableShareToken(zine.id, undefined, true);
-      tokenWrite = await upsertRouteDoc(
+    const upsertCompanionToken = async () => {
+      let tokenWrite = await upsertRouteDoc(
         resolvedShareToken,
         'token',
         companionTokenPayload.projected,
@@ -1644,31 +1643,48 @@ export async function publishSharedEditionToCloud(
         ownerId
       );
       if (tokenWrite.conflict) {
-        throw new PublicationStoreError(
-          'TOKEN_CONFLICT',
-          'Could not allocate a companion share token. Please try again.'
+        resolvedShareToken = getOrCreateStableShareToken(zine.id, undefined, true);
+        tokenWrite = await upsertRouteDoc(
+          resolvedShareToken,
+          'token',
+          companionTokenPayload.projected,
+          companionTokenPayload.baseFields,
+          ownerId
         );
+        if (tokenWrite.conflict) {
+          throw new PublicationStoreError(
+            'TOKEN_CONFLICT',
+            'Could not allocate a companion share token. Please try again.'
+          );
+        }
       }
-    }
+    };
 
-    // Revoke any superseded tokens if rotateToken was requested
+    const parallelPublicFollowups: Array<Promise<unknown>> = [
+      upsertCompanionToken(),
+      syncLegacyZinePublicFlag(zine.id, ownerId, true, safeCoverUrl),
+    ];
     if (tokensToRevokeAfterRotate.size > 0) {
-      await Promise.all(
-        Array.from(tokensToRevokeAfterRotate).map((oldTok) =>
+      parallelPublicFollowups.push(
+        ...Array.from(tokensToRevokeAfterRotate).map((oldTok) =>
           revokeOwnedRouteDoc(oldTok, ownerId, cleanZineId)
         )
       );
     }
+    await Promise.all(parallelPublicFollowups);
 
-    // 3. Mirror public visibility onto legacy zines/{id} if owned so comments & legacy Proscenium queries stay synced
-    await syncLegacyZinePublicFlag(zine.id, ownerId, true, safeCoverUrl);
-
-    // 4. Verify the live public slug is persisted and readable before reporting success
-    options.onProgress?.('verifying');
-    await verifyPublishedRouteReadable(resolvedSlug, 'public', cleanZineId);
+    // 3. Inline transactions are already server-confirmed; verify two-phase chunked writes explicitly
+    if (slugWrite.storageMode === 'chunked') {
+      options.onProgress?.('verifying');
+      await verifyPublishedRouteReadable(resolvedSlug, 'public', cleanZineId);
+    }
   } else {
     // visibility === 'unlisted'
     const { projected, baseFields } = buildProjectionAndBaseFields(resolvedSlug, 'unlisted');
+
+    // Run public-slug lookup in parallel with the primary token write to avoid serial RTTs.
+    const ownedSlugKeysPromise = listOwnedRouteKeysForZine(ownerId, cleanZineId, 'slug');
+
     let tokenWrite = await upsertRouteDoc(resolvedShareToken, 'token', projected, baseFields, ownerId);
     if (tokenWrite.conflict) {
       // Allocate fresh token and persist the exact winning token everywhere
@@ -1685,35 +1701,53 @@ export async function publishSharedEditionToCloud(
     finalProjectedZine = tokenWrite.zine;
     finalKeywords = [];
 
-    // Revoke any superseded rotated tokens
+    const ownedSlugKeys = await ownedSlugKeysPromise;
+    const wasPreviouslyPublic =
+      ownedSlugKeys.length > 0 ||
+      Boolean(zine.isPublic || zine.visibility === 'public' || options.existingSlug);
+
+    const unlistedFollowups: Array<Promise<unknown>> = [];
     if (tokensToRevokeAfterRotate.size > 0) {
-      await Promise.all(
-        Array.from(tokensToRevokeAfterRotate).map((oldTok) =>
+      unlistedFollowups.push(
+        ...Array.from(tokensToRevokeAfterRotate).map((oldTok) =>
           revokeOwnedRouteDoc(oldTok, ownerId, cleanZineId)
         )
       );
     }
 
-    // If it was previously public on Proscenium, revoke ALL owned public slug routes for this edition
-    const ownedSlugKeys = await listOwnedRouteKeysForZine(ownerId, cleanZineId, 'slug');
-    const slugsToRevoke = new Set<string>(
-      [
-        resolvedSlug,
-        options.existingSlug ? normalizeSharedSlug(options.existingSlug, cleanZineId, options.existingSlug) : '',
-        zine.slug ? normalizeSharedSlug(zine.slug, cleanZineId, zine.slug) : '',
-        ...ownedSlugKeys,
-      ].filter(Boolean)
-    );
-    await Promise.all([
-      ...Array.from(slugsToRevoke).map((slugKey) =>
-        revokeOwnedRouteDoc(slugKey, ownerId, cleanZineId)
-      ),
-      syncLegacyZinePublicFlag(zine.id, ownerId, false),
-    ]);
+    if (wasPreviouslyPublic) {
+      const slugsToRevoke = new Set<string>(
+        [
+          ...ownedSlugKeys,
+          options.existingSlug
+            ? normalizeSharedSlug(options.existingSlug, cleanZineId, options.existingSlug)
+            : '',
+          zine.isPublic || zine.visibility === 'public' ? resolvedSlug : '',
+          (zine.isPublic || zine.visibility === 'public') && zine.slug
+            ? normalizeSharedSlug(zine.slug, cleanZineId, zine.slug)
+            : '',
+        ].filter(Boolean)
+      );
+      unlistedFollowups.push(
+        ...Array.from(slugsToRevoke).map((slugKey) =>
+          revokeOwnedRouteDoc(slugKey, ownerId, cleanZineId)
+        ),
+        syncLegacyZinePublicFlag(zine.id, ownerId, false)
+      );
+    } else {
+      // Never published publicly; keep legacy flag tidy in the background without blocking link creation.
+      void syncLegacyZinePublicFlag(zine.id, ownerId, false);
+    }
 
-    // Verify the exact persisted unlisted token is readable before reporting success
-    options.onProgress?.('verifying');
-    await verifyPublishedRouteReadable(resolvedShareToken, 'unlisted', cleanZineId);
+    if (unlistedFollowups.length > 0) {
+      await Promise.all(unlistedFollowups);
+    }
+
+    // Inline transactions are already server-confirmed; verify two-phase chunked writes explicitly.
+    if (tokenWrite.storageMode === 'chunked') {
+      options.onProgress?.('verifying');
+      await verifyPublishedRouteReadable(resolvedShareToken, 'unlisted', cleanZineId);
+    }
   }
 
   return {
