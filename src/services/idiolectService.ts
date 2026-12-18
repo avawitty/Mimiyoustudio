@@ -988,3 +988,230 @@ export function mergeZineSamplesIntoLinguisticSignature(
   };
 }
 
+export interface DistilledIdiolectDirection {
+  direction: string;
+  rationale: string;
+  sourceExcerpt: string;
+  source: 'ai' | 'deterministic';
+}
+
+const normalizeDirectiveKey = (d: string): string =>
+  d
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * Deterministic fallback that inspects saved lines (prioritizing standout zine highlights)
+ * and extracts a concrete, topic-transferable phrasing/pacing direction not already present.
+ */
+export function distillDeterministicDirectionFromSamples(
+  samples: LinguisticCorpusSample[],
+  existingDirectives: string[] = []
+): DistilledIdiolectDirection {
+  const existingKeys = new Set(existingDirectives.map(normalizeDirectiveKey));
+  const prioritized = [
+    ...samples.filter((s) => s.source === 'zine' && s.consented !== false),
+    ...samples.filter((s) => s.source !== 'zine' && s.consented !== false),
+  ].filter((s) => s.text && s.text.trim().length >= 8);
+
+  const combined = prioritized.map((s) => s.text).join('\n');
+  const firstExcerpt = (prioritized[0]?.text || '').trim().slice(0, 140);
+
+  const candidates: Array<{
+    test: () => boolean;
+    direction: string;
+    rationale: string;
+    findExcerpt: () => string;
+  }> = [
+    {
+      test: () => /\?[^?]{1,45}\?/.test(combined),
+      direction:
+        'Follow a direct question with a short second question or fragment that makes the reader reconsider what they just heard.',
+      rationale: 'Drawn from paired rhetorical questions that double back on the opening premise.',
+      findExcerpt: () => {
+        const hit = prioritized.find((s) => /\?[^?]{1,45}\?/.test(s.text));
+        return (hit?.text || firstExcerpt).trim().slice(0, 140);
+      },
+    },
+    {
+      test: () => /—|--/.test(combined),
+      direction:
+        'Interrupt a steady declarative clause with an em-dash self-correction that narrows the claim before the period.',
+      rationale: 'Captures the mid-sentence pivot and tonal tightening created by your em-dash breaks.',
+      findExcerpt: () => {
+        const hit = prioritized.find((s) => /—|--/.test(s.text));
+        return (hit?.text || firstExcerpt).trim().slice(0, 140);
+      },
+    },
+    {
+      test: () =>
+        prioritized.some((s) => {
+          const sents = splitSentences(s.text);
+          if (sents.length < 2) return false;
+          const lengths = sents.map((x) => tokenizeWords(x).length);
+          return Math.max(...lengths) >= 14 && Math.min(...lengths) <= 6;
+        }),
+      direction:
+        'Set up an idea in one measured, multi-clause sentence, then land the turn in a crisp fragment of six words or fewer.',
+      rationale: 'Mirrors the rhythmic contrast between extended clauses and sudden short endings in your saved lines.',
+      findExcerpt: () => firstExcerpt,
+    },
+    {
+      test: () => combined.includes(':'),
+      direction:
+        'Use a colon as a quiet hinge: state the surface observation first, then reveal the sharper implication after the pause.',
+      rationale: 'Preserves the two-beat reveal rhythm found in your colon-hinged passages.',
+      findExcerpt: () => {
+        const hit = prioritized.find((s) => s.text.includes(':'));
+        return (hit?.text || firstExcerpt).trim().slice(0, 140);
+      },
+    },
+    {
+      test: () =>
+        tokenizeWords(combined).some((w) => HEDGING_TERMS.has(w) || SUBORDINATION_MARKERS.has(w)),
+      direction:
+        'Qualify a bold observation with a brief epistemic hinge before committing, keeping the voice exploratory rather than dogmatic.',
+      rationale: 'Reflects the measured qualification and conditional framing across your saved lines.',
+      findExcerpt: () => firstExcerpt,
+    },
+    {
+      test: () => true,
+      direction:
+        'Open a paragraph with a concrete sensory anchor before stepping back into the larger claim.',
+      rationale: 'Translates your preference for grounded, tactile openings into any new subject.',
+      findExcerpt: () => firstExcerpt,
+    },
+    {
+      test: () => true,
+      direction:
+        'End a key section with an unhurried counter-question rather than closing on a neat summary.',
+      rationale: 'Keeps the closing cadence open and reflective in keeping with your saved corpus.',
+      findExcerpt: () => firstExcerpt,
+    },
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate.test()) continue;
+    if (!existingKeys.has(normalizeDirectiveKey(candidate.direction))) {
+      return {
+        direction: candidate.direction,
+        rationale: candidate.rationale,
+        sourceExcerpt: candidate.findExcerpt(),
+        source: 'deterministic',
+      };
+    }
+  }
+
+  return {
+    direction:
+      'Let one deliberate pause—a short line break or brief aside—carry the emotional turn instead of spelling it out.',
+    rationale: 'Adds a fresh rhythmic pacing rule grounded in your saved passages.',
+    sourceExcerpt: firstExcerpt,
+    source: 'deterministic',
+  };
+}
+
+/**
+ * Calls POST /api/gemini/idiolect-distill-direction to synthesize one concrete, topic-transferable
+ * writing direction from saved zine highlights (or recent corpus samples), with deterministic fallback.
+ */
+export async function distillIdiolectDirectionFromSamples(
+  samples: LinguisticCorpusSample[],
+  existingDirectives: string[] = []
+): Promise<DistilledIdiolectDirection> {
+  const prioritized = [
+    ...samples.filter((s) => s.source === 'zine' && s.consented !== false),
+    ...samples.filter((s) => s.source !== 'zine' && s.consented !== false),
+  ]
+    .filter((s) => s.text && s.text.trim().length >= 8)
+    .slice(0, 10);
+
+  if (prioritized.length === 0) {
+    return distillDeterministicDirectionFromSamples(samples, existingDirectives);
+  }
+
+  try {
+    let customApiKey = '';
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (typeof window !== 'undefined') {
+      try {
+        const [{ readIsolatedGeminiByokKey }, { buildAuthenticatedAiHeaders }] = await Promise.all([
+          import('./geminiService'),
+          import('./commerceClient'),
+        ]);
+        customApiKey = readIsolatedGeminiByokKey();
+        Object.assign(headers, await buildAuthenticatedAiHeaders(customApiKey));
+      } catch {
+        // Safe fallback if browser auth is unavailable
+      }
+    }
+
+    const res = await fetch('/api/gemini/idiolect-distill-direction', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        samples: prioritized.map((s) => ({
+          id: s.id,
+          title: s.title,
+          text: s.text,
+          source: s.source,
+        })),
+        existingDirectives,
+        ...(customApiKey ? { customApiKey } : {}),
+      }),
+    });
+
+    if (res.ok) {
+      const data = await res.json();
+      const direction = typeof data?.direction === 'string' ? data.direction.trim() : '';
+      if (direction.length >= 12) {
+        return {
+          direction,
+          rationale:
+            typeof data?.rationale === 'string' && data.rationale.trim()
+              ? data.rationale.trim()
+              : 'Synthesized from your saved lines.',
+          sourceExcerpt:
+            typeof data?.sourceExcerpt === 'string'
+              ? data.sourceExcerpt.trim().slice(0, 180)
+              : prioritized[0].text.trim().slice(0, 140),
+          source: 'ai',
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[Idiolect Engine] Direction distillation falling back to deterministic analysis.', err);
+  }
+
+  return distillDeterministicDirectionFromSamples(prioritized, existingDirectives);
+}
+
+/**
+ * Appends a distilled writing direction to a LinguisticSignatureRecord's approvedDirectives
+ * without duplicating an existing entry.
+ */
+export function appendApprovedDirectiveToSignature(
+  signature: LinguisticSignatureRecord,
+  direction: string
+): { signature: LinguisticSignatureRecord; added: boolean } {
+  const cleaned = direction.trim();
+  if (!cleaned) return { signature, added: false };
+  const existing = Array.isArray(signature.approvedDirectives) ? signature.approvedDirectives : [];
+  const key = normalizeDirectiveKey(cleaned);
+  if (existing.some((d) => normalizeDirectiveKey(d) === key)) {
+    return { signature, added: false };
+  }
+  return {
+    added: true,
+    signature: {
+      ...signature,
+      version: (signature.version || 1) + 1,
+      updatedAt: Date.now(),
+      approvedDirectives: [cleaned, ...existing],
+    },
+  };
+}
+
+

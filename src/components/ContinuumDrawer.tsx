@@ -32,6 +32,8 @@ import {
   saveLocalConcordanceMotifs,
 } from '../utils/continuumMotifLineage';
 import { TwoLedgersPanel } from './TwoLedgersPanel';
+import { BridgedVersionBadge } from './BridgedVersionBadge';
+import { resolveZineContinuumBridge } from '../utils/continuumBridge';
 import { GitBranch, Check, X, BookOpen, Layers, Plus, Sparkles } from 'lucide-react';
 
 interface ContinuumDrawerProps {
@@ -41,6 +43,7 @@ interface ContinuumDrawerProps {
   onToggleZine: (id: string) => void;
   onSelectMotifCallback?: (reference: UniversalReference, promptSeed: string) => void;
   onRevisitInquiry?: (inquiry: ValidatedInquiryRecord) => void;
+  onStageBridgeParent?: (zine: ZineMetadata) => void;
   uid?: string;
 }
 
@@ -51,6 +54,7 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
   onToggleZine,
   onSelectMotifCallback,
   onRevisitInquiry,
+  onStageBridgeParent,
   uid = 'ghost_user',
 }) => {
   const [activeTab, setActiveTab] = useState<'issues' | 'negatives' | 'motifs' | 'ledgers'>('issues');
@@ -354,51 +358,80 @@ export const ContinuumDrawer: React.FC<ContinuumDrawerProps> = ({
                 const tnCode =
                   zine.content.treatmentNegative?.catalogueCode ||
                   zine.content.activeTreatment?.catalogueCode;
+                const bridgeLineage = resolveZineContinuumBridge(zine);
                 return (
-                  <button
+                  <div
                     key={zine.id}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => onToggleZine(zine.id)}
-                    className={`w-full text-left p-4 rounded-2xl border cursor-pointer transition-all space-y-2.5 ${
+                    className={`w-full text-left p-4 rounded-2xl border transition-all space-y-2.5 ${
                       isSelected
                         ? 'bg-[#E6F7F0] border-[#109E6C] shadow-sm'
                         : 'bg-white border-black/10 hover:border-black/30'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2 font-mono text-[9.5px] tabular-nums text-zinc-500 flex-wrap">
-                          <span>{zine.tone}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>Rev {zine.revisionNumber || 1}</span>
-                          {tnCode && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-[#0D7A53] font-semibold">{tnCode}</span>
-                            </>
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => onToggleZine(zine.id)}
+                      className="w-full text-left cursor-pointer space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 font-mono text-[9.5px] tabular-nums text-zinc-500 flex-wrap">
+                            <span>{zine.tone}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>Rev {zine.revisionNumber || 1}</span>
+                            {tnCode && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#0D7A53] font-semibold">{tnCode}</span>
+                              </>
+                            )}
+                            {bridgeLineage && (
+                              <BridgedVersionBadge lineage={bridgeLineage} variant="compact" />
+                            )}
+                          </div>
+                          <h4 className="font-serif italic text-lg text-zinc-900 leading-snug truncate">
+                            {zine.title}
+                          </h4>
+                          {bridgeLineage && (
+                            <p className="font-mono text-[9.5px] text-[#4B1D3F] truncate">
+                              Bridged from “{bridgeLineage.parentTitle}”
+                            </p>
                           )}
                         </div>
-                        <h4 className="font-serif italic text-lg text-zinc-900 leading-snug truncate">
-                          {zine.title}
-                        </h4>
+
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'bg-[#109E6C] border-[#109E6C] text-white'
+                              : 'border-black/20 text-transparent'
+                          }`}
+                        >
+                          <Check size={11} />
+                        </div>
                       </div>
 
-                      <div
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                          isSelected
-                            ? 'bg-[#109E6C] border-[#109E6C] text-white'
-                            : 'border-black/20 text-transparent'
-                        }`}
-                      >
-                        <Check size={11} />
-                      </div>
-                    </div>
+                      <p className="font-serif italic text-xs text-zinc-600 line-clamp-2">
+                        “{zine.content.oracular_mirror}”
+                      </p>
+                    </button>
 
-                    <p className="font-serif italic text-xs text-zinc-600 line-clamp-2">
-                      “{zine.content.oracular_mirror}”
-                    </p>
-                  </button>
+                    {onStageBridgeParent && (
+                      <div className="pt-1.5 border-t border-black/5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[9px] uppercase tracking-wider text-zinc-500">
+                          {isSelected ? 'Linked to Studio Continuum' : 'Tap card to link'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onStageBridgeParent(zine)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#6E2C5D]/35 bg-[#FAF6F9] hover:border-[#4B1D3F] px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.14em] font-semibold text-[#4B1D3F] cursor-pointer transition-colors"
+                        >
+                          <GitBranch size={10} />
+                          <span>Fork &amp; Seed Prompt</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })
             )

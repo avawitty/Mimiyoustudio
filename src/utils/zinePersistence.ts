@@ -1,4 +1,10 @@
-import type { ToneTag, ZineContent, ZineLifecycleState, ZineMetadata } from '../types';
+import type {
+  ContinuumBridgeLineage,
+  ToneTag,
+  ZineContent,
+  ZineLifecycleState,
+  ZineMetadata,
+} from '../types';
 import { MAX_HANDLE_LENGTH, MAX_TITLE_LENGTH, generateNeutralSubjectHandle, sanitizeId, truncateText } from './zineLogic';
 
 export interface ZineSaveOptions {
@@ -9,6 +15,8 @@ export interface ZineSaveOptions {
   revisionNumber?: number;
   parentZineId?: string | null;
   branchLabel?: string;
+  edition?: ZineMetadata['edition'];
+  continuumBridge?: ContinuumBridgeLineage;
   validatedInquiryId?: string;
 }
 
@@ -20,6 +28,16 @@ export function prepareZineSave(
   if (previous && previous.userId !== uid) throw new Error('Only the author can edit this issue.');
   const validatedInquiryId = options.validatedInquiryId || previous?.validatedInquiryId;
   const editorialPresentation = content.editorialPresentation || previous?.editorialPresentation;
+  const continuumBridge =
+    options.continuumBridge || content.continuumBridge || previous?.continuumBridge;
+  const resolvedParentZineId =
+    options.parentZineId ?? continuumBridge?.parentZineId ?? previous?.parentZineId ?? null;
+  const resolvedBranchLabel =
+    options.branchLabel ||
+    (continuumBridge ? `Bridged from ${continuumBridge.parentTitle}` : undefined) ||
+    previous?.branchLabel;
+  const resolvedEdition =
+    options.edition || (continuumBridge ? 'continuum' : undefined) || previous?.edition;
   const externalLinks =
     (Array.isArray(content.externalLinks) && content.externalLinks.length > 0
       ? content.externalLinks
@@ -47,14 +65,16 @@ export function prepareZineSave(
       null,
     timestamp: previous?.timestamp ?? Date.now(),
     likes: previous?.likes ?? 0,
-    content,
+    content: continuumBridge && !content.continuumBridge ? { ...content, continuumBridge } : content,
     isDeepThinking: previous?.isDeepThinking ?? Boolean(deep),
     isPublic: previous?.isPublic ?? false,
     lifecycleState: options.lifecycleState || previous?.lifecycleState || 'composing',
     revisionId: options.revisionId || previous?.revisionId || `rev_${Date.now()}`,
     revisionNumber: options.revisionNumber || previous?.revisionNumber || 1,
-    parentZineId: options.parentZineId ?? previous?.parentZineId ?? null,
-    branchLabel: options.branchLabel || previous?.branchLabel,
+    parentZineId: resolvedParentZineId,
+    branchLabel: resolvedBranchLabel,
+    ...(resolvedEdition ? { edition: resolvedEdition } : {}),
+    ...(continuumBridge ? { continuumBridge } : {}),
     ...(editorialPresentation ? { editorialPresentation } : {}),
     ...(externalLinks && externalLinks.length > 0 ? { externalLinks } : {}),
     ...(typeof shareSourceNotes === 'boolean' ? { shareSourceNotes } : {}),

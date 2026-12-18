@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { loadAccountTypography } from '../services/accountTypography';
 import { useRecordDraft } from '../hooks/useRecordDraft';
-import { saveCompleteIssue, saveCompleteCheckpoint, fetchCompleteRevisions } from '../services/workspaceRecords';
+import { saveCompleteIssue, saveCompleteCheckpoint, fetchCompleteRevisions, saveCompleteIdiolect } from '../services/workspaceRecords';
+import { appendStandoutLineToSignature } from '../utils/idiolectPromptCompiler';
 import {
   ZineMetadata,
   ZinePage,
@@ -55,6 +56,7 @@ import {
   saveZineLocally,
   buildZineSlug,
   getLocalValidatedInquiries,
+  getLocalLinguisticSignature,
 } from '../services/localArchive';
 import { projectPublicAperture } from '../utils/publicAperture';
 import {
@@ -242,6 +244,9 @@ import { ZineTitlePresetButtons } from './ZineTitlePresetButtons';
 import { ZineTitleColorPicker } from './ZineTitleColorPicker';
 import { ZineTitleShadowControl } from './ZineTitleShadowControl';
 import { ZineTitleBarLayoutSwitcher } from './ZineTitleBarLayoutSwitcher';
+import { ZineExecutiveSummaryDrawer } from './ZineExecutiveSummaryDrawer';
+import { BridgedVersionBadge } from './BridgedVersionBadge';
+import { resolveZineContinuumBridge } from '../utils/continuumBridge';
 import {
   ZineTitleBarLayoutMode,
   loadZineTitleBarLayout,
@@ -764,6 +769,7 @@ export const AnalysisDisplay: React.FC<{
   onRegenerateZine?: (zine: ZineMetadata) => void;
   onOpenSovereignModal?: () => void;
   onBeginContinuum?: (followUpPrompt: string, tone: ToneTag) => void;
+  onStageContinuumBridge?: (zine: ZineMetadata) => void;
   onLaunchScry?: (seed: string) => void;
   onSendToLoom?: (zine: ZineMetadata) => void;
   onOpenFoundry?: () => void;
@@ -779,6 +785,7 @@ export const AnalysisDisplay: React.FC<{
   onRegenerateZine,
   onOpenSovereignModal,
   onBeginContinuum,
+  onStageContinuumBridge,
   onLaunchScry,
   onSendToLoom,
   onOpenFoundry,
@@ -869,6 +876,7 @@ export const AnalysisDisplay: React.FC<{
     setTitleBarLayout(saveZineTitleBarLayout(next));
   };
   const [showOutputsSheet, setShowOutputsSheet] = useState(false);
+  const [isExecutiveSummaryOpen, setIsExecutiveSummaryOpen] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
   const zineContainerRef = useRef<HTMLDivElement | null>(null);
   const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
@@ -1208,6 +1216,30 @@ export const AnalysisDisplay: React.FC<{
       );
     } catch (err) {
       console.warn('Failed to save highlighted excerpt to Scry:', err);
+    }
+  };
+
+  const handleSaveHighlightToIdiolect = async (quoteText: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    try {
+      const currentSig = getLocalLinguisticSignature(uid);
+      const { updated, added } = appendStandoutLineToSignature(currentSig, {
+        text: cleanQuote,
+        zineId: metadata.id,
+        zineTitle: sanitizeEditorialCopy(metadata.title),
+        uid,
+      });
+      if (added) {
+        await saveCompleteIdiolect(uid, updated);
+      }
+      setRevisionNotice(
+        added
+          ? 'Saved standout line to Account Dossier Idiolect corpus.'
+          : 'This line is already saved in your Idiolect corpus.'
+      );
+    } catch (err) {
+      console.warn('Failed to save highlighted excerpt to Idiolect:', err);
     }
   };
 
@@ -3096,6 +3128,19 @@ export const AnalysisDisplay: React.FC<{
     }
   };
 
+  const continuumBridgeLineage = useMemo(
+    () => resolveZineContinuumBridge(metadata),
+    [metadata]
+  );
+
+  const handleStageToContinuumBeforeContinuing = () => {
+    if (onStageContinuumBridge) {
+      onStageContinuumBridge(metadata);
+      return;
+    }
+    handleTriggerContinuum();
+  };
+
   const handleTriggerContinuum = () => {
     const uniqueProvocation = resolveEditionProvocation({
       ...metadata.content,
@@ -3340,26 +3385,26 @@ export const AnalysisDisplay: React.FC<{
         <div
           data-title-bar-layout={titleBarLayout}
           className={`zine-title-bar ${
-            titleBarLayout === 'expanded' ? 'max-w-6xl' : 'max-w-5xl'
-          } mx-auto pointer-events-auto rounded-xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs`}
+            !isReadingMode && titleBarLayout === 'expanded' ? 'max-w-6xl' : 'max-w-5xl'
+          } mx-auto pointer-events-auto rounded-2xl bg-[#F9F8F6]/95 dark:bg-nous-surface/95 backdrop-blur-xl border border-nous-border shadow-xs`}
         >
           {/* Primary Quiet Row */}
           <div
             className={`flex flex-wrap items-center justify-between gap-2 ${
-              titleBarLayout === 'compact'
-                ? 'px-2.5 sm:px-3.5 py-1.5'
+              isReadingMode || titleBarLayout === 'compact'
+                ? 'px-3 sm:px-4 py-2'
                 : titleBarLayout === 'expanded'
                 ? 'px-3 sm:px-5 py-2.5'
-                : 'px-2.5 sm:px-4 py-2'
+                : 'px-3 sm:px-4 py-2'
             }`}
           >
             {/* Left: Studio Return + Issue Numeral */}
-            <div className="flex items-center gap-1.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={onReset}
                 aria-label="Return to Studio"
-                className="min-h-[38px] sm:min-h-0 flex items-center gap-1 px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#5C3A52] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] sm:min-h-0 flex items-center gap-1 px-2 py-1 rounded-lg font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-nous-text hover:text-[#5C3A52] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <ChevronLeft size={14} />
                 <span>Studio</span>
@@ -3369,17 +3414,26 @@ export const AnalysisDisplay: React.FC<{
 
               <span
                 data-testid="mobile-compact-issue-header"
-                className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle whitespace-nowrap"
+                className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle whitespace-nowrap tabular-nums"
               >
                 NO.{metadata.content.coverComposite?.issueNumeral || '01'}
               </span>
+
+              {isReadingMode && metadata.title && (
+                <>
+                  <span className="hidden lg:inline-block text-nous-border text-xs">·</span>
+                  <span className="hidden lg:inline-block truncate max-w-[220px] font-serif italic text-[13px] text-nous-subtle">
+                    {metadata.title}
+                  </span>
+                </>
+              )}
             </div>
 
             {/* Center: Edition vs Workbench Mode Switch */}
             <div
               role="tablist"
               aria-label="Zine view mode"
-              className="inline-flex items-center rounded-lg border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-0.5 shrink-0"
+              className="inline-flex items-center rounded-xl border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-0.5 shrink-0"
             >
               <button
                 type="button"
@@ -3390,7 +3444,7 @@ export const AnalysisDisplay: React.FC<{
                   setEditionViewMode('edition');
                   setShowSectionsMenu(false);
                 }}
-                className={`min-h-[34px] sm:min-h-0 px-2.5 sm:px-3 py-1 rounded-md font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 px-3 sm:px-3.5 py-1 rounded-lg font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   editionViewMode === 'edition'
                     ? 'bg-[#141413] text-[#FAF8F5] dark:bg-[#F4F0E8] dark:text-[#141413] font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -3404,7 +3458,7 @@ export const AnalysisDisplay: React.FC<{
                 aria-selected={editionViewMode === 'workbench'}
                 data-testid="zine-mode-workbench"
                 onClick={() => setEditionViewMode('workbench')}
-                className={`min-h-[34px] sm:min-h-0 px-2.5 sm:px-3 py-1 rounded-md font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 px-3 sm:px-3.5 py-1 rounded-lg font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   editionViewMode === 'workbench'
                     ? 'bg-[#5C3A52] text-white font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
@@ -3414,9 +3468,9 @@ export const AnalysisDisplay: React.FC<{
               </button>
             </div>
 
-            {/* Right: Layout Preset Switcher + Compact Controls + Actions */}
+            {/* Right: Workbench Typography Controls + Save & Share Actions */}
             <div className="flex items-center flex-wrap justify-end gap-1.5 shrink-0">
-              {titleBarLayout === 'compact' && (
+              {!isReadingMode && titleBarLayout === 'compact' && (
                 <div
                   data-testid="studio-title-bar-compact-controls"
                   className="flex items-center gap-1.5 shrink-0"
@@ -3448,12 +3502,14 @@ export const AnalysisDisplay: React.FC<{
                 </div>
               )}
 
-              <ZineTitleBarLayoutSwitcher
-                value={titleBarLayout}
-                onChange={handleTitleBarLayoutChange}
-                variant="workspace"
-                hapticsEnabled={activePresentationTokens.hapticsEnabled}
-              />
+              {!isReadingMode && (
+                <ZineTitleBarLayoutSwitcher
+                  value={titleBarLayout}
+                  onChange={handleTitleBarLayoutChange}
+                  variant="workspace"
+                  hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                />
+              )}
 
               {liveSyncState.isLive && liveSyncState.hasPendingUpdates && (
                 <button
@@ -3466,7 +3522,7 @@ export const AnalysisDisplay: React.FC<{
                       ? 'Push your latest cover, plate, and text edits live to Proscenium'
                       : 'Push your latest edits to your live searchable /s/ link'
                   }
-                  className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  className="min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-xl border border-[#0D7A53] bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                 >
                   {isUpdatingLiveEdition ? (
                     <Loader2 size={11} className="animate-spin" />
@@ -3474,20 +3530,43 @@ export const AnalysisDisplay: React.FC<{
                     <RefreshCw size={11} />
                   )}
                   <span className="hidden md:inline">
-                    {isUpdatingLiveEdition ? 'Updating…' : 'Update Live Edition'}
+                    {isUpdatingLiveEdition ? 'Updating…' : 'Update Live'}
                   </span>
                   <span className="md:hidden">
-                    {isUpdatingLiveEdition ? 'Updating…' : 'Update Live'}
+                    {isUpdatingLiveEdition ? 'Updating…' : 'Sync'}
                   </span>
                 </button>
               )}
 
               <button
                 type="button"
+                data-testid="zine-header-summary-toggle"
+                aria-expanded={isExecutiveSummaryOpen}
+                aria-controls="zine-executive-summary-drawer"
+                onClick={() => setIsExecutiveSummaryOpen((prev) => !prev)}
+                title="Expand quick executive summary of this zine construct"
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  isExecutiveSummaryOpen
+                    ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
+                    : 'border-nous-border bg-white/80 dark:bg-zinc-900/70 text-nous-text hover:border-[#5C3A52] hover:text-[#5C3A52]'
+                }`}
+              >
+                <FileText size={12} />
+                <span>Summary</span>
+                <ChevronDown
+                  size={11}
+                  className={`transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isExecutiveSummaryOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <button
+                type="button"
                 data-testid="zine-header-save-pocket"
                 onClick={handleBookmarkIssue}
                 aria-pressed={isSavedToPocket}
-                className={`min-h-[38px] sm:min-h-0 px-2.5 py-1.5 rounded-lg border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl border font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   isSavedToPocket
                     ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
                     : 'border-nous-border bg-white/80 dark:bg-zinc-900/70 text-nous-text hover:border-[#0D7A53] hover:text-[#0D7A53]'
@@ -3503,16 +3582,17 @@ export const AnalysisDisplay: React.FC<{
                 type="button"
                 data-testid="zine-header-outputs-btn"
                 onClick={() => setShowOutputsSheet(true)}
-                className="min-h-[38px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-lg bg-[#141413] hover:bg-[#5C3A52] dark:bg-[#F4F0E8] dark:text-[#141413] dark:hover:bg-white text-[#FAF8F5] font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                title="Share link, publish to Proscenium, or export monograph"
+                className="min-h-[38px] sm:min-h-0 px-3.5 sm:px-4 py-1.5 rounded-xl bg-[#141413] hover:bg-[#5C3A52] dark:bg-[#F4F0E8] dark:text-[#141413] dark:hover:bg-white text-[#FAF8F5] font-mono text-[9.5px] sm:text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Download size={12} />
-                <span>Outputs</span>
+                <Share2 size={12} />
+                <span>Share</span>
               </button>
             </div>
           </div>
 
-          {/* Dedicated Title Typography Row for Stacked and Expanded Layouts */}
-          {titleBarLayout !== 'compact' && (
+          {/* Dedicated Title Typography Row (Workbench Mode Only — Keeps Edition Reading Calm Before Sharing) */}
+          {!isReadingMode && titleBarLayout !== 'compact' && (
             <div
               data-testid="studio-title-bar-typography-row"
               className={`border-t border-nous-border/70 transition-all duration-150 ${
@@ -3822,7 +3902,7 @@ export const AnalysisDisplay: React.FC<{
                       setReaderTab(view.id);
                       setShowSectionsMenu(false);
                     }}
-                    className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap cursor-pointer ${
                       readerTab === view.id
                         ? 'bg-nous-text text-nous-base'
                         : 'text-nous-subtle hover:text-nous-text'
@@ -3838,7 +3918,7 @@ export const AnalysisDisplay: React.FC<{
                     type="button"
                     onClick={() => setShowSectionsMenu((prev) => !prev)}
                     aria-expanded={showSectionsMenu}
-                    className={`px-2 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-lg font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                       typeof readerTab === 'number' ||
                       ['cover', 'semiotic', 'biosemiotics', 'mirror', 'celestial', 'conclusion'].includes(
                         String(readerTab)
@@ -3868,7 +3948,7 @@ export const AnalysisDisplay: React.FC<{
                   </button>
 
                   {showSectionsMenu && (
-                    <div className="absolute left-0 mt-1.5 w-48 z-40 border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-lg p-1.5 space-y-0.5 max-h-96 overflow-y-auto">
+                    <div className="absolute left-0 mt-1.5 w-48 z-40 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-900 shadow-lg p-1.5 space-y-0.5 max-h-96 overflow-y-auto">
                       <button
                         type="button"
                         onClick={() => {
@@ -4062,12 +4142,43 @@ export const AnalysisDisplay: React.FC<{
               </div>
             </div>
           )}
+
+          {/* Bridged Version / Forked Continuum Lineage Strip */}
+          {continuumBridgeLineage && (
+            <div className="px-4 sm:px-6 pb-3">
+              <BridgedVersionBadge
+                lineage={continuumBridgeLineage}
+                variant="workspace"
+                onBridgeFurther={
+                  onStageContinuumBridge || onBeginContinuum
+                    ? handleStageToContinuumBeforeContinuing
+                    : undefined
+                }
+              />
+            </div>
+          )}
+
+          {/* Expandable Executive Summary Drawer */}
+          <ZineExecutiveSummaryDrawer
+            zine={metadata}
+            isOpen={isExecutiveSummaryOpen}
+            onClose={() => setIsExecutiveSummaryOpen(false)}
+            onJumpToAct={(actIdx) => {
+              if (activePresentation.readingMode === 'spread') {
+                setSpreadPageCursor(actIdx + 1);
+              } else {
+                setReaderTab(actIdx);
+              }
+            }}
+            variant="workspace"
+          />
         </div>
       </div>
 
       {/* Floating Selection Bar for Scry Vectors, Quote Card Export, Pocket Saving & Sticky Notes */}
       <FloatingSelectionPin
         containerRef={zineContainerRef}
+        onSaveToIdiolect={(quote) => handleSaveHighlightToIdiolect(quote)}
         onSaveToScry={(quote) => handleSaveHighlightToScry(quote)}
         onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
         onSaveToPocket={(quote) => handleSaveHighlightToPocket(quote)}
@@ -4325,18 +4436,36 @@ export const AnalysisDisplay: React.FC<{
                     <span>{isSavedAsAnchor ? 'Promoted to Anchor' : 'Promote to Anchor'}</span>
                     <AnchorIcon size={11} />
                   </button>
-                  {onBeginContinuum && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSaveMenu(false);
-                        handleTriggerContinuum();
-                      }}
-                      className="w-full text-left px-3 py-2 text-[10px] font-mono uppercase tracking-[0.14em] hover:bg-black/5 dark:hover:bg-white/10 text-nous-text flex items-center justify-between"
-                    >
-                      <span>Continue in Continuum</span>
-                      <GitBranch size={11} />
-                    </button>
+                  {(onStageContinuumBridge || onBeginContinuum) && (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="zine-bridge-continuum-btn"
+                        onClick={() => {
+                          setShowSaveMenu(false);
+                          handleStageToContinuumBeforeContinuing();
+                        }}
+                        title="Add this zine to Studio's Continuum before continuing so you can add more Continuum zines, Desk items, or a fork note"
+                        className="w-full text-left px-3 py-2 text-[10px] font-mono uppercase tracking-[0.14em] hover:bg-[#4B1D3F]/10 text-[#4B1D3F] dark:text-[#F3D9EA] font-semibold flex items-center justify-between cursor-pointer"
+                      >
+                        <span>Bridge to Continuum (Fork)</span>
+                        <GitBranch size={11} />
+                      </button>
+                      {onBeginContinuum && (
+                        <button
+                          type="button"
+                          data-testid="zine-quick-continue-btn"
+                          onClick={() => {
+                            setShowSaveMenu(false);
+                            handleTriggerContinuum();
+                          }}
+                          className="w-full text-left px-3 py-2 text-[10px] font-mono uppercase tracking-[0.14em] hover:bg-black/5 dark:hover:bg-white/10 text-nous-subtle hover:text-nous-text flex items-center justify-between cursor-pointer"
+                        >
+                          <span>Quick Auto-Continue →</span>
+                          <GitBranch size={11} />
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               )}

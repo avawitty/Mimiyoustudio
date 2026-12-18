@@ -6630,6 +6630,285 @@ ${corpusContext}`;
     }
   });
 
+  // 4a. Idiolect Single-Direction Distillation from Saved Zine Lines (gemini-4-hydrogen)
+  app.post("/api/gemini/idiolect-distill-direction", async (req, res) => {
+    const aiCtx = res.locals.aiContext as RouteAiContext | undefined;
+    try {
+      const rawSamples = Array.isArray(req.body?.samples) ? req.body.samples : [];
+      const existingDirectives: string[] = Array.isArray(req.body?.existingDirectives)
+        ? req.body.existingDirectives.filter((d: unknown): d is string => typeof d === "string" && d.trim().length > 0)
+        : [];
+
+      const cleanedSamples = rawSamples
+        .filter((s: any) => s && typeof s.text === "string" && s.text.trim().length >= 8)
+        .slice(0, 12);
+
+      if (cleanedSamples.length === 0) {
+        return res.status(400).json({ error: "No saved lines or samples provided." });
+      }
+
+      const ai = aiCtx ? aiCtx.getAi() : resolveAiClient(undefined, "managed");
+      const sampleBlock = cleanedSamples
+        .map(
+          (s: any, idx: number) =>
+            `[${idx + 1}] (${s.source || "zine"} · ${s.title || "Saved Line"}): "${String(s.text).trim().slice(0, 420)}"`
+        )
+        .join("\n");
+
+      const existingBlock =
+        existingDirectives.length > 0
+          ? `\nEXISTING DIRECTIONS (do NOT repeat or lightly rephrase these — find a genuinely new rhetorical or syntactic move):\n${existingDirectives.map((d, i) => `${i + 1}. ${d}`).join("\n")}\n`
+          : "";
+
+      const prompt = `You are Mimi's Idiolect Craft Editor.
+Study the author's saved lines below and distill ONE concrete, topic-transferable writing direction capturing how a sentence moves — its phrasing turn, pacing rhythm, punctuation hinge, or rhetorical habit.
+
+GOOD EXAMPLE:
+- Line: "Do you hear that? The applause?"
+- Direction: "Follow a direct question with a short fragment that makes the reader reconsider what they just heard."
+
+RULES:
+- Output ONE imperative sentence (10 to 24 words) describing a specific craft move usable on ANY unrelated subject.
+- Do NOT mention the topic, nouns, or plot of the saved lines (no applause, travertine, etc.).
+- Avoid vague praise like "Write poetically" or "Be evocative". Name the exact syntactic or rhythmic move.
+- Return a brief 1-sentence rationale naming which move in the lines inspired it, plus the short sourceExcerpt (<= 140 chars) that exemplifies it.
+${existingBlock}
+SAVED LINES:
+${sampleBlock}`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              direction: { type: Type.STRING },
+              rationale: { type: Type.STRING },
+              sourceExcerpt: { type: Type.STRING },
+            },
+            required: ["direction", "rationale", "sourceExcerpt"],
+          },
+        },
+      });
+
+      aiCtx?.finalize("completed", {
+        usageMetadata: (response as any).usageMetadata,
+        model: "gemini-4-hydrogen",
+      });
+      const parsed = JSON.parse(response.text?.trim() || "{}");
+      const direction = String(parsed.direction || "").trim();
+      if (!direction) {
+        return res.status(502).json({ error: "Model returned an empty writing direction." });
+      }
+      return res.json({
+        direction,
+        rationale: String(parsed.rationale || "").trim(),
+        sourceExcerpt: String(parsed.sourceExcerpt || "").trim().slice(0, 180),
+        source: "ai",
+      });
+    } catch (error: any) {
+      if (aiCtx?.fundingMode === "byok") {
+        return sendByokFailure(res, error, aiCtx);
+      }
+      console.error("[Idiolect Distill Direction Error]:", redactSecrets(String(error?.message || error)));
+      return res
+        .status(500)
+        .json({ error: redactSecrets(error?.message || "Direction synthesis failed.") });
+    }
+  });
+
+  // 4b. Proscenium Rotation Reading — Cached Curatorial AI Synthesis Across Public Works in Rotation
+  const PROSCENIUM_ROTATION_CACHE = new Map<
+    string,
+    {
+      expiresAt: number;
+      payload: {
+        headline: string;
+        reading: string;
+        threads: string[];
+        openQuestion: string;
+        workCount: number;
+        generatedAt: number;
+        source: "ai" | "curatorial_fallback";
+      };
+    }
+  >();
+
+  app.post("/api/public/proscenium-rotation-reading", async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const forceRefresh = Boolean(body.forceRefresh);
+      const rawWorks = Array.isArray(body.works) ? body.works.slice(0, 16) : [];
+
+      const works: Array<{
+        id: string;
+        title: string;
+        subtitle: string;
+        tone: string;
+        tags: string[];
+        excerpt: string;
+      }> = rawWorks
+        .map((w: any) => ({
+          id: String(w?.id || "").trim().slice(0, 80),
+          title: String(w?.title || "").replace(/\s+/g, " ").trim().slice(0, 140),
+          subtitle: String(w?.subtitle || "").replace(/\s+/g, " ").trim().slice(0, 180),
+          tone: String(w?.tone || "").replace(/\s+/g, " ").trim().slice(0, 48),
+          tags: Array.isArray(w?.tags)
+            ? w.tags.slice(0, 5).map((t: any) => String(t || "").trim().slice(0, 36)).filter(Boolean)
+            : [],
+          excerpt: String(w?.excerpt || "").replace(/\s+/g, " ").trim().slice(0, 260),
+        }))
+        .filter((w: { title: string }) => w.title.length > 0);
+
+      if (works.length === 0) {
+        return res.json({
+          headline: "Quiet Floor — Awaiting First Pressings",
+          reading:
+            "No public monographs are currently standing on the Proscenium floor. Publish an issue to open the first curatorial reading of works in rotation.",
+          threads: ["Open stage", "First pressing", "Public archive"],
+          openQuestion: "What subject deserves to set the opening register of this season?",
+          workCount: 0,
+          generatedAt: Date.now(),
+          cached: false,
+          source: "curatorial_fallback",
+        });
+      }
+
+      const cacheKey = works
+        .map((w: { id: string; title: string; tone: string }) => `${w.id || w.title}:${w.tone}`)
+        .sort()
+        .join("|");
+
+      const cached = PROSCENIUM_ROTATION_CACHE.get(cacheKey);
+      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+        return res.json({ ...cached.payload, cached: true });
+      }
+
+      const buildFallbackReading = () => {
+        const tones = Array.from(
+          new Set(works.map((w: { tone: string }) => w.tone).filter(Boolean))
+        ).slice(0, 3);
+        const tagCounts = new Map<string, number>();
+        for (const w of works) {
+          for (const t of w.tags) {
+            const clean = t.replace(/^#/, "");
+            if (clean) tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+          }
+        }
+        const topTags = Array.from(tagCounts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([k]) => k);
+        const leadTitles = works.slice(0, 2).map((w: { title: string }) => `“${w.title}”`).join(" and ");
+        const registerNote =
+          tones.length > 0
+            ? `moving across ${tones.join(", ").toLowerCase()} registers`
+            : "moving across measured monograph registers";
+        return {
+          headline:
+            works.length === 1
+              ? `Single Monograph on Stage: ${works[0].title}`
+              : `Current Rotation Across ${works.length} Public Works`,
+          reading: `${leadTitles}${works.length > 2 ? ` alongside ${works.length - 2} other editions` : ""} anchor the current Proscenium rotation, ${registerNote}. Read together, the floor holds a shared attention to authored restraint and personal provenance rather than feed velocity.`,
+          threads: topTags.length > 0 ? topTags : tones.length > 0 ? tones : ["Authored restraint", "Monograph cadence", "Public circulation"],
+          openQuestion: "Which counter-voice or tactile subject would sharpen the contrast on this floor next?",
+          workCount: works.length,
+          generatedAt: Date.now(),
+          source: "curatorial_fallback" as const,
+        };
+      };
+
+      const hasServerKey = Boolean(String(process.env.GEMINI_API_KEY || "").trim());
+      if (!hasServerKey) {
+        const fallback = buildFallbackReading();
+        PROSCENIUM_ROTATION_CACHE.set(cacheKey, {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          payload: fallback,
+        });
+        return res.json({ ...fallback, cached: false });
+      }
+
+      const worksDigest = works
+        .map(
+          (w: { title: string; subtitle: string; tone: string; tags: string[]; excerpt: string }, idx: number) =>
+            `[${idx + 1}] "${w.title}"${w.subtitle ? ` — ${w.subtitle}` : ""}${w.tone ? ` (Register: ${w.tone})` : ""}${
+              w.tags.length ? ` | Tags: ${w.tags.join(", ")}` : ""
+            }${w.excerpt ? `\nOpening note: ${w.excerpt}` : ""}`
+        )
+        .join("\n\n");
+
+      const prompt = `You are the chief gallery curator writing a short wall-placard reading for the public Proscenium floor of Mimi, an independent editorial monograph press.
+Read the ${works.length} public works currently in rotation below and write a crisp, perceptive curatorial synthesis.
+
+RULES:
+- Write like an astute exhibition wall note (e.g., Printed Matter, Aperture, or a quiet Kunsthalle)—never hype, never corporate marketing jargon, never "in today's digital world".
+- headline: 4 to 8 words naming the unexpected bridge or tension across these works.
+- reading: 2 to 3 concrete sentences observing what these works are quietly preoccupied with when placed side by side, naming 1 to 2 actual titles in rotation naturally.
+- threads: exactly 3 short noun-phrase motifs or tensions (2 to 4 words each).
+- openQuestion: 1 concise, thought-provoking question about what feels conspicuously absent or ready to enter rotation next.
+
+WORKS CURRENTLY IN ROTATION:
+${worksDigest}`;
+
+      try {
+        const ai = resolveAiClient(undefined, "managed");
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                headline: { type: Type.STRING },
+                reading: { type: Type.STRING },
+                threads: { type: Type.ARRAY, items: { type: Type.STRING } },
+                openQuestion: { type: Type.STRING },
+              },
+              required: ["headline", "reading", "threads", "openQuestion"],
+            },
+          },
+        });
+        const parsed = JSON.parse(response.text?.trim() || "{}");
+        const payload = {
+          headline: String(parsed.headline || "").trim() || `Current Rotation Across ${works.length} Works`,
+          reading: String(parsed.reading || "").trim() || buildFallbackReading().reading,
+          threads: Array.isArray(parsed.threads)
+            ? parsed.threads.map((t: any) => String(t || "").trim()).filter(Boolean).slice(0, 3)
+            : buildFallbackReading().threads,
+          openQuestion:
+            String(parsed.openQuestion || "").trim() ||
+            "What subject would sharpen the contrast on this floor next?",
+          workCount: works.length,
+          generatedAt: Date.now(),
+          source: "ai" as const,
+        };
+        if (PROSCENIUM_ROTATION_CACHE.size > 48) {
+          const oldestKey = PROSCENIUM_ROTATION_CACHE.keys().next().value;
+          if (oldestKey) PROSCENIUM_ROTATION_CACHE.delete(oldestKey);
+        }
+        PROSCENIUM_ROTATION_CACHE.set(cacheKey, {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          payload,
+        });
+        return res.json({ ...payload, cached: false });
+      } catch (aiErr: any) {
+        console.warn(
+          "[Proscenium Rotation Reading Fallback]:",
+          redactSecrets(String(aiErr?.message || aiErr))
+        );
+        const fallback = buildFallbackReading();
+        return res.json({ ...fallback, cached: false });
+      }
+    } catch (error: any) {
+      res.status(500).json({
+        error: redactSecrets(error?.message || "Failed to generate rotation reading."),
+      });
+    }
+  });
+
   // 5. The Loom — Campaign Intelligence & Platform/Stakeholder Orchestration (gemini-4-hydrogen)
   app.post("/api/gemini/loom-compile", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;

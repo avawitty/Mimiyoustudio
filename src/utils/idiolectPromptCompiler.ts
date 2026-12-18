@@ -1,12 +1,21 @@
 import type {
   AestheticDossierRecord,
+  LinguisticCorpusSample,
   LinguisticSignatureRecord,
 } from '../types';
 import { parseDossierJsonLd } from './dossierIntelligence';
+import {
+  computeDeterministicStylometry,
+  DEMO_BASELINE_SAMPLE_IDS,
+  tokenizeWords,
+} from '../services/idiolectService';
 
 export interface IdiolectPromptPacket {
   enabled: boolean;
+  /** Active directives included in this draft's generation prompt. */
   directives: string[];
+  /** Full list of available Account Dossier directives (for inline toggle inspection in Studio). */
+  allDirectives: string[];
   rhetoricalHabits: string[];
   cadenceSummary: string | null;
   sampleCount: number;
@@ -141,6 +150,7 @@ export function compileIdiolectPromptPacket(params: {
   rawMode?: boolean;
   linguisticSignature?: LinguisticSignatureRecord | null;
   dossier?: AestheticDossierRecord | null;
+  excludedDirectives?: string[];
 }): IdiolectPromptPacket {
   const effectiveEnabled = Boolean(params.enabled && !params.rawMode);
   const sig = params.linguisticSignature || params.dossier?.linguisticSignature || null;
@@ -187,7 +197,16 @@ export function compileIdiolectPromptPacket(params: {
     }
   }
 
-  const directives = dedupeNormalized(rawDirectives, MAX_DIRECTIVES);
+  const allDirectives = dedupeNormalized(rawDirectives, MAX_DIRECTIVES);
+  const excludedSet = new Set(
+    (params.excludedDirectives || []).map((d) =>
+      cleanLine(d).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    )
+  );
+  const directives = allDirectives.filter((d) => {
+    const key = d.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    return !excludedSet.has(key);
+  });
 
   // Extract approved rhetorical / syntactic habits from Idiolect observations
   const rawHabits: string[] = [];
@@ -212,6 +231,7 @@ export function compileIdiolectPromptPacket(params: {
     return {
       enabled: false,
       directives,
+      allDirectives,
       rhetoricalHabits,
       cadenceSummary,
       sampleCount,
@@ -236,12 +256,89 @@ export function compileIdiolectPromptPacket(params: {
   return {
     enabled: true,
     directives,
+    allDirectives,
     rhetoricalHabits,
     cadenceSummary,
     sampleCount,
     sourceLabel,
     promptBlock,
   };
+}
+
+/**
+ * Saves a highlighted standout passage from a zine directly into the user's
+ * Account Dossier Idiolect corpus, recomputing stylometry metrics deterministically.
+ */
+export function appendStandoutLineToSignature(
+  current: LinguisticSignatureRecord,
+  params: {
+    text: string;
+    zineId?: string;
+    zineTitle?: string;
+    uid: string;
+  }
+): { updated: LinguisticSignatureRecord; added: boolean; sampleId: string } {
+  const cleanedText = String(params.text || '').replace(/\s+/g, ' ').trim();
+  const normalizedTarget = cleanedText.toLowerCase();
+  const existingSamples = Array.isArray(current.corpus?.samples) ? current.corpus.samples : [];
+  const existingMatch = existingSamples.find(
+    (s) => String(s.text || '').replace(/\s+/g, ' ').trim().toLowerCase() === normalizedTarget
+  );
+
+  if (!cleanedText || existingMatch) {
+    return {
+      updated: current,
+      added: false,
+      sampleId: existingMatch?.id || '',
+    };
+  }
+
+  // Drop starter demo samples once the user saves real authored passages
+  const realExisting = existingSamples.filter((s) => !DEMO_BASELINE_SAMPLE_IDS.has(s.id));
+  const wordCount = tokenizeWords(cleanedText).length;
+  const sampleId = `zine_line_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const shortTitle = params.zineTitle
+    ? `Standout line · ${params.zineTitle.slice(0, 44)}`
+    : 'Standout line from zine';
+
+  const newSample: LinguisticCorpusSample = {
+    id: sampleId,
+    title: shortTitle,
+    text: cleanedText,
+    modality: 'writing',
+    source: 'zine',
+    createdAt: Date.now(),
+    wordCount,
+    consented: true,
+    transcriptionType: 'none',
+    zineId: params.zineId,
+    zineTitle: params.zineTitle,
+  };
+
+  const nextSamples = [newSample, ...realExisting].slice(0, 60);
+  const texts = nextSamples.map((s) => s.text).filter(Boolean);
+  const nextMetrics = computeDeterministicStylometry(texts);
+  const modalities = Array.from(new Set(nextSamples.map((s) => s.modality))) as (
+    | 'speech'
+    | 'writing'
+  )[];
+
+  const updated: LinguisticSignatureRecord = {
+    ...current,
+    userId: params.uid || current.userId,
+    version: (current.version || 1) + 1,
+    updatedAt: Date.now(),
+    corpus: {
+      sampleCount: nextSamples.length,
+      totalTokens: nextMetrics.totalTokens,
+      modalities: modalities.length > 0 ? modalities : ['writing'],
+      sampleIds: nextSamples.map((s) => s.id),
+      samples: nextSamples,
+    },
+    metrics: nextMetrics,
+  };
+
+  return { updated, added: true, sampleId };
 }
 
 /**

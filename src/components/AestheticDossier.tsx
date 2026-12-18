@@ -51,6 +51,8 @@ import {
   extractWritingSamplesFromZines,
   mergeZineSamplesIntoLinguisticSignature,
   buildDeterministicObservationsFromSamples,
+  distillIdiolectDirectionFromSamples,
+  appendApprovedDirectiveToSignature,
 } from '../services/idiolectService';
 import {
   fetchCompleteIdiolect,
@@ -85,6 +87,7 @@ import { DialecticEvolutionChart } from './DialecticEvolutionChart';
 import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
 import { SemioticSlipsCabinet } from './SemioticSlipsCabinet';
+import { DossierCelestialCard } from './DossierCelestialCard';
 import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
 import { MimiObservationCard } from './intelligence/MimiObservationCard';
 import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
@@ -118,6 +121,7 @@ import {
   ChevronRight,
   ArrowRight,
   Quote,
+  Loader2,
 } from 'lucide-react';
 
 interface AestheticDossierProps {
@@ -1153,6 +1157,35 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
     persistIdiolectSignature(nextSig);
   };
 
+  const [isDistillingDirection, setIsDistillingDirection] = useState(false);
+
+  const handleDistillDirectionFromSavedLines = async () => {
+    if (isDistillingDirection) return;
+    setIsDistillingDirection(true);
+    try {
+      const samples = linguisticSignature.corpus?.samples || [];
+      const existingDirectives = linguisticSignature.approvedDirectives || [];
+      const result = await distillIdiolectDirectionFromSamples(samples, existingDirectives);
+      const { signature: updatedSig, added } = appendApprovedDirectiveToSignature(
+        linguisticSignature,
+        result.direction
+      );
+      if (added) {
+        persistIdiolectSignature(updatedSig);
+        setStatusMessage(`Synthesized direction: "${result.direction}"`);
+      } else {
+        setStatusMessage(`Direction already active: "${result.direction}"`);
+      }
+      setTimeout(() => setStatusMessage(null), 3200);
+    } catch (err) {
+      console.warn('[Dossier Idiolect] Direction distillation failed:', err);
+      setStatusMessage('Could not synthesize a direction from saved lines right now.');
+      setTimeout(() => setStatusMessage(null), 3000);
+    } finally {
+      setIsDistillingDirection(false);
+    }
+  };
+
   const handleApplyLinguisticDirective = (directive: string) => {
     if (onApplyToStudio) {
       onApplyToStudio(`[IDIOLECT CADENCE DIRECTIVE]: ${directive}`);
@@ -1308,7 +1341,10 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
                 01. LIVING CORE THESIS & ORIENTATION
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-nous-base border border-nous-border font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-300">
+              <span aria-hidden="true" className="text-nous-border text-xs">
+                ·
+              </span>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300">
                 Authored narrative
               </span>
             </div>
@@ -1381,6 +1417,12 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
             </div>
           )}
         </div>
+
+        {/* Big Three Orientation, Why This Reading Trace & Current Solar Season Transit */}
+        <DossierCelestialCard
+          celestialProfile={profile?.celestialProfile}
+          dossierStatement={dossier.statement}
+        />
 
         {/* Collapsible 7-Chapter Folio Reading Outline */}
         <ChamberInstruments label="Folio reading sequence · 7 chapters mapped to Dossier sections">
@@ -3371,7 +3413,7 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
 
           {/* Section 09.6: Approved Directives & Studio Export */}
           <div className="p-6 rounded-3xl border border-nous-border bg-nous-surface space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-nous-border pb-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-nous-border pb-3.5">
               <div>
                 <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-bold">
                   09.6 · STUDIO VOICE GOVERNANCE
@@ -3380,9 +3422,24 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   Approved Linguistic Directives
                 </h3>
               </div>
-              <span className="font-mono text-[10px] text-nous-subtle">
-                Synchronized with Studio prompts & Zine generation
-              </span>
+              <button
+                type="button"
+                data-testid="dossier-synthesize-idiolect-direction-btn"
+                disabled={isDistillingDirection}
+                onClick={() => void handleDistillDirectionFromSavedLines()}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#4B1D3F] hover:bg-[#5E244F] text-[#FAF5F8] font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+              >
+                {isDistillingDirection ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Sparkles size={12} />
+                )}
+                <span>
+                  {isDistillingDirection
+                    ? 'Synthesizing direction…'
+                    : 'Synthesize from saved lines'}
+                </span>
+              </button>
             </div>
 
             <div className="space-y-3">

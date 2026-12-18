@@ -8,11 +8,13 @@ import {
   ExternalLink,
   LayoutGrid,
   LayoutList,
+  LogIn,
   Newspaper,
   Rss,
   Share2,
   X,
 } from 'lucide-react';
+import { AccountAccessPanel } from './AccountAccessPanel';
 import {
   buildStandEmbedSnippets,
   DEFAULT_STAND_THEME,
@@ -59,6 +61,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [layoutMode, setLayoutMode] = useState<StandLayoutMode>('broadsheet');
   const [isShareDrawerOpen, setIsShareDrawerOpen] = useState(false);
+  const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [selectedEmbedIssueSlug, setSelectedEmbedIssueSlug] = useState<string>('');
 
@@ -194,8 +197,14 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
     theme.borderRadius === 'none'
       ? 'rounded-none'
       : theme.borderRadius === 'sm'
-      ? 'rounded-sm'
-      : 'rounded-md';
+      ? 'rounded-lg'
+      : 'rounded-xl';
+  const cardRadiusClass =
+    theme.borderRadius === 'none'
+      ? 'rounded-none'
+      : theme.borderRadius === 'sm'
+      ? 'rounded-xl'
+      : 'rounded-2xl';
 
   const heroEdition: PublicStandEditionSummary | null = (() => {
     if (initialIssueSlug) {
@@ -253,93 +262,150 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
         />
       )}
 
-      <div className="relative z-10 mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
+      <div className="relative z-10 mx-auto max-w-6xl px-5 py-7 sm:px-10 sm:py-12">
         {/* TOP RUNNING HEADLINE */}
         <div
-          className="flex flex-wrap items-center justify-between gap-3 border-b pb-3 text-[10px] uppercase tracking-[0.22em]"
+          className="flex flex-wrap items-center justify-between gap-3 border-b pb-3.5 text-[10px] uppercase tracking-[0.22em]"
           style={{
             borderColor: theme.borderColor,
             fontFamily: fontCss.monoFamily,
             color: theme.mutedInkColor,
           }}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <a
+              href="/"
+              className="font-serif italic normal-case tracking-normal text-sm hover:opacity-75 transition-opacity"
+              style={{ color: theme.inkColor }}
+            >
+              mimi.you
+            </a>
+            <span aria-hidden="true">·</span>
             <span style={{ color: theme.accentColor, fontWeight: 600 }}>
               {stand.issnSerial || formatIssnSerial(stand.handle)}
             </span>
-            <span>·</span>
-            <span>{editions.length} ARCHIVED EDITIONS</span>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              {editions.length} {editions.length === 1 ? 'EDITION' : 'EDITIONS'}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <a
               href={rssXmlUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 hover:underline"
+              className="inline-flex items-center gap-1 hover:underline underline-offset-4"
               style={{ color: theme.accentColor }}
             >
-              <span>[RSS ↗]</span>
+              <span>RSS ↗</span>
             </a>
             <button
               type="button"
               onClick={() => setIsShareDrawerOpen(true)}
-              className={`inline-flex items-center gap-1.5 border px-2.5 py-1 text-[10px] uppercase tracking-[0.16em] transition-opacity hover:opacity-80 ${radiusClass}`}
+              className={`inline-flex items-center gap-1.5 border px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] transition-opacity hover:opacity-80 cursor-pointer ${radiusClass}`}
               style={{
                 borderColor: theme.borderColor,
                 color: theme.inkColor,
               }}
             >
               <Share2 className="h-3 w-3" />
-              <span>Share &amp; Embed</span>
+              <span>Share</span>
             </button>
+            {!user ? (
+              <button
+                type="button"
+                data-testid="stand-signin-btn"
+                onClick={() => setIsSignInModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] transition-opacity hover:opacity-90 cursor-pointer ${radiusClass}`}
+                style={{
+                  backgroundColor: theme.inkColor,
+                  color: theme.paperTint,
+                }}
+              >
+                <LogIn className="h-3 w-3" />
+                <span>Sign In</span>
+              </button>
+            ) : (
+              <a
+                href="/"
+                className={`inline-flex items-center gap-1 border px-3 py-1.5 text-[10px] uppercase tracking-[0.16em] transition-opacity hover:opacity-80 ${radiusClass}`}
+                style={{
+                  borderColor: theme.borderColor,
+                  color: theme.inkColor,
+                }}
+              >
+                <span>Open Studio</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </a>
+            )}
           </div>
         </div>
 
-        {/* MASTHEAD & COLOPHON HEADER */}
+        {/* MUSEUM PORTFOLIO MASTHEAD & COLOPHON HEADER */}
         <header
-          className="border-b py-8 sm:py-11"
+          data-testid="user-stand-masthead"
+          className="border-b py-9 sm:py-14"
           style={{ borderColor: theme.borderColor }}
         >
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-end">
-            <div className="lg:col-span-8">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-8 space-y-4">
+              <div
+                className="flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-[0.22em]"
+                style={{
+                  fontFamily: fontCss.monoFamily,
+                  color: theme.mutedInkColor,
+                }}
+              >
+                <span>Publication Stand</span>
+                <span aria-hidden="true">·</span>
+                <span style={{ color: theme.accentColor }}>@{stand.handle}</span>
+              </div>
+
               <h1
-                className="text-4xl font-normal leading-[1.02] tracking-tight sm:text-6xl"
+                className="text-4xl font-normal leading-[1.03] tracking-tight sm:text-6xl"
                 style={{ fontFamily: fontCss.displayFamily }}
               >
                 {stand.publicationTitle}
               </h1>
+
               {stand.curatorStatement && (
                 <p
-                  className="mt-4 max-w-2xl text-sm leading-relaxed sm:text-base"
+                  className="max-w-2xl text-sm leading-[1.7] sm:text-[15.5px]"
                   style={{ color: theme.mutedInkColor }}
                 >
                   {stand.curatorStatement}
                 </p>
               )}
 
-              {/* Minimal Outbound Links */}
+              {/* Minimal Outbound Links (Hairline Middle-Dot Separated) */}
               {stand.outboundLinks.length > 0 && (
                 <nav
                   aria-label="Curator outbound links"
-                  className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] uppercase tracking-[0.16em]"
+                  className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-2 text-[10.5px] uppercase tracking-[0.16em]"
                   style={{ fontFamily: fontCss.monoFamily }}
                 >
                   {stand.outboundLinks.map((lnk, idx) => {
                     const safeHref = sanitizeSafeHttpUrl(lnk.url);
                     if (!safeHref) return null;
                     return (
-                      <a
-                        key={`${lnk.label}-${idx}`}
-                        href={safeHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 underline-offset-4 hover:underline"
-                        style={{ color: theme.inkColor }}
-                      >
-                        <span>{lnk.label}</span>
-                        <ArrowUpRight className="h-3 w-3 opacity-70" />
-                      </a>
+                      <React.Fragment key={`${lnk.label}-${idx}`}>
+                        {idx > 0 && (
+                          <span aria-hidden="true" style={{ color: theme.borderColor }}>
+                            ·
+                          </span>
+                        )}
+                        <a
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 underline-offset-4 hover:underline"
+                          style={{ color: theme.inkColor }}
+                        >
+                          <span>{lnk.label}</span>
+                          <ArrowUpRight className="h-3 w-3 opacity-70" />
+                        </a>
+                      </React.Fragment>
                     );
                   })}
                 </nav>
@@ -349,16 +415,16 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
             {/* Curatorial Layout Switcher */}
             <div className="flex flex-col items-start gap-2 lg:col-span-4 lg:items-end">
               <span
-                className="text-[9px] uppercase tracking-[0.22em]"
+                className="text-[9.5px] uppercase tracking-[0.22em]"
                 style={{
                   fontFamily: fontCss.monoFamily,
                   color: theme.mutedInkColor,
                 }}
               >
-                Curatorial View
+                Reading View
               </span>
               <div
-                className={`inline-flex border p-0.5 ${radiusClass}`}
+                className={`inline-flex border p-1 ${radiusClass}`}
                 style={{
                   borderColor: theme.borderColor,
                   fontFamily: fontCss.monoFamily,
@@ -378,7 +444,9 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                       key={mode.id}
                       type="button"
                       onClick={() => setLayoutMode(mode.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] uppercase tracking-[0.12em] transition-colors ${radiusClass}`}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                        theme.borderRadius === 'none' ? 'rounded-none' : 'rounded-lg'
+                      }`}
                       style={
                         active
                           ? {
@@ -399,10 +467,10 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
         </header>
 
         {/* MAIN EDITION CATALOG */}
-        <main className="py-10">
+        <main className="py-10 sm:py-14">
           {editions.length === 0 ? (
             <div
-              className={`border p-10 text-center ${radiusClass}`}
+              className={`border p-12 text-center ${cardRadiusClass}`}
               style={{ borderColor: theme.borderColor }}
             >
               <div
@@ -412,27 +480,31 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                 FIRST PRESSING PENDING
               </div>
               <h2
-                className="mt-2 text-2xl font-normal"
+                className="mt-2.5 text-3xl font-normal"
                 style={{ fontFamily: fontCss.displayFamily }}
               >
                 No Public Editions Shelved Yet
               </h2>
               <p
-                className="mx-auto mt-2 max-w-md text-xs leading-relaxed"
+                className="mx-auto mt-2.5 max-w-md text-xs leading-relaxed sm:text-sm"
                 style={{ color: theme.mutedInkColor }}
               >
-                Publish any zine as Public from the Mimi Studio to shelve it automatically on this Stand and syndicate it via RSS.
+                Publish any monograph as Public from the Mimi Studio to shelve it automatically on this Stand and syndicate it via RSS.
               </p>
             </div>
           ) : (
             <>
-              {/* MODE 1: BROADSHEET (VITRINE) */}
+              {/* MODE 1: BROADSHEET (MUSEUM VITRINE) */}
               {layoutMode === 'broadsheet' && heroEdition && (
-                <div className="space-y-12">
-                  {/* Full-Scale Pinned Hero Edition */}
+                <div className="space-y-14">
+                  {/* Full-Scale Featured Monograph Plate */}
                   <article
-                    className={`grid grid-cols-1 gap-8 border p-6 sm:p-8 lg:grid-cols-12 ${radiusClass}`}
-                    style={{ borderColor: theme.borderColor }}
+                    data-testid="stand-hero-vitrine"
+                    className={`grid grid-cols-1 gap-8 border p-6 sm:p-9 lg:grid-cols-12 lg:gap-10 ${cardRadiusClass}`}
+                    style={{
+                      borderColor: theme.borderColor,
+                      backgroundColor: 'rgba(255,255,255,0.42)',
+                    }}
                   >
                     <div className="lg:col-span-7">
                       <a
@@ -444,11 +516,11 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                           <img
                             src={heroEdition.coverImageUrl}
                             alt={heroEdition.title}
-                            className="aspect-[4/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+                            className="aspect-[4/3] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"
                           />
                         ) : (
                           <div
-                            className="flex aspect-[4/3] w-full flex-col items-center justify-center p-8 text-center"
+                            className="flex aspect-[4/3] w-full flex-col items-center justify-center p-10 text-center"
                             style={{ backgroundColor: 'rgba(0,0,0,0.03)' }}
                           >
                             <span
@@ -458,7 +530,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                               {heroEdition.issueNumber}
                             </span>
                             <span
-                              className="mt-2 text-3xl italic"
+                              className="mt-2.5 text-3xl italic"
                               style={{ fontFamily: fontCss.displayFamily }}
                             >
                               {heroEdition.title}
@@ -468,7 +540,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                       </a>
                     </div>
 
-                    <div className="flex flex-col justify-between gap-6 lg:col-span-5">
+                    <div className="flex flex-col justify-between gap-7 lg:col-span-5">
                       <div>
                         <div
                           className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-[0.2em]"
@@ -477,14 +549,14 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                             color: theme.accentColor,
                           }}
                         >
-                          <span>PINNED VITRINE · {heroEdition.issueNumber}</span>
-                          <span style={{ color: theme.mutedInkColor }}>
+                          <span>FEATURED EDITION · {heroEdition.issueNumber}</span>
+                          <span className="tabular-nums" style={{ color: theme.mutedInkColor }}>
                             {formatCatalogDate(heroEdition.publishedAt)}
                           </span>
                         </div>
 
                         <h2
-                          className="mt-3 text-3xl font-normal leading-[1.08] sm:text-4xl"
+                          className="mt-3.5 text-3xl font-normal leading-[1.08] sm:text-[42px]"
                           style={{ fontFamily: fontCss.displayFamily }}
                         >
                           <a
@@ -497,7 +569,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
 
                         {heroEdition.subtitle && (
                           <p
-                            className="mt-2 text-sm italic"
+                            className="mt-2.5 text-base italic leading-snug"
                             style={{
                               fontFamily: fontCss.displayFamily,
                               color: theme.mutedInkColor,
@@ -509,40 +581,32 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
 
                         {heroEdition.editorsNote && (
                           <div
-                            className="mt-5 border-l-2 pl-4 text-xs leading-relaxed sm:text-sm"
+                            className="mt-6 border-l pl-4 text-xs leading-[1.7] sm:text-sm"
                             style={{
                               borderColor: theme.accentColor,
                               color: theme.mutedInkColor,
                             }}
                           >
                             <div
-                              className="mb-1 text-[9px] uppercase tracking-[0.2em]"
+                              className="mb-1 text-[9px] uppercase tracking-[0.22em]"
                               style={{ fontFamily: fontCss.monoFamily, color: theme.inkColor }}
                             >
-                              Editor’s Note
+                              Curator’s Note
                             </div>
                             {heroEdition.editorsNote}
                           </div>
                         )}
 
                         {heroEdition.tags.length > 0 && (
-                          <div
-                            className="mt-5 flex flex-wrap gap-1.5 text-[10px] uppercase tracking-[0.14em]"
-                            style={{ fontFamily: fontCss.monoFamily }}
+                          <p
+                            className="mt-6 text-[10px] uppercase tracking-[0.18em] leading-relaxed"
+                            style={{
+                              fontFamily: fontCss.monoFamily,
+                              color: theme.mutedInkColor,
+                            }}
                           >
-                            {heroEdition.tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className={`border px-2 py-0.5 ${radiusClass}`}
-                                style={{
-                                  borderColor: theme.borderColor,
-                                  color: theme.mutedInkColor,
-                                }}
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
+                            {heroEdition.tags.join('  ·  ')}
+                          </p>
                         )}
                       </div>
 
@@ -551,7 +615,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                         style={{ borderColor: theme.borderColor }}
                       >
                         <span
-                          className="text-[10px] uppercase tracking-[0.18em]"
+                          className="text-[10px] uppercase tracking-[0.18em] tabular-nums"
                           style={{
                             fontFamily: fontCss.monoFamily,
                             color: theme.mutedInkColor,
@@ -570,7 +634,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                           }}
                         >
                           <BookOpen className="h-3.5 w-3.5" />
-                          <span>Open Edition ↗</span>
+                          <span>Read Edition ↗</span>
                         </a>
                       </div>
                     </div>
@@ -650,8 +714,11 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
               {/* MODE 2: ARCHIVE INDEX (Bibliographic Catalog Table) */}
               {layoutMode === 'archive_index' && (
                 <div
-                  className={`overflow-x-auto border ${radiusClass}`}
-                  style={{ borderColor: theme.borderColor }}
+                  className={`overflow-x-auto border ${cardRadiusClass}`}
+                  style={{
+                    borderColor: theme.borderColor,
+                    backgroundColor: 'rgba(255,255,255,0.4)',
+                  }}
                 >
                   <table className="w-full border-collapse text-left">
                     <thead>
@@ -721,25 +788,13 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                           </td>
                           <td className="px-4 py-4 align-top">
                             <div
-                              className="flex flex-wrap gap-1 text-[9px] uppercase tracking-[0.14em]"
-                              style={{ fontFamily: fontCss.monoFamily }}
+                              className="text-[9.5px] uppercase tracking-[0.16em] leading-relaxed"
+                              style={{
+                                fontFamily: fontCss.monoFamily,
+                                color: theme.mutedInkColor,
+                              }}
                             >
-                              {ed.tags.length > 0 ? (
-                                ed.tags.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className={`border px-1.5 py-0.5 ${radiusClass}`}
-                                    style={{
-                                      borderColor: theme.borderColor,
-                                      color: theme.mutedInkColor,
-                                    }}
-                                  >
-                                    {tag}
-                                  </span>
-                                ))
-                              ) : (
-                                <span style={{ color: theme.mutedInkColor }}>—</span>
-                              )}
+                              {ed.tags.length > 0 ? ed.tags.join(' · ') : '—'}
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-4 text-right align-top">
@@ -773,8 +828,11 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                     return (
                       <article
                         key={ed.slug}
-                        className={`grid grid-cols-1 gap-5 border p-5 sm:p-6 lg:grid-cols-12 ${radiusClass}`}
-                        style={{ borderColor: theme.borderColor }}
+                        className={`grid grid-cols-1 gap-6 border p-5 sm:p-7 lg:grid-cols-12 ${cardRadiusClass}`}
+                        style={{
+                          borderColor: theme.borderColor,
+                          backgroundColor: 'rgba(255,255,255,0.4)',
+                        }}
                       >
                         <div
                           className={
@@ -869,15 +927,13 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                             style={{ borderColor: theme.borderColor }}
                           >
                             <div
-                              className="flex flex-wrap gap-1.5 text-[9px] uppercase tracking-[0.14em]"
+                              className="text-[9.5px] uppercase tracking-[0.16em]"
                               style={{
                                 fontFamily: fontCss.monoFamily,
                                 color: theme.mutedInkColor,
                               }}
                             >
-                              {ed.tags.slice(0, 3).map((t) => (
-                                <span key={t}>#{t}</span>
-                              ))}
+                              {ed.tags.slice(0, 4).join(' · ')}
                             </div>
                             <a
                               href={buildIssueHref(ed.slug)}
@@ -902,7 +958,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
 
         {/* COLOPHON FOOTER */}
         <footer
-          className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t pt-6 text-[10px] uppercase tracking-[0.2em]"
+          className="mt-10 flex flex-wrap items-center justify-between gap-4 border-t pt-6 text-[10px] uppercase tracking-[0.2em]"
           style={{
             borderColor: theme.borderColor,
             fontFamily: fontCss.monoFamily,
@@ -922,7 +978,7 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
               className="hover:underline"
               style={{ color: theme.accentColor }}
             >
-              [RSS ↗]
+              RSS ↗
             </a>
             <a
               href={jsonFeedUrl}
@@ -931,14 +987,60 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
               className="hover:underline"
               style={{ color: theme.mutedInkColor }}
             >
-              [JSON FEED ↗]
+              JSON FEED ↗
             </a>
-            <a href="/" className="hover:underline" style={{ color: theme.inkColor }}>
-              Published via mimi.you
-            </a>
+            {!user ? (
+              <button
+                type="button"
+                onClick={() => setIsSignInModalOpen(true)}
+                className="hover:underline cursor-pointer uppercase tracking-[0.2em]"
+                style={{ color: theme.inkColor }}
+              >
+                Press your own Stand on mimi.you →
+              </button>
+            ) : (
+              <a href="/" className="hover:underline" style={{ color: theme.inkColor }}>
+                Published via mimi.you
+              </a>
+            )}
           </div>
         </footer>
       </div>
+
+      {/* SIGN IN MODAL FOR STAND VISITORS */}
+      {isSignInModalOpen && !user && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in to mimi.you"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsSignInModalOpen(false);
+          }}
+        >
+          <div className="relative w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 text-[#141413] shadow-2xl">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-500">
+                  MIMI.YOU · ACCOUNT
+                </p>
+                <h2 className="mt-1 font-serif text-2xl font-normal text-[#141413]">
+                  Sign in or open your Stand
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close sign in dialog"
+                onClick={() => setIsSignInModalOpen(false)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-neutral-200 text-neutral-600 hover:border-[#141413] hover:text-[#141413] transition-colors cursor-pointer shrink-0"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <AccountAccessPanel initialAuthMode="signin" />
+          </div>
+        </div>
+      )}
 
       {/* SHARE & EMBED DRAWER */}
       {isShareDrawerOpen && (

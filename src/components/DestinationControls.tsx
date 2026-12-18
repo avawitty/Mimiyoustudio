@@ -225,10 +225,10 @@ export const DestinationControls: React.FC<DestinationControlsProps> = ({
             aria-pressed={state.inPocket}
             aria-label={
               state.inPocket
-                ? `Saved to Pocket — remove ${item.title} from Pocket`
-                : `Save ${item.title} to Pocket`
+                ? `Saved to Pocket archive — remove ${item.title} from Pocket`
+                : `Save ${item.title} to Pocket archive`
             }
-            title={state.inPocket ? 'Pocket (saved) — tap to remove' : 'Pocket — save for future reference'}
+            title={state.inPocket ? 'Saved to Pocket archive — tap to remove' : 'Save to Pocket archive'}
             onClick={(e) => handleToggle(e, 'pocket')}
             className={`${btnSize} rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
               state.inPocket
@@ -247,13 +247,13 @@ export const DestinationControls: React.FC<DestinationControlsProps> = ({
             aria-pressed={state.inOpenDesk}
             aria-label={
               state.inOpenDesk
-                ? `Active on Open Desk — remove ${item.title} from Open Desk`
-                : `Send ${item.title} to Open Desk`
+                ? `Saved to Studio Desk — remove ${item.title} from Desk`
+                : `Save ${item.title} to Studio Desk`
             }
             title={
               state.inOpenDesk
-                ? 'Open Desk (active) — tap to remove'
-                : 'Open Desk — activate for Studio work'
+                ? 'Saved to Studio Desk — tap to remove'
+                : 'Save to Studio Desk'
             }
             onClick={(e) => handleToggle(e, 'open_desk')}
             className={`${btnSize} rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
@@ -309,10 +309,10 @@ export const DestinationControls: React.FC<DestinationControlsProps> = ({
           aria-pressed={state.inPocket}
           aria-label={
             state.inPocket
-              ? `Saved to Pocket — remove ${item.title} from Pocket`
-              : `Save ${item.title} to Pocket`
+              ? `Saved to Pocket archive — remove ${item.title} from Pocket`
+              : `Save ${item.title} to Pocket archive`
           }
-          title={state.inPocket ? 'Pocket (saved) — tap to remove' : 'Pocket — save for future reference'}
+          title={state.inPocket ? 'Saved to Pocket archive — tap to remove' : 'Save to Pocket archive'}
           onClick={(e) => handleToggle(e, 'pocket')}
           className={`${btnPadding} rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${pocketClasses}`}
         >
@@ -332,13 +332,13 @@ export const DestinationControls: React.FC<DestinationControlsProps> = ({
           aria-pressed={state.inOpenDesk}
           aria-label={
             state.inOpenDesk
-              ? `Active on Open Desk — remove ${item.title} from Open Desk`
-              : `Send ${item.title} to Open Desk`
+              ? `Saved to Studio Desk — remove ${item.title} from Desk`
+              : `Save ${item.title} to Studio Desk`
           }
           title={
             state.inOpenDesk
-              ? 'Open Desk (active) — tap to remove'
-              : 'Open Desk — activate for Studio work'
+              ? 'Saved to Studio Desk — tap to remove'
+              : 'Save to Studio Desk'
           }
           onClick={(e) => handleToggle(e, 'open_desk')}
           className={`${btnPadding} rounded-xl border inline-flex items-center justify-center transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${deskClasses}`}
@@ -346,7 +346,7 @@ export const DestinationControls: React.FC<DestinationControlsProps> = ({
           <DestinationGlyph kind="open_desk" active={state.inOpenDesk} className={glyphSize} />
           {showLabels && (
             <span className="font-mono text-[10px] uppercase tracking-wider">
-              Open Desk
+              Desk
             </span>
           )}
         </button>

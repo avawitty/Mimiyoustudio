@@ -213,11 +213,13 @@ test('All chambers, plates, and Studio surfaces wire universal Pocket (♡) & Op
   assert.match(css, /\.unicode-glyph/);
   assert.match(css, /font-variant-emoji:\s*text/);
 
-  // Studio exposes icon buttons in Cover & Material Desk + quick-access Open Desk + unified Reference Drawer
+  // Studio consolidates References (Wardrobe, Anchors, Continuum, Search Grounding) and houses Desk + Pocket archive access in the Desk area
   const inputStudio = read('src/components/InputStudio.tsx');
   assert.match(inputStudio, /data-testid="studio-desk-pocket-icon-btn"/);
   assert.match(inputStudio, /data-testid="studio-desk-open-desk-icon-btn"/);
-  assert.match(inputStudio, /data-testid="quick-access-open-desk"/);
+  assert.match(inputStudio, /data-testid="studio-desk-saved-items"/);
+  assert.doesNotMatch(inputStudio, /data-testid="quick-access-pocket"/);
+  assert.doesNotMatch(inputStudio, /data-testid="quick-access-open-desk"/);
   assert.match(inputStudio, /destinationRecords:\s*\[\.\.\.canonicalOpenDeskRecords/);
 
   // Unified Studio Reference Drawer supports Open Desk, Pocket, search, preview, multi-select, and non-destructive unbind

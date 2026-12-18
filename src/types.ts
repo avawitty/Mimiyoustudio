@@ -625,6 +625,30 @@ export interface ZineContent {
   autoRevealImagesOnOpen?: boolean;
   /** Saved Archivist & Oracle attraction/curiosity synthesis packets feeding The Continuum */
   archivistOracleSyntheses?: AttractionCuriositySynthesis[];
+  /** Explicit Bridged Version / Forked Continuum lineage when continued or forked from prior zine(s) */
+  continuumBridge?: ContinuumBridgeLineage;
+}
+
+export interface ContinuumBridgeParentRef {
+  zineId: string;
+  title: string;
+  userHandle?: string;
+  issueNumeral?: string;
+  tone?: ToneTag;
+  coverImageUrl?: string | null;
+  excerpt?: string;
+}
+
+export interface ContinuumBridgeLineage {
+  kind: 'bridged_fork' | 'continuum_bridge';
+  parentZineId: string;
+  parentTitle: string;
+  parentHandle?: string;
+  parentIssueNumeral?: string;
+  bridgedZines: ContinuumBridgeParentRef[];
+  bridgeNote?: string;
+  generation: number;
+  bridgedAtIso: string;
 }
 
 export type ArchivistOracleSpeaker = 'archivist' | 'oracle' | 'user';
@@ -1058,6 +1082,8 @@ export interface ZineMetadata {
   revisionNumber?: number;
   parentZineId?: string | null;
   branchLabel?: string;
+  /** Explicit Bridged Version / Forked Continuum lineage */
+  continuumBridge?: ContinuumBridgeLineage;
   tags?: string[];
   visualAnchor?: string;
   slug?: string;

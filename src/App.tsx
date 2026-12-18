@@ -7,6 +7,7 @@ import { savePendingScryInquiryContext } from './utils/intelligencePrivacy';
 import {
   AppState,
   BrandLikenessOverlayConfig,
+  ContinuumBridgeLineage,
   GenerationFailureState,
   PocketItem,
   StudioInvocationRecord,
@@ -19,6 +20,12 @@ import {
   TreatmentStudioScope,
   ZineMetadata,
 } from './types';
+import {
+  buildPendingContinuumBridgeFromZine,
+  compileContinuumBridgeLineage,
+  stagePendingContinuumBridge,
+} from './utils/continuumBridge';
+import { saveZineLocally } from './services/localArchive';
 import {
   PocketObjectHandoff,
   buildPocketObjectHandoff,
@@ -621,6 +628,8 @@ const MainApp: React.FC<MainAppProps> = ({
         gatewayPacket?: import('./types').CompositionalGatewayPacket;
         activeAnchors?: any[];
         linkedContinuumTitles?: string[];
+        continuumBridge?: ContinuumBridgeLineage;
+        parentZineId?: string | null;
         activeReferenceBindings?: any[];
         referenceManifest?: import('./types').ZineReferenceSnapshot[];
         materialReferences?: any[];
@@ -735,11 +744,17 @@ const MainApp: React.FC<MainAppProps> = ({
           ...(Array.isArray(options.referenceManifest) && options.referenceManifest.length > 0
             ? { referenceManifest: options.referenceManifest }
             : {}),
+          ...(options.continuumBridge ? { continuumBridge: options.continuumBridge } : {}),
           autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? true,
           editorialPresentation: resolvedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
         let id = `zine_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const resolvedParentZineId =
+          options.parentZineId ?? options.continuumBridge?.parentZineId ?? null;
+        const resolvedBranchLabel = options.continuumBridge
+          ? `Bridged from ${options.continuumBridge.parentTitle}`
+          : undefined;
         try {
           id = await saveZineToProfile(
             ownerId,
@@ -749,9 +764,16 @@ const MainApp: React.FC<MainAppProps> = ({
             tone,
             undefined,
             options.deepThinking,
-            options.validatedInquiryId
-              ? { validatedInquiryId: options.validatedInquiryId }
-              : undefined
+            {
+              ...(options.validatedInquiryId
+                ? { validatedInquiryId: options.validatedInquiryId }
+                : {}),
+              ...(resolvedParentZineId ? { parentZineId: resolvedParentZineId } : {}),
+              ...(resolvedBranchLabel ? { branchLabel: resolvedBranchLabel } : {}),
+              ...(options.continuumBridge
+                ? { continuumBridge: options.continuumBridge, edition: 'continuum' as const }
+                : {}),
+            }
           );
         } catch (saveErr) {
           console.warn('Mimi zine persistence fell back to in-session edition:', saveErr);
@@ -770,6 +792,11 @@ const MainApp: React.FC<MainAppProps> = ({
           likes: 0,
           lifecycleState: 'composing',
           revisionNumber: 1,
+          ...(resolvedParentZineId ? { parentZineId: resolvedParentZineId } : {}),
+          ...(resolvedBranchLabel ? { branchLabel: resolvedBranchLabel } : {}),
+          ...(options.continuumBridge
+            ? { continuumBridge: options.continuumBridge, edition: 'continuum' as const }
+            : {}),
           editorialPresentation: resolvedPresentation,
           shareSourceNotes: true,
           ...(Array.isArray(options.externalLinks) && options.externalLinks.length > 0
@@ -1026,13 +1053,54 @@ const MainApp: React.FC<MainAppProps> = ({
   }, [lastStudioInvocation, zineMetadata, profile, user, generationError]);
 
   const handleBeginContinuum = useCallback(
-    (followUpPrompt: string, tone: ToneTag) => {
+    (followUpPrompt: string, tone: ToneTag, sourceZine?: ZineMetadata) => {
+      const parentSource = sourceZine || zineMetadata;
+      const bridgeLineage = parentSource
+        ? compileContinuumBridgeLineage({
+            linkedZines: [parentSource],
+            explicitKind: 'bridged_fork',
+          })
+        : null;
       handleRefine(followUpPrompt, [], tone, {
         deepThinking: true,
         driftLevel: 85,
+        ...(bridgeLineage
+          ? {
+              continuumBridge: bridgeLineage,
+              parentZineId: bridgeLineage.parentZineId,
+              linkedContinuumTitles: [bridgeLineage.parentTitle],
+            }
+          : {}),
       });
     },
-    [handleRefine]
+    [handleRefine, zineMetadata]
+  );
+
+  const handleStageContinuumBridge = useCallback(
+    (zine: ZineMetadata, options?: { customPrompt?: string; bridgeNote?: string }) => {
+      const ownerId = user?.uid || 'ghost_user';
+      try {
+        saveZineLocally(zine, ownerId);
+      } catch {
+        // Non-fatal if archive storage is full
+      }
+      const payload = buildPendingContinuumBridgeFromZine(zine, {
+        kind: 'bridged_fork',
+        customPrompt: options?.customPrompt,
+        bridgeNote: options?.bridgeNote,
+      });
+      stagePendingContinuumBridge(payload);
+      setViewMode('studio');
+      setAppState(AppState.IDLE);
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent('mimi:bridge-to-studio', {
+            detail: { promptText: payload.suggestedPrompt },
+          })
+        );
+      }, 30);
+    },
+    [user?.uid]
   );
 
   const handleLaunchScryWithSeed = useCallback(
@@ -1439,11 +1507,17 @@ const MainApp: React.FC<MainAppProps> = ({
                 }}
                 onRegenerateZine={handleRegenerateZine}
                 onOpenSovereignModal={() => setPatronageModalState({ open: true, tab: 'plans' })}
-                onBeginContinuum={(prompt, parentZine) => {
+                onBeginContinuum={(prompt, tone) => {
                   if (onExitSharedZine) {
                     onExitSharedZine();
                   }
-                  handleBeginContinuum(prompt, parentZine);
+                  handleBeginContinuum(prompt, tone, zineMetadata);
+                }}
+                onStageContinuumBridge={(sourceZine) => {
+                  if (onExitSharedZine) {
+                    onExitSharedZine();
+                  }
+                  handleStageContinuumBridge(sourceZine);
                 }}
                 onLaunchScry={(seed) => {
                   if (onExitSharedZine) {

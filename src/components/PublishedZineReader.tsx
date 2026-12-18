@@ -42,6 +42,8 @@ import {
   Globe,
   Bookmark,
   ChevronDown,
+  FileText,
+  GitBranch,
   FolderArchive,
   QrCode,
   Sliders,
@@ -52,6 +54,13 @@ import {
   X,
 } from 'lucide-react';
 import { AccountAccessPanel } from './AccountAccessPanel';
+import { ZineExecutiveSummaryDrawer } from './ZineExecutiveSummaryDrawer';
+import { BridgedVersionBadge } from './BridgedVersionBadge';
+import {
+  buildPendingContinuumBridgeFromZine,
+  resolveZineContinuumBridge,
+  stagePendingContinuumBridge,
+} from '../utils/continuumBridge';
 import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
@@ -65,8 +74,9 @@ import {
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
 import { useUser } from '../contexts/UserContext';
 import { addToPocket } from '../services/firebase';
-import { getLocalPocket } from '../services/localArchive';
-import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
+import { getLocalPocket, getLocalLinguisticSignature } from '../services/localArchive';
+import { saveCompleteTreatmentRecipe, saveCompleteIdiolect } from '../services/workspaceRecords';
+import { appendStandoutLineToSignature } from '../utils/idiolectPromptCompiler';
 import {
   EditionReferenceColophonStrip,
   InlineStarTagText,
@@ -229,6 +239,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const uid = user?.uid || 'ghost_user';
   const { targetLanguage, isTranslating, openTranslationModal } = useLiveTranslation();
   const [isMobileControlsOpen, setIsMobileControlsOpen] = useState(false);
+  const [isExecutiveSummaryOpen, setIsExecutiveSummaryOpen] = useState(false);
   const [isReaderAuthModalOpen, setIsReaderAuthModalOpen] = useState(false);
   const isGhostVisitor =
     !user || user.isAnonymous || (user.uid || '').startsWith('ghost_');
@@ -1321,6 +1332,14 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       );
       localStorage.setItem('mimi_pending_studio_prompt', resolvedPrompt);
       sessionStorage.setItem('mimi_pending_enclosure_handoff', JSON.stringify(handoff));
+      if (mode === 'fork_edition') {
+        stagePendingContinuumBridge(
+          buildPendingContinuumBridgeFromZine(zine, {
+            kind: 'bridged_fork',
+            customPrompt: resolvedPrompt,
+          })
+        );
+      }
       if (activeEmblem?.recipeId) {
         const recipeRef = createUniversalReference({
           sourceType: 'darkroom_treatment',
@@ -1341,6 +1360,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     } catch {
       // storage unavailable; still navigate
     }
+    if (onNavigateToChamber) {
+      onNavigateToChamber('open_edit_plates');
+    } else {
+      onExitReader?.();
+    }
+  };
+
+  const handleBridgeToContinuum = () => {
+    const bridgePayload = buildPendingContinuumBridgeFromZine(zine, {
+      kind: 'bridged_fork',
+    });
+    stagePendingContinuumBridge(bridgePayload);
+    try {
+      localStorage.setItem('mimi_pending_studio_prompt', bridgePayload.suggestedPrompt);
+    } catch {}
     if (onNavigateToChamber) {
       onNavigateToChamber('open_edit_plates');
     } else {
@@ -1480,6 +1514,37 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     }
   };
 
+  const handleSaveReaderHighlightToIdiolect = async (quoteText: string) => {
+    const cleanQuote = quoteText.trim();
+    if (!cleanQuote) return;
+    if (isGhostVisitor) {
+      setReaderHighlightNotice('Sign in to save standout lines to your Idiolect.');
+      setIsReaderAuthModalOpen(true);
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+      return;
+    }
+    try {
+      const currentSig = getLocalLinguisticSignature(uid);
+      const { updated, added } = appendStandoutLineToSignature(currentSig, {
+        text: cleanQuote,
+        zineId: zine.id,
+        zineTitle: sanitizeEditorialCopy(zine.title),
+        uid,
+      });
+      if (added) {
+        await saveCompleteIdiolect(uid, updated);
+      }
+      setReaderHighlightNotice(
+        added
+          ? 'Saved standout line to Account Dossier Idiolect.'
+          : 'This line is already saved in your Idiolect.'
+      );
+      window.setTimeout(() => setReaderHighlightNotice(null), 2600);
+    } catch (err) {
+      console.warn('Failed to save reader highlight to Idiolect:', err);
+    }
+  };
+
   const hasLivingMotionCover = Boolean(
     zine.mediaBindings?.livingCoverEnabled &&
       isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
@@ -1489,6 +1554,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     <div ref={readerContainerRef} className="min-h-screen bg-white text-[#0A0A0A] pb-28">
       <FloatingSelectionPin
         containerRef={readerContainerRef}
+        onSaveToIdiolect={(quote) => handleSaveReaderHighlightToIdiolect(quote)}
         onSaveToScry={(quote) => handleSaveReaderHighlightToScry(quote)}
         onCreateQuoteCard={(quote) => setQuoteCardDraft(quote)}
         onSaveToPocket={(quote) => handleSaveReaderHighlight(quote)}
@@ -1531,18 +1597,40 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           />
         </div>
 
-        {/* Mobile-First Single-Row Top Bar (< 640px, 56px height) */}
-        <div className="sm:hidden h-14 flex items-center justify-between gap-2">
+        {/* Mobile-First Single-Row Portfolio Top Bar (< 640px, 52px height) */}
+        <div className="sm:hidden h-[52px] flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onOpenInZineReader ? handleOpenInZineReadView : onExitReader}
             aria-label="Open Mimi"
             className="min-h-[44px] flex items-center gap-2 pr-2 cursor-pointer"
           >
-            <MimiWordmark height={18} variant="ink" className="shrink-0" />
+            <MimiWordmark height={17} variant="ink" className="shrink-0" />
           </button>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="reader-mobile-summary-toggle"
+              aria-expanded={isExecutiveSummaryOpen}
+              aria-controls="reader-executive-summary-drawer"
+              onClick={() => {
+                triggerEditorialHaptic('ui_detent', {
+                  enabled: editionPresentationTokens.hapticsEnabled,
+                });
+                setIsMobileControlsOpen(false);
+                setIsExecutiveSummaryOpen((prev) => !prev);
+              }}
+              className={`min-h-[38px] px-2.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                isExecutiveSummaryOpen
+                  ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
+                  : 'border-neutral-300 bg-white text-[#0A0A0A] active:bg-neutral-100'
+              }`}
+            >
+              <FileText size={12} />
+              <span>Summary</span>
+            </button>
+
             <button
               type="button"
               data-testid="reader-mobile-controls-toggle"
@@ -1552,15 +1640,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 triggerEditorialHaptic('ui_detent', {
                   enabled: editionPresentationTokens.hapticsEnabled,
                 });
+                setIsExecutiveSummaryOpen(false);
                 setIsMobileControlsOpen((prev) => !prev);
               }}
-              className={`min-h-[40px] px-3 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[38px] px-2.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 isMobileControlsOpen
                   ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white'
                   : 'border-neutral-300 bg-white text-[#0A0A0A] active:bg-neutral-100'
               }`}
             >
-              {isMobileControlsOpen ? <X size={13} /> : <Sliders size={13} />}
+              {isMobileControlsOpen ? <X size={12} /> : <Sliders size={12} />}
               <span>Controls</span>
             </button>
 
@@ -1569,9 +1658,9 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 type="button"
                 data-testid="reader-header-signin-btn"
                 onClick={() => setIsReaderAuthModalOpen(true)}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] px-3 rounded-sm bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <LogIn size={12} />
+                <LogIn size={11} />
                 <span>Sign In</span>
               </button>
             ) : (
@@ -1579,9 +1668,9 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 type="button"
                 data-testid="reader-mobile-open-app-btn"
                 onClick={onOpenInZineReader ? handleOpenInZineReadView : onExitReader}
-                className="min-h-[40px] px-3.5 rounded-full bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[38px] px-3 rounded-sm bg-[#0A0A0A] hover:bg-neutral-800 text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Sparkles size={12} />
+                <Sparkles size={11} />
                 <span>Open App</span>
               </button>
             )}
@@ -1595,8 +1684,26 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             data-testid="reader-mobile-controls-drawer"
             className="sm:hidden border-t border-neutral-200 bg-white py-3.5 space-y-3.5 max-h-[75svh] overflow-y-auto"
           >
-            {/* Primary App Handoff */}
-            {onOpenInZineReader && (
+            {/* Primary Sign-In or App Handoff */}
+            {isGhostVisitor ? (
+              <div className="space-y-2 pb-1 border-b border-neutral-100">
+                <button
+                  type="button"
+                  data-testid="reader-mobile-drawer-signin"
+                  onClick={() => {
+                    setIsMobileControlsOpen(false);
+                    setIsReaderAuthModalOpen(true);
+                  }}
+                  className="w-full min-h-[44px] px-4 rounded-sm bg-[#0A0A0A] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <LogIn size={13} />
+                  <span>Sign In · Save &amp; Press on Mimi</span>
+                </button>
+                <p className="font-sans text-[11px] text-neutral-500 text-center">
+                  Save monographs to Pocket, collect standout lines into Idiolect, or compose your own.
+                </p>
+              </div>
+            ) : onOpenInZineReader ? (
               <button
                 type="button"
                 data-testid="reader-mobile-drawer-open-app"
@@ -1604,12 +1711,12 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   setIsMobileControlsOpen(false);
                   handleOpenInZineReadView();
                 }}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-[#0A0A0A] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] px-4 rounded-sm bg-[#0A0A0A] text-white font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Sparkles size={13} />
                 <span>Open in Mimi App</span>
               </button>
-            )}
+            ) : null}
 
             {/* Reading Format Switcher */}
             <div className="space-y-1.5">
@@ -2051,6 +2158,45 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 data-testid="toolbar-group-collect"
                 className="flex items-center gap-1.5"
               >
+                <button
+                  type="button"
+                  data-testid="reader-header-summary-toggle"
+                  aria-expanded={isExecutiveSummaryOpen}
+                  aria-controls="reader-executive-summary-drawer"
+                  onClick={() => {
+                    triggerEditorialHaptic('ui_detent', {
+                      enabled: editionPresentationTokens.hapticsEnabled,
+                    });
+                    setIsExecutiveSummaryOpen((prev) => !prev);
+                  }}
+                  title="Expand quick executive summary of this zine construct"
+                  className={`px-2.5 py-1 sm:py-1.5 rounded-lg border font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                    isExecutiveSummaryOpen
+                      ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
+                      : 'border-[#D8D3CA] bg-white text-[#141413] hover:border-[#5C3A52] hover:text-[#5C3A52]'
+                  }`}
+                >
+                  <FileText size={11} />
+                  <span>Summary</span>
+                  <ChevronDown
+                    size={10}
+                    className={`transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      isExecutiveSummaryOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="reader-bridge-continuum-btn"
+                  onClick={handleBridgeToContinuum}
+                  title="Add this edition to your Studio Continuum to fork or continue it as a bridged version"
+                  className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border border-[#6E2C5D]/40 bg-[#FAF6F9] text-[#4B1D3F] hover:bg-[#4B1D3F] hover:text-white font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  <GitBranch size={11} />
+                  <span>Bridge / Fork</span>
+                </button>
+
                 <button
                   type="button"
                   data-testid="reader-save-pocket"
@@ -2543,6 +2689,30 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             )}
           </div>
         )}
+
+        {/* Bridged Version / Forked Continuum Lineage Strip */}
+        {(() => {
+          const readerBridgeLineage = resolveZineContinuumBridge(zine);
+          if (!readerBridgeLineage) return null;
+          return (
+            <div className="max-w-[1400px] mx-auto px-4 sm:px-8 pb-2.5">
+              <BridgedVersionBadge
+                lineage={readerBridgeLineage}
+                variant="reader"
+                onBridgeFurther={handleBridgeToContinuum}
+              />
+            </div>
+          );
+        })()}
+
+        {/* Expandable Executive Summary Drawer */}
+        <ZineExecutiveSummaryDrawer
+          zine={zine}
+          isOpen={isExecutiveSummaryOpen}
+          onClose={() => setIsExecutiveSummaryOpen(false)}
+          variant="reader"
+          drawerId="reader-executive-summary-drawer"
+        />
       </header>
 
       {zine.content.dispatchRibbon && (

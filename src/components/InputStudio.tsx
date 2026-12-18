@@ -1,7 +1,12 @@
 import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
 import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
-import { fetchCompleteDrafts, fetchCompleteIdiolect, fetchCompleteTreatmentRecipes, saveCompleteDraft, workspaceRecords } from '../services/workspaceRecords';
+import { fetchCompleteDrafts, fetchCompleteIdiolect, fetchCompleteTreatmentRecipes, saveCompleteDraft, saveCompleteIdiolect, workspaceRecords } from '../services/workspaceRecords';
+import {
+  appendApprovedDirectiveToSignature,
+  distillIdiolectDirectionFromSamples,
+  generateDefaultLinguisticSignature,
+} from '../services/idiolectService';
 import { IdiolectGestureIcon } from './IdiolectGestureIcon';
 import {
   compileIdiolectPromptPacket,
@@ -13,6 +18,20 @@ import { runWardrobeCuratorialSeedMigration } from '../utils/wardrobeCuratorialS
 import { getLocalPocket } from '../services/localArchive';
 import { compilePocketBaton } from '../utils/editorialBaton';
 import { extractStudioCreatorLinks } from '../utils/zineFeaturedLinks';
+import {
+  CHAMBER_DISPLAY_LABELS,
+  destinationRecordToReferenceBinding,
+  destinationRecordToUniversalReference,
+  toggleDestinationRecord,
+} from '../utils/destinationRegistry';
+import {
+  buildContinuumBridgePromptBlock,
+  buildPendingContinuumBridgeFromZine,
+  compileContinuumBridgeLineage,
+  consumePendingContinuumBridge,
+  formatBridgedVersionLabel,
+  type PendingContinuumBridgePayload,
+} from '../utils/continuumBridge';
 import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
 import { FastStudioTextarea, FastStudioTextInput, type FastBufferedFieldHandle } from './FastBufferedInputs';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
@@ -295,6 +314,7 @@ import {
   Search,
   Compass,
   HardDrive,
+  GitBranch,
 } from 'lucide-react';
 import {
   fetchDriveFileAsImportedAsset,
@@ -391,6 +411,8 @@ interface InputStudioProps {
       gatewayPacket?: CompositionalGatewayPacket;
       activeAnchors?: any[];
       linkedContinuumTitles?: string[];
+      continuumBridge?: import('../types').ContinuumBridgeLineage;
+      parentZineId?: string | null;
       activeReferenceBindings?: ReferenceBinding[];
       materialReferences?: MaterialReference[];
       materialIndex?: MaterialIndexEntry[];
@@ -515,8 +537,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   );
   const [accountDossierSnapshot, setAccountDossierSnapshot] = useState(() => getLocalDossier(uid));
   const [isIdiolectPopoverOpen, setIsIdiolectPopoverOpen] = useState(false);
+  const [excludedIdiolectDirectives, setExcludedIdiolectDirectives] = useState<string[]>([]);
+  const [isDirectionBarExpanded, setIsDirectionBarExpanded] = useState(false);
+  const [isMoreToolsMenuOpen, setIsMoreToolsMenuOpen] = useState(false);
   const [isPromptHighlighted, setIsPromptHighlighted] = useState(false);
-  const [isPromptFocused, setIsPromptFocused] = useState(false);
   const prefersReducedMotion = Boolean(useReducedMotion());
   const EASE_EDITORIAL: [number, number, number, number] = [0.16, 1, 0.3, 1];
 
@@ -1242,6 +1266,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS)
     );
   const [selectedContinuumIds, setSelectedContinuumIds] = useState<string[]>([]);
+  const [stagedContinuumBridge, setStagedContinuumBridge] =
+    useState<PendingContinuumBridgePayload | null>(null);
+  const [continuumBridgeNote, setContinuumBridgeNote] = useState('');
+  const [isBridgeNoteOpen, setIsBridgeNoteOpen] = useState(false);
   const [activeAnchorIds, setActiveAnchorIds] = useState<string[]>([]);
   const [activeReferenceBindings, setActiveReferenceBindings] = useState<ReferenceBinding[]>([]);
   const [inspectingReferenceId, setInspectingReferenceId] = useState<string | null>(null);
@@ -3096,8 +3124,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         rawMode: rawModeActive,
         linguisticSignature: idiolectSignature,
         dossier: accountDossierSnapshot,
+        excludedDirectives: excludedIdiolectDirectives,
       }),
-    [linguisticSigEnabled, rawModeActive, idiolectSignature, accountDossierSnapshot]
+    [
+      linguisticSigEnabled,
+      rawModeActive,
+      idiolectSignature,
+      accountDossierSnapshot,
+      excludedIdiolectDirectives,
+    ]
   );
   const isIdiolectChipActive = Boolean(linguisticSigEnabled && !rawModeActive);
   const handleToggleIdiolectChip = useCallback(() => {
@@ -3110,6 +3145,53 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
     setLinguisticSigEnabled((prev) => !prev);
   }, [rawModeActive, uid]);
+  const handleToggleSingleIdiolectDirective = useCallback((directive: string) => {
+    setExcludedIdiolectDirectives((prev) =>
+      prev.includes(directive) ? prev.filter((item) => item !== directive) : [...prev, directive]
+    );
+  }, []);
+
+  const [isDistillingIdiolectDirection, setIsDistillingIdiolectDirection] = useState(false);
+  const [distilledDirectionNotice, setDistilledDirectionNotice] = useState<{
+    direction: string;
+    rationale: string;
+  } | null>(null);
+
+  const handleSynthesizeIdiolectDirectionFromLines = useCallback(async () => {
+    if (isDistillingIdiolectDirection) return;
+    setIsDistillingIdiolectDirection(true);
+    setDistilledDirectionNotice(null);
+    try {
+      const currentSig =
+        getLocalLinguisticSignature(uid) ||
+        idiolectSignature ||
+        generateDefaultLinguisticSignature(uid);
+      const samples = currentSig.corpus?.samples || [];
+      const existingDirectives = currentSig.approvedDirectives || [];
+      const result = await distillIdiolectDirectionFromSamples(samples, existingDirectives);
+      const { signature: updatedSig, added } = appendApprovedDirectiveToSignature(
+        currentSig,
+        result.direction
+      );
+      if (added) {
+        await saveCompleteIdiolect(uid, updatedSig);
+        setIdiolectSignature(updatedSig);
+        if (!linguisticSigEnabled || rawModeActive) {
+          setRawModeActive(false);
+          setLinguisticSigEnabled(true);
+        }
+        window.dispatchEvent(new CustomEvent('mimi_idiolect_signature_changed'));
+      }
+      setDistilledDirectionNotice({
+        direction: result.direction,
+        rationale: result.rationale,
+      });
+    } catch (err) {
+      console.warn('[Studio Idiolect] Failed to synthesize direction from saved lines:', err);
+    } finally {
+      setIsDistillingIdiolectDirection(false);
+    }
+  }, [idiolectSignature, isDistillingIdiolectDirection, linguisticSigEnabled, rawModeActive, uid]);
 
   // Compiled Studio Session State (Pure Compiler — deferred so typing never blocks the main thread)
   const activePresetObj = protocolPresets.find((p) => p.id === protocolPresetId) || null;
@@ -3565,7 +3647,44 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           }
         }
       } catch {}
+
+      const pendingBridge = consumePendingContinuumBridge();
+      if (pendingBridge) {
+        setStagedContinuumBridge(pendingBridge);
+        setContinuumBridgeNote(pendingBridge.bridgeNote || '');
+        setIsBridgeNoteOpen(Boolean(pendingBridge.bridgeNote));
+        setSelectedContinuumIds((prev) =>
+          prev.includes(pendingBridge.parent.zineId)
+            ? prev
+            : [pendingBridge.parent.zineId, ...prev]
+        );
+        if (pendingBridge.suggestedPrompt && !promptText) {
+          setInput(pendingBridge.suggestedPrompt);
+        }
+        if (pendingBridge.parent.tone) {
+          setSelectedTone(pendingBridge.parent.tone);
+        }
+      }
     };
+
+    const initialBridge = consumePendingContinuumBridge();
+    if (initialBridge) {
+      setStagedContinuumBridge(initialBridge);
+      setContinuumBridgeNote(initialBridge.bridgeNote || '');
+      setIsBridgeNoteOpen(Boolean(initialBridge.bridgeNote));
+      setSelectedContinuumIds((prev) =>
+        prev.includes(initialBridge.parent.zineId)
+          ? prev
+          : [initialBridge.parent.zineId, ...prev]
+      );
+      if (initialBridge.suggestedPrompt) {
+        setInput((prev) => (prev.trim() ? prev : initialBridge.suggestedPrompt));
+      }
+      if (initialBridge.parent.tone) {
+        setSelectedTone(initialBridge.parent.tone);
+      }
+    }
+
     window.addEventListener('mimi:bridge-to-studio', handleBridgeEvent);
     return () => {
       window.removeEventListener('mimi:bridge-to-studio', handleBridgeEvent);
@@ -4360,8 +4479,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     const inheritancePromptSuffix = compiledInheritance.promptAppendix
       ? `\n\n${compiledInheritance.promptAppendix}`
       : '';
+    const activeContinuumBridge = compileContinuumBridgeLineage({
+      stagedBridge: stagedContinuumBridge,
+      linkedZines: allContinuumZines.filter((z) => selectedContinuumIds.includes(z.id)),
+      bridgeNote: continuumBridgeNote,
+    });
+    const continuumBridgePromptSuffix = activeContinuumBridge
+      ? `\n\n${buildContinuumBridgePromptBlock(activeContinuumBridge)}`
+      : '';
     const routedRefSuffix = routedTextReferenceBlock ? `\n\n${routedTextReferenceBlock}` : '';
-    const finalPromptWithDirective = `${thesisPromptHeader}\n\n${finalPrompt}${routedRefSuffix}${concordancePromptSuffix}${inheritancePromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
+    const finalPromptWithDirective = `${thesisPromptHeader}\n\n${finalPrompt}${routedRefSuffix}${concordancePromptSuffix}${inheritancePromptSuffix}${continuumBridgePromptSuffix}\n\n[PALIMPSEST DIRECTIVE // §2.1 EDITION ${directiveProvenance.editionRoman} · ${directiveProvenance.revisionStatus.toUpperCase()} v${directiveProvenance.directiveVersion}]\nDirective: ${directiveProvenance.directive}\nDecree: "${directiveProvenance.decree}"`;
 
     const effectiveStudioTreatment = activeTreatment || accountDefaultTreatment;
     const treatmentSnapshot: TreatmentRecipe | null = effectiveStudioTreatment
@@ -4479,6 +4606,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         gatewayPacket: compiledSession.gatewayPacket,
         activeAnchors,
         linkedContinuumTitles,
+        ...(activeContinuumBridge
+          ? {
+              continuumBridge: activeContinuumBridge,
+              parentZineId: activeContinuumBridge.parentZineId,
+            }
+          : {}),
         activeReferenceBindings: mergedAuthorizedBindings,
         referenceManifest,
         materialReferences: compiledMaterialContext.resolved.map((r) => r.reference),
@@ -4740,12 +4873,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: EASE_EDITORIAL }}
-              className={`bg-white dark:bg-[#121110] paper-container paper-card p-4 sm:p-7 lg:p-8 xl:p-9 rounded-2xl sm:rounded-3xl border shadow-sm sm:shadow-md backdrop-blur-xs relative transition-[border-color,box-shadow] duration-200 ${
+              className={`bg-white dark:bg-[#111010] paper-container paper-card p-5 sm:p-8 lg:p-10 rounded-md border shadow-[0_1px_2px_rgba(20,20,19,0.04),0_20px_48px_-32px_rgba(20,20,19,0.16)] relative transition-[border-color,box-shadow] duration-200 focus-within:border-[#141413]/45 dark:focus-within:border-white/35 focus-within:shadow-[0_14px_40px_-24px_rgba(20,20,19,0.2)] ${
                 isPromptHighlighted
-                  ? 'border-[#141413] dark:border-white ring-2 ring-[#141413]/20 dark:ring-white/25'
-                  : isPromptFocused
-                  ? 'border-[#109E6C]/55 shadow-md'
-                  : 'border-nous-border/80'
+                  ? 'border-[#141413] dark:border-white ring-1 ring-[#141413]/25 dark:ring-white/25'
+                  : 'border-[#141413]/14 dark:border-white/14'
               }`}
             >
           {/* Top Row: Calm Single-Line Editorial Header */}
@@ -4889,18 +5020,54 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             );
           })()}
 
-          {/* Compact Studio Instrument Icon Bar — Lyria Sonic Direction, Editorial Layout, Aesthetic Calibration */}
+          {/* Quiet Portfolio Direction Strip — Collapses heavy instrument icons until opened */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.2, delay: prefersReducedMotion ? 0 : 0.03, ease: EASE_EDITORIAL }}
-            className="pb-2.5 pt-1 space-y-2.5"
+            className="pb-2 pt-0.5 space-y-2.5"
           >
+            <div className="flex items-center justify-between gap-3 border-b border-[#141413]/8 dark:border-white/10 pb-2">
+              <button
+                type="button"
+                data-testid="studio-direction-strip-toggle"
+                aria-expanded={isDirectionBarExpanded || activeStudioInstrumentPanel !== null}
+                onClick={() => {
+                  if (activeStudioInstrumentPanel !== null) {
+                    setActiveStudioInstrumentPanel(null);
+                    setIsDirectionBarExpanded(false);
+                  } else {
+                    setIsDirectionBarExpanded((prev) => !prev);
+                  }
+                }}
+                className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer min-w-0"
+              >
+                <span className="font-semibold text-nous-text shrink-0">Direction</span>
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <span className="truncate normal-case tracking-normal font-sans text-[11px] text-nous-subtle">
+                  {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Asymmetric Monograph'} · {aestheticCalibrationSummary.shortLabel}
+                  {editionSonicSpec
+                    ? ` · ${editionSonicSpec.sourceMode === 'query_curated' ? 'Lyria Auto' : editionSonicSpec.registrationCode}`
+                    : ''}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`shrink-0 transition-transform duration-150 ${
+                    isDirectionBarExpanded || activeStudioInstrumentPanel !== null ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              <span className="hidden sm:inline font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle/75 shrink-0">
+                ⌘↵ Compose
+              </span>
+            </div>
+
+            {(isDirectionBarExpanded || activeStudioInstrumentPanel !== null) && (
             <div
               data-testid="studio-instrument-icon-bar"
               role="toolbar"
               aria-label="Studio generative direction controls"
-              className="flex items-center justify-between gap-3"
+              className="flex items-center justify-between gap-3 pt-0.5"
             >
               <div className="flex items-center gap-2 shrink-0">
                 {/* 1. Lyria / Sonic Direction Icon Trigger */}
@@ -5018,6 +5185,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 )}
               </div>
             </div>
+            )}
 
             {/* Expandable Panel Drawer for Selected Instrument */}
             {activeStudioInstrumentPanel === 'sonic' && (
@@ -5435,39 +5603,115 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             )}
           </motion.div>
 
-          {/* MAIN COMPOSITION TEXTAREA — Spacious Serif Prompt Area */}
+          {/* MAIN COMPOSITION TEXTAREA — Portfolio Monograph Editorial Sheet */}
           <motion.div
             initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.22, delay: prefersReducedMotion ? 0 : 0.06, ease: EASE_EDITORIAL }}
-            className="py-4 sm:py-6 space-y-2.5"
+            className="py-5 sm:py-7 space-y-3"
           >
+            {(() => {
+              const previewBridgeLineage = compileContinuumBridgeLineage({
+                stagedBridge: stagedContinuumBridge,
+                linkedZines: allContinuumZines.filter((z) => selectedContinuumIds.includes(z.id)),
+                bridgeNote: continuumBridgeNote,
+              });
+              if (!previewBridgeLineage) return null;
+              const extraBridgedCount = Math.max(0, previewBridgeLineage.bridgedZines.length - 1);
+              return (
+                <div
+                  data-testid="studio-continuum-bridge-banner"
+                  className="rounded-xl border border-[#6E2C5D]/35 bg-[#FAF6F9] dark:bg-[#4B1D3F]/20 px-3 py-2.5 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#4B1D3F] text-[#FAF5F8] px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.16em] font-semibold shrink-0">
+                        <GitBranch size={10} />
+                        <span>{formatBridgedVersionLabel(previewBridgeLineage)}</span>
+                      </span>
+                      <span className="font-serif text-[13px] text-nous-text truncate">
+                        Bridging <span className="italic font-medium">“{previewBridgeLineage.parentTitle}”</span>
+                        {previewBridgeLineage.parentHandle ? (
+                          <span className="font-mono text-[10px] text-nous-subtle ml-1">
+                            @{previewBridgeLineage.parentHandle}
+                          </span>
+                        ) : null}
+                        {extraBridgedCount > 0 ? (
+                          <span className="font-mono text-[10px] text-[#4B1D3F] dark:text-[#F3D9EA] ml-1.5">
+                            +{extraBridgedCount} in Continuum
+                          </span>
+                        ) : null}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        data-testid="studio-bridge-add-continuum-btn"
+                        onClick={() => setIsContinuumDrawerOpen(true)}
+                        className="px-2 py-1 rounded-lg border border-[#6E2C5D]/35 bg-white/85 dark:bg-stone-900/80 hover:border-[#4B1D3F] font-mono text-[9px] uppercase tracking-wider text-[#4B1D3F] dark:text-[#F3D9EA] font-semibold cursor-pointer transition-colors"
+                      >
+                        + Add to Continuum
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="studio-bridge-note-toggle-btn"
+                        onClick={() => setIsBridgeNoteOpen((prev) => !prev)}
+                        className="px-2 py-1 rounded-lg border border-nous-border bg-white/75 dark:bg-stone-900/70 hover:border-nous-text font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer transition-colors"
+                      >
+                        {isBridgeNoteOpen ? 'Hide Note' : continuumBridgeNote.trim() ? 'Edit Note' : 'Bridge Note'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="studio-bridge-clear-btn"
+                        onClick={() => {
+                          setStagedContinuumBridge(null);
+                          setContinuumBridgeNote('');
+                          setIsBridgeNoteOpen(false);
+                          setSelectedContinuumIds([]);
+                        }}
+                        title="Detach Bridged Continuum lineage and compose as a standalone edition"
+                        aria-label="Detach Bridged Continuum lineage"
+                        className="p-1 text-nous-subtle hover:text-rose-600 transition-colors cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  </div>
+                  {isBridgeNoteOpen && (
+                    <input
+                      type="text"
+                      data-testid="studio-bridge-note-input"
+                      value={continuumBridgeNote}
+                      onChange={(e) => setContinuumBridgeNote(e.target.value)}
+                      maxLength={160}
+                      placeholder="Optional fork / bridge note (e.g. Counter-reading in winter light, Act II continuation)..."
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-[#6E2C5D]/30 bg-white dark:bg-stone-900 font-serif text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#4B1D3F]"
+                    />
+                  )}
+                </div>
+              );
+            })()}
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="studio-thought-input"
-                className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle"
+                className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle"
               >
                 COMPOSITION
               </label>
-              <button
-                type="button"
-                data-testid="studio-open-specimen-picker-btn"
-                onClick={() => {
-                  refreshStarTagCatalog();
-                  setIsStarTagTrayOpen((prev) => !prev);
-                }}
-                className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
-              >
-                * Attach Specimen / Marker ({starTagCatalog.length})
-              </button>
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/75 tabular-nums">
+                {input.trim()
+                  ? `${input.trim().split(/\s+/).filter(Boolean).length} words`
+                  : 'Monograph Sheet'}
+              </span>
             </div>
             <FastStudioTextarea
               ref={promptFieldRef}
               id="studio-thought-input"
               value={input}
-              debounceMs={160}
-              onFocus={() => setIsPromptFocused(true)}
-              onBlur={() => setIsPromptFocused(false)}
+              debounceMs={180}
+              autoResize={true}
+              minHeightPx={148}
+              maxHeightPx={440}
               onLiveChange={(nextVal) => {
                 latestInputRef.current = nextVal;
                 if (validationError) setValidationError(null);
@@ -5484,18 +5728,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 latestInputRef.current = nextVal;
                 setInput(nextVal);
               }}
+              onSubmitShortcut={() => {
+                if (!isThinking) handleRequestLift();
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
                   setIsAttachmentMenuOpen(false);
                   setIsAddressMenuOpen(false);
                   setIsTagMenuOpen(false);
                   setIsStarTagTrayOpen(false);
+                  setIsMoreToolsMenuOpen(false);
+                  setIsIdiolectPopoverOpen(false);
                   setDismissedAutocompleteInput(latestInputRef.current);
                 }
               }}
-              placeholder="Write a thought, paste a link, or describe what you want to create…"
+              placeholder="Write a thought, paste a link, or describe the monograph you want to press…"
               rows={4}
-              className="w-full bg-transparent border-none p-0 font-serif font-normal text-2xl sm:text-4xl md:text-[42px] text-nous-text placeholder:text-nous-text/30 placeholder:font-serif placeholder:font-normal focus:outline-none leading-[1.24] resize-none tracking-normal transition-opacity duration-150"
+              className={`w-full bg-transparent border-none p-0 font-serif font-normal text-nous-text placeholder:text-nous-text/28 placeholder:font-serif placeholder:font-normal focus:outline-none resize-none tracking-[-0.01em] transition-[font-size,line-height] duration-150 ${
+                input.length > 220
+                  ? 'text-[18px] sm:text-[21px] leading-[1.48]'
+                  : 'text-[22px] sm:text-[30px] md:text-[34px] leading-[1.32]'
+              }`}
             />
 
             {/* Inline Live Dictation Strip — Appears immediately on mic click, no modal */}
@@ -6321,309 +6574,609 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             transition={{ duration: prefersReducedMotion ? 0 : 0.22, delay: prefersReducedMotion ? 0 : 0.09, ease: EASE_EDITORIAL }}
             className="relative flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2.5 border-t border-nous-border/50 pt-3.5 pb-2.5"
           >
-            {/* Composition & Input Controls (Direct Actions + Search Grounding + Reset) */}
+            {/* Composition & Input Controls — Uniform Icon Row + Idiolect on One Level, All with Tooltips */}
             <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto">
               <div className="flex flex-wrap items-center gap-1.5">
                 {/* 1. + External Material Attachment */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-attach-btn"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                  onClick={() => {
-                    setIsAttachmentMenuOpen((prev) => !prev);
-                    setIsAddressMenuOpen(false);
-                    setIsTagMenuOpen(false);
-                  }}
-                  aria-expanded={isAttachmentMenuOpen}
-                  title="Attach external files, PDFs, SVGs, audio, video, or URLs"
-                  aria-label="Attach external material"
-                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
-                    studioMediaItems.length > 0
-                      ? 'px-2.5 sm:px-2'
-                      : 'w-10 sm:w-8 px-0'
-                  } rounded-xl sm:rounded-lg border flex items-center justify-center gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
-                    isAttachmentMenuOpen
-                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
-                      : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
-                  }`}
-                >
-                  <motion.span
-                    className="inline-flex items-center justify-center"
-                    animate={prefersReducedMotion ? undefined : { rotate: isAttachmentMenuOpen ? 45 : 0 }}
-                    transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
-                  >
-                    <Plus size={14} />
-                  </motion.span>
-                  {studioMediaItems.length > 0 && (
-                    <span
-                      className={`font-semibold tabular-nums ${
-                        isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
-                      }`}
-                    >
-                      {studioMediaItems.length}
-                    </span>
-                  )}
-                </motion.button>
-
-                {/* 2. Camera — Direct Image Capture */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-camera-btn"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                  onClick={() => {
-                    setIsAttachmentMenuOpen(false);
-                    setActiveContextPanel('camera');
-                  }}
-                  title="Direct camera capture"
-                  aria-label="Direct camera capture"
-                  className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors duration-150 cursor-pointer"
-                >
-                  <Camera size={15} />
-                </motion.button>
-
-                {/* 3. Microphone — One-Click Inline Live Dictation + Saved Voice Memo Artifact */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-mic-btn"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                  onClick={handleMicTap}
-                  aria-pressed={inlineDictation.isListening}
-                  title={
-                    inlineDictation.isListening
-                      ? 'Stop live dictation and save voice memo artifact'
-                      : 'Click to dictate live into Composition & save a playable voice memo artifact'
-                  }
-                  aria-label={
-                    inlineDictation.isListening
-                      ? 'Stop live voice dictation'
-                      : 'Start live voice dictation'
-                  }
-                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
-                    inlineDictation.isListening ? 'px-2.5 gap-1.5' : 'w-10 sm:w-8 px-0'
-                  } rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                    inlineDictation.isListening
-                      ? 'bg-red-600 text-white shadow-2xs'
-                      : inlineDictation.isTranscribing
-                      ? 'bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
-                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  {inlineDictation.isListening ? (
-                    <>
-                      <span className="text-[10px] font-bold font-mono leading-none">■</span>
-                      <span className="font-mono text-[10px] font-semibold tabular-nums leading-none">
-                        {formatDictationTimer(inlineDictation.elapsedSeconds)}
-                      </span>
-                    </>
-                  ) : inlineDictation.isTranscribing ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Mic size={15} />
-                  )}
-                </motion.button>
-
-                {/* 4. @ — Canonical Entity Mentions & Ascension Drawer Link */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-at-btn"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                  onClick={() => {
-                    setIsAddressMenuOpen((prev) => !prev);
-                    setIsTagMenuOpen(false);
-                    setIsAttachmentMenuOpen(false);
-                  }}
-                  title="Reference canonical entity (@) or link visual assets via Ascension Drawer"
-                  aria-label="Reference canonical entity with @"
-                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                    isAddressMenuOpen
-                      ? 'bg-[#109E6C] text-white'
-                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <AtSign size={14} />
-                </motion.button>
-
-                {/* 5. # — Semantic Tag Associations */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-hash-btn"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
-                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                  onClick={() => {
-                    setIsTagMenuOpen((prev) => !prev);
-                    setIsAddressMenuOpen(false);
-                    setIsAttachmentMenuOpen(false);
-                  }}
-                  title="Add semantic tag (#)"
-                  aria-label="Add semantic # tag"
-                  className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                    isTagMenuOpen
-                      ? 'bg-[#109E6C] text-white'
-                      : 'text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  <Hash size={14} />
-                </motion.button>
-
-                {/* 6. Google Search Grounding — Real-Time Web Enrichment Toggle */}
-                <motion.button
-                  type="button"
-                  data-testid="studio-toolbar-search-grounding-btn"
-                  aria-pressed={useSearch}
-                  aria-label={
-                    useSearch
-                      ? 'Disable Google Search grounding'
-                      : 'Enable Google Search grounding'
-                  }
-                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                  transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
-                  onClick={() => handleSetSearchGrounding(!useSearch)}
-                  title={
-                    useSearch
-                      ? 'Google Search grounding active — click to disable live web enrichment'
-                      : 'Enable Google Search grounding for real-time artifact enrichment and verified citations'
-                  }
-                  className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
-                    useSearch
-                      ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-2xs'
-                      : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]'
-                  }`}
-                >
-                  <motion.span
-                    className="inline-flex items-center justify-center"
-                    animate={
-                      prefersReducedMotion
-                        ? undefined
-                        : { rotate: useSearch ? 0 : -24, scale: useSearch ? 1 : 0.94 }
-                    }
-                    transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
-                  >
-                    <Globe size={13} aria-hidden="true" />
-                  </motion.span>
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={useSearch ? 'search-on' : 'search-off'}
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 3 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -3 }}
-                      transition={{ duration: prefersReducedMotion ? 0 : 0.13, ease: EASE_EDITORIAL }}
-                    >
-                      {useSearch ? 'Search · On' : 'Search'}
-                    </motion.span>
-                  </AnimatePresence>
-                  <span
-                    data-testid="studio-search-grounding-switch-track"
-                    aria-hidden="true"
-                    className={`ml-0.5 w-6 h-3.5 rounded-full p-0.5 inline-flex items-center transition-colors duration-150 ${
-                      useSearch
-                        ? 'bg-white/25'
-                        : 'bg-stone-300/75 dark:bg-stone-700'
-                    }`}
-                  >
-                    <motion.span
-                      className={`w-2.5 h-2.5 rounded-full block shadow-2xs ${
-                        useSearch ? 'bg-white' : 'bg-stone-500 dark:bg-stone-300'
-                      }`}
-                      animate={{ x: useSearch ? 10 : 0 }}
-                      transition={
-                        prefersReducedMotion
-                          ? { duration: 0 }
-                          : { type: 'spring', stiffness: 520, damping: 34, mass: 0.7 }
-                      }
-                    />
-                  </span>
-                </motion.button>
-
-                {/* 7. Idiolect — Account Dossier Phrasing, Pacing & Rhetorical Habits Toggle */}
-                <div className="relative group/idiolect shrink-0">
+                <div className="relative group/attach shrink-0">
                   <motion.button
                     type="button"
-                    data-testid="studio-toolbar-idiolect-btn"
-                    aria-pressed={isIdiolectChipActive}
-                    aria-describedby="studio-idiolect-tooltip"
-                    aria-label={
-                      isIdiolectChipActive
-                        ? 'Disable Idiolect phrasing, pacing, and rhetorical habits'
-                        : 'Enable Idiolect phrasing, pacing, and rhetorical habits'
-                    }
+                    data-testid="studio-toolbar-attach-btn"
                     whileHover={prefersReducedMotion ? undefined : { y: -1 }}
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                    transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
-                    onClick={handleToggleIdiolectChip}
-                    title="Use my phrasing, pacing, and rhetorical habits in this draft."
-                    className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 px-3 sm:px-2.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
-                      isIdiolectChipActive
-                        ? 'bg-[#4B1D3F] hover:bg-[#5E244F] text-[#FAF5F8] border-[#6E2C5D] shadow-2xs'
-                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-[#6E2C5D]'
+                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+                    onClick={() => {
+                      setIsAttachmentMenuOpen((prev) => !prev);
+                      setIsAddressMenuOpen(false);
+                      setIsTagMenuOpen(false);
+                      setIsMoreToolsMenuOpen(false);
+                      setIsIdiolectPopoverOpen(false);
+                    }}
+                    aria-expanded={isAttachmentMenuOpen}
+                    aria-describedby="studio-attach-tooltip"
+                    title="Attach files, PDFs, audio, video, or links"
+                    aria-label="Attach external material"
+                    className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
+                      studioMediaItems.length > 0
+                        ? 'px-2.5 sm:px-2'
+                        : 'w-10 sm:w-8 px-0'
+                    } rounded-xl border flex items-center justify-center gap-1 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                      isAttachmentMenuOpen
+                        ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-text hover:border-[#109E6C]'
                     }`}
                   >
-                    <IdiolectGestureIcon
-                      size={14}
-                      className={`shrink-0 transition-colors duration-150 ${
-                        isIdiolectChipActive ? 'text-[#F5DCEB]' : 'text-current'
-                      }`}
-                    />
-                    <span>Idiolect</span>
-                    {isIdiolectChipActive && (
-                      <Check
-                        size={12}
-                        strokeWidth={2.5}
-                        aria-hidden="true"
-                        data-testid="studio-toolbar-idiolect-check"
-                        className="shrink-0 text-[#F3D9EA]"
-                      />
+                    <motion.span
+                      className="inline-flex items-center justify-center"
+                      animate={prefersReducedMotion ? undefined : { rotate: isAttachmentMenuOpen ? 45 : 0 }}
+                      transition={{ duration: 0.16, ease: EASE_EDITORIAL }}
+                    >
+                      <Plus size={15} />
+                    </motion.span>
+                    {studioMediaItems.length > 0 && (
+                      <span
+                        className={`font-semibold tabular-nums ${
+                          isAttachmentMenuOpen ? 'text-white' : 'text-[#0D7A53] dark:text-emerald-300'
+                        }`}
+                      >
+                        {studioMediaItems.length}
+                      </span>
                     )}
                   </motion.button>
-
-                  <div
-                    id="studio-idiolect-tooltip"
-                    role="tooltip"
-                    className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-60 max-w-[calc(100vw-2rem)] rounded-lg border border-[#6E2C5D]/40 bg-[#1B1118] px-3 py-2 text-left text-[#FAF5F8] shadow-lg opacity-0 translate-y-1 group-hover/idiolect:opacity-100 group-hover/idiolect:translate-y-0 group-focus-within/idiolect:opacity-100 group-focus-within/idiolect:translate-y-0 transition-all duration-150"
-                  >
-                    <p className="text-[11px] leading-snug font-normal text-[#FAF5F8]">
-                      Use my phrasing, pacing, and rhetorical habits in this draft.
-                    </p>
-                    {idiolectPromptPacket.directives.length > 0 && (
-                      <p className="mt-1 font-mono text-[9.5px] tracking-wide text-[#E6BFD9]/85">
-                        Account Dossier · {idiolectPromptPacket.directives.length}{' '}
-                        {idiolectPromptPacket.directives.length === 1
-                          ? 'approved direction'
-                          : 'approved directions'}
+                  {!isAttachmentMenuOpen && (
+                    <div
+                      id="studio-attach-tooltip"
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-0 mb-2 z-50 w-52 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-[#181716] px-3 py-2 text-left text-[#FAF8F5] shadow-lg opacity-0 translate-y-1 group-hover/attach:opacity-100 group-hover/attach:translate-y-0 group-focus-within/attach:opacity-100 group-focus-within/attach:translate-y-0 transition-all duration-150"
+                    >
+                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-white">
+                        Attach Material
                       </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-stone-300">
+                        Add images, PDFs, SVGs, audio, video, or links.
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Microphone — One-Click Inline Live Dictation + Saved Voice Memo Artifact */}
+                <div className="relative group/mic shrink-0">
+                  <motion.button
+                    type="button"
+                    data-testid="studio-toolbar-mic-btn"
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+                    onClick={handleMicTap}
+                    aria-pressed={inlineDictation.isListening}
+                    aria-describedby="studio-mic-tooltip"
+                    title={
+                      inlineDictation.isListening
+                        ? 'Stop live dictation and save voice memo artifact'
+                        : 'Click to dictate live into Composition & save a playable voice memo artifact'
+                    }
+                    aria-label={
+                      inlineDictation.isListening
+                        ? 'Stop live voice dictation'
+                        : 'Start live voice dictation'
+                    }
+                    className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 ${
+                      inlineDictation.isListening ? 'px-2.5 gap-1.5' : 'w-10 sm:w-8 px-0'
+                    } rounded-xl border flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                      inlineDictation.isListening
+                        ? 'border-red-600 bg-red-600 text-white shadow-2xs'
+                        : inlineDictation.isTranscribing
+                        ? 'border-[#109E6C]/40 bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
+                    }`}
+                  >
+                    {inlineDictation.isListening ? (
+                      <>
+                        <span className="text-[10px] font-bold font-mono leading-none">■</span>
+                        <span className="font-mono text-[10px] font-semibold tabular-nums leading-none">
+                          {formatDictationTimer(inlineDictation.elapsedSeconds)}
+                        </span>
+                      </>
+                    ) : inlineDictation.isTranscribing ? (
+                      <Loader2 size={14} className="animate-spin" />
+                    ) : (
+                      <Mic size={15} />
                     )}
+                  </motion.button>
+                  <div
+                    id="studio-mic-tooltip"
+                    role="tooltip"
+                    className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-52 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-[#181716] px-3 py-2 text-left text-[#FAF8F5] shadow-lg opacity-0 translate-y-1 group-hover/mic:opacity-100 group-hover/mic:translate-y-0 group-focus-within/mic:opacity-100 group-focus-within/mic:translate-y-0 transition-all duration-150"
+                  >
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-white">
+                      {inlineDictation.isListening ? 'Stop Dictation' : 'Voice Dictation'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-stone-300">
+                      {inlineDictation.isListening
+                        ? 'Finish recording and save a playable voice memo.'
+                        : 'Speak live into Composition and save a voice memo.'}
+                    </p>
                   </div>
+                </div>
+
+                {/* 3. Google Search Grounding — Compact Icon Toggle on Same Level as Idiolect */}
+                <div className="relative group/search shrink-0">
+                  <motion.button
+                    type="button"
+                    data-testid="studio-toolbar-search-grounding-btn"
+                    aria-pressed={useSearch}
+                    aria-describedby="studio-search-tooltip"
+                    aria-label={
+                      useSearch
+                        ? 'Disable Google Search grounding'
+                        : 'Enable Google Search grounding'
+                    }
+                    whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                    whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+                    transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
+                    onClick={() => handleSetSearchGrounding(!useSearch)}
+                    title={
+                      useSearch
+                        ? 'Search Grounding · On — Live web enrichment & citations'
+                        : 'Search Grounding · Off — Click to enable live web enrichment'
+                    }
+                    className={`relative min-h-[40px] sm:min-h-0 h-10 sm:h-8 w-10 sm:w-8 rounded-xl border flex items-center justify-center transition-colors duration-200 cursor-pointer shrink-0 ${
+                      useSearch
+                        ? 'bg-[#109E6C] text-white border-[#109E6C] shadow-2xs'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <Globe size={15} aria-hidden="true" />
+                    <span
+                      data-testid="studio-search-grounding-switch-track"
+                      aria-hidden="true"
+                      className={`absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full transition-colors ${
+                        useSearch
+                          ? 'bg-emerald-100 ring-2 ring-[#109E6C]'
+                          : 'bg-nous-border/80'
+                      }`}
+                    />
+                  </motion.button>
+                  <div
+                    id="studio-search-tooltip"
+                    role="tooltip"
+                    className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-[#109E6C]/35 bg-[#121D19] px-3 py-2 text-left text-[#F4FBF8] shadow-lg opacity-0 translate-y-1 group-hover/search:opacity-100 group-hover/search:translate-y-0 group-focus-within/search:opacity-100 group-focus-within/search:translate-y-0 transition-all duration-150"
+                  >
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-emerald-300">
+                      {useSearch ? 'Search Grounding · On' : 'Search Grounding · Off'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-emerald-50/90">
+                      {useSearch
+                        ? 'Live web enrichment and verified citations active.'
+                        : 'Enable real-time web enrichment and verified citations.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 4. Idiolect — Velvet Account Dossier Phrasing Toggle + Inline Directions Inspector */}
+                <div className="relative group/idiolect shrink-0">
+                  <div
+                    className={`inline-flex items-stretch rounded-xl border overflow-hidden transition-colors duration-200 ${
+                      isIdiolectChipActive
+                        ? 'bg-[#4B1D3F] text-[#FAF5F8] border-[#6E2C5D] shadow-2xs'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:border-[#6E2C5D]'
+                    }`}
+                  >
+                    <motion.button
+                      type="button"
+                      data-testid="studio-toolbar-idiolect-btn"
+                      aria-pressed={isIdiolectChipActive}
+                      aria-describedby="studio-idiolect-tooltip"
+                      aria-label={
+                        isIdiolectChipActive
+                          ? 'Disable Idiolect phrasing, pacing, and rhetorical habits'
+                          : 'Enable Idiolect phrasing, pacing, and rhetorical habits'
+                      }
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.97 }}
+                      transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+                      onClick={handleToggleIdiolectChip}
+                      title="Use my phrasing, pacing, and rhetorical habits in this draft."
+                      className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 pl-2.5 pr-2 flex items-center gap-1.5 font-mono text-[10.5px] sm:text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        isIdiolectChipActive
+                          ? 'hover:bg-[#5E244F] text-[#FAF5F8]'
+                          : 'hover:text-nous-text'
+                      }`}
+                    >
+                      <IdiolectGestureIcon
+                        size={14}
+                        className={`shrink-0 transition-colors duration-150 ${
+                          isIdiolectChipActive ? 'text-[#F5DCEB]' : 'text-current'
+                        }`}
+                      />
+                      <span>Idiolect</span>
+                      {isIdiolectChipActive && (
+                        <Check
+                          size={12}
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                          data-testid="studio-toolbar-idiolect-check"
+                          className="shrink-0 text-[#F3D9EA]"
+                        />
+                      )}
+                    </motion.button>
+
+                    <button
+                      type="button"
+                      data-testid="studio-toolbar-idiolect-inspect-btn"
+                      aria-expanded={isIdiolectPopoverOpen}
+                      aria-label="Inspect and toggle active Account Dossier Idiolect directions"
+                      title="Inspect active Account Dossier directions for this draft"
+                      onClick={() => {
+                        setAccountDossierSnapshot(getLocalDossier(uid));
+                        setIdiolectSignature(getLocalLinguisticSignature(uid));
+                        setIsIdiolectPopoverOpen((prev) => !prev);
+                        setIsMoreToolsMenuOpen(false);
+                      }}
+                      className={`px-1.5 min-h-[40px] sm:min-h-0 h-10 sm:h-8 border-l flex items-center justify-center transition-colors cursor-pointer ${
+                        isIdiolectChipActive
+                          ? 'border-white/15 hover:bg-[#5E244F] text-[#F3D9EA]'
+                          : 'border-nous-border/70 hover:bg-black/5 dark:hover:bg-white/5 text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      <ChevronDown
+                        size={11}
+                        className={`transition-transform duration-150 ${
+                          isIdiolectPopoverOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Hover Tooltip (hidden while inline inspector popover is open) */}
+                  {!isIdiolectPopoverOpen && (
+                    <div
+                      id="studio-idiolect-tooltip"
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 w-60 max-w-[calc(100vw-2rem)] rounded-xl border border-[#6E2C5D]/40 bg-[#1B1118] px-3 py-2 text-left text-[#FAF5F8] shadow-lg opacity-0 translate-y-1 group-hover/idiolect:opacity-100 group-hover/idiolect:translate-y-0 group-focus-within/idiolect:opacity-100 group-focus-within/idiolect:translate-y-0 transition-all duration-150"
+                    >
+                      <p className="text-[11px] leading-snug font-normal text-[#FAF5F8]">
+                        Use my phrasing, pacing, and rhetorical habits in this draft.
+                      </p>
+                      {idiolectPromptPacket.allDirectives.length > 0 && (
+                        <p className="mt-1 font-mono text-[9.5px] tracking-wide text-[#E6BFD9]/85">
+                          Account Dossier · {idiolectPromptPacket.directives.length}/
+                          {idiolectPromptPacket.allDirectives.length} active
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Inline Account Dossier Idiolect Directions Inspector & Per-Direction Toggles */}
+                  <AnimatePresence initial={false}>
+                    {isIdiolectPopoverOpen && (
+                      <motion.div
+                        key="studio-idiolect-inline-popover"
+                        data-testid="studio-idiolect-inspector-popover"
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                        transition={{ duration: prefersReducedMotion ? 0 : 0.16, ease: EASE_EDITORIAL }}
+                        className="absolute left-0 sm:left-auto sm:right-0 bottom-full mb-2.5 z-50 w-[min(352px,calc(100vw-2rem))] rounded-2xl border border-[#6E2C5D]/35 bg-white dark:bg-[#171316] shadow-2xl overflow-hidden text-left"
+                      >
+                        <div className="px-4 py-3 bg-[#4B1D3F] text-[#FAF5F8] flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <IdiolectGestureIcon size={14} className="text-[#F5DCEB] shrink-0" />
+                            <div className="min-w-0">
+                              <p className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold truncate">
+                                Idiolect · Account Dossier
+                              </p>
+                              <p className="font-mono text-[9.5px] text-[#E6BFD9]/85 truncate">
+                                {isIdiolectChipActive
+                                  ? `${idiolectPromptPacket.directives.length} of ${idiolectPromptPacket.allDirectives.length} directions active`
+                                  : 'Paused for this draft'}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsIdiolectPopoverOpen(false)}
+                            aria-label="Close Idiolect directions inspector"
+                            className="p-1 rounded-lg text-[#F3D9EA]/80 hover:text-white cursor-pointer"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+
+                        <div className="p-3.5 space-y-3 max-h-[320px] overflow-y-auto">
+                          {/* One-click Direction Synthesis from Saved Zine Lines */}
+                          <div className="rounded-xl border border-[#6E2C5D]/20 bg-[#FAF6F9] dark:bg-[#4B1D3F]/15 p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#4B1D3F] dark:text-[#E6BFD9] font-semibold">
+                                From Saved Lines
+                              </span>
+                              <button
+                                type="button"
+                                data-testid="studio-idiolect-synthesize-direction-btn"
+                                disabled={isDistillingIdiolectDirection}
+                                onClick={() => void handleSynthesizeIdiolectDirectionFromLines()}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#4B1D3F] hover:bg-[#5E244F] text-[#FAF5F8] px-2.5 py-1 font-mono text-[9.5px] uppercase tracking-[0.12em] font-medium transition-colors cursor-pointer disabled:opacity-60"
+                              >
+                                {isDistillingIdiolectDirection ? (
+                                  <Loader2 size={10} className="animate-spin" />
+                                ) : (
+                                  <Sparkles size={10} />
+                                )}
+                                <span>
+                                  {isDistillingIdiolectDirection ? 'Synthesizing…' : 'Synthesize direction'}
+                                </span>
+                              </button>
+                            </div>
+                            {distilledDirectionNotice && (
+                              <p
+                                data-testid="studio-idiolect-synthesized-notice"
+                                className="font-serif italic text-[11.5px] leading-snug text-[#4B1D3F] dark:text-[#F3D9EA]"
+                              >
+                                Added: “{distilledDirectionNotice.direction}”
+                              </p>
+                            )}
+                          </div>
+
+                          {idiolectPromptPacket.allDirectives.length > 0 ? (
+                            <div className="space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                                  Approved Writing Directions
+                                </span>
+                                {excludedIdiolectDirectives.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExcludedIdiolectDirectives([])}
+                                    className="font-mono text-[9.5px] uppercase tracking-wider text-[#4B1D3F] dark:text-[#E6BFD9] hover:underline cursor-pointer"
+                                  >
+                                    Enable all
+                                  </button>
+                                )}
+                              </div>
+                              {idiolectPromptPacket.allDirectives.map((dir, idx) => {
+                                const isIncluded = !excludedIdiolectDirectives.includes(dir);
+                                return (
+                                  <button
+                                    key={`idiolect-dir-${idx}`}
+                                    type="button"
+                                    data-testid={`studio-idiolect-direction-toggle-${idx}`}
+                                    aria-pressed={isIncluded}
+                                    onClick={() => {
+                                      if (!isIdiolectChipActive) {
+                                        handleToggleIdiolectChip();
+                                      }
+                                      handleToggleSingleIdiolectDirective(dir);
+                                    }}
+                                    className={`w-full text-left px-3 py-2 rounded-xl border flex items-start gap-2.5 transition-colors cursor-pointer ${
+                                      isIncluded && isIdiolectChipActive
+                                        ? 'border-[#6E2C5D]/40 bg-[#4B1D3F]/[0.05] dark:bg-[#4B1D3F]/25 text-nous-text'
+                                        : 'border-nous-border/70 bg-transparent text-nous-subtle opacity-75 hover:opacity-100'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`mt-0.5 w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 transition-colors ${
+                                        isIncluded && isIdiolectChipActive
+                                          ? 'bg-[#4B1D3F] border-[#4B1D3F] text-white'
+                                          : 'border-nous-border'
+                                      }`}
+                                    >
+                                      {isIncluded && isIdiolectChipActive && (
+                                        <Check size={10} strokeWidth={3} />
+                                      )}
+                                    </span>
+                                    <span className="font-serif text-[12.5px] leading-snug">
+                                      {dir}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="font-serif text-[13px] leading-relaxed text-nous-subtle">
+                              No approved writing directions yet. Highlight standout lines in any zine and click <span className="font-semibold text-nous-text">Idiolect</span>, or click Synthesize direction above.
+                            </p>
+                          )}
+
+                          {idiolectPromptPacket.cadenceSummary && (
+                            <div className="pt-2 border-t border-nous-border/60">
+                              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle block mb-1">
+                                Pacing Baseline
+                              </span>
+                              <p className="font-sans text-[11px] leading-snug text-nous-subtle">
+                                {idiolectPromptPacket.cadenceSummary}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="px-4 py-2.5 border-t border-nous-border/60 bg-[#FAF8F5] dark:bg-stone-900/80 flex items-center justify-between gap-2">
+                          <span className="font-mono text-[9.5px] text-nous-subtle tabular-nums">
+                            {idiolectPromptPacket.sampleCount}{' '}
+                            {idiolectPromptPacket.sampleCount === 1 ? 'sample' : 'samples'} in corpus
+                          </span>
+                          {onOpenDossier && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsIdiolectPopoverOpen(false);
+                                sessionStorage.setItem('mimi_pending_dossier_tab', 'idiolect');
+                                onOpenDossier();
+                              }}
+                              className="font-mono text-[9.5px] uppercase tracking-[0.14em] font-semibold text-[#4B1D3F] dark:text-[#E6BFD9] hover:underline cursor-pointer"
+                            >
+                              Account Dossier →
+                            </button>
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* 5. More Tools Icon Popover — Folds Camera, @ Mentions, # Tags, * Specimens, and Assess Inquiry */}
+                <div className="relative group/more shrink-0">
+                  <button
+                    type="button"
+                    data-testid="studio-toolbar-more-btn"
+                    aria-expanded={isMoreToolsMenuOpen}
+                    aria-describedby="studio-more-tooltip"
+                    aria-label="More composition tools"
+                    title="Camera, @ mentions, # tags, * specimens, and Assess Inquiry"
+                    onClick={() => {
+                      setIsMoreToolsMenuOpen((prev) => !prev);
+                      setIsIdiolectPopoverOpen(false);
+                      setIsAttachmentMenuOpen(false);
+                    }}
+                    className={`min-h-[40px] sm:min-h-0 h-10 sm:h-8 w-10 sm:w-8 rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                      isMoreToolsMenuOpen || isAddressMenuOpen || isTagMenuOpen || isStarTagTrayOpen
+                        ? 'bg-[#141413] text-white border-[#141413] dark:bg-white dark:text-[#141413]'
+                        : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 text-nous-subtle hover:text-nous-text hover:border-nous-text/50'
+                    }`}
+                  >
+                    <Sliders size={14} />
+                  </button>
+
+                  {!isMoreToolsMenuOpen && (
+                    <div
+                      id="studio-more-tooltip"
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 mb-2 z-50 w-56 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-[#181716] px-3 py-2 text-left text-[#FAF8F5] shadow-lg opacity-0 translate-y-1 group-hover/more:opacity-100 group-hover/more:translate-y-0 group-focus-within/more:opacity-100 group-focus-within/more:translate-y-0 transition-all duration-150"
+                    >
+                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-white">
+                        More Tools
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-stone-300">
+                        Camera, @ mentions, # tags, * specimens &amp; Assess Inquiry.
+                      </p>
+                    </div>
+                  )}
+
+                  <AnimatePresence initial={false}>
+                    {isMoreToolsMenuOpen && (
+                      <motion.div
+                        key="studio-more-tools-menu"
+                        data-testid="studio-more-tools-popover"
+                        initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                        transition={{ duration: prefersReducedMotion ? 0 : 0.15, ease: EASE_EDITORIAL }}
+                        className="absolute right-0 sm:left-0 sm:right-auto bottom-full mb-2 z-50 w-56 rounded-2xl border border-nous-border bg-white dark:bg-[#171615] shadow-xl py-1.5 text-left"
+                      >
+                        <button
+                          type="button"
+                          data-testid="studio-toolbar-camera-btn"
+                          onClick={() => {
+                            setIsMoreToolsMenuOpen(false);
+                            setActiveContextPanel('camera');
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-xs font-sans text-nous-text hover:bg-[#FAF8F5] dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <Camera size={14} className="text-nous-subtle" />
+                          <span>Camera Capture</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="studio-toolbar-at-btn"
+                          onClick={() => {
+                            setIsMoreToolsMenuOpen(false);
+                            setIsAddressMenuOpen((prev) => !prev);
+                            setIsTagMenuOpen(false);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-xs font-sans text-nous-text hover:bg-[#FAF8F5] dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <AtSign size={14} className="text-nous-subtle" />
+                          <span>Mention Entity (@)</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="studio-toolbar-hash-btn"
+                          onClick={() => {
+                            setIsMoreToolsMenuOpen(false);
+                            setIsTagMenuOpen((prev) => !prev);
+                            setIsAddressMenuOpen(false);
+                          }}
+                          className="w-full px-3 py-2 flex items-center gap-2.5 text-xs font-sans text-nous-text hover:bg-[#FAF8F5] dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <Hash size={14} className="text-nous-subtle" />
+                          <span>Semantic Tag (#)</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="studio-open-specimen-picker-btn"
+                          onClick={() => {
+                            setIsMoreToolsMenuOpen(false);
+                            refreshStarTagCatalog();
+                            setIsStarTagTrayOpen((prev) => !prev);
+                          }}
+                          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-sans text-nous-text hover:bg-[#FAF8F5] dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Asterisk size={14} className="text-nous-subtle" />
+                            <span>Specimen Marker</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-nous-subtle">
+                            {starTagCatalog.length}
+                          </span>
+                        </button>
+                        <div className="my-1 border-t border-nous-border/60" />
+                        <button
+                          type="button"
+                          data-testid="studio-assess-inquiry-btn"
+                          onClick={() => {
+                            setIsMoreToolsMenuOpen(false);
+                            setIsInquiryWorkbenchOpen(true);
+                          }}
+                          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-sans text-nous-text hover:bg-[#FAF8F5] dark:hover:bg-white/5 cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Compass size={14} className="text-nous-subtle" />
+                            <span>Assess Inquiry</span>
+                          </span>
+                          {validatedInquiriesCount > 0 && (
+                            <span className="font-mono text-[10px] text-[#0D7A53]">
+                              {validatedInquiriesCount}
+                            </span>
+                          )}
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               </div>
 
               {/* Reset Composition */}
               <AnimatePresence initial={false}>
                 {(input.trim().length > 0 || studioMediaItems.length > 0) && (
-                  <motion.button
-                    key="studio-clear-btn"
-                    type="button"
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-                    whileHover={prefersReducedMotion ? undefined : { rotate: -35 }}
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
-                    transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
-                    onClick={handleClearInput}
-                    title="Clear prompt"
-                    aria-label="Clear active composition"
-                    className="w-9 h-9 sm:w-8 sm:h-8 rounded-xl sm:rounded-lg flex items-center justify-center text-nous-subtle hover:text-red-600 transition-colors cursor-pointer shrink-0"
-                  >
-                    <RotateCcw size={14} />
-                  </motion.button>
+                  <div className="relative group/clear shrink-0">
+                    <motion.button
+                      key="studio-clear-btn"
+                      type="button"
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
+                      whileHover={prefersReducedMotion ? undefined : { rotate: -35 }}
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.9 }}
+                      transition={{ duration: 0.15, ease: EASE_EDITORIAL }}
+                      onClick={handleClearInput}
+                      aria-describedby="studio-clear-tooltip"
+                      title="Clear active composition"
+                      aria-label="Clear active composition"
+                      className="w-10 h-10 sm:w-8 sm:h-8 rounded-xl border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-800/80 flex items-center justify-center text-nous-subtle hover:text-red-600 hover:border-red-400 transition-colors cursor-pointer shrink-0"
+                    >
+                      <RotateCcw size={14} />
+                    </motion.button>
+                    <div
+                      id="studio-clear-tooltip"
+                      role="tooltip"
+                      className="pointer-events-none absolute bottom-full right-0 mb-2 z-50 w-44 max-w-[calc(100vw-2rem)] rounded-xl border border-white/10 bg-[#181716] px-3 py-2 text-left text-[#FAF8F5] shadow-lg opacity-0 translate-y-1 group-hover/clear:opacity-100 group-hover/clear:translate-y-0 group-focus-within/clear:opacity-100 group-focus-within/clear:translate-y-0 transition-all duration-150"
+                    >
+                      <p className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold text-white">
+                        Clear Draft
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-snug text-stone-300">
+                        Reset text and attached items.
+                      </p>
+                    </div>
+                  </div>
                 )}
               </AnimatePresence>
             </div>
@@ -6705,9 +7258,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
               </div>
 
-              {/* Primary CTA + Secondary Actions: Unmistakable full-width Compose on mobile, crisp inline row on desktop */}
+              {/* Primary CTA + Scribe: Stark Portfolio Ink Compose + Quiet Draft Save */}
               <div className="flex flex-col gap-2 w-full sm:flex-row sm:w-auto sm:items-center">
-                {/* Compose — Primary Editorial Action (Top thumb target on mobile, rightmost on desktop) */}
+                {/* Compose — Primary Editorial Action */}
                 <motion.button
                   type="button"
                   data-testid="studio-generate-submit-btn"
@@ -6716,13 +7269,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
                   onClick={handleRequestLift}
                   disabled={isThinking}
-                  title="Compose — Review assembled composition context before generating"
+                  title="Compose — Review assembled composition context before generating (⌘↵)"
                   aria-label="Compose — Editorial Review Checkpoint"
-                  className="order-1 sm:order-3 w-full sm:w-auto min-h-[46px] sm:min-h-[40px] px-4 sm:px-5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-sm sm:text-xs font-semibold flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
+                  className="order-1 sm:order-2 w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-5 rounded-xl bg-[#141413] hover:bg-[#2A2927] dark:bg-[#FAF8F5] dark:hover:bg-white text-white dark:text-[#141413] font-mono text-[11px] uppercase tracking-[0.16em] font-semibold flex items-center justify-center gap-2 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   {isThinking ? (
                     <>
-                      <Loader2 size={14} className="animate-spin" />
+                      <Loader2 size={13} className="animate-spin" />
                       <span>Composing…</span>
                     </>
                   ) : (
@@ -6730,50 +7283,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   )}
                 </motion.button>
 
-                {/* Secondary Actions: Balanced 2-column row on mobile, inline on desktop */}
-                <div className="order-2 sm:order-1 grid grid-cols-2 gap-2 w-full sm:flex sm:w-auto sm:items-center">
-                  {/* Assess Inquiry — 8-Stage Inquiry-to-Knowledge Workbench */}
-                  <motion.button
-                    type="button"
-                    data-testid="studio-assess-inquiry-btn"
-                    whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
-                    whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.97 }}
-                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                    onClick={() => setIsInquiryWorkbenchOpen(true)}
-                    disabled={isThinking}
-                    title="Assess Inquiry — Structure thought, attach archive context, review, and validate into reusable knowledge"
-                    aria-label="Assess Inquiry — Open Inquiry-to-Knowledge Workbench"
-                    className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap ${
-                      activeValidatedInquiry
-                        ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
-                        : 'border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text'
-                    }`}
-                  >
-                    <Compass size={13} className="shrink-0" />
-                    <span>
-                      {validatedInquiriesCount > 0
-                        ? `Assess Inquiry (${validatedInquiriesCount})`
-                        : 'Assess Inquiry'}
-                    </span>
-                  </motion.button>
-
-                  {/* Scribe — Save Note, Images, Video & Audio to Drafts (No Generation) */}
-                  <motion.button
-                    type="button"
-                    data-testid="studio-scribe-btn"
-                    whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
-                    whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.97 }}
-                    transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
-                    onClick={() => handleSaveCurrentDraft()}
-                    disabled={isThinking}
-                    title="Scribe — Save current note and attachments as a private draft without generating"
-                    aria-label="Scribe — Save current work to drafts"
-                    className="min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 rounded-xl border border-nous-border bg-nous-surface hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 text-nous-text font-sans text-xs font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    <Feather size={13} className="shrink-0" />
-                    <span>Scribe</span>
-                  </motion.button>
-                </div>
+                {/* Scribe — Quiet Draft Save */}
+                <motion.button
+                  type="button"
+                  data-testid="studio-scribe-btn"
+                  whileHover={prefersReducedMotion || isThinking ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion || isThinking ? undefined : { scale: 0.97 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+                  onClick={() => handleSaveCurrentDraft()}
+                  disabled={isThinking}
+                  title="Scribe — Save current note and attachments as a private draft without generating"
+                  aria-label="Scribe — Save current work to drafts"
+                  className="order-2 sm:order-1 w-full sm:w-auto min-h-[40px] sm:min-h-[38px] px-3.5 rounded-xl border border-nous-border bg-transparent hover:border-[#141413] dark:hover:border-white text-nous-text font-mono text-[10.5px] uppercase tracking-[0.14em] font-medium flex items-center justify-center gap-1.5 transition-colors duration-150 cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  <Feather size={12} className="shrink-0" />
+                  <span>Scribe</span>
+                </motion.button>
               </div>
             </div>
           </motion.div>
@@ -7128,66 +7653,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                 {showToolsDrawer && (
                   <div className="pt-3 border-t border-nous-border/40 space-y-3.5">
-                    {/* Group 1: References — Clean wrapped rail, zero edge clipping */}
+                    {/* Group 1: References — Consolidated to Wardrobe, Anchors, Continuum, Search Grounding */}
                     <div className="space-y-1.5">
                       <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
                         References
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          data-testid="quick-access-pocket"
-                          onClick={() => {
-                            setReferencePickerInitialTab('pocket');
-                            setIsPocketPickerOpen(true);
-                          }}
-                          title="Pocket (♡) — Retrieve saved personal references"
-                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
-                            activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0
-                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
-                          }`}
-                        >
-                          <DestinationGlyph
-                            kind="pocket"
-                            active={activeReferenceBindings.length > 0 || canonicalPocketRecords.length > 0}
-                            className="text-xs"
-                          />
-                          <span>
-                            Pocket
-                            {activeReferenceBindings.length > 0
-                              ? ` (${activeReferenceBindings.length})`
-                              : canonicalPocketRecords.length > 0
-                              ? ` (${canonicalPocketRecords.length})`
-                              : ''}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="quick-access-open-desk"
-                          onClick={() => {
-                            setReferencePickerInitialTab('open_desk');
-                            setIsPocketPickerOpen(true);
-                          }}
-                          title="Open Desk (♧) — Activate curated working references for Studio"
-                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
-                            canonicalOpenDeskRecords.length > 0
-                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
-                          }`}
-                        >
-                          <DestinationGlyph
-                            kind="open_desk"
-                            active={canonicalOpenDeskRecords.length > 0}
-                            className="text-xs"
-                          />
-                          <span>
-                            Open Desk
-                            {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
-                          </span>
-                        </button>
-
                         <button
                           type="button"
                           data-testid="quick-access-material-refs"
@@ -7199,7 +7670,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           }`}
                         >
                           <span>
-                            Wardrobe / Edit
+                            Wardrobe
                             {compiledMaterialContext.resolved.length > 0
                               ? ` (${compiledMaterialContext.resolved.length})`
                               : ''}
@@ -7243,7 +7714,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                           }`}
                         >
                           <Globe size={11} aria-hidden="true" />
-                          <span>Search{useSearch ? ' · On' : ''}</span>
+                          <span>Search Grounding{useSearch ? ' · On' : ''}</span>
                         </button>
                       </div>
                     </div>
@@ -7960,18 +8431,24 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           </div>
 
-          {/* UNIFIED MOBILE EDITION DESK STRIP (<1024px) — Replaces dual stacked cards & sticky duplicate CTA */}
+          {/* UNIFIED MOBILE DESK STRIP (<1024px) — Studio Desk (♣) with direct Pocket (♡) archive access */}
           {!isFocusMode && (
             <div
               data-testid="studio-mobile-desk-summary"
               className="lg:hidden rounded-2xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 p-3.5 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2 min-w-0">
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
-                  Cover, Media &amp; Brief
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                  <DestinationGlyph
+                    kind="open_desk"
+                    active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
+                    className="text-xs leading-none"
+                  />
+                  <span>Desk</span>
                 </span>
                 <p className="font-mono text-[10.5px] text-nous-text truncate">
                   {customCoverTitle.trim() ? `“${customCoverTitle.trim()}” · ` : ''}
+                  {canonicalOpenDeskRecords.length > 0 ? `${canonicalOpenDeskRecords.length} saved · ` : ''}
                   {studioMediaItems.length} media · {studioContinuityEntries.length} refs
                 </p>
               </div>
@@ -7993,7 +8470,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
                     className="text-sm leading-none"
                   />
-                  <span>{isMobileDeskOpen ? 'Hide Desk' : 'Cover & Media'}</span>
+                  <span>
+                    {isMobileDeskOpen
+                      ? 'Hide Desk'
+                      : `Desk${canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}`}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -8011,6 +8492,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     setIsPocketPickerOpen(true);
                   }}
                   aria-pressed={canonicalPocketRecords.length > 0}
+                  title="Access your saved Pocket archive from Desk"
                   className="min-h-[42px] px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/80 text-nous-text hover:border-[#109E6C] font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors"
                 >
                   <DestinationGlyph
@@ -8225,8 +8707,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
                   <div className="space-y-1 min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-                        Cover &amp; Edition Desk
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                        <DestinationGlyph
+                          kind="open_desk"
+                          active={canonicalOpenDeskRecords.length > 0}
+                          className="text-xs leading-none"
+                        />
+                        <span>Desk</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -8356,7 +8843,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     </div>
                   )}
 
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
                       onClick={() => mediaInputRef.current?.click()}
@@ -8393,43 +8880,153 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         setReferencePickerInitialTab('pocket');
                         setIsPocketPickerOpen(true);
                       }}
-                      title="Pocket (♡) — Retrieve collected references"
-                      aria-label="Pocket — Retrieve collected references"
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
+                      title="Pocket (♡) — Open your Pocket archive from Desk"
+                      aria-label="Open Pocket archive from Desk"
+                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
                     >
                       <DestinationGlyph
                         kind="pocket"
                         active={canonicalPocketRecords.length > 0}
-                        className="text-sm leading-none"
+                        className="text-xs leading-none"
                       />
-                      {canonicalPocketRecords.length > 0 && (
-                        <span className="font-mono text-[9.5px] tabular-nums text-nous-subtle">
-                          {canonicalPocketRecords.length}
-                        </span>
-                      )}
+                      <span>
+                        Pocket{canonicalPocketRecords.length > 0 ? ` (${canonicalPocketRecords.length})` : ''}
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      data-testid="studio-desktop-open-desk-icon-btn"
-                      onClick={() => {
-                        setReferencePickerInitialTab('open_desk');
-                        setIsPocketPickerOpen(true);
-                      }}
-                      title="Open Desk (♧) — Active working references for Studio"
-                      aria-label="Open Desk — Active working references for Studio"
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
-                    >
-                      <DestinationGlyph
-                        kind="open_desk"
-                        active={canonicalOpenDeskRecords.length > 0}
-                        className="text-sm leading-none"
-                      />
-                      {canonicalOpenDeskRecords.length > 0 && (
-                        <span className="font-mono text-[9.5px] tabular-nums text-nous-subtle">
-                          {canonicalOpenDeskRecords.length}
+                  </div>
+
+                  {/* Items Saved to Desk (♧) — Live Studio Desk Queue */}
+                  <div
+                    data-testid="studio-desk-saved-items"
+                    className="pt-2.5 border-t border-nous-border/45 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
+                        <DestinationGlyph
+                          kind="open_desk"
+                          active={canonicalOpenDeskRecords.length > 0}
+                          className="text-xs leading-none"
+                        />
+                        <span>
+                          Saved to Desk
+                          {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
                         </span>
-                      )}
-                    </button>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReferencePickerInitialTab('pocket');
+                          setIsPocketPickerOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        <DestinationGlyph kind="pocket" active={canonicalPocketRecords.length > 0} className="text-[11px] leading-none" />
+                        <span>Pocket archive →</span>
+                      </button>
+                    </div>
+
+                    {canonicalOpenDeskRecords.length > 0 ? (
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                        {canonicalOpenDeskRecords.map((record) => {
+                          const isBoundInDraft =
+                            activeReferenceBindings.some((b) => b.sourceObjectId === record.canonicalObjectId) ||
+                            activeConcordanceReferences.some((r) => r.sourceId === record.canonicalObjectId);
+                          const chamberLabel =
+                            CHAMBER_DISPLAY_LABELS[record.sourceChamber] || record.sourceChamber;
+
+                          return (
+                            <div
+                              key={record.id}
+                              data-testid={`studio-desk-item-${record.canonicalObjectId}`}
+                              className={`p-2 rounded-xl border flex items-center gap-2.5 transition-colors ${
+                                isBoundInDraft
+                                  ? 'border-[#109E6C]/50 bg-[#E6F7F0]/45 dark:bg-emerald-950/25'
+                                  : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-800/70'
+                              }`}
+                            >
+                              {record.imageUrl ? (
+                                <img
+                                  src={record.imageUrl}
+                                  alt={record.title}
+                                  className="w-8 h-8 rounded-lg object-cover border border-nous-border/60 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-lg bg-white dark:bg-stone-900 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle">
+                                  <DestinationGlyph kind="open_desk" active={true} className="text-xs leading-none" />
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="font-sans text-xs font-medium text-nous-text truncate">
+                                  {record.title}
+                                </p>
+                                <p className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle truncate">
+                                  {chamberLabel}
+                                  {record.subtitle ? ` · ${record.subtitle}` : ''}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (isBoundInDraft) {
+                                    setActiveReferenceBindings((prev) =>
+                                      prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                                    );
+                                    setActiveConcordanceReferences((prev) =>
+                                      prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                                    );
+                                  } else {
+                                    const binding = destinationRecordToReferenceBinding(record);
+                                    const universalRef = destinationRecordToUniversalReference(record);
+                                    setActiveReferenceBindings((prev) => [
+                                      ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
+                                      binding,
+                                    ]);
+                                    setActiveConcordanceReferences((prev) =>
+                                      prev.some(
+                                        (r) =>
+                                          r.sourceId === universalRef.sourceId &&
+                                          r.sourceType === universalRef.sourceType
+                                      )
+                                        ? prev
+                                        : [...prev, universalRef]
+                                    );
+                                    setConcordanceRefreshTick((t) => t + 1);
+                                  }
+                                }}
+                                className={`px-2 py-1 rounded-lg border font-mono text-[9px] uppercase tracking-wider cursor-pointer transition-colors shrink-0 ${
+                                  isBoundInDraft
+                                    ? 'border-[#109E6C] bg-[#109E6C] text-white'
+                                    : 'border-nous-border bg-white dark:bg-stone-900 text-nous-text hover:border-[#109E6C]'
+                                }`}
+                              >
+                                {isBoundInDraft ? 'In Draft ✓' : 'Use'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  toggleDestinationRecord(uid, record, 'open_desk');
+                                  setActiveReferenceBindings((prev) =>
+                                    prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                                  );
+                                  setActiveConcordanceReferences((prev) =>
+                                    prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                                  );
+                                }}
+                                title="Remove from Studio Desk (keeps item in Pocket archive if saved)"
+                                aria-label={`Remove ${record.title} from Desk`}
+                                className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
+                              >
+                                <X size={12} />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="font-sans text-[11px] leading-snug text-nous-subtle px-0.5">
+                        Items saved to Desk (♧) land here for active Studio work. Saved archive items live in Pocket (♡).
+                      </p>
+                    )}
                   </div>
 
                   {/* Pre-Generation Plate Bindings & Selective Inheritance now render unconditionally in the primary Studio column across all viewports & Focus Mode */}
@@ -8927,6 +9524,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           const seed = buildStudioSeedFromInquiry(inquiry);
           setInput(seed.promptText);
           setActiveValidatedInquiry(inquiry);
+          setIsContinuumDrawerOpen(false);
+        }}
+        onStageBridgeParent={(zine) => {
+          const payload = buildPendingContinuumBridgeFromZine(zine, { kind: 'bridged_fork' });
+          setStagedContinuumBridge(payload);
+          setSelectedContinuumIds((prev) =>
+            prev.includes(zine.id) ? prev : [zine.id, ...prev]
+          );
+          if (!input.trim() && payload.suggestedPrompt) {
+            setInput(payload.suggestedPrompt);
+          }
           setIsContinuumDrawerOpen(false);
         }}
         uid={uid}

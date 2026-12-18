@@ -4,6 +4,7 @@ import React, {
   startTransition,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -25,6 +26,8 @@ interface BufferedSyncOptions {
   debounceMs?: number;
 }
 
+const MAX_COMMIT_HISTORY = 32;
+
 function useFastBufferedValue({
   value,
   onCommit,
@@ -35,6 +38,11 @@ function useFastBufferedValue({
   const [localValue, setLocalValue] = useState(value);
   const localValueRef = useRef(value);
   const lastCommittedRef = useRef(value);
+  /**
+   * Tracks values we ourselves committed so delayed React `startTransition` echoes
+   * from heavy parent renders can never overwrite newer live keystrokes or jump the caret.
+   */
+  const recentCommitsRef = useRef<string[]>([value]);
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
   const shouldSyncImmediatelyRef = useRef(shouldSyncImmediately);
@@ -43,17 +51,40 @@ function useFastBufferedValue({
   onLiveChangeRef.current = onLiveChange;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Adopt external updates (draft restore, spark fill, @/#/* token insertion, clear, dictation)
-  useEffect(() => {
-    if (value !== lastCommittedRef.current) {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
+  const recordCommit = (val: string) => {
+    lastCommittedRef.current = val;
+    const history = recentCommitsRef.current;
+    if (history[history.length - 1] !== val) {
+      history.push(val);
+      if (history.length > MAX_COMMIT_HISTORY) {
+        history.splice(0, history.length - MAX_COMMIT_HISTORY);
       }
-      localValueRef.current = value;
-      lastCommittedRef.current = value;
-      setLocalValue(value);
     }
+  };
+
+  // Adopt genuine external updates (draft restore, spark fill, @/#/* token insertion, clear, dictation)
+  // while ignoring stale echoes of our own in-flight commits.
+  useEffect(() => {
+    if (value === localValueRef.current) {
+      recordCommit(value);
+      return;
+    }
+    const idx = recentCommitsRef.current.lastIndexOf(value);
+    if (idx !== -1) {
+      // Stale transition echo of our own earlier commit; drop older entries up to it and keep live typing intact.
+      if (idx > 0) {
+        recentCommitsRef.current.splice(0, idx);
+      }
+      return;
+    }
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    localValueRef.current = value;
+    lastCommittedRef.current = value;
+    recentCommitsRef.current = [value];
+    setLocalValue(value);
   }, [value]);
 
   const flush = (): string => {
@@ -63,7 +94,7 @@ function useFastBufferedValue({
     }
     const current = localValueRef.current;
     if (current !== lastCommittedRef.current) {
-      lastCommittedRef.current = current;
+      recordCommit(current);
       onCommitRef.current(current);
     }
     return current;
@@ -89,7 +120,7 @@ function useFastBufferedValue({
     }
 
     if (shouldSyncImmediatelyRef.current?.(nextVal)) {
-      lastCommittedRef.current = nextVal;
+      recordCommit(nextVal);
       startTransition(() => {
         onCommitRef.current(nextVal);
       });
@@ -100,7 +131,7 @@ function useFastBufferedValue({
       timerRef.current = null;
       const latest = localValueRef.current;
       if (latest !== lastCommittedRef.current) {
-        lastCommittedRef.current = latest;
+        recordCommit(latest);
         startTransition(() => {
           onCommitRef.current(latest);
         });
@@ -123,6 +154,12 @@ export interface FastStudioTextareaProps
   shouldSyncImmediately?: (nextValue: string) => boolean;
   onLiveChange?: (nextValue: string) => void;
   debounceMs?: number;
+  /** Automatically grow the textarea height cleanly as the user composes longer drafts. */
+  autoResize?: boolean;
+  minHeightPx?: number;
+  maxHeightPx?: number;
+  /** Called synchronously after flushing when user presses Cmd+Enter or Ctrl+Enter. */
+  onSubmitShortcut?: (currentValue: string) => void;
 }
 
 export const FastStudioTextarea = memo(
@@ -134,8 +171,13 @@ export const FastStudioTextarea = memo(
         shouldSyncImmediately,
         onLiveChange,
         debounceMs = 160,
+        autoResize = false,
+        minHeightPx = 136,
+        maxHeightPx = 440,
+        onSubmitShortcut,
         onBlur,
         onKeyDown,
+        style,
         ...rest
       },
       ref
@@ -159,6 +201,16 @@ export const FastStudioTextarea = memo(
         [flush]
       );
 
+      useLayoutEffect(() => {
+        if (!autoResize) return;
+        const el = textareaRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        const nextHeight = Math.min(maxHeightPx, Math.max(minHeightPx, el.scrollHeight));
+        el.style.height = `${nextHeight}px`;
+        el.style.overflowY = el.scrollHeight > maxHeightPx ? 'auto' : 'hidden';
+      }, [localValue, autoResize, minHeightPx, maxHeightPx]);
+
       return (
         <textarea
           ref={textareaRef}
@@ -169,11 +221,24 @@ export const FastStudioTextarea = memo(
             onBlur?.(e);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && e.key === 'Enter')) {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+              e.preventDefault();
+              const latest = flush();
+              onSubmitShortcut?.(latest);
+            } else if (e.key === 'Escape') {
               flush();
             }
             onKeyDown?.(e);
           }}
+          style={
+            autoResize
+              ? {
+                  minHeight: `${minHeightPx}px`,
+                  maxHeight: `${maxHeightPx}px`,
+                  ...style,
+                }
+              : style
+          }
           {...rest}
         />
       );

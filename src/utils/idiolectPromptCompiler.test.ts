@@ -1,10 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  appendStandoutLineToSignature,
   compileIdiolectPromptPacket,
   sanitizeIdiolectPromptPacketForServer,
   summarizeStylometryCadence,
 } from './idiolectPromptCompiler';
+import {
+  appendApprovedDirectiveToSignature,
+  distillDeterministicDirectionFromSamples,
+} from '../services/idiolectService';
+import { synthesizeInformedCosmicReading } from './celestialReadingEngine';
 import type { AestheticDossierRecord, LinguisticSignatureRecord } from '../types';
 
 const makeSignature = (
@@ -173,3 +179,96 @@ test('summarizeStylometryCadence returns null when corpus has too few tokens', (
   });
   assert.equal(summarizeStylometryCadence(tinySig), null);
 });
+
+test('compileIdiolectPromptPacket supports toggling individual directions off via excludedDirectives', () => {
+  const sig = makeSignature();
+  const excluded = sig.approvedDirectives[0];
+  const packet = compileIdiolectPromptPacket({
+    enabled: true,
+    rawMode: false,
+    linguisticSignature: sig,
+    excludedDirectives: [excluded],
+  });
+
+  assert.equal(packet.allDirectives.length, 2);
+  assert.equal(packet.directives.length, 1);
+  assert.ok(!packet.promptBlock.includes('Follow a direct question'));
+  assert.ok(packet.promptBlock.includes('Cut transition filler'));
+});
+
+test('appendStandoutLineToSignature adds a highlighted zine passage and deduplicates repeats', () => {
+  const sig = makeSignature();
+  const line = 'Do you hear that? The applause?';
+
+  const first = appendStandoutLineToSignature(sig, {
+    text: line,
+    zineId: 'zine-velvet-gag',
+    zineTitle: 'Velvet Gag',
+    uid: 'user-1',
+  });
+  assert.equal(first.added, true);
+  assert.equal(first.updated.corpus.sampleCount, 1);
+  assert.equal(first.updated.corpus.samples?.[0]?.text, line);
+  assert.equal(first.updated.corpus.samples?.[0]?.source, 'zine');
+  assert.ok(first.updated.metrics.totalTokens >= 5);
+
+  const duplicate = appendStandoutLineToSignature(first.updated, {
+    text: '  Do you hear that?   The applause? ',
+    zineId: 'zine-velvet-gag',
+    zineTitle: 'Velvet Gag',
+    uid: 'user-1',
+  });
+  assert.equal(duplicate.added, false);
+  assert.equal(duplicate.updated.corpus.sampleCount, 1);
+});
+
+test('distillDeterministicDirectionFromSamples extracts a fresh craft move and deduplicates cleanly', () => {
+  const sig = makeSignature({ approvedDirectives: [] });
+  const saved = appendStandoutLineToSignature(sig, {
+    text: 'Do you hear that? The applause?',
+    zineId: 'zine-velvet-gag',
+    zineTitle: 'Velvet Gag',
+    uid: 'user-1',
+  }).updated;
+
+  const firstDistilled = distillDeterministicDirectionFromSamples(
+    saved.corpus.samples || [],
+    saved.approvedDirectives
+  );
+  assert.match(firstDistilled.direction, /question/i);
+  assert.ok(firstDistilled.rationale.length > 10);
+
+  const appended = appendApprovedDirectiveToSignature(saved, firstDistilled.direction);
+  assert.equal(appended.added, true);
+  assert.equal(appended.signature.approvedDirectives.length, 1);
+
+  const duplicateAppend = appendApprovedDirectiveToSignature(
+    appended.signature,
+    `  ${firstDistilled.direction}  `
+  );
+  assert.equal(duplicateAppend.added, false);
+
+  const secondDistilled = distillDeterministicDirectionFromSamples(
+    appended.signature.corpus.samples || [],
+    appended.signature.approvedDirectives
+  );
+  assert.notEqual(secondDistilled.direction, firstDistilled.direction);
+});
+
+test('synthesizeInformedCosmicReading emits traceable Why This Reading entries, shared-sign distinction, and dated solarSeason', () => {
+  const reading = synthesizeInformedCosmicReading({
+    sunSign: 'Scorpio',
+    moonSign: 'Pisces',
+    risingSign: 'Scorpio',
+    sourceKind: 'personal_manual',
+    situationContext: 'editorial',
+  });
+
+  assert.ok(reading.situationalReading && reading.situationalReading.length > 40);
+  assert.ok(reading.whyThisReading);
+  assert.equal(reading.whyThisReading?.entries.length, 3);
+  assert.ok((reading.whyThisReading?.sharedSignNotes.length || 0) >= 1);
+  assert.ok(reading.solarSeason?.transitingSunSign);
+  assert.ok(reading.solarSeason?.seasonalNote && reading.solarSeason.seasonalNote.length > 20);
+});
+

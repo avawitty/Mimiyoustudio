@@ -41,7 +41,12 @@ import { saveCompleteTreatmentRecipe } from '../services/workspaceRecords';
 import { PublicationCard } from './PublicationCard';
 import { DigestComposer } from './DigestComposer';
 import { SeasonalIntelligencePanel } from './SeasonalIntelligencePanel';
+import { ProsceniumRotationReading } from './ProsceniumRotationReading';
 import { CuratedSuiteShowcase } from './CuratedSuiteShowcase';
+import {
+  buildPendingContinuumBridgeFromZine,
+  stagePendingContinuumBridge,
+} from '../utils/continuumBridge';
 import { buildEnclosureHandoffPayload } from '../utils/monographEnclosure';
 import {
   FriendUser,
@@ -2053,6 +2058,14 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         'mimi_pending_enclosure_handoff',
                         JSON.stringify(handoff)
                       );
+                      if (mode === 'fork_edition') {
+                        stagePendingContinuumBridge(
+                          buildPendingContinuumBridgeFromZine(ed, {
+                            kind: 'bridged_fork',
+                            customPrompt: handoff.promptSeed,
+                          })
+                        );
+                      }
                     } catch {
                       // ignore storage quota errors
                     }
@@ -2117,6 +2130,28 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           ===================================================================== */}
       {activeTab === 'stage' && (
         <section className="space-y-10">
+          <ProsceniumRotationReading
+            works={liveCommunityZines}
+            onAnswerInStudio={
+              onBridgeToStudio
+                ? (openQuestion) =>
+                    onBridgeToStudio({
+                      editionId: `proscenium_rotation_${Date.now()}`,
+                      editionLabel: 'Proscenium Rotation Reading',
+                      activeCurrentTitle: 'Proscenium Stage Undercurrent',
+                      mandateProposition: openQuestion,
+                      applicationNote:
+                        'Responding to the current Proscenium rotation reading.',
+                      semioticTerms: [],
+                      supportingArtifactIds: liveCommunityZines
+                        .slice(0, 6)
+                        .map((z) => z.id),
+                      sourceScope: 'stage_public',
+                    }, 'studio')
+                : undefined
+            }
+          />
+
           <SeasonalIntelligencePanel
             uid={uid}
             userHandle={handle}
@@ -2137,7 +2172,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           {/* Discover Curator Collections */}
           <section
             data-testid="proscenium-curator-discovery"
-            className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-5 sm:p-6 space-y-4 shadow-xs"
+            className="rounded-md border border-[#141413]/14 dark:border-white/14 bg-white dark:bg-[#121110] p-5 sm:p-7 space-y-4"
           >
             <div className="flex flex-wrap items-end justify-between gap-3 border-b border-nous-border/60 pb-3">
               <div className="space-y-0.5">

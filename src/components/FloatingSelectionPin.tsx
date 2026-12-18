@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Check, Compass, Quote, StickyNote } from 'lucide-react';
+import { IdiolectGestureIcon } from './IdiolectGestureIcon';
 
 interface FloatingSelectionPinProps {
   containerRef: React.RefObject<HTMLElement | null>;
   onPinQuote?: (selectedText: string) => void;
   onSaveToPocket?: (selectedText: string) => Promise<void> | void;
   onSaveToScry?: (selectedText: string) => Promise<void> | void;
+  onSaveToIdiolect?: (selectedText: string) => Promise<void> | void;
   onCreateQuoteCard?: (selectedText: string) => void;
 }
 
@@ -14,12 +16,14 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
   onPinQuote,
   onSaveToPocket,
   onSaveToScry,
+  onSaveToIdiolect,
   onCreateQuoteCard,
 }) => {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const [selectedText, setSelectedText] = useState<string>('');
   const [justSaved, setJustSaved] = useState(false);
   const [justSavedScry, setJustSavedScry] = useState(false);
+  const [justSavedIdiolect, setJustSavedIdiolect] = useState(false);
 
   useEffect(() => {
     const handleSelectionChange = () => {
@@ -29,6 +33,7 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
         setSelectedText('');
         setJustSaved(false);
         setJustSavedScry(false);
+        setJustSavedIdiolect(false);
         return;
       }
 
@@ -85,6 +90,7 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
     setSelectedText('');
     setJustSaved(false);
     setJustSavedScry(false);
+    setJustSavedIdiolect(false);
     window.getSelection()?.removeAllRanges();
   };
 
@@ -102,7 +108,37 @@ export const FloatingSelectionPin: React.FC<FloatingSelectionPinProps> = ({
       data-testid="floating-selection-toolbar"
       className="no-print animate-in fade-in zoom-in-95 duration-100"
     >
-      <div className="inline-flex items-center rounded-md bg-[#141413] text-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413] shadow-xl border border-white/15 dark:border-black/15 overflow-hidden divide-x divide-white/15 dark:divide-black/12">
+      <div className="inline-flex max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar items-center rounded-md bg-[#141413] text-[#FAF8F5] dark:bg-[#FAF8F5] dark:text-[#141413] shadow-xl border border-white/15 dark:border-black/15 divide-x divide-white/15 dark:divide-black/12">
+        {onSaveToIdiolect && (
+          <button
+            type="button"
+            data-testid="selection-save-idiolect-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={async () => {
+              const quote = selectedText;
+              await onSaveToIdiolect(quote);
+              setJustSavedIdiolect(true);
+              window.setTimeout(() => {
+                clearSelection();
+              }, 750);
+            }}
+            title="Save this standout line into your Account Dossier Idiolect corpus"
+            className="h-9 px-3 flex items-center gap-1.5 bg-[#4B1D3F] hover:bg-[#5E244F] text-[#FAF5F8] font-mono text-[10px] uppercase tracking-[0.14em] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {justSavedIdiolect ? (
+              <>
+                <Check size={12} className="text-[#F3D9EA]" />
+                <span>In Idiolect</span>
+              </>
+            ) : (
+              <>
+                <IdiolectGestureIcon size={13} className="text-[#F5DCEB]" />
+                <span>Idiolect</span>
+              </>
+            )}
+          </button>
+        )}
+
         {onSaveToScry && (
           <button
             type="button"
