@@ -58,6 +58,7 @@ import {
   parseDataUrlToMediaPayload,
   persistZineMediaGraph,
 } from '../utils/firebaseMediaPipeline';
+import { optimizeImageBlobForStorage } from '../utils/imageNormalization';
 import {
   attachIntelligenceProvenanceToPages,
   projectCulturalAtlasFromIntelligence,
@@ -1863,9 +1864,39 @@ export const uploadMediaToStorage = async (
     return resolvedInput;
   }
 
-  // Guest / unauthenticated fallback: always persist as a durable data URL (never a dead blob: URL)
+  // Guest / unauthenticated fallback: compress raster images to compact WebP so they never blow localStorage quota
   if (!isCloudUser(uid)) {
-    if (typeof resolvedInput === 'string') return resolvedInput;
+    if (typeof resolvedInput === 'string') {
+      if (resolvedInput.startsWith('data:image/') && resolvedInput.length > 140_000) {
+        try {
+          const parsed = parseDataUrlToMediaPayload(resolvedInput, filename);
+          const exactBytes = new Uint8Array(parsed.bytes.byteLength);
+          exactBytes.set(parsed.bytes);
+          const rawBlob = new Blob([exactBytes.buffer], { type: parsed.mimeType });
+          const optimized = await optimizeImageBlobForStorage(rawBlob, {
+            maxEdge: 1400,
+            quality: 0.8,
+          });
+          if (optimized.compressed && optimized.optimizedBytes < optimized.originalBytes) {
+            return await blobToDataURL(optimized.blob);
+          }
+        } catch {
+          // Keep original data URL if compression fails
+        }
+      }
+      return resolvedInput;
+    }
+    if (resolvedInput.type.startsWith('image/')) {
+      try {
+        const optimized = await optimizeImageBlobForStorage(resolvedInput, {
+          maxEdge: 1400,
+          quality: 0.8,
+        });
+        return await blobToDataURL(optimized.blob);
+      } catch {
+        // Fallback to raw blob data URL
+      }
+    }
     return blobToDataURL(resolvedInput);
   }
 
@@ -1901,6 +1932,23 @@ export const uploadMediaToStorage = async (
       resolvedInput.type === contentType
         ? resolvedInput
         : new Blob([resolvedInput], { type: contentType });
+  }
+
+  // Phase 1 optimization: transcode oversized raster images to crisp WebP before cloud upload
+  // for 5-15x smaller storage footprint, faster uploads, and lower CDN egress.
+  if (contentType.startsWith('image/') && contentType !== 'image/svg+xml' && contentType !== 'image/gif') {
+    try {
+      const optimized = await optimizeImageBlobForStorage(uploadBlob, {
+        maxEdge: 1600,
+        quality: 0.82,
+      });
+      if (optimized.compressed && optimized.optimizedBytes < optimized.originalBytes) {
+        uploadBlob = optimized.blob;
+        contentType = optimized.mimeType;
+      }
+    } catch {
+      // Proceed with original uploadBlob if WebP optimization fails
+    }
   }
 
   const cleanUid = sanitizeId(uid);

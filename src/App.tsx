@@ -87,6 +87,7 @@ import { SonicDecouplingPlayer } from './components/SonicDecouplingPlayer';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
 import { FocusPomodoroTimer } from './components/FocusPomodoroTimer';
+import { StorageHygieneBanner } from './components/StorageHygieneBanner';
 
 const InputStudio = lazy(() =>
   import('./components/InputStudio').then((m) => ({ default: m.InputStudio }))
@@ -2485,6 +2486,7 @@ export default function App() {
           <AppRoutes />
           <LazyLiveTranslationModalGate />
           <LazyExportSheetsGate />
+          <StorageHygieneBanner />
         </LiveTranslationProvider>
       </UserProvider>
     </ThemeProvider>

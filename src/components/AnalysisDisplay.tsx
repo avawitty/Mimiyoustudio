@@ -221,11 +221,13 @@ import {
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   EditorialPresentation,
+  ZineFontPairingId,
   ZineFontStyle,
   ZineTitlePresetId,
   ZineTitleTextAlign,
   ZineTitleTextTransform,
   ZineTitleTracking,
+  applyFontPairing,
   applyTitleTypographyPreset,
   detectActiveTitleTypographyPreset,
   editorialTypographyToFontStyle,
@@ -235,6 +237,11 @@ import {
   resolveEditorialPresentationTokens,
 } from '../utils/editorialPresentation';
 import { ZineFontStyleSelector } from './ZineFontStyleSelector';
+import { ZineFontPairingSelector } from './ZineFontPairingSelector';
+import {
+  CustomEditorialPreset,
+  applyCustomEditorialPreset,
+} from '../utils/customEditorialPresets';
 import { ZineTitleWeightSlider } from './ZineTitleWeightSlider';
 import { ZineTitleLineHeightSlider } from './ZineTitleLineHeightSlider';
 import { ZineTitleTransformToggle } from './ZineTitleTransformToggle';
@@ -3475,12 +3482,33 @@ export const AnalysisDisplay: React.FC<{
                   data-testid="studio-title-bar-compact-controls"
                   className="flex items-center gap-1.5 shrink-0"
                 >
+                  <ZineFontPairingSelector
+                    value={activePresentationTokens.fonts.pairingId}
+                    presentation={activePresentation}
+                    onChange={(nextPairing: ZineFontPairingId) =>
+                      handleNonDestructiveRestyle(
+                        applyFontPairing(activePresentation, nextPairing)
+                      )
+                    }
+                    onApplyCustomPreset={(preset: CustomEditorialPreset) =>
+                      handleNonDestructiveRestyle(
+                        applyCustomEditorialPreset(activePresentation, preset, {
+                          source: 'studio-override',
+                        })
+                      )
+                    }
+                    variant="workspace"
+                    align="right"
+                    hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                  />
                   <ZineFontStyleSelector
                     value={editorialTypographyToFontStyle(activePresentation.typography)}
                     onChange={(nextStyle: ZineFontStyle) =>
                       handleNonDestructiveRestyle({
                         ...activePresentation,
                         typography: fontStyleToEditorialTypography(nextStyle),
+                        fontPairing: undefined,
+                        customFontPairing: undefined,
                       })
                     }
                     variant="workspace"
@@ -3621,12 +3649,33 @@ export const AnalysisDisplay: React.FC<{
                         variant="workspace"
                         hapticsEnabled={activePresentationTokens.hapticsEnabled}
                       />
+                      <ZineFontPairingSelector
+                        value={activePresentationTokens.fonts.pairingId}
+                        presentation={activePresentation}
+                        onChange={(nextPairing: ZineFontPairingId) =>
+                          handleNonDestructiveRestyle(
+                            applyFontPairing(activePresentation, nextPairing)
+                          )
+                        }
+                        onApplyCustomPreset={(preset: CustomEditorialPreset) =>
+                          handleNonDestructiveRestyle(
+                            applyCustomEditorialPreset(activePresentation, preset, {
+                              source: 'studio-override',
+                            })
+                          )
+                        }
+                        variant="workspace"
+                        align="left"
+                        hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                      />
                       <ZineFontStyleSelector
                         value={editorialTypographyToFontStyle(activePresentation.typography)}
                         onChange={(nextStyle: ZineFontStyle) =>
                           handleNonDestructiveRestyle({
                             ...activePresentation,
                             typography: fontStyleToEditorialTypography(nextStyle),
+                            fontPairing: undefined,
+                            customFontPairing: undefined,
                           })
                         }
                         variant="workspace"
@@ -3755,12 +3804,33 @@ export const AnalysisDisplay: React.FC<{
                       variant="workspace"
                       hapticsEnabled={activePresentationTokens.hapticsEnabled}
                     />
+                    <ZineFontPairingSelector
+                      value={activePresentationTokens.fonts.pairingId}
+                      presentation={activePresentation}
+                      onChange={(nextPairing: ZineFontPairingId) =>
+                        handleNonDestructiveRestyle(
+                          applyFontPairing(activePresentation, nextPairing)
+                        )
+                      }
+                      onApplyCustomPreset={(preset: CustomEditorialPreset) =>
+                        handleNonDestructiveRestyle(
+                          applyCustomEditorialPreset(activePresentation, preset, {
+                            source: 'studio-override',
+                          })
+                        )
+                      }
+                      variant="workspace"
+                      align="right"
+                      hapticsEnabled={activePresentationTokens.hapticsEnabled}
+                    />
                     <ZineFontStyleSelector
                       value={editorialTypographyToFontStyle(activePresentation.typography)}
                       onChange={(nextStyle: ZineFontStyle) =>
                         handleNonDestructiveRestyle({
                           ...activePresentation,
                           typography: fontStyleToEditorialTypography(nextStyle),
+                          fontPairing: undefined,
+                          customFontPairing: undefined,
                         })
                       }
                       variant="workspace"
@@ -5237,6 +5307,8 @@ export const AnalysisDisplay: React.FC<{
                   variant="hero"
                   align={activePresentationTokens.optical.titleTextAlign}
                   fontFamilyStyle={editorialTypographyToFontStyle(activePresentation.typography)}
+                  headingFontFamily={activePresentationTokens.fonts.heading}
+                  bodyFontFamily={activePresentationTokens.fonts.body}
                   fontWeight={activePresentationTokens.optical.titleFontWeight}
                   textTransform={activePresentationTokens.optical.titleTextTransform}
                   letterSpacing={activePresentationTokens.optical.titleTrackingEm}

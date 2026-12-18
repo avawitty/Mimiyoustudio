@@ -151,17 +151,24 @@ import {
 } from '../utils/semanticGraph';
 import {
   EditorialPresentation,
+  ZineFontPairingId,
   ZineFontStyle,
   ZineTitlePresetId,
   ZineTitleTextAlign,
   ZineTitleTextTransform,
   ZineTitleTracking,
+  applyFontPairing,
   applyTitleTypographyPreset,
   detectActiveTitleTypographyPreset,
   fontStyleToEditorialTypography,
   resolveEditorialPresentationTokens,
 } from '../utils/editorialPresentation';
 import { ZineFontStyleSelector } from './ZineFontStyleSelector';
+import { ZineFontPairingSelector } from './ZineFontPairingSelector';
+import {
+  CustomEditorialPreset,
+  applyCustomEditorialPreset,
+} from '../utils/customEditorialPresets';
 import { ZineTitleWeightSlider } from './ZineTitleWeightSlider';
 import { ZineTitleLineHeightSlider } from './ZineTitleLineHeightSlider';
 import { ZineTitleTransformToggle } from './ZineTitleTransformToggle';
@@ -542,6 +549,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   );
 
   const activeFontStyle = editionPresentationTokens.fonts.fontStyle;
+  const activeFontPairing = editionPresentationTokens.fonts.pairingId;
   const activeTitleFontWeight = editionPresentationTokens.optical.titleFontWeight;
   const activeTitleTextTransform = editionPresentationTokens.optical.titleTextTransform;
   const activeTitleTracking = editionPresentationTokens.optical.titleTracking;
@@ -560,9 +568,25 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     setReaderPresentationOverride({
       ...editionPresentationTokens.presentation,
       typography: fontStyleToEditorialTypography(nextStyle),
+      fontPairing: undefined,
+      customFontPairing: undefined,
       source: 'reader-restyle',
       updatedAt: new Date().toISOString(),
     });
+  };
+  const handleQuickFontPairingChange = (nextPairing: ZineFontPairingId) => {
+    setReaderPresentationOverride({
+      ...applyFontPairing(editionPresentationTokens.presentation, nextPairing),
+      source: 'reader-restyle',
+      updatedAt: new Date().toISOString(),
+    });
+  };
+  const handleQuickCustomPresetApply = (preset: CustomEditorialPreset) => {
+    setReaderPresentationOverride(
+      applyCustomEditorialPreset(editionPresentationTokens.presentation, preset, {
+        source: 'reader-restyle',
+      })
+    );
   };
   const handleQuickTitleFontWeightChange = (nextWeight: number) => {
     setReaderPresentationOverride({
@@ -1995,6 +2019,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 data-testid="reader-title-bar-compact-controls"
                 className="flex items-center flex-wrap gap-1.5 shrink-0"
               >
+                <ZineFontPairingSelector
+                  value={activeFontPairing}
+                  presentation={editionPresentationTokens.presentation}
+                  onChange={handleQuickFontPairingChange}
+                  onApplyCustomPreset={handleQuickCustomPresetApply}
+                  variant="paper"
+                  align="right"
+                  hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                />
                 <ZineFontStyleSelector
                   value={activeFontStyle}
                   onChange={handleQuickFontStyleChange}
@@ -2541,6 +2574,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       variant="paper"
                       hapticsEnabled={editionPresentationTokens.hapticsEnabled}
                     />
+                    <ZineFontPairingSelector
+                      value={activeFontPairing}
+                      presentation={editionPresentationTokens.presentation}
+                      onChange={handleQuickFontPairingChange}
+                      onApplyCustomPreset={handleQuickCustomPresetApply}
+                      variant="paper"
+                      align="left"
+                      hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                    />
                     <ZineFontStyleSelector
                       value={activeFontStyle}
                       onChange={handleQuickFontStyleChange}
@@ -2628,6 +2670,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     activePresetId={activeTitlePresetId}
                     onSelectPreset={handleQuickTitlePresetSelect}
                     variant="paper"
+                    hapticsEnabled={editionPresentationTokens.hapticsEnabled}
+                  />
+                  <ZineFontPairingSelector
+                    value={activeFontPairing}
+                    presentation={editionPresentationTokens.presentation}
+                    onChange={handleQuickFontPairingChange}
+                    onApplyCustomPreset={handleQuickCustomPresetApply}
+                    variant="paper"
+                    align="right"
                     hapticsEnabled={editionPresentationTokens.hapticsEnabled}
                   />
                   <ZineFontStyleSelector
@@ -2757,6 +2808,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   variant="compact"
                   align={activeTitleTextAlign}
                   fontFamilyStyle={activeFontStyle}
+                  headingFontFamily={editionPresentationTokens.fonts.heading}
+                  bodyFontFamily={editionPresentationTokens.fonts.body}
                   fontWeight={activeTitleFontWeight}
                   textTransform={activeTitleTextTransform}
                   letterSpacing={activeTitleTrackingEm}
@@ -3402,6 +3455,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     variant="hero"
                     align={activeTitleTextAlign}
                     fontFamilyStyle={activeFontStyle}
+                    headingFontFamily={editionPresentationTokens.fonts.heading}
+                    bodyFontFamily={editionPresentationTokens.fonts.body}
                     fontWeight={activeTitleFontWeight}
                     textTransform={activeTitleTextTransform}
                     letterSpacing={activeTitleTrackingEm}

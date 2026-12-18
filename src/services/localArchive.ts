@@ -1,4 +1,5 @@
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
+import { evictEphemeralLocalStorageCaches } from './ephemeralCacheEviction';
 import {
   Anchor,
   ApprovalState,
@@ -285,6 +286,25 @@ export const safeStorageSet = (
       previousRetained: hadPrevious,
     };
   } catch (e) {
+    // Phase 1 auto-relief: on QuotaExceededError, evict strictly regenerable caches
+    // (embeddings / stale :history: snapshots — NEVER user zines, Pocket, or Wardrobe) and retry once.
+    if (isQuotaExceededError(e)) {
+      const { freedBytes } = evictEphemeralLocalStorageCaches(localStorage);
+      if (freedBytes > 0) {
+        try {
+          localStorage.setItem(key, value);
+          return {
+            ok: true,
+            key,
+            byteLength,
+            previousRetained: hadPrevious,
+          };
+        } catch {
+          // Fall through to standard preservation & failure reporting below
+        }
+      }
+    }
+
     // Verify previous stored value was retained (and restore if a faulty storage engine clobbered it)
     let previousRetained = !hadPrevious;
     if (hadPrevious && previousValue !== null) {

@@ -1,17 +1,24 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  BookmarkPlus,
   BookOpen,
+  Check,
   Columns2,
   LayoutGrid,
   MoveHorizontal,
   MoveVertical,
   ScrollText,
   SlidersHorizontal,
+  Star,
+  Trash2,
   Type,
   Vibrate,
 } from 'lucide-react';
 import {
+  applyCustomFontPairing,
   applyEditorialPreset,
+  applyFontPairing,
+  EDITORIAL_LAYOUT_PRESETS,
   EDITORIAL_MARGIN_PRESETS,
   EditorialCustomMargins,
   EditorialImageCadence,
@@ -26,7 +33,23 @@ import {
   ORDERED_EDITORIAL_PRESETS,
   ORDERED_MARGIN_PRESETS,
   resolveEditorialPresentationTokens,
+  ZINE_EDITORIAL_FONT_FACES,
+  ZINE_FONT_PAIRING_OPTIONS,
+  ZineEditorialFontFaceId,
+  ZineFontPairingId,
 } from '../utils/editorialPresentation';
+import {
+  CustomEditorialPreset,
+  MIMI_CUSTOM_EDITORIAL_PRESETS_UPDATED_EVENT,
+  applyCustomEditorialPreset,
+  deleteCustomEditorialPreset,
+  detectActiveCustomEditorialPreset,
+  getCustomPresetFaceSummary,
+  loadCustomEditorialPresets,
+  saveCustomEditorialPreset,
+  suggestCustomPresetName,
+  toggleFavoriteCustomEditorialPreset,
+} from '../utils/customEditorialPresets';
 import {
   saveEditorialHapticsPreference,
   triggerEditorialHaptic,
@@ -126,6 +149,30 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
   const plateOne = tokens.getPlateGridSpans(0);
   const hapticsOn = tokens.hapticsEnabled;
 
+  const [savedPresets, setSavedPresets] = useState<CustomEditorialPreset[]>(() =>
+    loadCustomEditorialPresets()
+  );
+  const [customPresetName, setCustomPresetName] = useState('');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncPresets = () => setSavedPresets(loadCustomEditorialPresets());
+    window.addEventListener(MIMI_CUSTOM_EDITORIAL_PRESETS_UPDATED_EVENT, syncPresets);
+    window.addEventListener('storage', syncPresets);
+    return () => {
+      window.removeEventListener(
+        MIMI_CUSTOM_EDITORIAL_PRESETS_UPDATED_EVENT,
+        syncPresets
+      );
+      window.removeEventListener('storage', syncPresets);
+    };
+  }, []);
+
+  const activeCustomPreset = detectActiveCustomEditorialPreset(
+    presentation,
+    savedPresets
+  );
+
   const updateField = <K extends keyof EditorialPresentation>(
     key: K,
     nextVal: EditorialPresentation[K],
@@ -138,10 +185,93 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
       normalizeEditorialPresentation({
         ...presentation,
         [key]: nextVal,
+        ...(key === 'typography'
+          ? { fontPairing: undefined, customFontPairing: undefined }
+          : {}),
         source,
         updatedAt: new Date().toISOString(),
       })
     );
+  };
+
+  const selectFontPairing = (pairingId: ZineFontPairingId) => {
+    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+    onChange(
+      normalizeEditorialPresentation({
+        ...applyFontPairing(presentation, pairingId),
+        source,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const updateCustomFontFace = (
+    role: 'displayFaceId' | 'bodyFaceId' | 'metaFaceId',
+    faceId: ZineEditorialFontFaceId
+  ) => {
+    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+    onChange(
+      normalizeEditorialPresentation({
+        ...applyCustomFontPairing(presentation, {
+          displayFaceId:
+            role === 'displayFaceId' ? faceId : tokens.fonts.displayFaceId,
+          bodyFaceId: role === 'bodyFaceId' ? faceId : tokens.fonts.bodyFaceId,
+          metaFaceId: role === 'metaFaceId' ? faceId : tokens.fonts.metaFaceId,
+        }),
+        source,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  };
+
+  const handleSaveCustomPreset = (event?: React.FormEvent) => {
+    if (event) event.preventDefault();
+    const { preset, presets } = saveCustomEditorialPreset({
+      name: customPresetName.trim() || suggestCustomPresetName(presentation),
+      presentation,
+      isFavorite: true,
+    });
+    setSavedPresets(presets);
+    setCustomPresetName('');
+    setSavedNotice(preset.name);
+    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+    onChange(
+      applyCustomEditorialPreset(presentation, preset, {
+        source,
+        preserveReadingMode: false,
+      })
+    );
+    window.setTimeout(() => {
+      setSavedNotice((prev) => (prev === preset.name ? null : prev));
+    }, 2400);
+  };
+
+  const handleApplySavedCustomPreset = (preset: CustomEditorialPreset) => {
+    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+    onChange(
+      applyCustomEditorialPreset(presentation, preset, {
+        source,
+        preserveReadingMode: false,
+      })
+    );
+  };
+
+  const handleToggleFavoritePreset = (
+    event: React.MouseEvent,
+    presetId: string
+  ) => {
+    event.stopPropagation();
+    triggerEditorialHaptic('margin_tick', { enabled: hapticsOn });
+    setSavedPresets(toggleFavoriteCustomEditorialPreset(presetId));
+  };
+
+  const handleDeleteSavedPreset = (
+    event: React.MouseEvent,
+    presetId: string
+  ) => {
+    event.stopPropagation();
+    triggerEditorialHaptic('margin_tick', { enabled: hapticsOn });
+    setSavedPresets(deleteCustomEditorialPreset(presetId));
   };
 
   const applyMarginPreset = (presetId: Exclude<EditorialMarginPreset, 'custom'>) => {
@@ -324,6 +454,302 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
             </button>
           );
         })}
+      </div>
+
+      {/* Curated Editorial Font Pairing Selector */}
+      <div
+        data-testid="editorial-font-pairing-panel"
+        className="pt-3.5 border-t border-nous-border/70 space-y-2.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle flex items-center gap-1.5">
+            <Type size={11} className="shrink-0 text-[#0D7A53] dark:text-emerald-400" />
+            <span>Editorial Font Pairing</span>
+          </span>
+          <span className="font-mono text-[10px] text-nous-text truncate">
+            {tokens.fonts.pairing.label} · {tokens.fonts.pairing.pairSummary}
+          </span>
+        </div>
+
+        <div
+          role="radiogroup"
+          aria-label="Editorial Font Pairings"
+          className={
+            compact
+              ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5'
+              : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
+          }
+        >
+          {ZINE_FONT_PAIRING_OPTIONS.map((pairing) => {
+            const active =
+              !presentation.customFontPairing && tokens.fonts.pairingId === pairing.id;
+            return (
+              <button
+                key={pairing.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                data-testid={`editorial-font-pairing-${pairing.id}`}
+                onClick={() => selectFontPairing(pairing.id)}
+                className={`min-w-0 text-left p-3 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
+                  active
+                    ? 'border-[#109E6C] bg-nous-base ring-1 ring-[#109E6C]/35'
+                    : 'border-nous-border bg-nous-base/65 hover:border-nous-subtle'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-nous-text truncate">
+                    {pairing.label}
+                  </span>
+                  <span
+                    className={`font-mono text-[8.5px] uppercase tracking-wider shrink-0 ${
+                      active
+                        ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold'
+                        : 'text-nous-subtle'
+                    }`}
+                  >
+                    {active ? 'Active' : pairing.categoryLabel}
+                  </span>
+                </div>
+
+                <div
+                  style={{ fontFamily: pairing.headingFont }}
+                  className={`${pairing.headingClass} text-[15px] text-nous-text leading-tight truncate`}
+                >
+                  Silence Framed in Margin
+                </div>
+                <p
+                  style={{ fontFamily: pairing.bodyFont }}
+                  className={`${pairing.bodyClass} text-[11.5px] text-nous-subtle leading-snug truncate`}
+                >
+                  {pairing.displayName} + {pairing.bodyName}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Mix-and-Match Font Combination & Save Custom Editorial Preset */}
+        <div
+          data-testid="custom-editorial-preset-studio"
+          className="rounded-xl border border-nous-border bg-nous-base p-3.5 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+              Custom Combination &amp; Saved Presets
+            </span>
+            <span className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-400">
+              {savedPresets.length === 0
+                ? 'Mix faces & save your favorites'
+                : `${savedPresets.length} saved preset${savedPresets.length === 1 ? '' : 's'}`}
+            </span>
+          </div>
+
+          {/* Mix-and-Match Display / Body / Caption Selectors */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <label className="block min-w-0 space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-nous-subtle block truncate">
+                Display Headline
+              </span>
+              <select
+                aria-label="Custom Display Headline Font"
+                data-testid="custom-mix-display-select"
+                value={tokens.fonts.displayFaceId}
+                onChange={(e) =>
+                  updateCustomFontFace(
+                    'displayFaceId',
+                    e.target.value as ZineEditorialFontFaceId
+                  )
+                }
+                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface/70 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+              >
+                {ZINE_EDITORIAL_FONT_FACES.map((face) => (
+                  <option key={face.id} value={face.id}>
+                    {face.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block min-w-0 space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-nous-subtle block truncate">
+                Body Copy
+              </span>
+              <select
+                aria-label="Custom Body Copy Font"
+                data-testid="custom-mix-body-select"
+                value={tokens.fonts.bodyFaceId}
+                onChange={(e) =>
+                  updateCustomFontFace(
+                    'bodyFaceId',
+                    e.target.value as ZineEditorialFontFaceId
+                  )
+                }
+                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface/70 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+              >
+                {ZINE_EDITORIAL_FONT_FACES.map((face) => (
+                  <option key={face.id} value={face.id}>
+                    {face.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block min-w-0 space-y-1">
+              <span className="font-mono text-[9px] uppercase tracking-[0.15em] text-nous-subtle block truncate">
+                Captions &amp; Meta
+              </span>
+              <select
+                aria-label="Custom Captions and Meta Font"
+                data-testid="custom-mix-meta-select"
+                value={tokens.fonts.metaFaceId}
+                onChange={(e) =>
+                  updateCustomFontFace(
+                    'metaFaceId',
+                    e.target.value as ZineEditorialFontFaceId
+                  )
+                }
+                className="w-full min-w-0 px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface/70 font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+              >
+                {ZINE_EDITORIAL_FONT_FACES.map((face) => (
+                  <option key={face.id} value={face.id}>
+                    {face.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {/* Save Current Combination as Custom Editorial Preset */}
+          <form
+            onSubmit={handleSaveCustomPreset}
+            data-testid="editorial-save-custom-preset-form"
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1"
+          >
+            <input
+              type="text"
+              value={customPresetName}
+              onChange={(e) => setCustomPresetName(e.target.value)}
+              placeholder={`Name preset (e.g. ${suggestCustomPresetName(presentation)})`}
+              maxLength={64}
+              aria-label="Name for custom editorial preset"
+              data-testid="editorial-custom-preset-name-input"
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-nous-border bg-nous-surface/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/75 focus:outline-none focus:border-[#109E6C]"
+            />
+            <button
+              type="submit"
+              data-testid="editorial-save-custom-preset-btn"
+              className="px-3.5 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[10px] uppercase tracking-[0.14em] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <BookmarkPlus size={12} className="shrink-0" />
+              <span>Save Editorial Preset</span>
+            </button>
+          </form>
+
+          {savedNotice && (
+            <div
+              role="status"
+              data-testid="editorial-custom-preset-saved-notice"
+              className="px-2.5 py-1.5 rounded-lg bg-[#109E6C]/12 border border-[#109E6C]/35 font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-300 flex items-center gap-1.5"
+            >
+              <Check size={11} className="shrink-0" />
+              <span className="truncate">
+                Saved “{savedNotice}” — available across Studio &amp; Reader
+              </span>
+            </div>
+          )}
+
+          {/* Saved Custom Editorial Presets Library */}
+          {savedPresets.length > 0 && (
+            <div
+              data-testid="editorial-saved-custom-presets-grid"
+              className={`pt-2 border-t border-nous-border/70 ${
+                compact
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
+                  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2'
+              }`}
+            >
+              {savedPresets.map((preset) => {
+                const isActive = activeCustomPreset?.id === preset.id;
+                const summary = getCustomPresetFaceSummary(preset);
+                const layoutShort =
+                  EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name ||
+                  'Monograph';
+                return (
+                  <div
+                    key={preset.id}
+                    role="button"
+                    tabIndex={0}
+                    data-testid={`editorial-saved-preset-card-${preset.id}`}
+                    onClick={() => handleApplySavedCustomPreset(preset)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleApplySavedCustomPreset(preset);
+                      }
+                    }}
+                    className={`min-w-0 text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
+                      isActive
+                        ? 'border-[#109E6C] bg-[#109E6C]/8 ring-1 ring-[#109E6C]/35'
+                        : 'border-nous-border bg-nous-surface/50 hover:border-nous-subtle'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-nous-text truncate">
+                        {preset.name}
+                      </span>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          aria-label={
+                            preset.isFavorite
+                              ? `Remove ${preset.name} from favorites`
+                              : `Favorite ${preset.name}`
+                          }
+                          data-testid={`editorial-saved-preset-fav-${preset.id}`}
+                          onClick={(e) => handleToggleFavoritePreset(e, preset.id)}
+                          className="p-1 rounded-md hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        >
+                          <Star
+                            size={11}
+                            className={
+                              preset.isFavorite
+                                ? 'fill-amber-500 text-amber-500'
+                                : 'text-nous-subtle'
+                            }
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete saved preset ${preset.name}`}
+                          data-testid={`editorial-saved-preset-delete-${preset.id}`}
+                          onClick={(e) => handleDeleteSavedPreset(e, preset.id)}
+                          className="p-1 rounded-md text-nous-subtle hover:text-red-600 dark:hover:text-red-400 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{ fontFamily: summary.displayFace.fontFamily }}
+                      className={`${summary.displayFace.headingClass} text-[14px] text-nous-text leading-tight truncate`}
+                    >
+                      Silence Framed in Margin
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 font-mono text-[8.5px] text-nous-subtle">
+                      <span className="truncate">{summary.pairSummary}</span>
+                      <span className="shrink-0">
+                        {layoutShort.split(' ')[0]} · {preset.presentation.opticalScale ?? 100}%
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Fine Editorial Controls */}

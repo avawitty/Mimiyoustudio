@@ -134,6 +134,8 @@ interface EditorialZineMastheadProps {
   align?: 'left' | 'center' | 'right';
   as?: 'h1' | 'h2';
   fontFamilyStyle?: 'serif' | 'sans' | 'mono';
+  headingFontFamily?: string;
+  bodyFontFamily?: string;
   fontWeight?: number;
   textTransform?: 'capitalize' | 'uppercase' | 'lowercase';
   letterSpacing?: string;
@@ -154,6 +156,8 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
   align = 'left',
   as = 'h1',
   fontFamilyStyle = 'serif',
+  headingFontFamily,
+  bodyFontFamily,
   fontWeight,
   textTransform,
   letterSpacing,
@@ -183,7 +187,10 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
   const hasExplicitShadow = Boolean(textShadow);
   const hasExplicitLineHeight =
     typeof lineHeight === 'number' && Number.isFinite(lineHeight);
+  const hasExplicitHeadingFont = Boolean(headingFontFamily);
+  const hasExplicitBodyFont = Boolean(bodyFontFamily);
   const titleTypographyStyle: React.CSSProperties | undefined =
+    hasExplicitHeadingFont ||
     hasExplicitWeight ||
     hasExplicitTransform ||
     hasExplicitTracking ||
@@ -191,6 +198,7 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
     hasExplicitShadow ||
     hasExplicitLineHeight
       ? {
+          ...(hasExplicitHeadingFont ? { fontFamily: headingFontFamily } : {}),
           ...(hasExplicitWeight ? { fontWeight } : {}),
           ...(hasExplicitTransform ? { textTransform } : {}),
           ...(hasExplicitTracking ? { letterSpacing } : {}),
@@ -199,9 +207,13 @@ export const EditorialZineMasthead: React.FC<EditorialZineMastheadProps> = ({
           ...(hasExplicitLineHeight ? { lineHeight } : {}),
         }
       : undefined;
-  const subtitleRhythmStyle: React.CSSProperties | undefined = verticalRhythm
-    ? { marginTop: verticalRhythm }
-    : undefined;
+  const subtitleRhythmStyle: React.CSSProperties | undefined =
+    verticalRhythm || hasExplicitBodyFont
+      ? {
+          ...(verticalRhythm ? { marginTop: verticalRhythm } : {}),
+          ...(hasExplicitBodyFont ? { fontFamily: bodyFontFamily } : {}),
+        }
+      : undefined;
 
   const familyClass =
     fontFamilyStyle === 'sans'

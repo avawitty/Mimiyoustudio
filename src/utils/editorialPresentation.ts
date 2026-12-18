@@ -65,6 +65,508 @@ export function fontStyleToEditorialTypography(
   return 'editorial-serif';
 }
 
+export type ZineFontPairingId =
+  | 'archival-editorial'
+  | 'print-house-modern'
+  | 'literary-folio'
+  | 'swiss-broadsheet'
+  | 'avant-garde-press'
+  | 'archival-dossier';
+
+export interface ZineFontPairingOption {
+  id: ZineFontPairingId;
+  label: string;
+  shortLabel: string;
+  categoryLabel: string;
+  tagline: string;
+  displayName: string;
+  bodyName: string;
+  metaName: string;
+  pairSummary: string;
+  headingFont: string;
+  bodyFont: string;
+  metaFont: string;
+  headingClass: string;
+  bodyClass: string;
+  dropCapFontClass: string;
+  fontStyle: ZineFontStyle;
+  typography: EditorialTypographyStyle;
+  baseBodyRem: number;
+  bodyTrackingBiasEm: number;
+}
+
+export const ZINE_FONT_PAIRING_OPTIONS: ZineFontPairingOption[] = [
+  {
+    id: 'archival-editorial',
+    label: 'Archival Editorial',
+    shortLabel: 'Archival',
+    categoryLabel: 'Serif + Serif',
+    tagline: 'Porcelain monograph · high-contrast display & scholarly serif',
+    displayName: 'Cormorant Garamond',
+    bodyName: 'Source Serif 4',
+    metaName: 'JetBrains Mono',
+    pairSummary: 'Cormorant Garamond + Source Serif 4',
+    headingFont: "'Cormorant Garamond', Georgia, serif",
+    bodyFont: "'Source Serif 4', Georgia, serif",
+    metaFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingClass: 'font-serif italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    fontStyle: 'serif',
+    typography: 'editorial-serif',
+    baseBodyRem: 1.06,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'print-house-modern',
+    label: 'Print-House Modern',
+    shortLabel: 'Print-House',
+    categoryLabel: 'Serif + Sans',
+    tagline: 'Editorial contrast · stately serif heads over crisp sans prose',
+    displayName: 'Playfair Display',
+    bodyName: 'Plus Jakarta Sans',
+    metaName: 'Space Mono',
+    pairSummary: 'Playfair Display + Plus Jakarta Sans',
+    headingFont: "'Playfair Display', Georgia, serif",
+    bodyFont: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    metaFont: "'Space Mono', ui-monospace, monospace",
+    headingClass: 'font-serif not-italic',
+    bodyClass: 'font-sans',
+    dropCapFontClass: 'first-letter:font-serif',
+    fontStyle: 'serif',
+    typography: 'editorial-serif',
+    baseBodyRem: 0.97,
+    bodyTrackingBiasEm: -0.003,
+  },
+  {
+    id: 'literary-folio',
+    label: 'Literary Folio',
+    shortLabel: 'Literary',
+    categoryLabel: 'Soft Serif + Optical',
+    tagline: 'Warm book press · expressive display with optical reading serif',
+    displayName: 'Fraunces',
+    bodyName: 'Newsreader',
+    metaName: 'JetBrains Mono',
+    pairSummary: 'Fraunces + Newsreader',
+    headingFont: "'Fraunces', Georgia, serif",
+    bodyFont: "'Newsreader', Georgia, serif",
+    metaFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingClass: 'font-serif italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    fontStyle: 'serif',
+    typography: 'book-serif',
+    baseBodyRem: 1.05,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'swiss-broadsheet',
+    label: 'Swiss Broadsheet',
+    shortLabel: 'Swiss',
+    categoryLabel: 'Sans + Sans',
+    tagline: 'Exhibition grid · modernist clarity & poised humanist sans',
+    displayName: 'Plus Jakarta Sans',
+    bodyName: 'DM Sans',
+    metaName: 'JetBrains Mono',
+    pairSummary: 'Plus Jakarta Sans + DM Sans',
+    headingFont: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    bodyFont: "'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    metaFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingClass: 'font-sans font-semibold tracking-tight not-italic',
+    bodyClass: 'font-sans',
+    dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+    fontStyle: 'sans',
+    typography: 'atelier-sans',
+    baseBodyRem: 0.96,
+    bodyTrackingBiasEm: -0.004,
+  },
+  {
+    id: 'avant-garde-press',
+    label: 'Avant-Garde Press',
+    shortLabel: 'Avant-Garde',
+    categoryLabel: 'Display + Serif',
+    tagline: 'Gallery poster · sculptural display heads with literary prose',
+    displayName: 'Syne',
+    bodyName: 'Newsreader',
+    metaName: 'Space Mono',
+    pairSummary: 'Syne + Newsreader',
+    headingFont: "'Syne', 'Plus Jakarta Sans', sans-serif",
+    bodyFont: "'Newsreader', Georgia, serif",
+    metaFont: "'Space Mono', ui-monospace, monospace",
+    headingClass: 'font-sans font-semibold tracking-tight not-italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+    fontStyle: 'sans',
+    typography: 'atelier-sans',
+    baseBodyRem: 1.04,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'archival-dossier',
+    label: 'Archival Dossier',
+    shortLabel: 'Dossier',
+    categoryLabel: 'Mono + Mono',
+    tagline: 'Field catalog · typewriter specimen heads & indexical mono body',
+    displayName: 'Space Mono',
+    bodyName: 'JetBrains Mono',
+    metaName: 'JetBrains Mono',
+    pairSummary: 'Space Mono + JetBrains Mono',
+    headingFont: "'Space Mono', 'JetBrains Mono', ui-monospace, monospace",
+    bodyFont: "'JetBrains Mono', 'Space Mono', ui-monospace, monospace",
+    metaFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingClass: 'font-mono font-medium tracking-tight not-italic',
+    bodyClass: 'font-mono',
+    dropCapFontClass: 'first-letter:font-mono first-letter:font-semibold',
+    fontStyle: 'mono',
+    typography: 'archival-mono',
+    baseBodyRem: 0.86,
+    bodyTrackingBiasEm: -0.008,
+  },
+];
+
+export const ZINE_FONT_PAIRING_BY_ID: Record<ZineFontPairingId, ZineFontPairingOption> =
+  ZINE_FONT_PAIRING_OPTIONS.reduce(
+    (acc, pairing) => {
+      acc[pairing.id] = pairing;
+      return acc;
+    },
+    {} as Record<ZineFontPairingId, ZineFontPairingOption>
+  );
+
+export function normalizeFontPairing(value?: unknown): ZineFontPairingId | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const raw = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
+  if (raw in ZINE_FONT_PAIRING_BY_ID) {
+    return raw as ZineFontPairingId;
+  }
+  return undefined;
+}
+
+export function inferDefaultFontPairing(
+  typography?: EditorialTypographyStyle | string | null
+): ZineFontPairingId {
+  const normalized = normalizeTypographyStyle(typography);
+  if (normalized === 'book-serif') return 'literary-folio';
+  if (normalized === 'atelier-sans') return 'swiss-broadsheet';
+  if (normalized === 'archival-mono') return 'archival-dossier';
+  return 'archival-editorial';
+}
+
+export function getFontPairingDefinition(
+  pairingId?: ZineFontPairingId | string | null,
+  fallbackTypography?: EditorialTypographyStyle | string | null
+): ZineFontPairingOption {
+  const normalized = normalizeFontPairing(pairingId);
+  if (normalized) return ZINE_FONT_PAIRING_BY_ID[normalized];
+  return ZINE_FONT_PAIRING_BY_ID[inferDefaultFontPairing(fallbackTypography)];
+}
+
+export type ZineEditorialFontFaceId =
+  | 'cormorant-garamond'
+  | 'playfair-display'
+  | 'fraunces'
+  | 'newsreader'
+  | 'source-serif-4'
+  | 'plus-jakarta-sans'
+  | 'dm-sans'
+  | 'syne'
+  | 'jetbrains-mono'
+  | 'space-mono';
+
+export interface ZineEditorialFontFace {
+  id: ZineEditorialFontFaceId;
+  name: string;
+  shortName: string;
+  category: ZineFontStyle;
+  roleHint: 'display' | 'body' | 'meta' | 'versatile';
+  fontFamily: string;
+  headingClass: string;
+  bodyClass: string;
+  dropCapFontClass: string;
+  typography: EditorialTypographyStyle;
+  baseBodyRem: number;
+  bodyTrackingBiasEm: number;
+}
+
+export const ZINE_EDITORIAL_FONT_FACES: ZineEditorialFontFace[] = [
+  {
+    id: 'cormorant-garamond',
+    name: 'Cormorant Garamond',
+    shortName: 'Cormorant',
+    category: 'serif',
+    roleHint: 'display',
+    fontFamily: "'Cormorant Garamond', Georgia, serif",
+    headingClass: 'font-serif italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    typography: 'editorial-serif',
+    baseBodyRem: 1.12,
+    bodyTrackingBiasEm: 0.002,
+  },
+  {
+    id: 'playfair-display',
+    name: 'Playfair Display',
+    shortName: 'Playfair',
+    category: 'serif',
+    roleHint: 'display',
+    fontFamily: "'Playfair Display', Georgia, serif",
+    headingClass: 'font-serif not-italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    typography: 'editorial-serif',
+    baseBodyRem: 1.03,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'fraunces',
+    name: 'Fraunces',
+    shortName: 'Fraunces',
+    category: 'serif',
+    roleHint: 'display',
+    fontFamily: "'Fraunces', Georgia, serif",
+    headingClass: 'font-serif italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    typography: 'book-serif',
+    baseBodyRem: 1.04,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'newsreader',
+    name: 'Newsreader',
+    shortName: 'Newsreader',
+    category: 'serif',
+    roleHint: 'body',
+    fontFamily: "'Newsreader', Georgia, serif",
+    headingClass: 'font-serif italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    typography: 'book-serif',
+    baseBodyRem: 1.05,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'source-serif-4',
+    name: 'Source Serif 4',
+    shortName: 'Source Serif',
+    category: 'serif',
+    roleHint: 'body',
+    fontFamily: "'Source Serif 4', Georgia, serif",
+    headingClass: 'font-serif not-italic',
+    bodyClass: 'font-serif',
+    dropCapFontClass: 'first-letter:font-serif',
+    typography: 'book-serif',
+    baseBodyRem: 1.03,
+    bodyTrackingBiasEm: 0.001,
+  },
+  {
+    id: 'plus-jakarta-sans',
+    name: 'Plus Jakarta Sans',
+    shortName: 'Jakarta',
+    category: 'sans',
+    roleHint: 'versatile',
+    fontFamily: "'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    headingClass: 'font-sans font-semibold tracking-tight not-italic',
+    bodyClass: 'font-sans',
+    dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+    typography: 'atelier-sans',
+    baseBodyRem: 0.96,
+    bodyTrackingBiasEm: -0.004,
+  },
+  {
+    id: 'dm-sans',
+    name: 'DM Sans',
+    shortName: 'DM Sans',
+    category: 'sans',
+    roleHint: 'body',
+    fontFamily: "'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+    headingClass: 'font-sans font-semibold tracking-tight not-italic',
+    bodyClass: 'font-sans',
+    dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+    typography: 'atelier-sans',
+    baseBodyRem: 0.96,
+    bodyTrackingBiasEm: -0.004,
+  },
+  {
+    id: 'syne',
+    name: 'Syne',
+    shortName: 'Syne',
+    category: 'sans',
+    roleHint: 'display',
+    fontFamily: "'Syne', 'Plus Jakarta Sans', sans-serif",
+    headingClass: 'font-sans font-semibold tracking-tight not-italic',
+    bodyClass: 'font-sans',
+    dropCapFontClass: 'first-letter:font-sans first-letter:font-semibold',
+    typography: 'atelier-sans',
+    baseBodyRem: 0.95,
+    bodyTrackingBiasEm: -0.002,
+  },
+  {
+    id: 'jetbrains-mono',
+    name: 'JetBrains Mono',
+    shortName: 'JetBrains',
+    category: 'mono',
+    roleHint: 'meta',
+    fontFamily: "'JetBrains Mono', 'Space Mono', ui-monospace, monospace",
+    headingClass: 'font-mono font-medium tracking-tight not-italic',
+    bodyClass: 'font-mono',
+    dropCapFontClass: 'first-letter:font-mono first-letter:font-semibold',
+    typography: 'archival-mono',
+    baseBodyRem: 0.86,
+    bodyTrackingBiasEm: -0.008,
+  },
+  {
+    id: 'space-mono',
+    name: 'Space Mono',
+    shortName: 'Space Mono',
+    category: 'mono',
+    roleHint: 'meta',
+    fontFamily: "'Space Mono', 'JetBrains Mono', ui-monospace, monospace",
+    headingClass: 'font-mono font-medium tracking-tight not-italic',
+    bodyClass: 'font-mono',
+    dropCapFontClass: 'first-letter:font-mono first-letter:font-semibold',
+    typography: 'archival-mono',
+    baseBodyRem: 0.86,
+    bodyTrackingBiasEm: -0.008,
+  },
+];
+
+export const ZINE_EDITORIAL_FONT_FACE_BY_ID: Record<
+  ZineEditorialFontFaceId,
+  ZineEditorialFontFace
+> = ZINE_EDITORIAL_FONT_FACES.reduce(
+  (acc, face) => {
+    acc[face.id] = face;
+    return acc;
+  },
+  {} as Record<ZineEditorialFontFaceId, ZineEditorialFontFace>
+);
+
+export function normalizeEditorialFontFaceId(
+  value?: unknown
+): ZineEditorialFontFaceId | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  const raw = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[_\s]+/g, '-');
+  if (raw in ZINE_EDITORIAL_FONT_FACE_BY_ID) {
+    return raw as ZineEditorialFontFaceId;
+  }
+  return undefined;
+}
+
+export function resolvePairingFaceIds(pairingId: ZineFontPairingId): {
+  displayFaceId: ZineEditorialFontFaceId;
+  bodyFaceId: ZineEditorialFontFaceId;
+  metaFaceId: ZineEditorialFontFaceId;
+} {
+  switch (pairingId) {
+    case 'print-house-modern':
+      return {
+        displayFaceId: 'playfair-display',
+        bodyFaceId: 'plus-jakarta-sans',
+        metaFaceId: 'space-mono',
+      };
+    case 'literary-folio':
+      return {
+        displayFaceId: 'fraunces',
+        bodyFaceId: 'newsreader',
+        metaFaceId: 'jetbrains-mono',
+      };
+    case 'swiss-broadsheet':
+      return {
+        displayFaceId: 'plus-jakarta-sans',
+        bodyFaceId: 'dm-sans',
+        metaFaceId: 'jetbrains-mono',
+      };
+    case 'avant-garde-press':
+      return {
+        displayFaceId: 'syne',
+        bodyFaceId: 'newsreader',
+        metaFaceId: 'space-mono',
+      };
+    case 'archival-dossier':
+      return {
+        displayFaceId: 'space-mono',
+        bodyFaceId: 'jetbrains-mono',
+        metaFaceId: 'jetbrains-mono',
+      };
+    case 'archival-editorial':
+    default:
+      return {
+        displayFaceId: 'cormorant-garamond',
+        bodyFaceId: 'source-serif-4',
+        metaFaceId: 'jetbrains-mono',
+      };
+  }
+}
+
+export interface CustomFontPairingOverride {
+  displayFaceId: ZineEditorialFontFaceId;
+  bodyFaceId: ZineEditorialFontFaceId;
+  metaFaceId: ZineEditorialFontFaceId;
+  presetId?: string;
+  presetName?: string;
+}
+
+export function normalizeCustomFontPairing(
+  value?: unknown
+): CustomFontPairingOverride | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const displayFaceId = normalizeEditorialFontFaceId(raw.displayFaceId);
+  const bodyFaceId = normalizeEditorialFontFaceId(raw.bodyFaceId);
+  const metaFaceId = normalizeEditorialFontFaceId(raw.metaFaceId) || 'jetbrains-mono';
+  if (!displayFaceId || !bodyFaceId) return undefined;
+  const presetId =
+    typeof raw.presetId === 'string' && raw.presetId.trim().length > 0
+      ? raw.presetId.trim().slice(0, 80)
+      : undefined;
+  const presetName =
+    typeof raw.presetName === 'string' && raw.presetName.trim().length > 0
+      ? raw.presetName.trim().slice(0, 80)
+      : undefined;
+  return {
+    displayFaceId,
+    bodyFaceId,
+    metaFaceId,
+    ...(presetId ? { presetId } : {}),
+    ...(presetName ? { presetName } : {}),
+  };
+}
+
+export function applyCustomFontPairing(
+  base: EditorialPresentation,
+  override: CustomFontPairingOverride
+): EditorialPresentation {
+  const normalized = normalizeCustomFontPairing(override);
+  if (!normalized) return base;
+  const displayFace = ZINE_EDITORIAL_FONT_FACE_BY_ID[normalized.displayFaceId];
+  return {
+    ...base,
+    typography: displayFace.typography,
+    customFontPairing: normalized,
+  };
+}
+
+export function applyFontPairing(
+  base: EditorialPresentation,
+  pairingId: ZineFontPairingId
+): EditorialPresentation {
+  const pairing = ZINE_FONT_PAIRING_BY_ID[pairingId];
+  if (!pairing) return base;
+  return {
+    ...base,
+    typography: pairing.typography,
+    fontPairing: pairing.id,
+    customFontPairing: undefined,
+  };
+}
+
 export const TITLE_FONT_WEIGHT_MIN = 300;
 export const TITLE_FONT_WEIGHT_MAX = 700;
 export const TITLE_FONT_WEIGHT_STEP = 10;
@@ -433,6 +935,8 @@ export function applyTitleTypographyPreset(
   return {
     ...base,
     typography: preset.typography,
+    fontPairing: undefined,
+    customFontPairing: undefined,
     titleFontWeight: preset.titleFontWeight,
     titleTextTransform: preset.titleTextTransform,
     titleTracking: preset.titleTracking,
@@ -527,6 +1031,10 @@ export interface EditorialPresentation {
   schemaVersion: 1;
   preset: EditorialLayoutPresetId;
   typography: EditorialTypographyStyle;
+  /** Curated display + body + caption font pairing override */
+  fontPairing?: ZineFontPairingId;
+  /** Custom mix-and-match Display + Body + Meta face override (or saved custom editorial preset) */
+  customFontPairing?: CustomFontPairingOverride;
   spacing: EditorialSpacingMode;
   /** 0 = strongly asymmetric editorial grid, 100 = classical centered symmetry */
   symmetry: number;
@@ -794,6 +1302,12 @@ export function normalizeEditorialPresentation(
     return {
       ...fallback,
       schemaVersion: 1,
+      ...(normalizeFontPairing(fallback.fontPairing)
+        ? { fontPairing: normalizeFontPairing(fallback.fontPairing) }
+        : {}),
+      ...(normalizeCustomFontPairing(fallback.customFontPairing)
+        ? { customFontPairing: normalizeCustomFontPairing(fallback.customFontPairing) }
+        : {}),
       opticalScale: clampNumber(fallback.opticalScale, 100, 85, 125),
       titleFontWeight: clampNumber(
         fallback.titleFontWeight,
@@ -845,12 +1359,23 @@ export function normalizeEditorialPresentation(
         )
       : { ...EDITORIAL_MARGIN_PRESETS[rawMarginPreset].margins };
 
+  const resolvedFontPairing =
+    'fontPairing' in input
+      ? normalizeFontPairing(input.fontPairing)
+      : normalizeFontPairing(fallback.fontPairing ?? presetBase.fontPairing);
+  const resolvedCustomFontPairing =
+    'customFontPairing' in input
+      ? normalizeCustomFontPairing(input.customFontPairing)
+      : normalizeCustomFontPairing(fallback.customFontPairing ?? presetBase.customFontPairing);
+
   return {
     schemaVersion: 1,
     preset,
     typography: input.typography
       ? normalizeTypographyStyle(input.typography)
       : fallback.typography || presetBase.typography,
+    ...(resolvedFontPairing ? { fontPairing: resolvedFontPairing } : {}),
+    ...(resolvedCustomFontPairing ? { customFontPairing: resolvedCustomFontPairing } : {}),
     spacing: input.spacing
       ? normalizeSpacingMode(input.spacing)
       : fallback.spacing || presetBase.spacing,
@@ -996,6 +1521,9 @@ export function derivePresentationFromTailorCalibration(calibration?: {
   return normalizeEditorialPresentation({
     preset: inferredPreset,
     typography: normalizeTypographyStyle(explicit?.typography ?? comp?.typography),
+    ...(normalizeFontPairing(explicit?.fontPairing)
+      ? { fontPairing: normalizeFontPairing(explicit?.fontPairing) }
+      : {}),
     spacing: normalizeSpacingMode(explicit?.spacing ?? comp?.spacing),
     symmetry,
     imageCadence: normalizeImageCadence(
@@ -1162,7 +1690,89 @@ export function resolveEditorialPresentationTokens(
     },
   };
 
-  const fontSpec = fontFamilies[p.typography];
+  const explicitCustom = normalizeCustomFontPairing(p.customFontPairing);
+  const explicitPairing = p.fontPairing ? ZINE_FONT_PAIRING_BY_ID[p.fontPairing] : undefined;
+  const activePairing = explicitPairing || getFontPairingDefinition(undefined, p.typography);
+  const activePairingFaces = resolvePairingFaceIds(activePairing.id);
+  const baseFontSpec = fontFamilies[p.typography];
+  const fontSpec = explicitCustom
+    ? (() => {
+        const displayFace = ZINE_EDITORIAL_FONT_FACE_BY_ID[explicitCustom.displayFaceId];
+        const bodyFace = ZINE_EDITORIAL_FONT_FACE_BY_ID[explicitCustom.bodyFaceId];
+        const metaFace = ZINE_EDITORIAL_FONT_FACE_BY_ID[explicitCustom.metaFaceId];
+        const customSummary = `${displayFace.name} + ${bodyFace.name}`;
+        const customLabel = explicitCustom.presetName || customSummary;
+        const syntheticPairing: ZineFontPairingOption = {
+          id: activePairing.id,
+          label: customLabel,
+          shortLabel: explicitCustom.presetName || displayFace.shortName,
+          categoryLabel: `${displayFace.category.toUpperCase()} + ${bodyFace.category.toUpperCase()}`,
+          tagline: `Custom mix · ${displayFace.name} display with ${bodyFace.name} prose`,
+          displayName: displayFace.name,
+          bodyName: bodyFace.name,
+          metaName: metaFace.name,
+          pairSummary: customSummary,
+          headingFont: displayFace.fontFamily,
+          bodyFont: bodyFace.fontFamily,
+          metaFont: metaFace.fontFamily,
+          headingClass: displayFace.headingClass,
+          bodyClass: bodyFace.bodyClass,
+          dropCapFontClass: displayFace.dropCapFontClass,
+          fontStyle: displayFace.category,
+          typography: displayFace.typography,
+          baseBodyRem: bodyFace.baseBodyRem,
+          bodyTrackingBiasEm: bodyFace.bodyTrackingBiasEm,
+        };
+        return {
+          heading: displayFace.fontFamily,
+          body: bodyFace.fontFamily,
+          meta: metaFace.fontFamily,
+          headingClass: displayFace.headingClass,
+          bodyClass: bodyFace.bodyClass,
+          dropCapFontClass: displayFace.dropCapFontClass,
+          fontStyle: displayFace.category,
+          label: explicitCustom.presetName
+            ? `${explicitCustom.presetName} (${customSummary})`
+            : `Custom Pairing (${customSummary})`,
+          baseBodyRem: bodyFace.baseBodyRem,
+          bodyTrackingBiasEm: bodyFace.bodyTrackingBiasEm,
+          pairingId: activePairing.id,
+          pairing: syntheticPairing,
+          displayFaceId: explicitCustom.displayFaceId,
+          bodyFaceId: explicitCustom.bodyFaceId,
+          metaFaceId: explicitCustom.metaFaceId,
+          customPairing: explicitCustom,
+        };
+      })()
+    : explicitPairing
+    ? {
+        heading: explicitPairing.headingFont,
+        body: explicitPairing.bodyFont,
+        meta: explicitPairing.metaFont,
+        headingClass: explicitPairing.headingClass,
+        bodyClass: explicitPairing.bodyClass,
+        dropCapFontClass: explicitPairing.dropCapFontClass,
+        fontStyle: explicitPairing.fontStyle,
+        label: `${explicitPairing.label} (${explicitPairing.pairSummary})`,
+        baseBodyRem: explicitPairing.baseBodyRem,
+        bodyTrackingBiasEm: explicitPairing.bodyTrackingBiasEm,
+        pairingId: explicitPairing.id,
+        pairing: explicitPairing,
+        displayFaceId: activePairingFaces.displayFaceId,
+        bodyFaceId: activePairingFaces.bodyFaceId,
+        metaFaceId: activePairingFaces.metaFaceId,
+        customPairing: undefined,
+      }
+    : {
+        ...baseFontSpec,
+        meta: activePairing.metaFont,
+        pairingId: activePairing.id,
+        pairing: activePairing,
+        displayFaceId: activePairingFaces.displayFaceId,
+        bodyFaceId: activePairingFaces.bodyFaceId,
+        metaFaceId: activePairingFaces.metaFaceId,
+        customPairing: undefined,
+      };
   const spaceSpec = spacingTokens[p.spacing];
 
   // --- Optical Typography Hierarchy ---
@@ -1301,11 +1911,13 @@ export function resolveEditorialPresentationTokens(
       letterSpacing: headlineTracking,
     },
     subheadStyle: {
+      fontFamily: fontSpec.meta,
       fontSize: roundRem(subheadRem),
       lineHeight: 1.45,
       letterSpacing: subheadTracking,
     },
     kickerStyle: {
+      fontFamily: fontSpec.meta,
       fontSize: roundRem(kickerRem),
       lineHeight: 1.35,
       letterSpacing: kickerTracking,
@@ -1329,11 +1941,18 @@ export function resolveEditorialPresentationTokens(
       letterSpacing: roundEm(-0.01 - Math.max(0, opticalDelta) * 0.012),
     },
     captionStyle: {
+      fontFamily: fontSpec.meta,
       fontSize: roundRem(captionRem),
       lineHeight: 1.56,
       letterSpacing: '0.02em',
     },
   };
+
+  const fontPairingCssVars = {
+    '--zine-font-display': fontSpec.heading,
+    '--zine-font-body': fontSpec.body,
+    '--zine-font-meta': fontSpec.meta,
+  } as Record<string, string>;
 
   const mediaWidthPct = Math.min(76, Math.max(28, p.imageToTextRatio));
   const textWidthPct = 100 - mediaWidthPct;
@@ -1435,6 +2054,7 @@ export function resolveEditorialPresentationTokens(
     presentation: p,
     presetDef: EDITORIAL_LAYOUT_PRESETS[p.preset],
     fonts: fontSpec,
+    fontPairingCssVars,
     spacing: spaceSpec,
     optical,
     margins,

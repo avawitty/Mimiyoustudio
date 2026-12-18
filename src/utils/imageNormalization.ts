@@ -156,6 +156,48 @@ async function encodeCanvasToJpegBlob(
   return { blob, width, height };
 }
 
+async function encodeCanvasToWebPBlob(
+  decoded: DecodedRasterImage,
+  maxEdge: number,
+  quality: number
+): Promise<{ blob: Blob; mimeType: string; width: number; height: number }> {
+  const longest = Math.max(decoded.width, decoded.height);
+  const scale = longest > maxEdge ? maxEdge / longest : 1;
+  const width = Math.max(1, Math.round(decoded.width * scale));
+  const height = Math.max(1, Math.round(decoded.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas 2D context is unavailable.');
+  }
+  decoded.draw(ctx, width, height);
+
+  // Attempt native WebP encoding first (preserves alpha & achieves ~30% better compression than JPEG)
+  const webpBlob = await new Promise<Blob | null>((resolve) => {
+    try {
+      canvas.toBlob((result) => resolve(result), 'image/webp', quality);
+    } catch {
+      resolve(null);
+    }
+  });
+
+  if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0) {
+    return { blob: webpBlob, mimeType: 'image/webp', width, height };
+  }
+
+  // Automatic fallback to JPEG for environments without WebP canvas encoding
+  const jpegFallback = await encodeCanvasToJpegBlob(decoded, maxEdge, quality);
+  return {
+    blob: jpegFallback.blob,
+    mimeType: 'image/jpeg',
+    width: jpegFallback.width,
+    height: jpegFallback.height,
+  };
+}
+
 export interface NormalizedUploadedImage {
   blob: Blob;
   file: File;
@@ -521,3 +563,157 @@ export async function repairStoredImageSource(
 
   return null;
 }
+
+export interface OptimizedStorageImageResult {
+  blob: Blob;
+  mimeType: string;
+  originalBytes: number;
+  optimizedBytes: number;
+  savedBytes: number;
+  compressed: boolean;
+  aspectRatio?: string;
+}
+
+/**
+ * Compresses and resizes raster images (PNG, JPEG, HEIC, large WebP) to compact WebP
+ * (with automatic JPEG fallback) before cloud upload or local persistence.
+ * Never inflates already-small images and leaves SVGs, GIFs, and non-images untouched.
+ */
+export async function optimizeImageBlobForStorage(
+  source: Blob,
+  options: {
+    maxEdge?: number;
+    quality?: number;
+    minBytesToCompress?: number;
+  } = {}
+): Promise<OptimizedStorageImageResult> {
+  const maxEdge = options.maxEdge ?? 1600;
+  const quality = options.quality ?? 0.82;
+  const minBytesToCompress = options.minBytesToCompress ?? 96 * 1024;
+  const originalBytes = source.size;
+  const rawMime = (source.type || '').toLowerCase();
+
+  // Skip non-images, vector SVGs, animated GIFs, or already-compact WebP files
+  if (
+    !rawMime.startsWith('image/') ||
+    rawMime === 'image/svg+xml' ||
+    rawMime === 'image/gif' ||
+    (rawMime === 'image/webp' && originalBytes <= minBytesToCompress)
+  ) {
+    return {
+      blob: source,
+      mimeType: rawMime || 'application/octet-stream',
+      originalBytes,
+      optimizedBytes: originalBytes,
+      savedBytes: 0,
+      compressed: false,
+    };
+  }
+
+  // Headless / Node environments without DOM canvas return untouched blob safely
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return {
+      blob: source,
+      mimeType: rawMime,
+      originalBytes,
+      optimizedBytes: originalBytes,
+      savedBytes: 0,
+      compressed: false,
+    };
+  }
+
+  let workingBlob = source;
+  let convertedFromHeic = false;
+
+  try {
+    const headerBytes = new Uint8Array(await source.slice(0, 64).arrayBuffer());
+    if (
+      hasHeicMagicBytes(headerBytes) ||
+      isHeicOrHeifCandidate({ mimeType: rawMime })
+    ) {
+      workingBlob = await convertHeicBlobToJpeg(source, 0.86);
+      convertedFromHeic = true;
+    }
+  } catch {
+    // Continue to raster decode
+  }
+
+  let decoded: DecodedRasterImage | null = null;
+  try {
+    decoded = await decodeRasterBlob(workingBlob);
+  } catch {
+    if (!convertedFromHeic) {
+      try {
+        workingBlob = await convertHeicBlobToJpeg(source, 0.84);
+        convertedFromHeic = true;
+        decoded = await decodeRasterBlob(workingBlob);
+      } catch {
+        decoded = null;
+      }
+    }
+  }
+
+  if (!decoded) {
+    return {
+      blob: workingBlob,
+      mimeType: workingBlob.type || rawMime,
+      originalBytes,
+      optimizedBytes: workingBlob.size,
+      savedBytes: Math.max(0, originalBytes - workingBlob.size),
+      compressed: convertedFromHeic,
+    };
+  }
+
+  try {
+    const aspectRatio =
+      decoded.width > 0 && decoded.height > 0
+        ? `${decoded.width}:${decoded.height}`
+        : undefined;
+    const needsResize = Math.max(decoded.width, decoded.height) > maxEdge;
+
+    // If image is already within dimensions and below compression threshold (and not PNG/HEIC), keep original
+    if (!needsResize && !convertedFromHeic && originalBytes <= minBytesToCompress && rawMime !== 'image/png') {
+      return {
+        blob: source,
+        mimeType: rawMime,
+        originalBytes,
+        optimizedBytes: originalBytes,
+        savedBytes: 0,
+        compressed: false,
+        aspectRatio,
+      };
+    }
+
+    const encoded = await encodeCanvasToWebPBlob(decoded, maxEdge, quality);
+
+    // Keep encoded output if it's meaningfully smaller, resized, or converted from HEIC
+    if (
+      encoded.blob.size < originalBytes ||
+      needsResize ||
+      convertedFromHeic
+    ) {
+      return {
+        blob: encoded.blob,
+        mimeType: encoded.mimeType,
+        originalBytes,
+        optimizedBytes: encoded.blob.size,
+        savedBytes: Math.max(0, originalBytes - encoded.blob.size),
+        compressed: true,
+        aspectRatio,
+      };
+    }
+
+    return {
+      blob: source,
+      mimeType: rawMime,
+      originalBytes,
+      optimizedBytes: originalBytes,
+      savedBytes: 0,
+      compressed: false,
+      aspectRatio,
+    };
+  } finally {
+    decoded.cleanup();
+  }
+}
+

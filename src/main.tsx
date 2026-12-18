@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { Analytics } from '@vercel/analytics/react';
 import App from './App.tsx';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { pruneLocalRecordHistory } from './services/recordLocalStore';
+import { runBootStorageHygiene } from './services/mediaBlobVault';
 import './index.css';
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
@@ -13,10 +13,10 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
   });
 }
 
-// Gently sweep unbounded local record history snapshots once after boot so IndexedDB stays lean
+// Gently hydrate local media blob vault and sweep stale regenerable caches/history after boot
 if (typeof window !== 'undefined') {
   window.setTimeout(() => {
-    void pruneLocalRecordHistory(2).catch(() => {});
+    void runBootStorageHygiene().catch(() => {});
   }, 4500);
 }
 
