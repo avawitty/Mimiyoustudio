@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   Search,
   User,
@@ -60,6 +60,12 @@ import { SonicDecouplingPlayer } from './SonicDecouplingPlayer';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { useByokStatus } from '../utils/byokVault';
 import { AsterismIcon } from './AsterismIcon';
+import {
+  useScrollHideNav,
+  NAV_SPRING_DRAWER_OPEN,
+  NAV_SPRING_DRAWER_CLOSE,
+  NAV_REDUCED_MOTION_TRANSITION,
+} from '../hooks/useScrollHideNav';
 
 interface FolioHeaderProps {
   activeView: ViewMode;
@@ -145,6 +151,16 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
 
   const mimiAudioRef = useRef<HTMLAudioElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const { isNavHidden, revealNav } = useScrollHideNav({
+    lockedOpen: isDrawerOpen || isMobileOverflowOpen || isZenMode || isFocusMode,
+    resetKey: activeView,
+  });
+  const navDrawerTransition = prefersReducedMotion
+    ? NAV_REDUCED_MOTION_TRANSITION
+    : isNavHidden
+      ? NAV_SPRING_DRAWER_CLOSE
+      : NAV_SPRING_DRAWER_OPEN;
 
   // Keyboard Escape to close drawers
   useEffect(() => {
@@ -382,21 +398,32 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               setIsMobileOverflowOpen(false);
             }}
             aria-hidden="true"
-            className={`fixed inset-0 z-40 ${
+            className={`fixed inset-0 z-40 pointer-events-auto ${
               isDrawerOpen ? 'bg-black/30 backdrop-blur-[2px]' : 'bg-transparent'
             }`}
           />
         )}
       </AnimatePresence>
 
-      <header
+      <motion.header
         ref={headerRef}
+        initial={false}
+        animate={{
+          y: isNavHidden ? (prefersReducedMotion ? 0 : '-110%') : 0,
+          opacity: isNavHidden ? 0 : 1,
+        }}
+        transition={navDrawerTransition}
+        onFocusCapture={revealNav}
+        data-nav-hidden={isNavHidden ? 'true' : 'false'}
         style={{
           backgroundColor: 'var(--color-surface)',
           color: 'var(--color-foreground)',
           borderColor: 'var(--color-border)',
+          willChange: 'transform, opacity',
         }}
-        className="sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs"
+        className={`sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs ${
+          isNavHidden ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
       >
         {/* Primary Masthead Row — Calm Single-Row Mobile Top Bar & Serene Centered Desktop Editorial Masthead */}
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-[54px] sm:h-24 flex items-center justify-between gap-2 sm:gap-4 relative">
@@ -1582,18 +1609,30 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
-      </header>
+      </motion.header>
 
-      {/* Mobile Bottom Thumb Navigation Bar (Fixed in natural thumb reach zone) */}
+      {/* Mobile Bottom Thumb Navigation Bar (Fixed in natural thumb reach zone, spring-drawer auto-hide on scroll) */}
       {!isZenMode && !isFocusMode && (
-        <nav
+        <motion.nav
           aria-label="Primary Chambers"
+          aria-hidden={isNavHidden}
           data-testid="mobile-primary-chambers-nav"
+          data-nav-hidden={isNavHidden ? 'true' : 'false'}
+          initial={false}
+          animate={{
+            y: isNavHidden ? (prefersReducedMotion ? 0 : '115%') : 0,
+            opacity: isNavHidden ? 0 : 1,
+          }}
+          transition={navDrawerTransition}
+          onFocusCapture={revealNav}
           style={{
             backgroundColor: 'color-mix(in srgb, var(--color-surface) 92%, transparent)',
             borderColor: 'var(--color-border)',
+            willChange: 'transform, opacity',
           }}
-          className="no-print sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.08)]"
+          className={`no-print sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.08)] ${
+            isNavHidden ? 'pointer-events-none' : 'pointer-events-auto'
+          }`}
         >
           <div className="grid grid-cols-5 h-[56px] px-1">
             {[
@@ -1657,7 +1696,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </span>
             </button>
           </div>
-        </nav>
+        </motion.nav>
       )}
     </>
   );

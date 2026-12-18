@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   X,
   BookOpen,
@@ -28,6 +28,12 @@ import {
 import { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
 import { triggerHaptic } from '../utils/haptics';
+import {
+  useGlobalNavHidden,
+  NAV_SPRING_DRAWER_OPEN,
+  NAV_SPRING_DRAWER_CLOSE,
+  NAV_REDUCED_MOTION_TRANSITION,
+} from '../hooks/useScrollHideNav';
 
 export interface ChapterItem {
   id: ViewMode;
@@ -217,11 +223,19 @@ export const RibbonIndex: React.FC<RibbonIndexProps> = ({
   } | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const isGlobalNavHidden = useGlobalNavHidden();
 
   const normalizedView: ViewMode = activeView === 'proscenium' ? 'clique' : activeView;
   const activeChapter =
     CHAPTERS_REGISTRY.find((c) => c.id === normalizedView) || CHAPTERS_REGISTRY[1];
   const isRailDocked = Boolean(isPinned && canDockRail && !isFocusMode);
+  const shouldHideRestingBookmark = isGlobalNavHidden && !isOpen && !isRailDocked;
+  const bookmarkSpringTransition = prefersReducedMotion
+    ? NAV_REDUCED_MOTION_TRANSITION
+    : shouldHideRestingBookmark
+      ? NAV_SPRING_DRAWER_CLOSE
+      : NAV_SPRING_DRAWER_OPEN;
 
   const groupedChapters = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -602,9 +616,18 @@ export const RibbonIndex: React.FC<RibbonIndexProps> = ({
       )}
 
       {/* The Root-Level Fixed Bookmark Ribbon Container */}
-      <div
+      <motion.div
         ref={containerRef}
-        className="fixed top-[env(safe-area-inset-top,0px)] left-3 sm:left-5 z-200 pointer-events-auto"
+        initial={false}
+        animate={{
+          y: shouldHideRestingBookmark ? (prefersReducedMotion ? 0 : '-125%') : 0,
+          opacity: shouldHideRestingBookmark ? 0 : 1,
+        }}
+        transition={bookmarkSpringTransition}
+        style={{ willChange: 'transform, opacity' }}
+        className={`fixed top-[env(safe-area-inset-top,0px)] left-3 sm:left-5 z-200 ${
+          shouldHideRestingBookmark ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
       >
         <AnimatePresence mode="popLayout">
           {!isOpen && !isRailDocked ? (
@@ -827,7 +850,7 @@ export const RibbonIndex: React.FC<RibbonIndexProps> = ({
             </motion.div>
           ) : null}
         </AnimatePresence>
-      </div>
+      </motion.div>
     </>
   );
 };

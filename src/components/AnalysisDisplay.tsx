@@ -3388,7 +3388,7 @@ export const AnalysisDisplay: React.FC<{
       />
 
       {/* SLIM EDITION / WORKBENCH HEADER BAR */}
-      <div className="no-print sticky top-[calc(56px+env(safe-area-inset-top,0px))] sm:top-[98px] z-20 px-2.5 sm:px-4 md:px-12 pt-2 pointer-events-none">
+      <div className="no-print sticky top-[calc(56px+env(safe-area-inset-top,0px))] sm:top-[98px] z-20 px-2.5 sm:px-4 md:px-12 pt-2 pointer-events-none transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] [[data-mimi-nav-hidden='true']_&]:-translate-y-[50px] sm:[[data-mimi-nav-hidden='true']_&]:-translate-y-[88px]">
         <div
           data-title-bar-layout={titleBarLayout}
           className={`zine-title-bar ${

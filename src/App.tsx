@@ -1343,8 +1343,8 @@ const MainApp: React.FC<MainAppProps> = ({
 
       {/* Folio Editorial Navigation Header */}
       <div
-        className={`sticky top-0 z-50 transition-all duration-500 ease-in-out ${
-          isZenMode ? 'opacity-0 pointer-events-none -translate-y-6 h-0 overflow-hidden' : 'opacity-100 h-auto'
+        className={`sticky top-0 z-50 pointer-events-none transition-all duration-500 ease-in-out ${
+          isZenMode ? 'opacity-0 -translate-y-6 h-0 overflow-hidden' : 'opacity-100 h-auto'
         }`}
       >
         <FolioHeader

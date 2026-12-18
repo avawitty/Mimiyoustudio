@@ -386,7 +386,9 @@ export const CorpsCornerWidget: React.FC<CorpsCornerWidgetProps> = ({
     <div
       ref={containerRef}
       data-testid="corps-corner-widget"
-      className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 left-4 sm:left-5 z-40"
+      className={`no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 left-4 sm:left-5 z-40 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        isOpen ? '' : "[[data-mimi-nav-hidden='true']_&]:translate-y-12 sm:[[data-mimi-nav-hidden='true']_&]:translate-y-0"
+      }`}
     >
       {/* Dispatch Popover */}
       {isOpen && (
