@@ -338,7 +338,11 @@ export function auditBrandEnclosureCompliance(params: {
       });
       if (isExternalRelease) blockers.push(msg);
       else warnings.push(msg);
-    } else if (isExternalRelease && inheritedAttribution.allowPublicDerivatives === false) {
+    } else if (
+      isExternalRelease &&
+      inheritedAttribution.allowPublicDerivatives === false &&
+      inheritedAttribution.mode !== 'fork_edition'
+    ) {
       const msg = `Source enclosure "${inheritedAttribution.sourceEditionTitle}" restricts reinterpretations to private Studio drafts (public derivative publication disabled by house policy).`;
       checks.push({
         id: 'derivative_boundary',
@@ -348,11 +352,14 @@ export function auditBrandEnclosureCompliance(params: {
       });
       blockers.push(msg);
     } else {
+      const isForkedWork = inheritedAttribution.mode === 'fork_edition';
       checks.push({
         id: 'source_attribution',
-        label: 'Immutable Source Attribution',
+        label: isForkedWork ? 'Forked Work Attribution' : 'Immutable Source Attribution',
         status: 'pass',
-        detail: `Preserves credit to ${inheritedAttribution.sourceEditionTitle} (${inheritedAttribution.enclosureUrn}).`,
+        detail: isForkedWork
+          ? `Republishable as an attributed Forked Work · Credits ${inheritedAttribution.sourceEditionTitle} (${inheritedAttribution.enclosureUrn}).`
+          : `Preserves credit to ${inheritedAttribution.sourceEditionTitle} (${inheritedAttribution.enclosureUrn}).`,
       });
     }
   } else if (governance) {

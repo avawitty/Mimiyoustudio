@@ -72,10 +72,10 @@ test('Staging a zine into Continuum before continuing preserves parent provenanc
   assert.equal(compiled!.bridgedZines.length, 2);
   assert.equal(compiled!.bridgedZines[1].title, 'Travertine Silence');
   assert.equal(compiled!.bridgeNote, 'Counter-reading in winter light');
-  assert.equal(formatBridgedVersionLabel(compiled!), 'Bridged Fork');
+  assert.equal(formatBridgedVersionLabel(compiled!), 'Forked Work');
 
   const promptBlock = buildContinuumBridgePromptBlock(compiled!);
-  assert.match(promptBlock, /BRIDGED FORK EDITION/);
+  assert.match(promptBlock, /FORKED WORK EDITION/);
   assert.match(promptBlock, /Velvet Gag/);
   assert.match(promptBlock, /Travertine Silence/);
   assert.match(promptBlock, /Counter-reading in winter light/);
@@ -112,11 +112,11 @@ test('Persisting a bridged zine denotes it as a Bridged Version across saves, Ge
   assert.equal(savedGen1.continuumBridge?.parentTitle, 'Velvet Gag');
   assert.equal(savedGen1.content.continuumBridge?.parentTitle, 'Velvet Gag');
 
-  // Executive summary includes Bridged Version lineage
+  // Executive summary includes Forked Work lineage
   const summary = buildZineExecutiveSummary(savedGen1);
   assert.ok(summary.continuumBridge);
-  assert.match(summary.bridgedFromLine || '', /Bridged Fork · From "Velvet Gag"/);
-  assert.match(summary.plainTextBrief, /Lineage: Bridged Fork · From "Velvet Gag"/);
+  assert.match(summary.bridgedFromLine || '', /Forked Work · From "Velvet Gag"/);
+  assert.match(summary.plainTextBrief, /Lineage: Forked Work · From "Velvet Gag"/);
 
   // Forking a bridged version increments generation to Gen 2
   const gen2Staged = buildPendingContinuumBridgeFromZine(savedGen1, { kind: 'bridged_fork' });
@@ -126,7 +126,7 @@ test('Persisting a bridged zine denotes it as a Bridged Version across saves, Ge
     linkedZines: [savedGen1],
   })!;
   assert.equal(gen2Lineage.generation, 2);
-  assert.equal(formatBridgedVersionLabel(gen2Lineage), 'Bridged Fork · Gen 2');
+  assert.equal(formatBridgedVersionLabel(gen2Lineage), 'Forked Work · Gen 2');
   assert.equal(resolveZineContinuumBridge(savedGen1)?.parentZineId, 'zine_root');
 });
 

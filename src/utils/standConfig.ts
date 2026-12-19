@@ -1,4 +1,5 @@
 import type { TailorCalibrationInput, UserProfile, ZineMetadata } from '../types';
+import { resolveZineContinuumBridge } from './continuumBridge';
 
 export type StandLayoutMode = 'broadsheet' | 'archive_index' | 'gallery_table';
 
@@ -75,6 +76,13 @@ export interface PublicStandEditionSummary {
   tags: string[];
   editorsNote: string;
   visibility: 'public' | 'unlisted' | 'private';
+  forkedFrom?: {
+    kind: 'bridged_fork' | 'continuum_bridge';
+    title: string;
+    handle?: string;
+    slug?: string;
+    generation: number;
+  };
 }
 
 export interface PublicStandSnapshot {
@@ -633,6 +641,17 @@ export function summarizeZineForStand(
         : new Date().toISOString())
   );
 
+  const bridgeLineage = resolveZineContinuumBridge(zine);
+  const forkedFrom = bridgeLineage
+    ? {
+        kind: bridgeLineage.kind,
+        title: bridgeLineage.parentTitle,
+        ...(bridgeLineage.parentHandle ? { handle: bridgeLineage.parentHandle } : {}),
+        ...(bridgeLineage.parentSlug ? { slug: bridgeLineage.parentSlug } : {}),
+        generation: bridgeLineage.generation,
+      }
+    : undefined;
+
   return {
     id: String(zine.id || slug),
     slug,
@@ -658,6 +677,7 @@ export function summarizeZineForStand(
         : zine.visibility === 'unlisted'
         ? 'unlisted'
         : 'private',
+    ...(forkedFrom ? { forkedFrom } : {}),
   };
 }
 

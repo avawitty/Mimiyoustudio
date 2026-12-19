@@ -1,4 +1,5 @@
 import {
+  ContinuumBridgeLineage,
   PublicationVisibility,
   ZineContent,
   ZineMetadata,
@@ -12,6 +13,7 @@ import { normalizeEditorialPresentation } from './editorialPresentation';
 import { filterMaterialIndexForPublicExport } from './materialReferenceResolver';
 import { filterConcordanceManifestForPublicExport } from './universalReferenceCompiler';
 import { preserveFullUserPrompt } from './zineLogic';
+import { resolveZineContinuumBridge } from './continuumBridge';
 
 export interface PublicApertureSourceDisclosure {
   id: string;
@@ -1012,6 +1014,68 @@ export function projectPublicAperture(
       : {}),
   };
 
+  // Preserve public-safe Forked Work / Continuum Bridge attribution lineage
+  const resolvedBridge = resolveZineContinuumBridge(zineAny as Partial<ZineMetadata>);
+  const publicContinuumBridge: ContinuumBridgeLineage | undefined =
+    resolvedBridge && resolvedBridge.parentTitle
+      ? {
+          kind: resolvedBridge.kind === 'continuum_bridge' ? 'continuum_bridge' : 'bridged_fork',
+          parentZineId: String(resolvedBridge.parentZineId || '').trim(),
+          parentTitle: String(resolvedBridge.parentTitle || '').trim(),
+          ...(resolvedBridge.parentHandle
+            ? { parentHandle: String(resolvedBridge.parentHandle).replace(/^@+/, '').trim() }
+            : {}),
+          ...(resolvedBridge.parentSlug
+            ? { parentSlug: String(resolvedBridge.parentSlug).trim() }
+            : {}),
+          ...(resolvedBridge.parentIssueNumeral
+            ? { parentIssueNumeral: String(resolvedBridge.parentIssueNumeral).trim() }
+            : {}),
+          bridgedZines: (Array.isArray(resolvedBridge.bridgedZines)
+            ? resolvedBridge.bridgedZines
+            : []
+          )
+            .filter((entry) => entry && entry.title)
+            .slice(0, 6)
+            .map((entry) => {
+              const rawCover =
+                typeof entry.coverImageUrl === 'string' ? entry.coverImageUrl.trim() : '';
+              const safeCover =
+                rawCover &&
+                !rawCover.startsWith('blob:') &&
+                !rawCover.startsWith('data:image/svg+xml')
+                  ? rawCover
+                  : null;
+              return {
+                zineId: String(entry.zineId || '').trim(),
+                title: String(entry.title || '').trim(),
+                ...(entry.userHandle
+                  ? { userHandle: String(entry.userHandle).replace(/^@+/, '').trim() }
+                  : {}),
+                ...(entry.slug ? { slug: String(entry.slug).trim() } : {}),
+                ...(entry.issueNumeral
+                  ? { issueNumeral: String(entry.issueNumeral).trim() }
+                  : {}),
+                ...(entry.tone ? { tone: entry.tone } : {}),
+                ...(safeCover ? { coverImageUrl: safeCover } : {}),
+                ...(entry.excerpt ? { excerpt: String(entry.excerpt).trim().slice(0, 240) } : {}),
+              };
+            }),
+          ...(resolvedBridge.bridgeNote
+            ? { bridgeNote: String(resolvedBridge.bridgeNote).trim().slice(0, 320) }
+            : {}),
+          generation:
+            typeof resolvedBridge.generation === 'number' && resolvedBridge.generation >= 1
+              ? Math.floor(resolvedBridge.generation)
+              : 1,
+          bridgedAtIso: String(resolvedBridge.bridgedAtIso || new Date().toISOString()),
+        }
+      : undefined;
+
+  if (publicContinuumBridge) {
+    projectedContent.continuumBridge = publicContinuumBridge;
+  }
+
   const rawProv = baseSanitizedContent.sessionProvenance as Record<string, any> | undefined;
   if (rawProv && !rawProv.publicProofCode) {
     if (
@@ -1072,6 +1136,17 @@ export function projectPublicAperture(
     ...(typeof projectedContent.shareSourceNotes === 'boolean'
       ? { shareSourceNotes: projectedContent.shareSourceNotes }
       : {}),
+    ...(zineAny.parentZineId
+      ? { parentZineId: String(zineAny.parentZineId) }
+      : publicContinuumBridge?.parentZineId
+      ? { parentZineId: publicContinuumBridge.parentZineId }
+      : {}),
+    ...(zineAny.branchLabel
+      ? { branchLabel: String(zineAny.branchLabel) }
+      : publicContinuumBridge?.parentTitle
+      ? { branchLabel: `Forked from ${publicContinuumBridge.parentTitle}` }
+      : {}),
+    ...(publicContinuumBridge ? { continuumBridge: publicContinuumBridge } : {}),
     visibility: effectiveVisibility,
     isPublic: effectiveVisibility === 'public' || effectiveVisibility === 'unlisted',
     content: projectedContent as ZineContent,

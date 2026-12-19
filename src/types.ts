@@ -633,6 +633,7 @@ export interface ContinuumBridgeParentRef {
   zineId: string;
   title: string;
   userHandle?: string;
+  slug?: string;
   issueNumeral?: string;
   tone?: ToneTag;
   coverImageUrl?: string | null;
@@ -644,6 +645,7 @@ export interface ContinuumBridgeLineage {
   parentZineId: string;
   parentTitle: string;
   parentHandle?: string;
+  parentSlug?: string;
   parentIssueNumeral?: string;
   bridgedZines: ContinuumBridgeParentRef[];
   bridgeNote?: string;

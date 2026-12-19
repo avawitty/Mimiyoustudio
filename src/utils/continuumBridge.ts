@@ -33,6 +33,7 @@ export function zineToBridgeParentRef(zine: ZineMetadata): ContinuumBridgeParent
     zineId: zine.id,
     title: zine.title || zine.content?.title || 'Untitled Edition',
     userHandle: zine.userHandle || undefined,
+    slug: zine.slug || undefined,
     issueNumeral: zine.content?.coverComposite?.issueNumeral || undefined,
     tone: zine.tone,
     coverImageUrl:
@@ -55,8 +56,14 @@ export function resolveZineContinuumBridge(
   if (!zine) return null;
   const direct = zine.continuumBridge || zine.content?.continuumBridge;
   if (direct && direct.parentTitle) {
+    const firstSlug =
+      direct.parentSlug ||
+      (Array.isArray(direct.bridgedZines) ? direct.bridgedZines[0]?.slug : undefined) ||
+      zine.content?.inheritedEnclosureAttribution?.sourceEditionSlug ||
+      undefined;
     return {
       ...direct,
+      ...(firstSlug ? { parentSlug: firstSlug } : {}),
       bridgedZines:
         Array.isArray(direct.bridgedZines) && direct.bridgedZines.length > 0
           ? direct.bridgedZines
@@ -65,6 +72,7 @@ export function resolveZineContinuumBridge(
                 zineId: direct.parentZineId,
                 title: direct.parentTitle,
                 userHandle: direct.parentHandle,
+                ...(firstSlug ? { slug: firstSlug } : {}),
                 issueNumeral: direct.parentIssueNumeral,
               },
             ],
@@ -79,11 +87,13 @@ export function resolveZineContinuumBridge(
       parentZineId: inherited.sourceEditionId,
       parentTitle: inherited.sourceEditionTitle,
       parentHandle: inherited.imprintName,
+      ...(inherited.sourceEditionSlug ? { parentSlug: inherited.sourceEditionSlug } : {}),
       bridgedZines: [
         {
           zineId: inherited.sourceEditionId,
           title: inherited.sourceEditionTitle,
           userHandle: inherited.imprintName,
+          ...(inherited.sourceEditionSlug ? { slug: inherited.sourceEditionSlug } : {}),
         },
       ],
       bridgeNote: inherited.attributionNote || undefined,
@@ -109,6 +119,131 @@ export function resolveZineContinuumBridge(
   }
 
   return null;
+}
+
+export function isForkedZine(zine?: Partial<ZineMetadata> | null): boolean {
+  if (!zine) return false;
+  const bridge = resolveZineContinuumBridge(zine);
+  if (bridge?.kind === 'bridged_fork') return true;
+  if (zine.content?.inheritedEnclosureAttribution?.mode === 'fork_edition') return true;
+  return Boolean(zine.parentZineId);
+}
+
+/**
+ * Creates a clean forked draft from a parent edition with:
+ * - Fresh fork ID and full Continuum / Forked Work lineage (parent title, handle, slug, generation)
+ * - Reset publication bindings (no inherited slug, shareToken, visibility, or public status)
+ *   so republishing the fork creates its own attributed Forked Work URL without colliding with
+ *   or overwriting the parent edition.
+ */
+export function createForkedZineDraft(
+  parent: ZineMetadata,
+  options: {
+    uid: string;
+    userHandle?: string;
+    title?: string;
+    bridgeNote?: string;
+    id?: string;
+  }
+): ZineMetadata {
+  const now = Date.now();
+  const forkId =
+    options.id ||
+    `zine_fork_${
+      typeof globalThis !== 'undefined' && globalThis.crypto?.randomUUID
+        ? globalThis.crypto.randomUUID()
+        : `${now}_${Math.random().toString(36).slice(2, 8)}`
+    }`;
+
+  const parentBridge = resolveZineContinuumBridge(parent);
+  const parentRef = zineToBridgeParentRef(parent);
+  const cleanParentTitle = parentRef.title || 'Untitled Edition';
+  const cleanHandle = (options.userHandle || parent.userHandle || 'curator')
+    .replace(/^@+/, '')
+    .trim();
+
+  const lineage: ContinuumBridgeLineage = {
+    kind: 'bridged_fork',
+    parentZineId: parent.id,
+    parentTitle: cleanParentTitle,
+    ...(parentRef.userHandle ? { parentHandle: parentRef.userHandle } : {}),
+    ...(parentRef.slug ? { parentSlug: parentRef.slug } : {}),
+    ...(parentRef.issueNumeral ? { parentIssueNumeral: parentRef.issueNumeral } : {}),
+    bridgedZines: [parentRef],
+    ...(options.bridgeNote?.trim() ? { bridgeNote: options.bridgeNote.trim() } : {}),
+    generation: Math.max(1, (parentBridge?.generation || 0) + 1),
+    bridgedAtIso: new Date(now).toISOString(),
+  };
+
+  const forkedTitle =
+    options.title?.trim() ||
+    (/\((fork|forked work)\)$/i.test(cleanParentTitle)
+      ? cleanParentTitle
+      : `${cleanParentTitle} (Fork)`);
+
+  const existingEnclosureUrn =
+    parent.content?.enclosure?.urn ||
+    `urn:mimi:enclosure:${parent.slug || parent.id}@v1`;
+
+  const inheritedEnclosureAttribution = {
+    mode: 'fork_edition' as const,
+    sourceEditionId: parent.id,
+    sourceEditionSlug: parent.slug || parent.id,
+    sourceEditionTitle: cleanParentTitle,
+    imprintName:
+      parent.content?.enclosure?.imprintName ||
+      (parent.userHandle ? `@${parent.userHandle.replace(/^@+/, '')}` : 'Mimi::you'),
+    enclosureUrn: existingEnclosureUrn,
+    attributionNote: `Forked from "${cleanParentTitle}"${
+      parent.userHandle ? ` by @${parent.userHandle.replace(/^@+/, '')}` : ''
+    }. Republishable as an attributed Forked Work.`,
+    inheritedLayers: ['foundry', 'wardrobe', 'scene'] as Array<
+      'wardrobe' | 'scene' | 'foundry' | 'treatment' | 'lexicon'
+    >,
+    inheritedAtIso: new Date(now).toISOString(),
+    allowPublicDerivatives: true,
+    ...(parent.content?.brandGovernance?.sponsorshipStatus
+      ? { sponsorshipStatus: parent.content.brandGovernance.sponsorshipStatus }
+      : {}),
+    ...(parent.content?.brandGovernance?.disclosureStatement
+      ? { sponsorshipDisclosure: parent.content.brandGovernance.disclosureStatement }
+      : {}),
+  };
+
+  const cloned: Record<string, any> = { ...parent };
+  delete cloned.slug;
+  delete cloned.slugAliases;
+  delete cloned.publishedUrl;
+  delete cloned.shareSlug;
+  delete cloned.shareToken;
+  delete cloned.publicationDate;
+  delete cloned.revisionId;
+
+  const baseContent = (parent.content || {}) as ZineMetadata['content'];
+
+  return {
+    ...(cloned as ZineMetadata),
+    id: forkId,
+    userId: options.uid,
+    userHandle: cleanHandle || 'curator',
+    title: forkedTitle,
+    timestamp: now,
+    likes: 0,
+    visibility: 'private',
+    isPublic: false,
+    audiencePermission: 'private',
+    lifecycleState: 'composing',
+    revisionNumber: 1,
+    parentZineId: parent.id,
+    branchLabel: `Forked from ${cleanParentTitle}`,
+    continuumBridge: lineage,
+    content: {
+      ...baseContent,
+      title: forkedTitle,
+      continuumBridge: lineage,
+      inheritedEnclosureAttribution,
+    },
+  };
 }
 
 export function buildPendingContinuumBridgeFromZine(
@@ -219,6 +354,7 @@ export function compileContinuumBridgeLineage(input: {
     parentZineId: primary.zineId,
     parentTitle: primary.title,
     parentHandle: primary.userHandle,
+    ...(primary.slug ? { parentSlug: primary.slug } : {}),
     parentIssueNumeral: primary.issueNumeral,
     bridgedZines: dedupedRefs,
     ...(trimmedNote ? { bridgeNote: trimmedNote } : {}),
@@ -229,7 +365,7 @@ export function compileContinuumBridgeLineage(input: {
 
 export function buildContinuumBridgePromptBlock(lineage: ContinuumBridgeLineage): string {
   const modeLabel =
-    lineage.kind === 'bridged_fork' ? 'BRIDGED FORK EDITION' : 'BRIDGED CONTINUUM EDITION';
+    lineage.kind === 'bridged_fork' ? 'FORKED WORK EDITION' : 'BRIDGED CONTINUUM EDITION';
   const lines: string[] = [
     `[CONTINUUM BRIDGE & FORK LINEAGE // ${modeLabel} · GEN ${lineage.generation}]`,
     `Primary Parent Edition: "${lineage.parentTitle}"${
@@ -266,6 +402,6 @@ export function buildContinuumBridgePromptBlock(lineage: ContinuumBridgeLineage)
 }
 
 export function formatBridgedVersionLabel(lineage: ContinuumBridgeLineage): string {
-  const base = lineage.kind === 'bridged_fork' ? 'Bridged Fork' : 'Bridged Version';
+  const base = lineage.kind === 'bridged_fork' ? 'Forked Work' : 'Bridged Version';
   return lineage.generation > 1 ? `${base} · Gen ${lineage.generation}` : base;
 }

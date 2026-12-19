@@ -660,7 +660,7 @@ describe('Generalized Mimi Capabilities & Omni Loop v1 Editorial Drafts', () => 
       enclosure: enc1,
     });
     assert.equal(forkPayload.mode, 'fork_edition');
-    assert.equal(forkPayload.forkedDraftTitle, 'The Biofragment Merge (Private Fork)');
+    assert.equal(forkPayload.forkedDraftTitle, 'The Biofragment Merge (Forked Work)');
     assert.ok((forkPayload.plateOutline?.length || 0) >= 3);
   });
 

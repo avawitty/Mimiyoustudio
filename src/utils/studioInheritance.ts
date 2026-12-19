@@ -636,7 +636,10 @@ export function compileStudioInheritanceDirectives(params: {
   if (inheritanceState) {
     const { handoff, layers } = inheritanceState;
     const gov = handoff.brandGovernance;
-    const allowPublicDerivatives = gov?.derivativePolicy?.allowPublicDerivatives ?? true;
+    const allowPublicDerivatives =
+      handoff.mode === 'fork_edition'
+        ? true
+        : gov?.derivativePolicy?.allowPublicDerivatives ?? true;
     const sponsorshipStatus = gov?.sponsorshipStatus;
     const sponsorshipDisclosure =
       gov?.derivativePolicy?.requireSponsorshipCarryover ||
@@ -661,9 +664,12 @@ export function compileStudioInheritanceDirectives(params: {
     };
 
     if (gov) {
-      const postureText = allowPublicDerivatives
-        ? 'Public derivatives allowed (attributed)'
-        : 'Private Studio draft only';
+      const postureText =
+        handoff.mode === 'fork_edition'
+          ? 'Republishable as attributed Forked Work'
+          : allowPublicDerivatives
+          ? 'Public derivatives allowed (attributed)'
+          : 'Private Studio draft only';
       brandGovernanceSummary = `${SPONSORSHIP_STATUS_LABELS[gov.sponsorshipStatus]} · ${gov.houseName} · ${postureText}`;
       if (!allowPublicDerivatives) {
         warnings.push(
@@ -673,7 +679,9 @@ export function compileStudioInheritanceDirectives(params: {
     }
 
     const modeLabel =
-      handoff.mode === 'fork_edition' ? 'PRIVATE STRUCTURAL FORK' : 'STUDIO REINTERPRETATION';
+      handoff.mode === 'fork_edition'
+        ? 'FORKED WORK (REPUBLISHABLE WITH ATTRIBUTION)'
+        : 'STUDIO REINTERPRETATION';
     sections.push(
       `[INHERITED MONOGRAPH ENCLOSURE // ${modeLabel}]\nSource: "${handoff.sourceEditionTitle}" (${handoff.imprintName})\nEnclosure URN: ${handoff.enclosureUrn}\nActive Inherited Layers: ${
         activeLayerKeys.length > 0 ? activeLayerKeys.join(', ') : 'none (detached)'
@@ -872,7 +880,7 @@ export function compileStudioInheritanceDirectives(params: {
 
   const inheritedEnclosureSummary = inheritanceState
     ? `${inheritanceState.handoff.sourceEditionTitle} (${
-        inheritanceState.handoff.mode === 'fork_edition' ? 'Private Fork' : 'Reinterpret'
+        inheritanceState.handoff.mode === 'fork_edition' ? 'Forked Work' : 'Reinterpret'
       }) · ${activeLayerKeys.length}/6 layers (${
         activeLayerKeys
           .map((k) => STUDIO_INHERITANCE_LAYERS.find((l) => l.key === k)?.shortLabel || k)

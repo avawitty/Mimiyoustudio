@@ -1,5 +1,6 @@
 import {
   BrandHouseGovernanceManifest,
+  ContinuumBridgeLineage,
   InheritedEnclosureAttribution,
   PublicationVisibility,
 } from '../types';
@@ -84,6 +85,7 @@ export type EditorialCheckpointInput =
       apertureReport: PublicApertureReport;
       brandGovernance?: BrandHouseGovernanceManifest | null;
       inheritedEnclosureAttribution?: InheritedEnclosureAttribution | null;
+      continuumBridge?: ContinuumBridgeLineage | null;
       outboundUrls?: string[];
       blockers?: string[];
       warnings?: string[];
@@ -420,31 +422,63 @@ export function buildEditorialCheckpoint(
     }
 
     if (input.inheritedEnclosureAttribution) {
+      const isForkedAttribution = input.inheritedEnclosureAttribution.mode === 'fork_edition';
+      const isBlockedPrivateOnly =
+        !isForkedAttribution &&
+        input.inheritedEnclosureAttribution.allowPublicDerivatives === false;
       publishFacts.push({
-        label: 'Source Attribution Carryover',
+        label: isForkedAttribution ? 'Forked Work Attribution' : 'Source Attribution Carryover',
         value: `${input.inheritedEnclosureAttribution.sourceEditionTitle} (${input.inheritedEnclosureAttribution.enclosureUrn}) · ${
-          input.inheritedEnclosureAttribution.allowPublicDerivatives === false
+          isForkedAttribution
+            ? 'Republishable as attributed Forked Work'
+            : isBlockedPrivateOnly
             ? 'Private draft only'
             : 'Attributed public release permitted'
         }`,
-        emphasis:
-          input.inheritedEnclosureAttribution.allowPublicDerivatives === false
-            ? 'caution'
-            : 'positive',
+        emphasis: isBlockedPrivateOnly ? 'caution' : 'positive',
+      });
+    } else if (input.continuumBridge && input.continuumBridge.parentTitle) {
+      publishFacts.push({
+        label:
+          input.continuumBridge.kind === 'bridged_fork'
+            ? 'Forked Work Lineage'
+            : 'Continuum Bridge Lineage',
+        value: `Forked from "${input.continuumBridge.parentTitle}"${
+          input.continuumBridge.parentHandle ? ` by @${input.continuumBridge.parentHandle}` : ''
+        } · Attributed republication permitted`,
+        emphasis: 'positive',
       });
     }
 
+    const isForkedWorkRelease = Boolean(
+      input.continuumBridge?.kind === 'bridged_fork' ||
+        input.inheritedEnclosureAttribution?.mode === 'fork_edition'
+    );
+
     return {
       actionType: 'publish',
-      kicker: 'Editorial Checkpoint · Public Aperture Release',
-      title: isExternal ? 'Confirm External Publication' : 'Confirm Visibility Change',
-      summary:
-        'Verify target visibility, disclosed references, commercial governance, and Public Aperture redactions before releasing this edition.',
-      confirmLabel: isExternal ? 'Release Through Public Aperture' : 'Save Visibility',
+      kicker: isForkedWorkRelease
+        ? 'Editorial Checkpoint · Forked Work Republication'
+        : 'Editorial Checkpoint · Public Aperture Release',
+      title: isExternal
+        ? isForkedWorkRelease
+          ? 'Confirm Forked Work Republication'
+          : 'Confirm External Publication'
+        : 'Confirm Visibility Change',
+      summary: isForkedWorkRelease
+        ? 'Verify visibility, immutable source attribution, and Public Aperture redactions before republishing this Forked Work.'
+        : 'Verify target visibility, disclosed references, commercial governance, and Public Aperture redactions before releasing this edition.',
+      confirmLabel: isExternal
+        ? isForkedWorkRelease
+          ? 'Republish Forked Work'
+          : 'Release Through Public Aperture'
+        : 'Save Visibility',
       cancelLabel: 'Keep Editing',
       scopeToken,
       consequenceNotice: isExternal
-        ? 'Exposes only Public Aperture fields, mandatory sponsorship disclosures, and approved sources; private Pocket notes, Doll Passport conditioning portraits, Tailor directives, and provider settings remain withheld.'
+        ? isForkedWorkRelease
+          ? 'Publishes this Forked Work with visible attribution linking back to the original edition; private Pocket notes, Doll Passport conditioning portraits, Tailor directives, and provider settings remain withheld.'
+          : 'Exposes only Public Aperture fields, mandatory sponsorship disclosures, and approved sources; private Pocket notes, Doll Passport conditioning portraits, Tailor directives, and provider settings remain withheld.'
         : 'Revokes or restricts external reader access for this edition.',
       facts: publishFacts,
       blockers,

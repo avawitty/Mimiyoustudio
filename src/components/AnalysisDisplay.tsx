@@ -253,7 +253,7 @@ import { ZineTitleShadowControl } from './ZineTitleShadowControl';
 import { ZineTitleBarLayoutSwitcher } from './ZineTitleBarLayoutSwitcher';
 import { ZineExecutiveSummaryDrawer } from './ZineExecutiveSummaryDrawer';
 import { BridgedVersionBadge } from './BridgedVersionBadge';
-import { resolveZineContinuumBridge } from '../utils/continuumBridge';
+import { createForkedZineDraft, resolveZineContinuumBridge } from '../utils/continuumBridge';
 import {
   ZineTitleBarLayoutMode,
   loadZineTitleBarLayout,
@@ -2515,9 +2515,13 @@ export const AnalysisDisplay: React.FC<{
 
   const handleForkCompanionIssue = async () => {
     try {
-      const forked = await saveCompleteIssue({ ...metadata, id: `zine_fork_${crypto.randomUUID()}`, userId: uid, parentZineId: metadata.id, lifecycleState: 'composing', revisionNumber: 1 });
-      setMetadata(forked); setRevisionNotice(`Branched companion issue: ${forked.title}`);
-    } catch (error) { setRevisionNotice(error instanceof Error ? error.message : 'Could not save companion issue.'); }
+      const forkDraft = createForkedZineDraft(metadata, {
+        uid,
+        userHandle: profile?.handle || metadata.userHandle,
+      });
+      const forked = await saveCompleteIssue(forkDraft);
+      setMetadata(forked); setRevisionNotice(`Forked work created: ${forked.title} — ready to edit or republish with attribution.`);
+    } catch (error) { setRevisionNotice(error instanceof Error ? error.message : 'Could not save forked work.'); }
   };
 
   const handleAnchorProvocation = () => {

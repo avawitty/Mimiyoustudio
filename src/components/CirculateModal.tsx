@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Share2,
   Smartphone,
+  GitBranch,
 } from 'lucide-react';
 import {
   buildSocialShareTargets,
@@ -28,6 +29,7 @@ import {
   openSocialShareCard9x16,
 } from '../utils/socialShareCard9x16';
 import { buildEditionManifestFromZine, getZinePublication } from '../services/localArchive';
+import { isForkedZine, resolveZineContinuumBridge } from '../utils/continuumBridge';
 
 interface CirculateModalProps {
   isOpen: boolean;
@@ -104,6 +106,9 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
 
   if (!isOpen) return null;
 
+  const forkLineage = resolveZineContinuumBridge(zine);
+  const isForkedWork = isForkedZine(zine);
+
   const progressLabel =
     publishStage === 'preparing'
       ? 'Preparing edition…'
@@ -119,6 +124,10 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
     setPublishError('');
     try {
       const existingPub = getZinePublication(zine?.id);
+      const safeExistingSlug =
+        publishedSnapshot?.shareSlug ||
+        existingPub?.slug ||
+        (zine?.isPublic || zine?.visibility === 'public' ? zine?.slug : undefined);
       const snapshot = await circulateZineDraft(
         zine,
         selectedAudience as AudiencePermission | 'unlisted',
@@ -129,7 +138,7 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
           curatorialNote: curatorialNote.trim() || undefined,
           sourceType: 'issue',
           existingShareToken: publishedSnapshot?.shareToken || existingPub?.shareToken,
-          existingSlug: publishedSnapshot?.shareSlug || existingPub?.slug || zine?.slug,
+          existingSlug: safeExistingSlug,
           rotateToken: Boolean(options.rotateToken),
           onProgress: (stage) => setPublishStage(stage),
         }
@@ -221,18 +230,38 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
         </div>
 
         {/* Selected Issue Preview Card */}
-        <div className="p-3.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-nous-border flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="font-mono text-[9px] uppercase text-nous-subtle block">
-              TARGET EDITION
-            </span>
-            <span className="font-serif italic text-base text-nous-text truncate block">
-              {zine.title || zine.content?.zineTitle || 'Untitled Specimen'}
+        <div className="p-3.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-nous-border space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <span className="font-mono text-[9px] uppercase text-nous-subtle block">
+                {isForkedWork ? 'TARGET FORKED WORK' : 'TARGET EDITION'}
+              </span>
+              <span className="font-serif italic text-base text-nous-text truncate block">
+                {zine.title || zine.content?.zineTitle || 'Untitled Specimen'}
+              </span>
+            </div>
+            <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] px-2.5 py-1 rounded-full bg-[#E6F7F0] shrink-0">
+              @{authorHandle.replace(/^@+/, '')}
             </span>
           </div>
-          <span className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] px-2.5 py-1 rounded-full bg-[#E6F7F0] shrink-0">
-            @{authorHandle.replace(/^@+/, '')}
-          </span>
+
+          {isForkedWork && forkLineage && (
+            <div
+              data-testid="circulate-forked-work-banner"
+              className="flex items-start gap-2 rounded-lg border border-[#6E2C5D]/25 bg-[#FAF6F9] dark:bg-[#4B1D3F]/20 px-3 py-2 text-[#2B1726] dark:text-[#F3D9EA]"
+            >
+              <GitBranch size={13} className="shrink-0 mt-0.5 text-[#6E2C5D] dark:text-[#E7B5D7]" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-mono text-[9px] uppercase tracking-[0.16em] font-semibold">
+                  Republishing as Attributed Forked Work
+                </div>
+                <p className="font-serif text-xs leading-snug opacity-90">
+                  Source credit to <span className="italic">“{forkLineage.parentTitle}”</span>
+                  {forkLineage.parentHandle ? ` (@${forkLineage.parentHandle.replace(/^@+/, '')})` : ''} is automatically preserved on Proscenium, your Stand, and reader cards.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Audience Selection */}
@@ -336,9 +365,13 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                 <Check size={12} />
                 <span>
                   {publishedSnapshot.visibility === 'public'
-                    ? 'LIVE ON PROSCENIUM'
+                    ? isForkedWork
+                      ? 'FORKED WORK LIVE ON PROSCENIUM'
+                      : 'LIVE ON PROSCENIUM'
                     : publishedSnapshot.visibility === 'unlisted'
-                    ? 'UNLISTED LINK ACTIVE'
+                    ? isForkedWork
+                      ? 'FORKED WORK UNLISTED LINK ACTIVE'
+                      : 'UNLISTED LINK ACTIVE'
                     : 'REVOKED TO PRIVATE'}
                 </span>
               </span>
@@ -481,11 +514,17 @@ export const CirculateModal: React.FC<CirculateModalProps> = ({
                 ? progressLabel
                 : selectedAudience === 'proscenium'
                 ? zine?.visibility === 'public' || zine?.isPublic
-                  ? 'Update Live Edition ↗'
+                  ? isForkedWork
+                    ? 'Update Forked Work ↗'
+                    : 'Update Live Edition ↗'
+                  : isForkedWork
+                  ? 'Republish Forked Work ↗'
                   : 'Publish to Proscenium ↗'
                 : selectedAudience === 'unlisted'
                 ? zine?.visibility === 'unlisted'
                   ? 'Update Unlisted Link ↗'
+                  : isForkedWork
+                  ? 'Create Forked Work Link ↗'
                   : 'Create Unlisted Link ↗'
                 : 'Set Private & Revoke'}
             </button>

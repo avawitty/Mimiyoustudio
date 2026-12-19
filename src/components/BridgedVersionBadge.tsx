@@ -51,10 +51,20 @@ export const BridgedVersionBadge: React.FC<BridgedVersionBadgeProps> = ({
           <span>{label}</span>
         </span>
         <span className="font-serif text-[13px] leading-snug truncate">
-          From <span className="italic font-medium">“{lineage.parentTitle}”</span>
+          {lineage.kind === 'bridged_fork' ? 'Forked from ' : 'From '}
+          {lineage.parentSlug ? (
+            <a
+              href={`/z/${encodeURIComponent(lineage.parentSlug)}`}
+              className="italic font-medium underline decoration-[#6E2C5D]/40 underline-offset-2 hover:decoration-[#4B1D3F]"
+            >
+              “{lineage.parentTitle}”
+            </a>
+          ) : (
+            <span className="italic font-medium">“{lineage.parentTitle}”</span>
+          )}
           {lineage.parentHandle ? (
             <span className="font-mono text-[10px] opacity-75 ml-1">
-              @{lineage.parentHandle}
+              @{lineage.parentHandle.replace(/^@+/, '')}
             </span>
           ) : null}
           {extraCount > 0 ? (

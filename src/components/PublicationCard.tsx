@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2 } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
+import { formatBridgedVersionLabel, resolveZineContinuumBridge } from '../utils/continuumBridge';
 
 interface PublicationCardProps {
   zine: ZineMetadata;
@@ -70,6 +71,8 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     zine.mediaBindings?.livingCoverEnabled &&
       isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
   );
+  const forkLineage = resolveZineContinuumBridge(zine);
+  const forkLabel = forkLineage ? formatBridgedVersionLabel(forkLineage) : null;
 
   const destinationMetadata = {
     canonicalObjectId: zine.id,
@@ -142,11 +145,20 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent lg:hidden" />
-            <div className="absolute top-5 left-5 flex items-center gap-2">
+            <div className="absolute top-5 left-5 flex flex-wrap items-center gap-2">
               <span className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.2em] flex items-center gap-1.5 backdrop-blur-md ${audienceBadge.bg}`}>
                 <AudienceIcon size={11} />
                 <span>{audienceBadge.label}</span>
               </span>
+              {forkLineage && forkLabel && (
+                <span
+                  data-testid="proscenium-featured-forked-badge"
+                  className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.18em] flex items-center gap-1.5 backdrop-blur-md bg-[#4B1D3F]/90 text-[#F8E2F0] border border-[#E7B5D7]/30"
+                >
+                  <GitBranch size={10} />
+                  <span>{forkLabel}</span>
+                </span>
+              )}
               <span className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-widest bg-black/70 text-zinc-300 backdrop-blur-md border border-white/10">
                 FEATURED MONOGRAPH
               </span>
@@ -174,6 +186,16 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               <h2 className="font-serif italic text-3xl sm:text-4xl lg:text-5xl tracking-tight leading-[1.08] text-zinc-100 group-hover:text-rose-100 transition-colors">
                 {zine.title}
               </h2>
+
+              {forkLineage && (
+                <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#E7B5D7]">
+                  <GitBranch size={11} className="shrink-0" />
+                  <span className="truncate">
+                    Forked from “{forkLineage.parentTitle}”
+                    {forkLineage.parentHandle ? ` · @${forkLineage.parentHandle.replace(/^@+/, '')}` : ''}
+                  </span>
+                </div>
+              )}
 
               <p className="font-serif italic text-base sm:text-lg text-zinc-300 leading-relaxed line-clamp-3">
                 {zine.content?.oracular_mirror ||
@@ -368,10 +390,19 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/20" />
-          <div className="absolute top-3.5 left-3.5 flex items-center gap-2">
+          <div className="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-1.5">
             <span className={`px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md ${audienceBadge.bg}`}>
               {audienceBadge.label}
             </span>
+            {forkLineage && forkLabel && (
+              <span
+                data-testid="proscenium-card-forked-badge"
+                className="px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md bg-[#4B1D3F]/90 text-[#F8E2F0] border border-[#E7B5D7]/30 inline-flex items-center gap-1"
+              >
+                <GitBranch size={9} />
+                <span>{forkLabel}</span>
+              </span>
+            )}
           </div>
           <DestinationControls
             {...destinationMetadata}
@@ -408,6 +439,15 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
           <h3 className="font-serif italic text-2xl text-white leading-snug group-hover:text-rose-100 transition-colors line-clamp-2">
             {zine.title}
           </h3>
+          {forkLineage && (
+            <div className="flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#E7B5D7]">
+              <GitBranch size={10} className="shrink-0" />
+              <span className="truncate">
+                Forked from “{forkLineage.parentTitle}”
+                {forkLineage.parentHandle ? ` (@${forkLineage.parentHandle.replace(/^@+/, '')})` : ''}
+              </span>
+            </div>
+          )}
           <p className="font-serif italic text-sm text-zinc-300 leading-relaxed line-clamp-2">
             {zine.content?.oracular_mirror || zine.tone || 'Curated collective specimen'}
           </p>

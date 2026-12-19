@@ -9,6 +9,7 @@ import { ZineCard } from './ZineCard';
 import { CirculateModal } from './CirculateModal';
 import { ShareZineModal } from './ShareZineModal';
 import { CirculatedPublicationSnapshot } from '../services/publication';
+import { createForkedZineDraft } from '../utils/continuumBridge';
 
 interface ShelfProps {
   variant: 'community' | 'personal';
@@ -71,8 +72,12 @@ export const Shelf: React.FC<ShelfProps> = ({ variant, onSelectZine, subNavSlot 
   const handleForkIssue = async (zineId: string) => {
     const current = zines.find(issue => issue.id === zineId);
     if (!current) return;
+    const forkDraft = createForkedZineDraft(current, {
+      uid,
+      userHandle: profile?.handle || current.userHandle,
+    });
     let forked;
-    try { forked = await saveCompleteIssue({ ...current, id: `zine_fork_${crypto.randomUUID()}`, userId: uid, parentZineId: current.id, lifecycleState: 'composing', revisionNumber: 1, timestamp: Date.now() }); }
+    try { forked = await saveCompleteIssue(forkDraft); }
     catch (error) { setSaveError(error instanceof Error ? error.message : 'Save failed.'); return; }
     if (forked) {
       setZines((prev) => sortNewestFirst([forked, ...prev]));

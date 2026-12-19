@@ -54,6 +54,7 @@ import {
   recordEditionRegisterEntry,
   recordExposureEvent,
 } from '../utils/crossChamberContinuity';
+import { resolveZineContinuumBridge } from '../utils/continuumBridge';
 
 interface ExportChamberProps {
   zine: ZineMetadata;
@@ -301,6 +302,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
       brandGovernance:
         zine.content?.brandGovernance || zine.content?.enclosure?.brandGovernance || null,
       inheritedEnclosureAttribution: zine.content?.inheritedEnclosureAttribution || null,
+      continuumBridge: resolveZineContinuumBridge(zine),
       outboundUrls,
     });
     setPendingPublish({

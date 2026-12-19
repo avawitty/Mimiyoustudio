@@ -543,7 +543,7 @@ export function resolveReaderFourActions(params: {
       kind: 'fork_edition',
       label: 'Fork Edition',
       summary:
-        'Clone the editable structural cadence and plate outline into a private draft while keeping the original intact.',
+        'Clone the editable structural cadence and plate outline into a forked draft you can edit and republish as an attributed Forked Work while keeping the original intact.',
       enabled: enclosure.permissions.forkable,
       disabledReason: !enclosure.permissions.forkable
         ? 'Publisher locked this edition’s structure as read-only.'
@@ -598,7 +598,7 @@ export function buildEnclosureHandoffPayload(params: {
   const promptSeed =
     normalizedOverrideSeed ||
     (mode === 'fork_edition'
-      ? `Private structural fork of "${zine.title}" (${enclosure.imprintName}). Keep the multi-plate cadence and tonal discipline while authoring your own original text, subjects, and plates.`
+      ? `Structural fork of "${zine.title}" (${enclosure.imprintName}). Keep the multi-plate cadence and tonal discipline while authoring your own original text, subjects, and plates — republishable as an attributed Forked Work.`
       : castingPrompt ||
         `Reinterpret "${zine.title}" inside a private Studio draft using the ${enclosure.title} optical and material register.`);
 
@@ -624,7 +624,7 @@ export function buildEnclosureHandoffPayload(params: {
     ...(params.preferredManifestationId
       ? { preferredManifestationId: params.preferredManifestationId }
       : {}),
-    forkedDraftTitle: mode === 'fork_edition' ? `${zine.title} (Private Fork)` : undefined,
+    forkedDraftTitle: mode === 'fork_edition' ? `${zine.title} (Forked Work)` : undefined,
     plateOutline:
       mode === 'fork_edition'
         ? pages.map((p, idx) => ({

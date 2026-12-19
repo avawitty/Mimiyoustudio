@@ -6,6 +6,7 @@ import {
   Code2,
   Copy,
   ExternalLink,
+  GitBranch,
   LayoutGrid,
   LayoutList,
   LogIn,
@@ -580,6 +581,38 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                           </a>
                         </h2>
 
+                        {heroEdition.forkedFrom && (
+                          <div
+                            data-testid="stand-hero-forked-badge"
+                            className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 text-[10px] uppercase tracking-[0.16em]"
+                            style={{
+                              fontFamily: fontCss.monoFamily,
+                              color: theme.accentColor,
+                            }}
+                          >
+                            <GitBranch className="h-3 w-3 shrink-0" />
+                            <span>
+                              {heroEdition.forkedFrom.kind === 'bridged_fork'
+                                ? 'FORKED WORK'
+                                : 'BRIDGED EDITION'}
+                              {' · FROM '}
+                              {heroEdition.forkedFrom.slug ? (
+                                <a
+                                  href={buildIssueHref(heroEdition.forkedFrom.slug)}
+                                  className="underline underline-offset-2"
+                                >
+                                  “{heroEdition.forkedFrom.title}”
+                                </a>
+                              ) : (
+                                `“${heroEdition.forkedFrom.title}”`
+                              )}
+                              {heroEdition.forkedFrom.handle
+                                ? ` (@${heroEdition.forkedFrom.handle.replace(/^@+/, '')})`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+
                         {heroEdition.subtitle && (
                           <p
                             className="mt-2.5 text-base italic leading-snug"
@@ -695,6 +728,23 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                                 >
                                   {ed.title}
                                 </div>
+                                {ed.forkedFrom && (
+                                  <div
+                                    className="mt-0.5 flex items-center gap-1 truncate text-[9.5px] uppercase tracking-[0.15em]"
+                                    style={{
+                                      fontFamily: fontCss.monoFamily,
+                                      color: theme.accentColor,
+                                    }}
+                                  >
+                                    <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                    <span className="truncate">
+                                      Forked Work · From “{ed.forkedFrom.title}”
+                                      {ed.forkedFrom.handle
+                                        ? ` (@${ed.forkedFrom.handle.replace(/^@+/, '')})`
+                                        : ''}
+                                    </span>
+                                  </div>
+                                )}
                                 {ed.subtitle && (
                                   <div
                                     className="truncate text-xs"
@@ -775,6 +825,23 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                             >
                               {ed.title}
                             </a>
+                            {ed.forkedFrom && (
+                              <div
+                                className="mt-1 flex items-center gap-1 text-[9.5px] uppercase tracking-[0.14em]"
+                                style={{
+                                  fontFamily: fontCss.monoFamily,
+                                  color: theme.accentColor,
+                                }}
+                              >
+                                <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                <span>
+                                  Forked Work · From “{ed.forkedFrom.title}”
+                                  {ed.forkedFrom.handle
+                                    ? ` (@${ed.forkedFrom.handle.replace(/^@+/, '')})`
+                                    : ''}
+                                </span>
+                              </div>
+                            )}
                             {(ed.subtitle || ed.editorsNote) && (
                               <p
                                 className="mt-1 line-clamp-2 max-w-md text-xs"
@@ -891,11 +958,31 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                                 color: theme.accentColor,
                               }}
                             >
-                              <span>{ed.issueNumber}</span>
+                              <span>
+                                {ed.issueNumber}
+                                {ed.forkedFrom ? ' · FORKED WORK' : ''}
+                              </span>
                               <span style={{ color: theme.mutedInkColor }}>
                                 {formatCatalogDate(ed.publishedAt)} · {ed.plateCount} PLATES
                               </span>
                             </div>
+                            {ed.forkedFrom && (
+                              <div
+                                className="mt-1.5 flex items-center gap-1 text-[9.5px] uppercase tracking-[0.14em]"
+                                style={{
+                                  fontFamily: fontCss.monoFamily,
+                                  color: theme.accentColor,
+                                }}
+                              >
+                                <GitBranch className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">
+                                  Forked from “{ed.forkedFrom.title}”
+                                  {ed.forkedFrom.handle
+                                    ? ` (@${ed.forkedFrom.handle.replace(/^@+/, '')})`
+                                    : ''}
+                                </span>
+                              </div>
+                            )}
                             <h2
                               className="mt-2 text-3xl font-normal leading-tight"
                               style={{ fontFamily: fontCss.displayFamily }}

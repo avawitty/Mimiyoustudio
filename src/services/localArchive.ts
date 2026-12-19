@@ -1,4 +1,5 @@
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
+import { createForkedZineDraft } from '../utils/continuumBridge';
 import { evictEphemeralLocalStorageCaches } from './ephemeralCacheEviction';
 import {
   Anchor,
@@ -526,17 +527,14 @@ export const forkLocalZineIssue = (
   const parent = existing.find((z) => z.id === zineId);
   if (!parent || isColdBootZineStub(parent)) return null;
   const now = Date.now();
-  const forked: ZineMetadata = stripOverflowPointer({
-    ...parent,
-    id: `zine_fork_${now}`,
-    title: `${parent.title} [COMPANION EDITION]`,
-    timestamp: now,
-    lifecycleState: 'composing',
-    revisionNumber: 1,
-    parentZineId: parent.id,
-    branchLabel: `Branched from ${parent.title}`,
-  });
   const targetUid = uid || parent.userId;
+  const forked: ZineMetadata = stripOverflowPointer(
+    createForkedZineDraft(parent, {
+      uid: targetUid,
+      id: `zine_fork_${now}`,
+      title: `${parent.title} (Fork)`,
+    })
+  );
   const rawExisting = readRawZineStorageArray(targetUid);
   const updated = [forked, ...rawExisting];
   const writeResult = safeStorageSet(
