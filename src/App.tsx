@@ -53,6 +53,7 @@ import type { ProsceniumTab } from './components/ProsceniumView';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
+import { isConstrainedMobileBrowser } from './utils/mobileRuntime';
 import {
   detectAuthoredZinesInStorage,
   markFirstVisitInvitationSeen,
@@ -405,8 +406,14 @@ const MainApp: React.FC<MainAppProps> = ({
     const mql = window.matchMedia('(min-width: 1024px)');
     const handleChange = (e: MediaQueryListEvent) => setCanDockRail(e.matches);
     setCanDockRail(mql.matches);
-    mql.addEventListener('change', handleChange);
-    return () => mql.removeEventListener('change', handleChange);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', handleChange);
+      return () => mql.removeEventListener('change', handleChange);
+    }
+    if (typeof mql.addListener === 'function') {
+      mql.addListener(handleChange);
+      return () => mql.removeListener(handleChange);
+    }
   }, []);
 
   const handleToggleRailPin = useCallback(() => {
@@ -573,8 +580,14 @@ const MainApp: React.FC<MainAppProps> = ({
     requestFocusStudioPrompt();
   }, []);
 
-  // Read-only startup hydration of recent verified IndexedDB overflow pointers (defers heavy historical revisions until opened)
+  // Read-only startup hydration of recent verified IndexedDB overflow pointers (deferred on mobile until after initial paint)
   useEffect(() => {
+    if (isConstrainedMobileBrowser()) {
+      const timer = window.setTimeout(() => {
+        hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
+      }, 1200);
+      return () => window.clearTimeout(timer);
+    }
     hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
   }, []);
 

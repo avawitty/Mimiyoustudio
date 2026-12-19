@@ -16,6 +16,7 @@ import {
   VaultErrorReason,
   VaultOperationResult,
 } from './idbVault';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 export const DEFAULT_ZINE_OVERFLOW_THRESHOLD_BYTES = 128 * 1024; // 128 KiB
 export const DEFAULT_REVISION_OVERFLOW_THRESHOLD_BYTES = 64 * 1024; // 64 KiB
@@ -112,15 +113,42 @@ export interface OverflowMigrationSummary {
   belowThresholdUnchanged: number;
 }
 
-const MAX_VERIFIED_ZINE_CACHE_ENTRIES = 24;
-const MAX_VERIFIED_ZINE_CACHE_BYTES = 24 * 1024 * 1024; // 24 MiB RAM budget
-const MAX_VERIFIED_REVISION_CACHE_ENTRIES = 16;
-const MAX_VERIFIED_REVISION_CACHE_BYTES = 12 * 1024 * 1024; // 12 MiB RAM budget
+const DESKTOP_VERIFIED_ZINE_CACHE_ENTRIES = 24;
+const DESKTOP_VERIFIED_ZINE_CACHE_BYTES = 24 * 1024 * 1024; // 24 MiB RAM budget
+const DESKTOP_VERIFIED_REVISION_CACHE_ENTRIES = 16;
+const DESKTOP_VERIFIED_REVISION_CACHE_BYTES = 12 * 1024 * 1024; // 12 MiB RAM budget
+
+const MOBILE_VERIFIED_ZINE_CACHE_ENTRIES = 6;
+const MOBILE_VERIFIED_ZINE_CACHE_BYTES = 6 * 1024 * 1024; // 6 MiB mobile RAM budget
+const MOBILE_VERIFIED_REVISION_CACHE_ENTRIES = 4;
+const MOBILE_VERIFIED_REVISION_CACHE_BYTES = 3 * 1024 * 1024; // 3 MiB mobile RAM budget
+
+export function getOverflowCacheBudgets(): {
+  maxZineEntries: number;
+  maxZineBytes: number;
+  maxRevisionEntries: number;
+  maxRevisionBytes: number;
+} {
+  if (isConstrainedMobileBrowser()) {
+    return {
+      maxZineEntries: MOBILE_VERIFIED_ZINE_CACHE_ENTRIES,
+      maxZineBytes: MOBILE_VERIFIED_ZINE_CACHE_BYTES,
+      maxRevisionEntries: MOBILE_VERIFIED_REVISION_CACHE_ENTRIES,
+      maxRevisionBytes: MOBILE_VERIFIED_REVISION_CACHE_BYTES,
+    };
+  }
+  return {
+    maxZineEntries: DESKTOP_VERIFIED_ZINE_CACHE_ENTRIES,
+    maxZineBytes: DESKTOP_VERIFIED_ZINE_CACHE_BYTES,
+    maxRevisionEntries: DESKTOP_VERIFIED_REVISION_CACHE_ENTRIES,
+    maxRevisionBytes: DESKTOP_VERIFIED_REVISION_CACHE_BYTES,
+  };
+}
 
 /**
  * Bounded LRU in-memory cache of verified IndexedDB overflow records so synchronous readers
  * (`getLocalZines`, `getLocalZineRevisions`) immediately return full lossless payloads
- * without allowing V8 heap memory to grow unboundedly across large archives.
+ * without allowing V8/WebKit heap memory to grow unboundedly across large archives.
  */
 const verifiedZineOverflowCache = new Map<
   string,
@@ -146,10 +174,11 @@ function estimateRecordCacheBytes(record: unknown, explicitBytes?: number): numb
 }
 
 function evictZineCacheToBudget(incomingBytes: number): void {
+  const { maxZineEntries, maxZineBytes } = getOverflowCacheBudgets();
   while (
     verifiedZineOverflowCache.size > 0 &&
-    (verifiedZineOverflowCache.size >= MAX_VERIFIED_ZINE_CACHE_ENTRIES ||
-      verifiedZineOverflowCacheBytes + incomingBytes > MAX_VERIFIED_ZINE_CACHE_BYTES)
+    (verifiedZineOverflowCache.size >= maxZineEntries ||
+      verifiedZineOverflowCacheBytes + incomingBytes > maxZineBytes)
   ) {
     const oldestKey = verifiedZineOverflowCache.keys().next().value;
     if (!oldestKey) break;
@@ -165,10 +194,11 @@ function evictZineCacheToBudget(incomingBytes: number): void {
 }
 
 function evictRevisionCacheToBudget(incomingBytes: number): void {
+  const { maxRevisionEntries, maxRevisionBytes } = getOverflowCacheBudgets();
   while (
     verifiedRevisionOverflowCache.size > 0 &&
-    (verifiedRevisionOverflowCache.size >= MAX_VERIFIED_REVISION_CACHE_ENTRIES ||
-      verifiedRevisionOverflowCacheBytes + incomingBytes > MAX_VERIFIED_REVISION_CACHE_BYTES)
+    (verifiedRevisionOverflowCache.size >= maxRevisionEntries ||
+      verifiedRevisionOverflowCacheBytes + incomingBytes > maxRevisionBytes)
   ) {
     const oldestKey = verifiedRevisionOverflowCache.keys().next().value;
     if (!oldestKey) break;
@@ -641,6 +671,116 @@ function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
       req.onerror = () => reject(req.error || new Error(`GetAll failed in ${storeName}`));
     } catch (e) {
       reject(e);
+    }
+  });
+}
+
+/**
+ * Streams IndexedDB records through a cursor while keeping only the newest `maxEntries`
+ * within `maxBytes` in JS memory, preventing OOM spikes on mobile when archives are large.
+ * Falls back cleanly to `idbGetAll` for minimal test mocks lacking `openCursor`.
+ */
+function idbReadBoundedRecent<T extends { updatedAt?: number; byteLength?: number }>(
+  db: IDBDatabase,
+  storeName: string,
+  maxEntries: number,
+  maxBytes: number
+): Promise<T[]> {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const store = tx.objectStore(storeName);
+
+      if (typeof store.openCursor !== 'function') {
+        idbGetAll<T>(db, storeName)
+          .then((all) => {
+            all.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
+            const bounded: T[] = [];
+            let usedBytes = 0;
+            for (const item of all) {
+              const b = item?.byteLength || 0;
+              if (
+                bounded.length >= maxEntries ||
+                (bounded.length > 0 && usedBytes + b > maxBytes)
+              ) {
+                break;
+              }
+              bounded.push(item);
+              usedBytes += b;
+            }
+            resolve(bounded);
+          })
+          .catch(() => resolve([]));
+        return;
+      }
+
+      const hasUpdatedAtIndex =
+        typeof store.indexNames?.contains === 'function' &&
+        store.indexNames.contains('updatedAt') &&
+        typeof store.index === 'function';
+
+      const cursorReq = hasUpdatedAtIndex
+        ? store.index('updatedAt').openCursor(null, 'prev')
+        : store.openCursor();
+
+      const kept: T[] = [];
+      let keptBytes = 0;
+
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result as IDBCursorWithValue | null;
+        if (!cursor) {
+          kept.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
+          resolve(kept);
+          return;
+        }
+
+        const value = cursor.value as T;
+        const entryBytes = value?.byteLength || 0;
+
+        if (hasUpdatedAtIndex) {
+          if (
+            kept.length >= maxEntries ||
+            (kept.length > 0 && keptBytes + entryBytes > maxBytes)
+          ) {
+            resolve(kept);
+            return;
+          }
+          kept.push(value);
+          keptBytes += entryBytes;
+          cursor.continue();
+          return;
+        }
+
+        // Without an updatedAt index, maintain only the top `maxEntries` newest records in memory
+        const updatedAt = value?.updatedAt || 0;
+        if (kept.length < maxEntries) {
+          kept.push(value);
+          keptBytes += entryBytes;
+        } else {
+          let oldestIdx = 0;
+          let oldestTs = kept[0]?.updatedAt || 0;
+          for (let i = 1; i < kept.length; i++) {
+            const ts = kept[i]?.updatedAt || 0;
+            if (ts < oldestTs) {
+              oldestTs = ts;
+              oldestIdx = i;
+            }
+          }
+          if (updatedAt > oldestTs) {
+            keptBytes = Math.max(0, keptBytes - (kept[oldestIdx]?.byteLength || 0)) + entryBytes;
+            kept[oldestIdx] = value;
+          }
+        }
+
+        cursor.continue();
+      };
+
+      cursorReq.onerror = () => {
+        kept.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
+        resolve(kept);
+      };
+    } catch {
+      resolve([]);
     }
   });
 }
@@ -1397,21 +1537,24 @@ export async function hydrateOverflowVaultIntoCache(
   let cacheChanged = false;
 
   try {
-    // Hydrate zines sequentially before revisions to avoid doubling peak heap allocations.
-    // Sort newest-first so recent active zines stay inside the bounded RAM budget.
-    const zineEnvelopes = await idbGetAll<StoredVaultZineEnvelope>(
+    const budgets = getOverflowCacheBudgets();
+
+    // Stream only the newest records that fit inside the active RAM budget so mobile never
+    // materializes the full IndexedDB archive into JS memory simultaneously.
+    const zineEnvelopes = await idbReadBoundedRecent<StoredVaultZineEnvelope>(
       db,
-      IDB_VAULT_STORES.ZINES_V2_LOCAL
+      IDB_VAULT_STORES.ZINES_V2_LOCAL,
+      budgets.maxZineEntries,
+      budgets.maxZineBytes
     );
-    zineEnvelopes.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
 
     let zineHydratedBytes = 0;
     for (const env of zineEnvelopes) {
       if (env && env.record && typeof env.payloadSha256 === 'string') {
         const entryBytes = env.byteLength || 0;
         if (
-          hydratedZines >= MAX_VERIFIED_ZINE_CACHE_ENTRIES ||
-          (hydratedZines > 0 && zineHydratedBytes + entryBytes > MAX_VERIFIED_ZINE_CACHE_BYTES)
+          hydratedZines >= budgets.maxZineEntries ||
+          (hydratedZines > 0 && zineHydratedBytes + entryBytes > budgets.maxZineBytes)
         ) {
           break;
         }
@@ -1431,20 +1574,21 @@ export async function hydrateOverflowVaultIntoCache(
     }
 
     if (includeRevisions) {
-      const revEnvelopes = await idbGetAll<StoredVaultRevisionEnvelope>(
+      const revEnvelopes = await idbReadBoundedRecent<StoredVaultRevisionEnvelope>(
         db,
-        IDB_VAULT_STORES.REVISIONS_V2_LOCAL
+        IDB_VAULT_STORES.REVISIONS_V2_LOCAL,
+        budgets.maxRevisionEntries,
+        budgets.maxRevisionBytes
       );
-      revEnvelopes.sort((a, b) => (b?.updatedAt || 0) - (a?.updatedAt || 0));
 
       let revHydratedBytes = 0;
       for (const env of revEnvelopes) {
         if (env && env.record && typeof env.payloadSha256 === 'string') {
           const entryBytes = env.byteLength || 0;
           if (
-            hydratedRevisions >= MAX_VERIFIED_REVISION_CACHE_ENTRIES ||
+            hydratedRevisions >= budgets.maxRevisionEntries ||
             (hydratedRevisions > 0 &&
-              revHydratedBytes + entryBytes > MAX_VERIFIED_REVISION_CACHE_BYTES)
+              revHydratedBytes + entryBytes > budgets.maxRevisionBytes)
           ) {
             break;
           }

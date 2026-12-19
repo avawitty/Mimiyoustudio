@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
   Bookmark,
@@ -21,6 +22,8 @@ import {
 } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import { getActiveByokRequestHeaders } from '../utils/byokVault';
+import { releaseCanvasMemory } from '../utils/mobileRuntime';
+import type { FoundryCustomLayeredPlate } from '../utils/foundryPlateEngine';
 import {
   decomposeImageIntoLayers,
   EditableLayersError,
@@ -36,10 +39,25 @@ import type { CustomChromaticTheme } from '../types';
 
 export type EditableLayerMode = 'svg' | 'cutout' | 'decompose';
 
+export interface EditableLayerArchiveDefaultPayload {
+  kind: FoundryCustomLayeredPlate['kind'];
+  title: string;
+  svgMarkup?: string;
+  rasterDataUrl?: string;
+  prompt?: string;
+  aspectRatio?: string;
+  overlayEditorialMeta?: boolean;
+  restyleExistingArchive?: boolean;
+}
+
 export interface EditableLayerStudioProps {
   chromaticThemes?: CustomChromaticTheme[];
+  activeArchiveDefaultPlate?: FoundryCustomLayeredPlate | null;
+  activeArchiveDefaultName?: string;
+  archiveRestylableCount?: number;
   onSaveSvgToMotifCabinet?: (payload: { name: string; svgMarkup: string }) => Promise<void> | void;
   onSaveToPocket?: (payload: { title: string; dataUrl: string; summary: string }) => void;
+  onLoadAsArchiveDefault?: (payload: EditableLayerArchiveDefaultPayload) => Promise<void> | void;
   onOpenMembership?: (tab?: 'plans' | 'mimi-key' | 'byok') => void;
   initialMode?: EditableLayerMode;
 }
@@ -201,12 +219,14 @@ async function rasterizeSvgToPngBlob(svgMarkup: string, scale = 2): Promise<Blob
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
+          releaseCanvasMemory(canvas);
           URL.revokeObjectURL(url);
           resolve(null);
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
         canvas.toBlob((blob) => {
+          releaseCanvasMemory(canvas);
           URL.revokeObjectURL(url);
           resolve(blob);
         }, 'image/png');
@@ -222,10 +242,64 @@ async function rasterizeSvgToPngBlob(svgMarkup: string, scale = 2): Promise<Blob
   });
 }
 
+async function compactRasterDataUrlForPreset(
+  sourceDataUrl: string,
+  options: { maxEdge?: number; preserveAlpha?: boolean } = {}
+): Promise<string> {
+  const maxEdge = options.maxEdge ?? 900;
+  const preserveAlpha = options.preserveAlpha ?? false;
+  if (typeof window === 'undefined' || !sourceDataUrl.startsWith('data:image/')) {
+    return sourceDataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const srcW = img.naturalWidth || 800;
+      const srcH = img.naturalHeight || 1000;
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+      const targetW = Math.max(1, Math.round(srcW * scale));
+      const targetH = Math.max(1, Math.round(srcH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      try {
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        let encoded = canvas.toDataURL('image/webp', preserveAlpha ? 0.88 : 0.84);
+        if (!encoded.startsWith('data:image/webp')) {
+          encoded = canvas.toDataURL(preserveAlpha ? 'image/png' : 'image/jpeg', 0.86);
+        }
+        resolve(encoded.length < sourceDataUrl.length ? encoded : sourceDataUrl);
+      } catch {
+        resolve(sourceDataUrl);
+      } finally {
+        releaseCanvasMemory(canvas);
+      }
+    };
+    img.onerror = () => resolve(sourceDataUrl);
+    img.src = sourceDataUrl;
+  });
+}
+
+function describeLayeredPlateKind(kind: FoundryCustomLayeredPlate['kind']): string {
+  if (kind === 'cutout_png') return 'Transparent Cutout';
+  if (kind === 'decomposed_composite') return 'Layer Stack';
+  return 'Layered SVG';
+}
+
 export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
   chromaticThemes = [],
+  activeArchiveDefaultPlate = null,
+  activeArchiveDefaultName,
+  archiveRestylableCount = 0,
   onSaveSvgToMotifCabinet,
   onSaveToPocket,
+  onLoadAsArchiveDefault,
   onOpenMembership,
   initialMode = 'svg',
 }) => {
@@ -278,6 +352,16 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isSettingArchiveDefault, setIsSettingArchiveDefault] = useState(false);
+  const [savedArchiveDefaultKind, setSavedArchiveDefaultKind] = useState<
+    FoundryCustomLayeredPlate['kind'] | null
+  >(null);
+  const [overlayEditorialMeta, setOverlayEditorialMeta] = useState<boolean>(
+    () => activeArchiveDefaultPlate?.overlayEditorialMeta ?? false
+  );
+  const [restyleExistingArchive, setRestyleExistingArchive] = useState<boolean>(
+    () => archiveRestylableCount > 0
+  );
   const [errorState, setErrorState] = useState<{
     message: string;
     requiresUpgrade?: boolean;
@@ -287,6 +371,44 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
 
   const cutoutFileRef = useRef<HTMLInputElement | null>(null);
   const decomposeFileRef = useRef<HTMLInputElement | null>(null);
+  const hydratedDefaultRef = useRef<string | null>(null);
+
+  // Round-trip hydration: when the active Archive Default is an editable-layer plate,
+  // load its SVG layers or cutout into the editor on initial mount so the user can keep refining it.
+  useEffect(() => {
+    if (!activeArchiveDefaultPlate) return;
+    const stamp = `${activeArchiveDefaultPlate.kind}:${activeArchiveDefaultPlate.updatedAt}`;
+    if (hydratedDefaultRef.current === stamp) return;
+
+    if (
+      activeArchiveDefaultPlate.kind === 'editable_svg' &&
+      activeArchiveDefaultPlate.svgMarkup &&
+      !editableSvg
+    ) {
+      const safeSvg = sanitizeEditableSvg(activeArchiveDefaultPlate.svgMarkup);
+      setOriginalSvg(safeSvg);
+      setEditableSvg(safeSvg);
+      if (activeArchiveDefaultPlate.title) {
+        setSvgTitle(activeArchiveDefaultPlate.title);
+      }
+      if (activeArchiveDefaultPlate.prompt) {
+        setSvgPrompt(activeArchiveDefaultPlate.prompt);
+      }
+      setOverlayEditorialMeta(Boolean(activeArchiveDefaultPlate.overlayEditorialMeta));
+      hydratedDefaultRef.current = stamp;
+    } else if (
+      activeArchiveDefaultPlate.kind === 'cutout_png' &&
+      activeArchiveDefaultPlate.rasterDataUrl &&
+      !cutoutResultUrl
+    ) {
+      setCutoutResultUrl(activeArchiveDefaultPlate.rasterDataUrl);
+      if (activeArchiveDefaultPlate.prompt) {
+        setCutoutPrompt(activeArchiveDefaultPlate.prompt);
+      }
+      setOverlayEditorialMeta(Boolean(activeArchiveDefaultPlate.overlayEditorialMeta));
+      hydratedDefaultRef.current = stamp;
+    }
+  }, [activeArchiveDefaultPlate, editableSvg, cutoutResultUrl]);
 
   const parsedSvg = useMemo(() => parseSvgStructure(editableSvg), [editableSvg]);
   const svgPalette = useMemo(() => extractSvgPaletteColors(editableSvg), [editableSvg]);
@@ -514,29 +636,34 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
     });
   };
 
-  const handleExportCompositeDecompose = async () => {
-    if (decomposedLayers.length === 0) return;
-    setIsExporting(true);
+  const renderCompositeDecomposeOutput = async (
+    outputMode: 'png-blob' | 'compact-data-url'
+  ): Promise<{ blob?: Blob | null; dataUrl?: string | null }> => {
+    const visibleLayers = decomposedLayers.filter((l) => l.visible);
+    if (visibleLayers.length === 0) return {};
+    const loaded = await Promise.all(
+      visibleLayers.map(
+        (layer) =>
+          new Promise<{ layer: EditableRasterLayer; img: HTMLImageElement }>((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve({ layer, img });
+            img.onerror = reject;
+            img.src = layer.dataUrl;
+          })
+      )
+    );
+    const base = loaded[0].img;
+    const rawW = base.naturalWidth || 1024;
+    const rawH = base.naturalHeight || 1280;
+    const maxEdge = outputMode === 'compact-data-url' ? 900 : Math.max(rawW, rawH);
+    const scale = Math.min(1, maxEdge / Math.max(rawW, rawH));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(rawW * scale));
+    canvas.height = Math.max(1, Math.round(rawH * scale));
     try {
-      const visibleLayers = decomposedLayers.filter((l) => l.visible);
-      if (visibleLayers.length === 0) return;
-      const loaded = await Promise.all(
-        visibleLayers.map(
-          (layer) =>
-            new Promise<{ layer: EditableRasterLayer; img: HTMLImageElement }>((resolve, reject) => {
-              const img = new Image();
-              img.onload = () => resolve({ layer, img });
-              img.onerror = reject;
-              img.src = layer.dataUrl;
-            })
-        )
-      );
-      const base = loaded[0].img;
-      const canvas = document.createElement('canvas');
-      canvas.width = base.naturalWidth || 1024;
-      canvas.height = base.naturalHeight || 1280;
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) return {};
 
       loaded.forEach(({ layer, img }, renderIdx) => {
         ctx.save();
@@ -556,11 +683,137 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
         }
       });
 
-      canvas.toBlob((blob) => {
-        if (blob) downloadBlob(blob, 'mimi-decomposed-composite.png');
-      }, 'image/png');
+      if (outputMode === 'compact-data-url') {
+        let dataUrl = canvas.toDataURL('image/webp', 0.85);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        }
+        return { dataUrl };
+      }
+
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((b) => resolve(b), 'image/png');
+      });
+      return { blob };
+    } finally {
+      releaseCanvasMemory(canvas);
+    }
+  };
+
+  const handleExportCompositeDecompose = async () => {
+    if (decomposedLayers.length === 0) return;
+    setIsExporting(true);
+    try {
+      const { blob } = await renderCompositeDecomposeOutput('png-blob');
+      if (blob) downloadBlob(blob, 'mimi-decomposed-composite.png');
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleLoadActiveDefaultIntoEditor = () => {
+    if (!activeArchiveDefaultPlate) return;
+    if (activeArchiveDefaultPlate.kind === 'editable_svg' && activeArchiveDefaultPlate.svgMarkup) {
+      const safeSvg = sanitizeEditableSvg(activeArchiveDefaultPlate.svgMarkup);
+      setMode('svg');
+      setOriginalSvg(safeSvg);
+      setEditableSvg(safeSvg);
+      setSvgTitle(activeArchiveDefaultPlate.title || activeArchiveDefaultName || 'Layered Vector Plate');
+      if (activeArchiveDefaultPlate.prompt) setSvgPrompt(activeArchiveDefaultPlate.prompt);
+      setOverlayEditorialMeta(Boolean(activeArchiveDefaultPlate.overlayEditorialMeta));
+      setErrorState(null);
+      return;
+    }
+    if (activeArchiveDefaultPlate.kind === 'cutout_png' && activeArchiveDefaultPlate.rasterDataUrl) {
+      setMode('cutout');
+      setCutoutResultUrl(activeArchiveDefaultPlate.rasterDataUrl);
+      if (activeArchiveDefaultPlate.prompt) setCutoutPrompt(activeArchiveDefaultPlate.prompt);
+      setOverlayEditorialMeta(Boolean(activeArchiveDefaultPlate.overlayEditorialMeta));
+      setErrorState(null);
+    }
+  };
+
+  const handleUseSvgAsArchiveDefault = async () => {
+    if (!editableSvg || !onLoadAsArchiveDefault) return;
+    setIsSettingArchiveDefault(true);
+    setErrorState(null);
+    try {
+      await onLoadAsArchiveDefault({
+        kind: 'editable_svg',
+        title: svgTitle.trim() || 'Editable Layer Plate',
+        svgMarkup: sanitizeEditableSvg(editableSvg),
+        prompt: svgPrompt.trim() || undefined,
+        aspectRatio: svgAspectRatio,
+        overlayEditorialMeta,
+        restyleExistingArchive: archiveRestylableCount > 0 ? restyleExistingArchive : false,
+      });
+      setSavedArchiveDefaultKind('editable_svg');
+      window.setTimeout(() => {
+        setSavedArchiveDefaultKind((curr) => (curr === 'editable_svg' ? null : curr));
+      }, 3200);
+    } catch (err: any) {
+      setErrorState({ message: err?.message || 'Could not set editable SVG plate as Archive Default.' });
+    } finally {
+      setIsSettingArchiveDefault(false);
+    }
+  };
+
+  const handleUseCutoutAsArchiveDefault = async () => {
+    if (!cutoutResultUrl || !onLoadAsArchiveDefault) return;
+    setIsSettingArchiveDefault(true);
+    setErrorState(null);
+    try {
+      const compactUrl = await compactRasterDataUrlForPreset(cutoutResultUrl, {
+        maxEdge: 900,
+        preserveAlpha: true,
+      });
+      await onLoadAsArchiveDefault({
+        kind: 'cutout_png',
+        title: cutoutPrompt.trim().slice(0, 44) || 'Transparent Cutout Plate',
+        rasterDataUrl: compactUrl,
+        prompt: cutoutPrompt.trim() || undefined,
+        aspectRatio: cutoutAspectRatio,
+        overlayEditorialMeta,
+        restyleExistingArchive: archiveRestylableCount > 0 ? restyleExistingArchive : false,
+      });
+      setSavedArchiveDefaultKind('cutout_png');
+      window.setTimeout(() => {
+        setSavedArchiveDefaultKind((curr) => (curr === 'cutout_png' ? null : curr));
+      }, 3200);
+    } catch (err: any) {
+      setErrorState({ message: err?.message || 'Could not set cutout plate as Archive Default.' });
+    } finally {
+      setIsSettingArchiveDefault(false);
+    }
+  };
+
+  const handleUseDecomposedAsArchiveDefault = async () => {
+    if (decomposedLayers.length === 0 || !onLoadAsArchiveDefault) return;
+    setIsSettingArchiveDefault(true);
+    setErrorState(null);
+    try {
+      const { dataUrl } = await renderCompositeDecomposeOutput('compact-data-url');
+      if (!dataUrl) {
+        setErrorState({ message: 'Enable at least one visible layer before setting as Archive Default.' });
+        return;
+      }
+      await onLoadAsArchiveDefault({
+        kind: 'decomposed_composite',
+        title: overlayHeadline.trim().slice(0, 44) || 'Layered Composite Plate',
+        rasterDataUrl: dataUrl,
+        prompt: decomposeHints.trim() || undefined,
+        aspectRatio: '4:5',
+        overlayEditorialMeta,
+        restyleExistingArchive: archiveRestylableCount > 0 ? restyleExistingArchive : false,
+      });
+      setSavedArchiveDefaultKind('decomposed_composite');
+      window.setTimeout(() => {
+        setSavedArchiveDefaultKind((curr) => (curr === 'decomposed_composite' ? null : curr));
+      }, 3200);
+    } catch (err: any) {
+      setErrorState({ message: err?.message || 'Could not set layered composite as Archive Default.' });
+    } finally {
+      setIsSettingArchiveDefault(false);
     }
   };
 
@@ -584,10 +837,44 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
           <p className="text-xs sm:text-sm text-nous-subtle max-w-2xl leading-relaxed">
             Generate truly editable SVG plates with live layer toggling, inline copy edits, and
             Chromatic Theme restyling, isolate transparent cutouts, or decompose photographs into
-            separate foreground and background layers.
+            separate foreground and background layers — then load any plate directly as your
+            Archive Default.
           </p>
         </div>
       </div>
+
+      {/* Active Editable-Layer Archive Default Banner */}
+      {activeArchiveDefaultPlate && (
+        <div
+          data-testid="editable-layers-active-default-banner"
+          className="rounded-2xl border border-[#0D7A53]/30 bg-[#0D7A53]/6 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+              <Archive size={11} />
+              <span>Active Archive Default · {describeLayeredPlateKind(activeArchiveDefaultPlate.kind)}</span>
+            </div>
+            <div className="text-xs font-medium text-nous-text truncate">
+              {activeArchiveDefaultName || activeArchiveDefaultPlate.title || 'Editable Layer Plate'}
+            </div>
+          </div>
+          {((activeArchiveDefaultPlate.kind === 'editable_svg' &&
+            activeArchiveDefaultPlate.svgMarkup &&
+            activeArchiveDefaultPlate.svgMarkup !== editableSvg) ||
+            (activeArchiveDefaultPlate.kind === 'cutout_png' &&
+              activeArchiveDefaultPlate.rasterDataUrl &&
+              activeArchiveDefaultPlate.rasterDataUrl !== cutoutResultUrl)) && (
+            <button
+              type="button"
+              data-testid="editable-layers-reload-default-btn"
+              onClick={handleLoadActiveDefaultIntoEditor}
+              className="px-3 py-1.5 rounded-lg border border-[#0D7A53]/45 bg-white dark:bg-stone-950 text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+            >
+              Load Into Editor
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 3 Instrument Tabs */}
       <div
@@ -848,15 +1135,69 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
                         savedMotifOk
                           ? 'bg-[#0D7A53] text-white'
-                          : 'bg-nous-text text-nous-base hover:opacity-90'
+                          : 'border border-nous-border text-nous-text hover:border-[#0D7A53]'
                       }`}
                     >
                       {savedMotifOk ? <Check size={12} /> : <Bookmark size={12} />}
-                      <span>{savedMotifOk ? 'Saved to Motifs' : 'Save to Motif Cabinet'}</span>
+                      <span>{savedMotifOk ? 'Saved to Motifs' : 'Save Motif'}</span>
+                    </button>
+                  )}
+                  {onLoadAsArchiveDefault && (
+                    <button
+                      type="button"
+                      data-testid="editable-svg-use-archive-default-btn"
+                      disabled={isSettingArchiveDefault}
+                      onClick={() => void handleUseSvgAsArchiveDefault()}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                        savedArchiveDefaultKind === 'editable_svg'
+                          ? 'bg-[#0D7A53] text-white'
+                          : 'bg-[#0D7A53] hover:bg-[#0A6242] text-white'
+                      }`}
+                    >
+                      {isSettingArchiveDefault ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : savedArchiveDefaultKind === 'editable_svg' ? (
+                        <Check size={12} />
+                      ) : (
+                        <Archive size={12} />
+                      )}
+                      <span>
+                        {savedArchiveDefaultKind === 'editable_svg'
+                          ? 'Loaded as Archive Default'
+                          : 'Use as Archive Default'}
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
+
+              {onLoadAsArchiveDefault && (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-nous-subtle">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={overlayEditorialMeta}
+                      onChange={(e) => setOverlayEditorialMeta(e.target.checked)}
+                      className="accent-[#0D7A53] rounded"
+                    />
+                    <span>Overlay Foundry header &amp; imprint on archive plates</span>
+                  </label>
+                  {archiveRestylableCount > 0 && (
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={restyleExistingArchive}
+                        onChange={(e) => setRestyleExistingArchive(e.target.checked)}
+                        className="accent-[#0D7A53] rounded"
+                      />
+                      <span>
+                        Also apply to {archiveRestylableCount} existing stand-in plate
+                        {archiveRestylableCount === 1 ? '' : 's'}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                 {/* Sanitized Live SVG Canvas */}
@@ -1127,15 +1468,64 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
                         savedPocketOk
                           ? 'bg-[#0D7A53] text-white'
-                          : 'bg-nous-text text-nous-base hover:opacity-90'
+                          : 'border border-nous-border text-nous-text hover:border-[#0D7A53]'
                       }`}
                     >
                       {savedPocketOk ? <Check size={12} /> : <Bookmark size={12} />}
                       <span>{savedPocketOk ? 'Saved to Pocket' : 'Save to Pocket'}</span>
                     </button>
                   )}
+                  {onLoadAsArchiveDefault && (
+                    <button
+                      type="button"
+                      data-testid="editable-cutout-use-archive-default-btn"
+                      disabled={isSettingArchiveDefault}
+                      onClick={() => void handleUseCutoutAsArchiveDefault()}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {isSettingArchiveDefault ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : savedArchiveDefaultKind === 'cutout_png' ? (
+                        <Check size={12} />
+                      ) : (
+                        <Archive size={12} />
+                      )}
+                      <span>
+                        {savedArchiveDefaultKind === 'cutout_png'
+                          ? 'Loaded as Archive Default'
+                          : 'Use as Archive Default'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
+              {onLoadAsArchiveDefault && (
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-nous-subtle">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={overlayEditorialMeta}
+                      onChange={(e) => setOverlayEditorialMeta(e.target.checked)}
+                      className="accent-[#0D7A53] rounded"
+                    />
+                    <span>Overlay Foundry header &amp; imprint on archive plates</span>
+                  </label>
+                  {archiveRestylableCount > 0 && (
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={restyleExistingArchive}
+                        onChange={(e) => setRestyleExistingArchive(e.target.checked)}
+                        className="accent-[#0D7A53] rounded"
+                      />
+                      <span>
+                        Also apply to {archiveRestylableCount} existing stand-in plate
+                        {archiveRestylableCount === 1 ? '' : 's'}
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
               <div
                 className="rounded-2xl border border-nous-border/70 p-6 flex items-center justify-center min-h-[280px]"
                 style={{
@@ -1238,20 +1628,71 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
             <div className="pt-5 border-t border-nous-border/70 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               {/* Live Composited Stack Stage */}
               <div className="xl:col-span-7 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
                     Live Composited Layer Stack ({decomposedLayers.length} layers)
                   </span>
-                  <button
-                    type="button"
-                    disabled={isExporting}
-                    onClick={() => void handleExportCompositeDecompose()}
-                    className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <Download size={12} />
-                    <span>{isExporting ? 'Exporting...' : 'Export Composite PNG'}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isExporting}
+                      onClick={() => void handleExportCompositeDecompose()}
+                      className="px-3 py-1.5 rounded-lg border border-nous-border text-nous-text hover:border-[#0D7A53] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Download size={12} />
+                      <span>{isExporting ? 'Exporting...' : 'Export PNG'}</span>
+                    </button>
+                    {onLoadAsArchiveDefault && (
+                      <button
+                        type="button"
+                        data-testid="editable-decompose-use-archive-default-btn"
+                        disabled={isSettingArchiveDefault}
+                        onClick={() => void handleUseDecomposedAsArchiveDefault()}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        {isSettingArchiveDefault ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : savedArchiveDefaultKind === 'decomposed_composite' ? (
+                          <Check size={12} />
+                        ) : (
+                          <Archive size={12} />
+                        )}
+                        <span>
+                          {savedArchiveDefaultKind === 'decomposed_composite'
+                            ? 'Loaded as Archive Default'
+                            : 'Use as Archive Default'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
+                {onLoadAsArchiveDefault && (
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[11px] text-nous-subtle">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={overlayEditorialMeta}
+                        onChange={(e) => setOverlayEditorialMeta(e.target.checked)}
+                        className="accent-[#0D7A53] rounded"
+                      />
+                      <span>Overlay Foundry header &amp; imprint</span>
+                    </label>
+                    {archiveRestylableCount > 0 && (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={restyleExistingArchive}
+                          onChange={(e) => setRestyleExistingArchive(e.target.checked)}
+                          className="accent-[#0D7A53] rounded"
+                        />
+                        <span>
+                          Update {archiveRestylableCount} existing stand-in plate
+                          {archiveRestylableCount === 1 ? '' : 's'}
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
 
                 <div className="relative w-full aspect-[4/5] rounded-2xl overflow-hidden border border-nous-border/70 bg-[#EAE4DB] dark:bg-[#191816]">
                   {decomposedLayers.map((layer, idx) => (

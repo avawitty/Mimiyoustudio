@@ -464,7 +464,10 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
   // Memoize rendered plate thumbnail URIs so preview toggling never regenerates all SVGs
   const renderedThumbnails = useMemo(() => {
     return visibleTemplates.map((tpl) => {
-      const previewPreset = tpl.applyPatch(currentDraft);
+      const previewPreset = {
+        ...tpl.applyPatch(currentDraft),
+        customLayeredPlate: undefined,
+      };
       const thumbUri = renderFoundryPlateDataUri(previewPreset, {
         role: previewRole,
         title: tpl.name,

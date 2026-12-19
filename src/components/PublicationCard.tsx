@@ -7,6 +7,7 @@ import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 import { formatBridgedVersionLabel, resolveZineContinuumBridge } from '../utils/continuumBridge';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
 
 interface PublicationCardProps {
   zine: ZineMetadata;
@@ -67,6 +68,22 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     zine.coverImageUrl ||
     zine.content?.pages?.[0]?.originalMediaUrl ||
     createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
+  const displayCoverUrl = resolveCdnMediaUrl(coverUrl, {
+    width: isFeatured ? 960 : 640,
+    quality: 78,
+  });
+  const directCoverFallback = getDirectFallbackMediaUrl(coverUrl);
+  const handleCoverImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (
+      directCoverFallback &&
+      img.dataset.cdnFallbackApplied !== '1' &&
+      img.src !== directCoverFallback
+    ) {
+      img.dataset.cdnFallbackApplied = '1';
+      img.src = directCoverFallback;
+    }
+  };
   const hasLivingCover = Boolean(
     zine.mediaBindings?.livingCoverEnabled &&
       isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
@@ -138,9 +155,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               />
             ) : (
               <img
-                src={coverUrl}
+                src={displayCoverUrl}
                 alt={zine.title}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
+                onError={handleCoverImgError}
                 className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
               />
             )}
@@ -383,9 +403,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
             />
           ) : (
             <img
-              src={coverUrl}
+              src={displayCoverUrl}
               alt={zine.title}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
+              onError={handleCoverImgError}
               className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
             />
           )}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   type ProsceniumFramingId,
   getProsceniumFramingOption,
@@ -8,6 +8,7 @@ import {
   getDirectFallbackMediaUrl,
   resolveCdnMediaUrl,
 } from '../services/mediaCdn';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 export type ProsceniumFrameFit = 'cover' | 'contain';
 
@@ -43,14 +44,35 @@ export const ProsceniumPlateFrame: React.FC<ProsceniumPlateFrameProps> = ({
   hoverZoom = false,
   className = '',
 }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const mobileConstrained = useMemo(() => isConstrainedMobileBrowser(), []);
   const framing = getProsceniumFramingOption(framingId);
   const fitClass = fit === 'contain' ? 'object-contain' : `object-cover ${objectPositionClass}`;
   const zoomClass = hoverZoom && fit === 'cover' ? 'group-hover:scale-[1.015] transition-transform duration-200' : '';
 
   const resolvedVideoUrl = videoUrl ? resolveCdnMediaUrl(videoUrl, { disableOptimizer: true }) : undefined;
-  const resolvedImageUrl = imageUrl ? resolveCdnMediaUrl(imageUrl, { width: 1080, quality: 82 }) : undefined;
-  const resolvedImageSrcSet = imageUrl ? buildCdnSrcSet(imageUrl, [480, 960, 1440], { quality: 82 }) : undefined;
+  const targetWidth = mobileConstrained ? 720 : 1080;
+  const resolvedImageUrl = imageUrl ? resolveCdnMediaUrl(imageUrl, { width: targetWidth, quality: 80 }) : undefined;
+  const resolvedImageSrcSet = imageUrl
+    ? buildCdnSrcSet(imageUrl, mobileConstrained ? [360, 640, 840] : [480, 960, 1440], { quality: 80 })
+    : undefined;
   const directFallbackUrl = imageUrl ? getDirectFallbackMediaUrl(imageUrl) : '';
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !resolvedVideoUrl || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry && !entry.isIntersecting && !el.paused) {
+          el.pause();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resolvedVideoUrl]);
 
   const handleImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;
@@ -71,14 +93,15 @@ export const ProsceniumPlateFrame: React.FC<ProsceniumPlateFrameProps> = ({
     if (resolvedVideoUrl) {
       return (
         <video
+          ref={videoRef}
           key={resolvedVideoUrl}
           src={resolvedVideoUrl}
           controls
           playsInline
           muted
           loop
-          autoPlay
-          preload="metadata"
+          autoPlay={!mobileConstrained}
+          preload={mobileConstrained ? 'none' : 'metadata'}
           className={`w-full h-full ${fit === 'contain' ? 'object-contain' : 'object-cover'} ${bgClass}`}
         />
       );

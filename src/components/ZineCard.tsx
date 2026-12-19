@@ -8,6 +8,7 @@ import {
 } from '../utils/zineLogic';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
 
 interface ZineCardProps {
   zine: ZineMetadata;
@@ -32,6 +33,16 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
       '#78350F'
     );
   }, [zine]);
+
+  const displayCoverSrc = useMemo(
+    () =>
+      resolveCdnMediaUrl(coverSrc, {
+        width: isSocialFloor ? 960 : 640,
+        quality: 78,
+      }),
+    [coverSrc, isSocialFloor]
+  );
+  const directCoverFallback = useMemo(() => getDirectFallbackMediaUrl(coverSrc), [coverSrc]);
 
   return (
     <article
@@ -71,9 +82,22 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
             />
           ) : (
             <img
-              src={coverSrc}
+              src={displayCoverSrc}
               alt={zine.title}
+              loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (
+                  directCoverFallback &&
+                  img.dataset.cdnFallbackApplied !== '1' &&
+                  img.src !== directCoverFallback
+                ) {
+                  img.dataset.cdnFallbackApplied = '1';
+                  img.src = directCoverFallback;
+                }
+              }}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
             />
           )}

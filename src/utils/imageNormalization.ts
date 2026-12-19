@@ -3,6 +3,10 @@ import {
   detectMimeTypeFromBytes,
   normalizeMimeType,
 } from './firebaseMediaPipeline';
+import {
+  isConstrainedMobileBrowser,
+  releaseCanvasMemory,
+} from './mobileRuntime';
 
 const HEIC_MIME_SET = new Set([
   'image/heic',
@@ -135,25 +139,29 @@ async function encodeCanvasToJpegBlob(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context is unavailable.');
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context is unavailable.');
+    }
+    // Fill opaque warm neutral backdrop in case source had alpha before JPEG encoding
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    decoded.draw(ctx, width, height);
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (result) =>
+          result ? resolve(result) : reject(new Error('Could not encode JPEG image.')),
+        'image/jpeg',
+        quality
+      );
+    });
+
+    return { blob, width, height };
+  } finally {
+    releaseCanvasMemory(canvas);
   }
-  // Fill opaque warm neutral backdrop in case source had alpha before JPEG encoding
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, width, height);
-  decoded.draw(ctx, width, height);
-
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (result) =>
-        result ? resolve(result) : reject(new Error('Could not encode JPEG image.')),
-      'image/jpeg',
-      quality
-    );
-  });
-
-  return { blob, width, height };
 }
 
 async function encodeCanvasToWebPBlob(
@@ -169,20 +177,25 @@ async function encodeCanvasToWebPBlob(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context is unavailable.');
-  }
-  decoded.draw(ctx, width, height);
-
-  // Attempt native WebP encoding first (preserves alpha & achieves ~30% better compression than JPEG)
-  const webpBlob = await new Promise<Blob | null>((resolve) => {
-    try {
-      canvas.toBlob((result) => resolve(result), 'image/webp', quality);
-    } catch {
-      resolve(null);
+  let webpBlob: Blob | null = null;
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context is unavailable.');
     }
-  });
+    decoded.draw(ctx, width, height);
+
+    // Attempt native WebP encoding first (preserves alpha & achieves ~30% better compression than JPEG)
+    webpBlob = await new Promise<Blob | null>((resolve) => {
+      try {
+        canvas.toBlob((result) => resolve(result), 'image/webp', quality);
+      } catch {
+        resolve(null);
+      }
+    });
+  } finally {
+    releaseCanvasMemory(canvas);
+  }
 
   if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0) {
     return { blob: webpBlob, mimeType: 'image/webp', width, height };
@@ -221,7 +234,8 @@ export async function normalizeUploadedImageFile(
     maxBytes?: number;
   } = {}
 ): Promise<NormalizedUploadedImage> {
-  const maxEdge = options.maxEdge ?? 2400;
+  const defaultMaxEdge = isConstrainedMobileBrowser() ? 1600 : 2400;
+  const maxEdge = options.maxEdge ?? defaultMaxEdge;
   const quality = options.quality ?? 0.9;
   const maxBytes = options.maxBytes ?? 5_000_000;
 

@@ -1,6 +1,11 @@
 import React from 'react';
 import { RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 import { pruneLocalRecordHistory } from '../services/recordLocalStore';
+import { clearVerifiedOverflowMemoryCache } from '../services/controlledOverflow';
+import {
+  evictEphemeralLocalStorageCaches,
+  revokeAllCachedBlobUrls,
+} from '../services/mediaBlobVault';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -49,6 +54,13 @@ export class AppErrorBoundary extends React.Component<
 
   private handleClearCacheAndReload = async () => {
     this.setState({ isRecovering: true });
+    try {
+      clearVerifiedOverflowMemoryCache();
+      revokeAllCachedBlobUrls();
+      evictEphemeralLocalStorageCaches();
+    } catch {
+      // Best-effort memory and ephemeral cache release
+    }
     try {
       await pruneLocalRecordHistory(0);
     } catch {

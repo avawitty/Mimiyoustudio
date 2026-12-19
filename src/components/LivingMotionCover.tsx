@@ -1,6 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Film, Pause, Play } from 'lucide-react';
 import { resolvePlayableTrailerUrl } from '../services/geminiService';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 export function isMotionVideoUrl(url?: string | null): boolean {
   if (!url) return false;
@@ -44,27 +46,65 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
   onPosterError,
   fallbackContent,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [isVisible, setIsVisible] = useState(true);
+  const mobileConstrained = useMemo(() => isConstrainedMobileBrowser(), []);
   const [isPaused, setIsPaused] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
+    if (isConstrainedMobileBrowser()) return true;
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   });
 
   const canPlayVideo = Boolean(enabled && isMotionVideoUrl(videoUrl) && !videoFailed);
+  const shouldActivateDecoder = canPlayVideo && (!mobileConstrained || !isPaused);
+
+  const optimizedPosterUrl = useMemo(() => {
+    if (!posterUrl) return '';
+    return resolveCdnMediaUrl(posterUrl, {
+      width: compact ? 640 : 960,
+      quality: 78,
+    });
+  }, [posterUrl, compact]);
+
+  const directPosterFallback = useMemo(
+    () => (posterUrl ? getDirectFallbackMediaUrl(posterUrl) : ''),
+    [posterUrl]
+  );
 
   useEffect(() => {
     setPosterFailed(false);
   }, [posterUrl]);
 
+  // Auto-pause offscreen videos to prevent simultaneous hardware decoder exhaustion
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined' || !canPlayVideo) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        const nextVisible = entry.isIntersecting;
+        setIsVisible(nextVisible);
+        if (!nextVisible && mobileConstrained) {
+          setIsPaused(true);
+        }
+      },
+      { threshold: 0.1 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [canPlayVideo, mobileConstrained]);
+
   useEffect(() => {
     setVideoReady(false);
     setVideoFailed(false);
 
-    if (!enabled || !videoUrl || !isMotionVideoUrl(videoUrl)) {
+    if (!shouldActivateDecoder || !videoUrl || !isMotionVideoUrl(videoUrl)) {
       setResolvedSrc(null);
       return;
     }
@@ -107,12 +147,12 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
         URL.revokeObjectURL(createdBlobUrl);
       }
     };
-  }, [videoUrl, enabled]);
+  }, [videoUrl, shouldActivateDecoder]);
 
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !resolvedSrc || !canPlayVideo) return;
-    if (isPaused) {
+    if (isPaused || !isVisible) {
       el.pause();
     } else {
       el.play().catch(() => {
@@ -120,7 +160,7 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
         setIsPaused(true);
       });
     }
-  }, [isPaused, resolvedSrc, canPlayVideo, videoReady]);
+  }, [isPaused, isVisible, resolvedSrc, canPlayVideo, videoReady]);
 
   const handleTogglePlayback = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -128,21 +168,35 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
     setIsPaused((prev) => !prev);
   };
 
+  const handlePosterImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = e.currentTarget;
+    if (
+      directPosterFallback &&
+      img.dataset.cdnFallbackApplied !== '1' &&
+      img.src !== directPosterFallback
+    ) {
+      img.dataset.cdnFallbackApplied = '1';
+      img.src = directPosterFallback;
+      return;
+    }
+    setPosterFailed(true);
+    onPosterError?.();
+  };
+
   const controlPositionClass =
     controlPosition === 'bottom-right' ? 'bottom-3 right-3' : 'bottom-3 left-3';
 
   return (
-    <div className={`relative w-full h-full overflow-hidden ${className}`}>
+    <div ref={containerRef} className={`relative w-full h-full overflow-hidden ${className}`}>
       {/* Crisp Still-Frame Poster Fallback (always present underneath for zero flash/broken frames) */}
-      {posterUrl && !posterFailed ? (
+      {optimizedPosterUrl && !posterFailed ? (
         <img
-          src={posterUrl}
+          src={optimizedPosterUrl}
           alt={alt}
+          loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => {
-            setPosterFailed(true);
-            onPosterError?.();
-          }}
+          onError={handlePosterImgError}
           className={imgClassName}
         />
       ) : fallbackContent ? (
@@ -153,17 +207,17 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
         </div>
       )}
 
-      {/* Calm Muted Looping Living Cover Video Layer */}
-      {canPlayVideo && resolvedSrc && (
+      {/* Calm Muted Looping Living Cover Video Layer (lazily mounted on mobile to avoid OOM) */}
+      {shouldActivateDecoder && resolvedSrc && (
         <video
           ref={videoRef}
           src={resolvedSrc}
-          poster={posterUrl || undefined}
+          poster={optimizedPosterUrl || undefined}
           muted
           loop
           playsInline
-          autoPlay={!isPaused}
-          preload="metadata"
+          autoPlay={!isPaused && isVisible}
+          preload={isPaused ? 'none' : 'metadata'}
           aria-label={`Living motion cover for ${alt}`}
           data-testid="living-motion-cover-video"
           onCanPlay={() => setVideoReady(true)}
@@ -175,14 +229,14 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
       )}
 
       {/* Subtle Measured Play/Pause Affordance */}
-      {canPlayVideo && resolvedSrc && (
+      {canPlayVideo && (mobileConstrained || resolvedSrc) && (
         <button
           type="button"
           onClick={handleTogglePlayback}
           aria-label={isPaused ? 'Play living motion cover' : 'Pause living motion cover'}
           title={isPaused ? 'Play living cover' : 'Pause living cover'}
           data-testid="living-motion-cover-toggle"
-          className={`no-print absolute ${controlPositionClass} z-20 inline-flex items-center gap-1.5 rounded-lg bg-black/70 hover:bg-black/85 text-white border border-white/20 backdrop-blur-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+          className={`no-print absolute ${controlPositionClass} z-20 inline-flex items-center gap-1.5 rounded-lg bg-black/75 hover:bg-black/90 text-white border border-white/20 backdrop-blur-sm transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
             compact ? 'h-8 px-2.5 text-[9.5px]' : 'h-9 px-3 text-[10px]'
           } font-mono uppercase tracking-[0.14em] whitespace-nowrap`}
         >

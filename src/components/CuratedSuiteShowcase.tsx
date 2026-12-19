@@ -339,6 +339,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     playsInline
                     muted
                     loop
+                    preload="none"
                     className="w-full h-full object-contain bg-black"
                   />
                 </div>
@@ -369,9 +370,19 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                         className="p-2.5 border border-nous-border bg-nous-base flex items-center gap-3"
                       >
                         <img
-                          src={rec.resultImageUrl}
+                          src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 75 })}
                           alt={rec.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            const fallback = getDirectFallbackMediaUrl(rec.resultImageUrl);
+                            if (fallback && img.dataset.cdnFallbackApplied !== '1' && img.src !== fallback) {
+                              img.dataset.cdnFallbackApplied = '1';
+                              img.src = fallback;
+                            }
+                          }}
                           className="w-11 h-11 object-cover border border-nous-border shrink-0"
                         />
                         <div className="min-w-0 flex-1">

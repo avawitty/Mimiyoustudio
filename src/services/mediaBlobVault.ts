@@ -1,4 +1,5 @@
 import { optimizeImageBlobForStorage } from '../utils/imageNormalization';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import {
   isEphemeralCacheKey,
   evictEphemeralLocalStorageCaches,
@@ -291,8 +292,30 @@ export async function storeMediaInBlobVault(
 }
 
 /**
+ * Revokes all cached in-memory `blob:` ObjectURLs to release native browser backing memory
+ * on mobile backgrounding or low-memory recovery.
+ */
+export function revokeAllCachedBlobUrls(): number {
+  let revoked = 0;
+  for (const [, url] of resolvedObjectUrls.entries()) {
+    if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // Ignore revocation errors
+      }
+    }
+    revoked += 1;
+  }
+  resolvedObjectUrls.clear();
+  hydrationPromise = null;
+  return revoked;
+}
+
+/**
  * Hydrates stored IndexedDB media blobs into the in-memory ObjectURL lookup table
  * so `resolveMediaBlobUrl()` works synchronously during React renders.
+ * Uses a bounded cursor on mobile (max 12 blobs / 8 MiB) to prevent OOM crashes.
  */
 export function hydrateMediaBlobVault(idbFactory?: IDBFactory): Promise<number> {
   if (!idbFactory && hydrationPromise) return hydrationPromise;
@@ -300,16 +323,81 @@ export function hydrateMediaBlobVault(idbFactory?: IDBFactory): Promise<number> 
     const db = await openMediaBlobVaultDb(idbFactory);
     if (!db) return 0;
     try {
+      const mobile = isConstrainedMobileBrowser();
+      const maxEntries = mobile ? 12 : 48;
+      const maxBytes = mobile ? 8 * 1024 * 1024 : 32 * 1024 * 1024;
+
       const records = await new Promise<MediaBlobVaultRecord[]>((resolve) => {
-        const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
-        const req = tx.objectStore(MEDIA_BLOB_STORE_NAME).getAll();
-        req.onsuccess = () => resolve((req.result as MediaBlobVaultRecord[]) || []);
-        req.onerror = () => resolve([]);
+        try {
+          const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
+          const store = tx.objectStore(MEDIA_BLOB_STORE_NAME);
+
+          if (typeof store.openCursor !== 'function') {
+            const req = store.getAll();
+            req.onsuccess = () => {
+              const all = ((req.result as MediaBlobVaultRecord[]) || []).slice();
+              all.sort(
+                (a, b) =>
+                  (b?.lastAccessedAt || b?.createdAt || 0) -
+                  (a?.lastAccessedAt || a?.createdAt || 0)
+              );
+              resolve(all.slice(0, maxEntries));
+            };
+            req.onerror = () => resolve([]);
+            return;
+          }
+
+          const kept: MediaBlobVaultRecord[] = [];
+          const cursorReq = store.openCursor();
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result as IDBCursorWithValue | null;
+            if (!cursor) {
+              kept.sort(
+                (a, b) =>
+                  (b?.lastAccessedAt || b?.createdAt || 0) -
+                  (a?.lastAccessedAt || a?.createdAt || 0)
+              );
+              resolve(kept);
+              return;
+            }
+            const rec = cursor.value as MediaBlobVaultRecord;
+            if (rec?.sha256 && rec.blob) {
+              const recTs = rec.lastAccessedAt || rec.createdAt || 0;
+              if (kept.length < maxEntries) {
+                kept.push(rec);
+              } else {
+                let oldestIdx = 0;
+                let oldestTs = kept[0].lastAccessedAt || kept[0].createdAt || 0;
+                for (let i = 1; i < kept.length; i++) {
+                  const ts = kept[i].lastAccessedAt || kept[i].createdAt || 0;
+                  if (ts < oldestTs) {
+                    oldestTs = ts;
+                    oldestIdx = i;
+                  }
+                }
+                if (recTs > oldestTs) {
+                  kept[oldestIdx] = rec;
+                }
+              }
+            }
+            cursor.continue();
+          };
+          cursorReq.onerror = () => resolve(kept);
+        } catch {
+          resolve([]);
+        }
       });
+
       let hydrated = 0;
+      let totalBytes = 0;
       for (const rec of records) {
         if (rec?.sha256 && rec.blob) {
+          const recBytes = Number(rec.byteLength || rec.blob.size || 0);
+          if (hydrated >= maxEntries || (hydrated > 0 && totalBytes + recBytes > maxBytes)) {
+            break;
+          }
           createCachedObjectUrl(`${MEDIA_BLOB_REF_PREFIX}${rec.sha256}`, rec.blob);
+          totalBytes += recBytes;
           hydrated += 1;
         }
       }
@@ -558,6 +646,9 @@ export async function reclaimLocalStorageSpace(options: {
   // 3. Re-compress oversized inline base64 images inside localStorage records into compact WebP
   let compressedImageCount = 0;
   const minInlineImageChars = options.minInlineImageChars ?? 90_000;
+  const mobileBrowser = isConstrainedMobileBrowser();
+  const maxImagesPerPass = mobileBrowser ? 4 : 24;
+  const compressionMaxEdge = options.maxEdge ?? (mobileBrowser ? 1024 : 1280);
   const shouldCompressInline =
     options.compressInlineImages !== false &&
     typeof document !== 'undefined' &&
@@ -577,8 +668,10 @@ export async function reclaimLocalStorageSpace(options: {
     }
 
     const dedupCompressed = new Map<string, string>();
+    let processedImages = 0;
 
     for (const key of candidateKeys) {
+      if (processedImages >= maxImagesPerPass) break;
       const originalValue = store.getItem(key);
       if (!originalValue) continue;
       const matches = originalValue.match(INLINE_DATA_IMAGE_REGEX);
@@ -588,14 +681,16 @@ export async function reclaimLocalStorageSpace(options: {
       let changed = false;
 
       for (const dataUri of Array.from(new Set(matches))) {
+        if (processedImages >= maxImagesPerPass) break;
         if (dataUri.length < minInlineImageChars) continue;
 
         let replacement = dedupCompressed.get(dataUri);
         if (!replacement) {
+          processedImages += 1;
           try {
             const rawBlob = dataUrlToBlob(dataUri);
             const opt = await optimizeImageBlobForStorage(rawBlob, {
-              maxEdge: options.maxEdge ?? 1280,
+              maxEdge: compressionMaxEdge,
               quality: options.quality ?? 0.78,
               minBytesToCompress: 48 * 1024,
             });
@@ -608,6 +703,10 @@ export async function reclaimLocalStorageSpace(options: {
             }
           } catch {
             // Keep original image intact if optimization fails
+          }
+          if (mobileBrowser) {
+            // Yield back to the browser event loop so iOS GC can reclaim canvas buffers
+            await new Promise((resolve) => setTimeout(resolve, 32));
           }
         }
 
@@ -659,17 +758,26 @@ export async function reclaimLocalStorageSpace(options: {
 
 /**
  * Silent boot-time storage hygiene:
- * - Hydrates IndexedDB binary blobs into fast ObjectURL cache
+ * - Hydrates recent IndexedDB binary blobs into fast ObjectURL cache (bounded on mobile)
  * - Clears stale regenerable caches & history snapshots
- * - Automatically compresses bloated inline localStorage images if usage > 65%
+ * - Automatically compresses bloated inline localStorage images on desktop if usage > 65%
+ *   (skipped automatically at boot on mobile to prevent post-boot canvas RAM spikes)
  */
-export async function runBootStorageHygiene(): Promise<StorageReclaimReport | null> {
+export async function runBootStorageHygiene(options?: {
+  storage?: Storage | null;
+  forceMobile?: boolean;
+}): Promise<StorageReclaimReport | null> {
   try {
+    const mobile =
+      typeof options?.forceMobile === 'boolean'
+        ? options.forceMobile
+        : isConstrainedMobileBrowser();
     await hydrateMediaBlobVault();
-    const summary = getLocalStorageUsageSummary();
+    const summary = getLocalStorageUsageSummary(options?.storage);
     if (summary.ephemeralCacheKeys.length > 0 || summary.usagePct >= 65) {
       return await reclaimLocalStorageSpace({
-        compressInlineImages: summary.usagePct >= 65,
+        storage: options?.storage,
+        compressInlineImages: !mobile && summary.usagePct >= 65,
       });
     }
     const { pruneLocalRecordHistory } = await import('./recordLocalStore');

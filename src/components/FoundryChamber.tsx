@@ -28,12 +28,15 @@ import {
   FOUNDRY_ARCHETYPE_CATALOG,
   FOUNDRY_EDITORIAL_SLOT_LABELS,
   FOUNDRY_SURFACE_CATALOG,
+  hasCustomLayeredPlate,
   renderFoundryPlateDataUri,
   restyleZineStandInPlatesWithFoundry,
+  sanitizeCustomLayeredPlate,
   type FoundryArchetype,
   type FoundryArchitecturalSilhouette,
   type FoundryBorderStyle,
   type FoundryCornerTreatment,
+  type FoundryCustomLayeredPlate,
   type FoundryEditorialSlotKey,
   type FoundryLogoPositionPreset,
   type FoundryLogoTreatment,
@@ -74,7 +77,10 @@ import {
 import { getLocalPocket, getLocalZines, saveZineLocally } from '../services/localArchive';
 import { saveCompleteIssue } from '../services/workspaceRecords';
 import type { CustomChromaticTheme } from '../types';
-import { EditableLayerStudio } from './EditableLayerStudio';
+import {
+  EditableLayerStudio,
+  type EditableLayerArchiveDefaultPayload,
+} from './EditableLayerStudio';
 
 type FoundryWorkspaceTab = 'repertoire' | 'composition' | 'imprint' | 'surface' | 'layers';
 
@@ -232,7 +238,10 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
   };
 
   const stagePreset = useMemo(
-    () => (inspectedTemplate ? inspectedTemplate.applyPatch(draft) : draft),
+    () =>
+      inspectedTemplate
+        ? { ...inspectedTemplate.applyPatch(draft), customLayeredPlate: undefined }
+        : draft,
     [inspectedTemplate, draft]
   );
 
@@ -705,6 +714,80 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
     showTempNotice('ok', `Saved "${motif.name}" to your Foundry Motif Cabinet.`);
   };
 
+  const handleLoadEditableLayerAsArchiveDefault = async (
+    payload: EditableLayerArchiveDefaultPayload
+  ) => {
+    const cleanPlate = sanitizeCustomLayeredPlate({
+      kind: payload.kind,
+      svgMarkup: payload.svgMarkup,
+      rasterDataUrl: payload.rasterDataUrl,
+      title: payload.title,
+      prompt: payload.prompt,
+      aspectRatio: payload.aspectRatio,
+      overlayEditorialMeta: Boolean(payload.overlayEditorialMeta),
+      updatedAt: Date.now(),
+    });
+    if (!cleanPlate) {
+      showTempNotice('err', 'Could not prepare this editable-layer plate for the Archive Default.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const cleanName = (payload.title || 'Editable Layer Plate').trim().slice(0, 48);
+      const reuseCurrent = hasCustomLayeredPlate(draft);
+      const nextPreset = createDefaultFoundryPreset({
+        ...draft,
+        id: reuseCurrent ? draft.id : `foundry_layers_${Date.now().toString(36)}`,
+        name: cleanName || 'Editable Layer Plate',
+        isDefault: true,
+        customLayeredPlate: cleanPlate,
+        updatedAt: Date.now(),
+      });
+
+      const updated = await saveFoundryPresetForAccount(uid, nextPreset, { makeDefault: true });
+      setPresets(updated);
+      const saved = updated.find((p) => p.id === nextPreset.id) || nextPreset;
+      setInspectedTemplate(null);
+      setDraft(saved);
+      setHasUnsavedEdits(false);
+      setStudioSessionFoundryPresetId(saved.id);
+
+      let restyledPlates = 0;
+      let restyledEditions = 0;
+      if (payload.restyleExistingArchive) {
+        const zines = getLocalZines(uid);
+        for (const zine of zines) {
+          const { updated: restyledZine, restyledCount } = restyleZineStandInPlatesWithFoundry(
+            zine,
+            saved,
+            {
+              accountHandle,
+              motifCabinet: customMotifs,
+            }
+          );
+          if (restyledCount > 0) {
+            saveZineLocally(restyledZine, uid);
+            await saveCompleteIssue({ ...restyledZine, userId: uid }).catch(() => undefined);
+            restyledEditions += 1;
+            restyledPlates += restyledCount;
+          }
+        }
+      }
+
+      showTempNotice(
+        'ok',
+        restyledPlates > 0
+          ? `"${saved.name}" is now your Archive Default and updated ${restyledPlates} stand-in plate${restyledPlates === 1 ? '' : 's'} across ${restyledEditions} edition${restyledEditions === 1 ? '' : 's'}.`
+          : `"${saved.name}" is now loaded as your Archive Default for Studio and archive plates.`
+      );
+    } catch (err: any) {
+      showTempNotice('err', err?.message || 'Could not save editable-layer plate as Archive Default.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const WORKSPACE_TABS: Array<{ id: FoundryWorkspaceTab; index: string; label: string; icon: React.ReactNode }> = [
     { id: 'repertoire', index: '01', label: 'Repertoire', icon: <Layers size={14} /> },
     { id: 'composition', index: '02', label: 'Composition', icon: <Type size={14} /> },
@@ -897,12 +980,92 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
               </div>
             )}
 
+            {/* Editable-Layer Archive Default Control Strip */}
+            {!inspectedTemplate && hasCustomLayeredPlate(stagePreset) && stagePreset.customLayeredPlate && (
+              <div
+                data-testid="foundry-custom-layered-plate-bar"
+                className="rounded-xl border border-[#0D7A53]/35 bg-[#0D7A53]/8 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+              >
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300">
+                    Editable Layer Plate ·{' '}
+                    {stagePreset.customLayeredPlate.kind === 'cutout_png'
+                      ? 'Transparent Cutout'
+                      : stagePreset.customLayeredPlate.kind === 'decomposed_composite'
+                      ? 'Layer Stack'
+                      : 'Layered SVG'}
+                  </div>
+                  <div className="text-xs font-medium text-nous-text truncate">
+                    {stagePreset.customLayeredPlate.title || stagePreset.name}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    data-testid="foundry-custom-layered-overlay-toggle"
+                    aria-pressed={Boolean(stagePreset.customLayeredPlate.overlayEditorialMeta)}
+                    onClick={() =>
+                      patchDraft((prev) =>
+                        prev.customLayeredPlate
+                          ? {
+                              ...prev,
+                              customLayeredPlate: {
+                                ...prev.customLayeredPlate,
+                                overlayEditorialMeta: !prev.customLayeredPlate.overlayEditorialMeta,
+                                updatedAt: Date.now(),
+                              },
+                            }
+                          : prev
+                      )
+                    }
+                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap transition-colors ${
+                      stagePreset.customLayeredPlate.overlayEditorialMeta
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-nous-border/80 bg-white dark:bg-stone-900 text-nous-text hover:border-[#0D7A53]'
+                    }`}
+                  >
+                    {stagePreset.customLayeredPlate.overlayEditorialMeta
+                      ? 'Editorial Overlay: On'
+                      : 'Editorial Overlay: Off'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="foundry-custom-layered-edit-btn"
+                    onClick={() => setActiveTab('layers')}
+                    className="px-2.5 py-1.5 rounded-lg border border-nous-border/80 bg-white dark:bg-stone-900 text-[11px] font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                  >
+                    Edit Layers
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="foundry-custom-layered-detach-btn"
+                    onClick={() => {
+                      patchDraft((prev) => {
+                        const next = { ...prev };
+                        delete next.customLayeredPlate;
+                        return next;
+                      });
+                      showTempNotice(
+                        'ok',
+                        'Detached editable-layer plate. Save preset to return to procedural Repertoire geometry.'
+                      );
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-nous-border/80 bg-white dark:bg-stone-900 text-[11px] font-medium text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                  >
+                    Detach
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Clean Unboxed Catalog Metadata Line (Zero Pills) */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-nous-subtle font-mono tabular-nums pt-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span>{exportFormat === 'svg' ? '800 × 1000 SVG' : `${800 * exportScale} × ${1000 * exportScale}`}</span>
                 <span aria-hidden="true">·</span>
-                <span className="capitalize">{stagePreset.repertoire.archetype}</span>
+                <span className="capitalize">
+                  {hasCustomLayeredPlate(stagePreset) ? 'Editable Layers' : stagePreset.repertoire.archetype}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>Contrast {contrastRatio.toFixed(1)}:1</span>
               </div>
@@ -1094,7 +1257,19 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
           {activeTab === 'layers' && (
             <EditableLayerStudio
               chromaticThemes={chromaticThemes}
+              activeArchiveDefaultPlate={
+                draft.customLayeredPlate ||
+                presets.find((p) => p.isDefault)?.customLayeredPlate ||
+                null
+              }
+              activeArchiveDefaultName={
+                draft.customLayeredPlate
+                  ? draft.name
+                  : presets.find((p) => p.isDefault)?.name
+              }
+              archiveRestylableCount={archiveRestyleStats.plates}
               onSaveSvgToMotifCabinet={handleSaveEditableSvgMotif}
+              onLoadAsArchiveDefault={handleLoadEditableLayerAsArchiveDefault}
               onOpenMembership={onOpenMembership}
             />
           )}
@@ -1117,6 +1292,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
                   const thumbUri = renderFoundryPlateDataUri(
                     {
                       ...draft,
+                      customLayeredPlate: undefined,
                       repertoire: { ...draft.repertoire, archetype: arch.id, cycleAcrossSpreads: false },
                     },
                     {

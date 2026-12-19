@@ -3,6 +3,7 @@ import {
   type FoundryPlatePreset,
   type FoundryPlateRenderContext,
 } from './foundryPlateEngine';
+import { releaseCanvasMemory } from './mobileRuntime';
 
 export type FoundryExportFormat = 'png' | 'webp' | 'jpeg' | 'svg';
 export type FoundryExportScale = 2 | 3;
@@ -151,31 +152,35 @@ export async function rasterizeFoundrySvgToBlob(
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Could not initialize 2D canvas context for high-resolution export.');
+    try {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Could not initialize 2D canvas context for high-resolution export.');
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (options.format === 'jpeg' || options.backgroundHex) {
+        ctx.fillStyle = options.backgroundHex || '#EBE6DF';
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (result) => {
+            if (result) resolve(result);
+            else reject(new Error(`Browser failed to encode ${mime} image blob.`));
+          },
+          mime,
+          options.format === 'png' ? undefined : options.quality
+        );
+      });
+
+      return { blob, width, height };
+    } finally {
+      releaseCanvasMemory(canvas);
     }
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    if (options.format === 'jpeg' || options.backgroundHex) {
-      ctx.fillStyle = options.backgroundHex || '#EBE6DF';
-      ctx.fillRect(0, 0, width, height);
-    }
-    ctx.drawImage(img, 0, 0, width, height);
-
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (result) => {
-          if (result) resolve(result);
-          else reject(new Error(`Browser failed to encode ${mime} image blob.`));
-        },
-        mime,
-        options.format === 'png' ? undefined : options.quality
-      );
-    });
-
-    return { blob, width, height };
   } finally {
     URL.revokeObjectURL(svgObjectUrl);
   }

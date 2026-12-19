@@ -97,6 +97,28 @@ export interface FoundryMotifItem {
   createdAt: number;
 }
 
+export type FoundryCustomLayeredPlateKind =
+  | 'editable_svg'
+  | 'cutout_png'
+  | 'decomposed_composite';
+
+export interface FoundryCustomLayeredPlate {
+  kind: FoundryCustomLayeredPlateKind;
+  /** Sanitized layered SVG markup (for kind === 'editable_svg') */
+  svgMarkup?: string;
+  /** Compact raster/PNG data URL (for kind === 'cutout_png' or 'decomposed_composite') */
+  rasterDataUrl?: string;
+  /** Authored title from Editable Layers Studio */
+  title?: string;
+  /** Original prompt / recipe note */
+  prompt?: string;
+  /** Authored aspect ratio */
+  aspectRatio?: string;
+  /** Composite Foundry dynamic header/caption/folio/imprint/QR over the custom plate */
+  overlayEditorialMeta?: boolean;
+  updatedAt: number;
+}
+
 export interface FoundryPlatePreset {
   id: string;
   name: string;
@@ -104,6 +126,8 @@ export interface FoundryPlatePreset {
   isDefault: boolean;
   schemaVersion: 1;
   updatedAt: number;
+  /** Optional plate authored in Editable Layers Studio (SVG layers, transparent cutout, or decomposed stack) */
+  customLayeredPlate?: FoundryCustomLayeredPlate;
   repertoire: {
     archetype: FoundryArchetype;
     cycleAcrossSpreads: boolean;
@@ -502,6 +526,11 @@ export function createDefaultFoundryPreset(overrides?: Partial<FoundryPlatePrese
       },
     },
     surface: { ...base.surface, ...(overrides.surface || {}) },
+    ...(overrides.customLayeredPlate
+      ? {
+          customLayeredPlate: sanitizeCustomLayeredPlate(overrides.customLayeredPlate),
+        }
+      : {}),
   };
 }
 
@@ -821,6 +850,109 @@ export function extractSafeMotifInnerMarkup(rawSvg: string): string {
   const vbMatch = attrs.match(/viewBox\s*=\s*["']([^"']+)["']/i);
   const viewBox = vbMatch ? vbMatch[1].trim() : '0 0 120 120';
   return `<svg viewBox="${escapeXml(viewBox)}" width="120" height="120" x="0" y="0">${inner}</svg>`;
+}
+
+/**
+ * Sanitizes an Editable Layers Studio SVG plate while preserving vector `<defs>`,
+ * gradients, `<clipPath>`, `<g>` layers, and `<text>` nodes, while strictly removing
+ * scripts, event handlers, foreignObjects, iframes, and external network hrefs.
+ */
+export function sanitizeEditableLayerPlateSvg(rawSvg: string): string {
+  if (typeof rawSvg !== 'string') return '';
+  let clean = rawSvg.trim();
+  if (!clean) return '';
+
+  clean = clean
+    .replace(/<\?xml[\s\S]*?\?>/gi, '')
+    .replace(/<!DOCTYPE[\s\S]*?>/gi, '')
+    .replace(/<!--[\s\S]*?-->/gi, '');
+
+  clean = clean.replace(
+    /<\s*(script|foreignObject|iframe|object|embed|link|meta|audio|video)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,
+    ''
+  );
+  clean = clean.replace(
+    /<\s*(script|foreignObject|iframe|object|embed|link|meta|audio|video)\b[^>]*\/?>/gi,
+    ''
+  );
+
+  // Strip inline event handlers and dangerous hrefs (allow local #fragment refs and data:image/*)
+  clean = clean.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  clean = clean.replace(
+    /\s+(?:xlink:)?href\s*=\s*(?:"\s*(?:javascript:|https?:|\/\/)[^"]*"|'\s*(?:javascript:|https?:|\/\/)[^']*')/gi,
+    ''
+  );
+
+  clean = clean.trim();
+  if (!/<svg\b[\s\S]*<\/svg>/i.test(clean)) return '';
+  return clean;
+}
+
+export function sanitizeCustomLayeredPlate(
+  plate: FoundryCustomLayeredPlate | null | undefined
+): FoundryCustomLayeredPlate | undefined {
+  if (!plate || typeof plate !== 'object') return undefined;
+  const kind: FoundryCustomLayeredPlateKind =
+    plate.kind === 'cutout_png' || plate.kind === 'decomposed_composite'
+      ? plate.kind
+      : 'editable_svg';
+
+  const svgMarkup =
+    kind === 'editable_svg' && typeof plate.svgMarkup === 'string'
+      ? sanitizeEditableLayerPlateSvg(plate.svgMarkup)
+      : undefined;
+
+  const rasterDataUrl =
+    (kind === 'cutout_png' || kind === 'decomposed_composite') &&
+    typeof plate.rasterDataUrl === 'string' &&
+    plate.rasterDataUrl.startsWith('data:image/')
+      ? plate.rasterDataUrl
+      : undefined;
+
+  if (kind === 'editable_svg' && !svgMarkup) return undefined;
+  if (kind !== 'editable_svg' && !rasterDataUrl) return undefined;
+
+  return {
+    kind,
+    ...(svgMarkup ? { svgMarkup } : {}),
+    ...(rasterDataUrl ? { rasterDataUrl } : {}),
+    title: typeof plate.title === 'string' ? plate.title.trim().slice(0, 64) : undefined,
+    prompt: typeof plate.prompt === 'string' ? plate.prompt.trim().slice(0, 400) : undefined,
+    aspectRatio: typeof plate.aspectRatio === 'string' ? plate.aspectRatio.trim().slice(0, 12) : undefined,
+    overlayEditorialMeta:
+      typeof plate.overlayEditorialMeta === 'boolean'
+        ? plate.overlayEditorialMeta
+        : kind === 'cutout_png',
+    updatedAt: typeof plate.updatedAt === 'number' && Number.isFinite(plate.updatedAt) ? plate.updatedAt : Date.now(),
+  };
+}
+
+export function hasCustomLayeredPlate(preset?: FoundryPlatePreset | null): boolean {
+  const plate = preset?.customLayeredPlate;
+  if (!plate) return false;
+  if (plate.kind === 'editable_svg') return Boolean(plate.svgMarkup && plate.svgMarkup.trim());
+  return Boolean(plate.rasterDataUrl && plate.rasterDataUrl.startsWith('data:image/'));
+}
+
+function extractNestedSvgFrame(rawSvg: string): { viewBox: string; inner: string } | null {
+  const safe = sanitizeEditableLayerPlateSvg(rawSvg);
+  if (!safe) return null;
+  const match = safe.match(/<svg\b([^>]*)>([\s\S]*?)<\/svg>/i);
+  if (!match) {
+    return { viewBox: '0 0 800 1000', inner: safe };
+  }
+  const attrs = match[1] || '';
+  const inner = (match[2] || '').trim();
+  const vbMatch = attrs.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+  if (vbMatch && vbMatch[1].trim()) {
+    return { viewBox: vbMatch[1].trim(), inner };
+  }
+  const wMatch = attrs.match(/\bwidth\s*=\s*["'](\d+(?:\.\d+)?)/i);
+  const hMatch = attrs.match(/\bheight\s*=\s*["'](\d+(?:\.\d+)?)/i);
+  if (wMatch && hMatch) {
+    return { viewBox: `0 0 ${wMatch[1]} ${hMatch[1]}`, inner };
+  }
+  return { viewBox: '0 0 800 1000', inner };
 }
 
 /**
@@ -1716,6 +1848,57 @@ export function renderFoundryPlateSvgString(
     resolvedInk,
     resolvedAccent
   );
+
+  // Custom Editable-Layer Plate rendering (SVG layers, transparent RGBA cutout, or decomposed composite)
+  const customPlate = sanitizeCustomLayeredPlate(preset.customLayeredPlate);
+  if (customPlate) {
+    const showOverlayMeta = Boolean(customPlate.overlayEditorialMeta);
+    const metaOverlayMarkup = showOverlayMeta
+      ? `
+  ${headerLine ? `<text x="80" y="114" fill="${resolvedInk}" font-family="${fonts.mono}" font-size="12.5" letter-spacing="3.2" opacity="0.82">${escapeXml(headerLine)}</text>` : ''}
+  ${peripheralMarkup}
+  ${footerMarkup}
+  ${imprintMarkup}
+  ${qrMarkup}`
+      : '';
+
+    if (customPlate.kind === 'editable_svg' && customPlate.svgMarkup) {
+      const nested = extractNestedSvgFrame(customPlate.svgMarkup);
+      if (nested) {
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" data-mimi-foundry-plate="1" data-foundry-preset="${escapeXml(preset.id)}" data-editable-layer-plate="1" data-editable-layer-kind="editable_svg">
+  ${extraDefs && showOverlayMeta ? `<defs>${extraDefs}</defs>` : ''}
+  <rect width="800" height="1000" fill="${resolvedBg}"/>
+  <svg x="0" y="0" width="800" height="1000" viewBox="${escapeXml(nested.viewBox)}" preserveAspectRatio="xMidYMid meet">
+    ${nested.inner}
+  </svg>
+  ${metaOverlayMarkup}
+  ${anatomyMarkup}
+</svg>`;
+      }
+    }
+
+    if (customPlate.kind === 'cutout_png' && customPlate.rasterDataUrl) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" data-mimi-foundry-plate="1" data-foundry-preset="${escapeXml(preset.id)}" data-editable-layer-plate="1" data-editable-layer-kind="cutout_png">
+  ${extraDefs ? `<defs>${extraDefs}</defs>` : ''}
+  <rect width="800" height="1000" fill="${resolvedBg}"/>
+  ${surface.overlay}
+  ${frameMarkup}
+  <image href="${escapeXml(customPlate.rasterDataUrl)}" x="100" y="165" width="600" height="600" preserveAspectRatio="xMidYMid meet"/>
+  ${metaOverlayMarkup}
+  ${anatomyMarkup}
+</svg>`;
+    }
+
+    if (customPlate.kind === 'decomposed_composite' && customPlate.rasterDataUrl) {
+      return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" data-mimi-foundry-plate="1" data-foundry-preset="${escapeXml(preset.id)}" data-editable-layer-plate="1" data-editable-layer-kind="decomposed_composite">
+  ${extraDefs && showOverlayMeta ? `<defs>${extraDefs}</defs>` : ''}
+  <rect width="800" height="1000" fill="${resolvedBg}"/>
+  <image href="${escapeXml(customPlate.rasterDataUrl)}" x="0" y="0" width="800" height="1000" preserveAspectRatio="xMidYMid meet"/>
+  ${metaOverlayMarkup}
+  ${anatomyMarkup}
+</svg>`;
+    }
+  }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000" data-mimi-foundry-plate="1" data-foundry-preset="${escapeXml(preset.id)}">
   ${extraDefs ? `<defs>${extraDefs}</defs>` : ''}

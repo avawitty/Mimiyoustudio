@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, ExternalLink, Layers } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import {
+  hasCustomLayeredPlate,
   renderFoundryPlateDataUri,
   type FoundryMotifItem,
   type FoundryPlatePreset,
@@ -44,11 +45,14 @@ export const StudioFoundryPicker: React.FC<StudioFoundryPickerProps> = ({
     const onUpdated = () => {
       setPresets(getLocalFoundryPresets(uid));
       setMotifs(getLocalFoundryMotifs(uid));
+      setSessionPresetId(getStudioSessionFoundryPresetId());
     };
     window.addEventListener('mimi:foundry-updated', onUpdated);
+    window.addEventListener('mimi:foundry-session-changed', onUpdated);
     return () => {
       active = false;
       window.removeEventListener('mimi:foundry-updated', onUpdated);
+      window.removeEventListener('mimi:foundry-session-changed', onUpdated);
     };
   }, [uid]);
 
@@ -128,7 +132,13 @@ export const StudioFoundryPicker: React.FC<StudioFoundryPickerProps> = ({
                 {isSelected && <Check size={12} className="text-[#0D7A53] shrink-0" />}
               </div>
               <div className="text-[10px] font-mono text-nous-subtle truncate">
-                {preset.isDefault ? 'Account Default' : preset.repertoire.archetype}
+                {hasCustomLayeredPlate(preset)
+                  ? preset.isDefault
+                    ? 'Archive Default · Layers'
+                    : 'Editable Layers'
+                  : preset.isDefault
+                  ? 'Account Default'
+                  : preset.repertoire.archetype}
               </div>
             </button>
           );
