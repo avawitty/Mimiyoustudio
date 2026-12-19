@@ -12,6 +12,7 @@ import {
   getLocalStorageUsageSummary,
   isMediaBlobRef,
   reclaimLocalStorageSpace,
+  shouldSuppressBrowserStorageNotice,
 } from '../src/services/mediaBlobVault';
 import { safeStorageSet } from '../src/services/localArchive';
 import { optimizeImageBlobForStorage } from '../src/utils/imageNormalization';
@@ -202,4 +203,46 @@ test('Phase 1 storage hygiene is wired into App.tsx, main.tsx, and firebase.ts',
   assert.match(appSource, /StorageHygieneBanner/);
   assert.match(mainSource, /runBootStorageHygiene/);
   assert.match(firebaseSource, /optimizeImageBlobForStorage/);
+});
+
+test('shouldSuppressBrowserStorageNotice suppresses browser storage warnings when cloud/CDN storage is active', () => {
+  // Signed-in cloud/CDN users never see the browser-storage-full memo, even at 100% localStorage
+  assert.equal(
+    shouldSuppressBrowserStorageNotice({
+      isCloudBacked: true,
+      dismissedThisSession: false,
+      postReclaimUsagePct: 100,
+    }),
+    true
+  );
+
+  // Guest sessions that dropped below 92% after silent auto-reclaim also stay silent
+  assert.equal(
+    shouldSuppressBrowserStorageNotice({
+      isCloudBacked: false,
+      dismissedThisSession: false,
+      postReclaimUsagePct: 85,
+    }),
+    true
+  );
+
+  // Dismissed guest sessions remain quiet for the rest of the session
+  assert.equal(
+    shouldSuppressBrowserStorageNotice({
+      isCloudBacked: false,
+      dismissedThisSession: true,
+      postReclaimUsagePct: 99,
+    }),
+    true
+  );
+
+  // Only genuinely critical (>= 92%) device-only guest sessions show the fallback notice
+  assert.equal(
+    shouldSuppressBrowserStorageNotice({
+      isCloudBacked: false,
+      dismissedThisSession: false,
+      postReclaimUsagePct: 95,
+    }),
+    false
+  );
 });

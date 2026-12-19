@@ -788,6 +788,29 @@ export async function runBootStorageHygiene(options?: {
   }
 }
 
+export interface BrowserStorageNoticeDecisionInput {
+  isCloudBacked: boolean;
+  dismissedThisSession: boolean;
+  postReclaimUsagePct: number;
+}
+
+export const CRITICAL_GUEST_LOCAL_STORAGE_PCT = 92;
+
+/**
+ * Pure decision helper for whether to suppress the floating browser storage notice.
+ * With Mimi CDN (Cloudflare R2 / Cloud Storage) + Firestore + IndexedDB active for
+ * signed-in accounts, `localStorage` is strictly a warm cache mirror — never the
+ * authoritative store — so browser storage warnings are unnecessary and suppressed.
+ */
+export function shouldSuppressBrowserStorageNotice(
+  input: BrowserStorageNoticeDecisionInput
+): boolean {
+  if (input.isCloudBacked) return true;
+  if (input.dismissedThisSession) return true;
+  if (input.postReclaimUsagePct < CRITICAL_GUEST_LOCAL_STORAGE_PCT) return true;
+  return false;
+}
+
 export function formatStorageBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
   if (bytes < 1024 * 1024) {

@@ -131,7 +131,8 @@ export async function fetchCompleteDrafts(uid: string): Promise<WorktableDraft[]
       item?.id !== 'mimi_destination_registry_v1' &&
       item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1' &&
       item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v2' &&
-      !item?.id?.startsWith('mimi_archive_sync_v1_')
+      !item?.id?.startsWith('mimi_archive_sync_v1_') &&
+      !item?.id?.startsWith('mimi_salon_storyboard_v1_')
   );
 }
 export async function saveCompleteDraft(uid: string, draft: WorktableDraft): Promise<WorktableDraft[]> {

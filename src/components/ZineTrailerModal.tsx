@@ -53,10 +53,19 @@ export interface RenderedTrailerCut {
   isBlobUrl: boolean;
 }
 
+export interface InitialTrailerStoryboardSeed {
+  title?: string;
+  frames?: ZineStoryboardFrame[];
+  aspectRatio?: '16:9' | '9:16';
+  presetId?: TrailerDirectorPresetId;
+  treatmentPrompt?: string;
+}
+
 interface ZineTrailerModalProps {
   isOpen: boolean;
   onClose: () => void;
   zine: ZineMetadata;
+  initialStoryboard?: InitialTrailerStoryboardSeed | null;
   onSaveTrailer?: (cut: RenderedTrailerCut, options?: { enableLivingCover?: boolean }) => void;
 }
 
@@ -85,13 +94,31 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   isOpen,
   onClose,
   zine,
+  initialStoryboard = null,
   onSaveTrailer,
 }) => {
   const { hasAtelierAccess, openUnlockModal } = useProAtelierAccess();
-  const allFrames = useMemo(() => extractZineTrailerFrames(zine), [zine]);
+  const allFrames = useMemo(() => {
+    const extracted = extractZineTrailerFrames(zine);
+    if (!initialStoryboard?.frames || initialStoryboard.frames.length === 0) {
+      return extracted;
+    }
+    const seenUrls = new Set<string>();
+    const merged: ZineStoryboardFrame[] = [];
+    for (const f of [...initialStoryboard.frames, ...extracted]) {
+      if (!f?.url || seenUrls.has(f.url)) continue;
+      seenUrls.add(f.url);
+      merged.push(f);
+    }
+    return merged.slice(0, 12);
+  }, [zine, initialStoryboard]);
   const [selectedFrameIds, setSelectedFrameIds] = useState<string[]>([]);
-  const [presetId, setPresetId] = useState<TrailerDirectorPresetId>('archival_monograph');
-  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [presetId, setPresetId] = useState<TrailerDirectorPresetId>(
+    initialStoryboard?.presetId || 'archival_monograph'
+  );
+  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>(
+    initialStoryboard?.aspectRatio || '16:9'
+  );
   const [duration, setDuration] = useState<'6s' | '10s' | '15s'>('10s');
   const [resolution, setResolution] = useState<'720p' | '1080p'>('720p');
   const [treatmentPrompt, setTreatmentPrompt] = useState<string>('');
@@ -131,12 +158,27 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   const editionCode = (zine.content?.episodeCode || zine.content?.issueFraction || '').trim();
   const authorCredit = (zine.authorCredit || zine.userHandle || 'MIMI.YOU').trim();
 
-  // Initialize selected storyboard frames (up to 6) whenever the edition changes
+  // Initialize selected storyboard frames (up to 6) whenever the edition or seeded storyboard changes
   useEffect(() => {
-    setSelectedFrameIds(allFrames.slice(0, 6).map((f) => f.id));
-    setPromptDirty(false);
+    if (initialStoryboard?.frames && initialStoryboard.frames.length > 0) {
+      setSelectedFrameIds(initialStoryboard.frames.slice(0, 6).map((f) => f.id));
+    } else {
+      setSelectedFrameIds(allFrames.slice(0, 6).map((f) => f.id));
+    }
+    if (initialStoryboard?.presetId) {
+      setPresetId(initialStoryboard.presetId);
+    }
+    if (initialStoryboard?.aspectRatio) {
+      setAspectRatio(initialStoryboard.aspectRatio);
+    }
+    if (initialStoryboard?.treatmentPrompt?.trim()) {
+      setTreatmentPrompt(initialStoryboard.treatmentPrompt.trim());
+      setPromptDirty(true);
+    } else {
+      setPromptDirty(false);
+    }
     setErrorMessage(null);
-  }, [zine.id, allFrames]);
+  }, [zine.id, allFrames, initialStoryboard]);
 
   const selectedFrames: ZineStoryboardFrame[] = useMemo(() => {
     const idSet = new Set(selectedFrameIds);
