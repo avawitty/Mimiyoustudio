@@ -19,6 +19,22 @@
     { "src": "/sitemap-[0-9]+\\.xml", "dest": "/api/server" },
     { "src": "/robots\\.txt", "dest": "/api/server" },
     { "src": "/(ai-zine-maker|digital-magazine-maker|ai-moodboard-generator|visual-journal|brand-identity-generator|photo-zine-maker|fashion-zine-maker|editorial-design|examples|how-to-make-a-zine|about|explore|journal)/?$", "dest": "/$1/index.html" },
+    {
+      "src": "/assets/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
+        "CDN-Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "continue": true
+    },
+    {
+      "src": "/images/(.*)",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, s-maxage=31536000, immutable",
+        "CDN-Cache-Control": "public, max-age=31536000, immutable"
+      },
+      "continue": true
+    },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
   ]

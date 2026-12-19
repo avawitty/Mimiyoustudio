@@ -1,5 +1,11 @@
 import { saveCompletePocketItem } from './workspaceRecords';
+import { isCloudUser, uploadMediaToStorage } from './firebase';
+import { storeMediaInBlobVault } from './mediaBlobVault';
 import type { PocketItem } from '../types';
+import {
+  type ProsceniumFramingId,
+  getProsceniumFramingOption,
+} from '../data/mimiCanonSlots';
 
 export interface MimiCanonMintRecord {
   id: string;
@@ -14,6 +20,9 @@ export interface MimiCanonMintRecord {
   creatorHandle: string;
   creatorUid: string;
   dollTag: string;
+  framingId: ProsceniumFramingId;
+  framingLabel: string;
+  aspectRatio: string;
   selectedReferenceId: string;
   selectedReferenceLabel: string;
   selectedReferenceUrl: string;
@@ -54,6 +63,7 @@ export async function computeCanonProvenanceHash(payload: {
   slotSlug: string;
   creatorHandle: string;
   dollTag: string;
+  framingId?: ProsceniumFramingId;
   selectedReferenceId: string;
   compiledPrompt: string;
   inscription: string;
@@ -66,6 +76,7 @@ export async function computeCanonProvenanceHash(payload: {
     slotSlug: payload.slotSlug,
     creatorHandle: payload.creatorHandle.toLowerCase(),
     dollTag: payload.dollTag,
+    framingId: payload.framingId || 'full_bleed',
     selectedReferenceId: payload.selectedReferenceId,
     compiledPrompt: payload.compiledPrompt.trim(),
     inscription: payload.inscription.trim(),
@@ -109,7 +120,6 @@ export function saveCanonMintLedger(records: MimiCanonMintRecord[]): void {
     window.localStorage.setItem(LEDGER_STORAGE_KEY, JSON.stringify(records.slice(0, 60)));
     window.dispatchEvent(new CustomEvent('mimi:canon-ledger-updated'));
   } catch {
-    // Graceful quota fallback: strip large inline data URLs from older entries if needed
     try {
       const compacted = records.slice(0, 30).map((r, idx) =>
         idx > 4 && r.resultImageUrl.startsWith('data:')
@@ -143,6 +153,7 @@ export async function mintCanonSpinOffEdition(params: {
   creatorHandle: string;
   creatorUid: string;
   dollTag: string;
+  framingId?: ProsceniumFramingId;
   selectedReferenceId: string;
   selectedReferenceLabel: string;
   selectedReferenceUrl: string;
@@ -159,6 +170,7 @@ export async function mintCanonSpinOffEdition(params: {
   const cleanHandle = (params.creatorHandle || 'subject_01').replace(/^@+/, '').trim() || 'subject_01';
   const cleanTitle = (params.title || `${params.slotTitle} · Spin-Off`).trim().slice(0, 140);
   const cleanInscription = (params.inscription || '').trim().slice(0, 360);
+  const framing = getProsceniumFramingOption(params.framingId || 'full_bleed');
 
   const provenanceHash = await computeCanonProvenanceHash({
     canonPrefix: params.canonPrefix,
@@ -166,6 +178,7 @@ export async function mintCanonSpinOffEdition(params: {
     slotSlug: params.slotSlug,
     creatorHandle: cleanHandle,
     dollTag: params.dollTag,
+    framingId: framing.id,
     selectedReferenceId: params.selectedReferenceId,
     compiledPrompt: params.compiledPrompt,
     inscription: cleanInscription,
@@ -175,6 +188,47 @@ export async function mintCanonSpinOffEdition(params: {
   const paddedEdition = String(editionNumber).padStart(3, '0');
   const shortFingerprint = provenanceHash.slice(0, 12).toUpperCase();
   const accessionCode = `${params.canonPrefix} · ED.${paddedEdition}`;
+
+  // Offload inline data:/blob: spin-off imagery to CDN/Cloud Storage (cloud users)
+  // or IndexedDB binary vault (guests/offline) so localStorage stays lean.
+  let durableResultImageUrl = params.resultImageUrl || params.selectedReferenceUrl;
+  if (
+    typeof window !== 'undefined' &&
+    (durableResultImageUrl.startsWith('data:image/') || durableResultImageUrl.startsWith('blob:'))
+  ) {
+    let offloaded = false;
+    if (params.creatorUid && isCloudUser(params.creatorUid)) {
+      try {
+        const uploadedUrl = await uploadMediaToStorage(
+          params.creatorUid,
+          'publications',
+          durableResultImageUrl,
+          `canon_${params.slotSlug}_ed${paddedEdition}.webp`,
+          { scope: 'public' }
+        );
+        if (uploadedUrl && /^https?:\/\//i.test(uploadedUrl)) {
+          durableResultImageUrl = uploadedUrl;
+          offloaded = true;
+        }
+      } catch {
+        // Fall through to IndexedDB binary vault
+      }
+    }
+    if (!offloaded) {
+      try {
+        const stored = await storeMediaInBlobVault(durableResultImageUrl, {
+          compress: true,
+          maxEdge: 1400,
+          quality: 0.82,
+        });
+        if (stored?.ref) {
+          durableResultImageUrl = stored.ref;
+        }
+      } catch {
+        // Retain inline data URL only if both cloud and IndexedDB are unavailable
+      }
+    }
+  }
 
   const record: MimiCanonMintRecord = {
     id: `mint_${params.canonPrefix.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${paddedEdition}_${Date.now()}`,
@@ -189,10 +243,13 @@ export async function mintCanonSpinOffEdition(params: {
     creatorHandle: cleanHandle,
     creatorUid: params.creatorUid || 'ghost_user',
     dollTag: params.dollTag || '*Mimi',
+    framingId: framing.id,
+    framingLabel: framing.label,
+    aspectRatio: framing.ratioLabel,
     selectedReferenceId: params.selectedReferenceId,
     selectedReferenceLabel: params.selectedReferenceLabel,
     selectedReferenceUrl: params.selectedReferenceUrl,
-    resultImageUrl: params.resultImageUrl || params.selectedReferenceUrl,
+    resultImageUrl: durableResultImageUrl,
     resultOrigin: params.resultOrigin,
     compiledPrompt: params.compiledPrompt.trim(),
     recipeSelections: { ...params.recipeSelections },
@@ -216,6 +273,8 @@ export async function mintCanonSpinOffEdition(params: {
         imageUrl: record.resultImageUrl,
         coverImageUrl: record.selectedReferenceUrl,
         plateHeadline: `${record.accessionCode} — ${record.title}`.slice(0, 240),
+        plateLayout: `${record.framingLabel} (${record.aspectRatio})`,
+        aspectRatio: record.aspectRatio,
         editionId: record.slotSlug,
         editionTitle: record.slotTitle,
         userHandle: record.creatorHandle,
@@ -224,13 +283,14 @@ export async function mintCanonSpinOffEdition(params: {
         textExcerpt: [
           record.inscription ? `“${record.inscription}”` : null,
           `Minted by @${record.creatorHandle} into ${record.slotTitle} (${record.slotCode}).`,
+          `Framing: ${record.framingLabel} (${record.aspectRatio}).`,
           `Lineage: ${record.selectedReferenceLabel}.`,
           `SHA-256: ${record.provenanceHash.slice(0, 24)}…`,
         ]
           .filter(Boolean)
           .join(' ')
           .slice(0, 1800),
-        tags: ['Mimi Canon', record.canonPrefix, record.dollTag],
+        tags: ['Mimi Canon', record.canonPrefix, record.framingLabel, record.dollTag],
       },
     };
 
@@ -272,9 +332,19 @@ function wrapLines(text: string, maxChars: number, maxLines: number): string[] {
 }
 
 /**
- * Generates a crisp museum-grade archival certificate SVG for download or display.
+ * Generates a crisp museum-grade archival certificate SVG for download or display,
+ * adapting its paper/ink register to the curator's chosen Proscenium framing.
  */
 export function buildCanonMintCertificateSvg(record: MimiCanonMintRecord): string {
+  const framing = getProsceniumFramingOption(record.framingId);
+  const isObsidian = framing.certificateTheme === 'obsidian';
+  const bg = isObsidian ? '#0F1011' : '#F7F4ED';
+  const ink = isObsidian ? '#F2EFE9' : '#141413';
+  const muted = isObsidian ? '#A39EAD' : '#524E48';
+  const subtle = isObsidian ? '#8E8899' : '#6E6A63';
+  const accent = isObsidian ? '#B79CED' : '#0D7A53';
+  const rule = isObsidian ? '#2D2A35' : '#D8D3CA';
+
   const promptLines = wrapLines(record.compiledPrompt, 68, 4);
   const inscriptionLines = record.inscription
     ? wrapLines(`“${record.inscription}”`, 58, 2)
@@ -283,7 +353,7 @@ export function buildCanonMintCertificateSvg(record: MimiCanonMintRecord): strin
   const promptSvg = promptLines
     .map(
       (line, idx) =>
-        `<text x="64" y="${540 + idx * 22}" font-family="'IBM Plex Mono', monospace" font-size="13" fill="#3E3B36">${escapeXml(
+        `<text x="64" y="${540 + idx * 22}" font-family="'IBM Plex Mono', monospace" font-size="13" fill="${muted}">${escapeXml(
           line
         )}</text>`
     )
@@ -292,7 +362,7 @@ export function buildCanonMintCertificateSvg(record: MimiCanonMintRecord): strin
   const inscriptionSvg = inscriptionLines
     .map(
       (line, idx) =>
-        `<text x="64" y="${434 + idx * 28}" font-family="'Cormorant Garamond', Georgia, serif" font-style="italic" font-size="22" fill="#141413">${escapeXml(
+        `<text x="64" y="${434 + idx * 28}" font-family="'Cormorant Garamond', Georgia, serif" font-style="italic" font-size="22" fill="${ink}">${escapeXml(
           line
         )}</text>`
     )
@@ -300,52 +370,54 @@ export function buildCanonMintCertificateSvg(record: MimiCanonMintRecord): strin
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720">
-  <rect width="960" height="720" fill="#F7F4ED"/>
-  <rect x="28" y="28" width="904" height="664" fill="none" stroke="#141413" stroke-width="1.25"/>
-  <rect x="38" y="38" width="884" height="644" fill="none" stroke="#D8D3CA" stroke-width="1"/>
+  <rect width="960" height="720" fill="${bg}"/>
+  <rect x="28" y="28" width="904" height="664" fill="none" stroke="${ink}" stroke-width="1.25"/>
+  <rect x="38" y="38" width="884" height="644" fill="none" stroke="${rule}" stroke-width="1"/>
 
-  <text x="64" y="88" font-family="'IBM Plex Mono', monospace" font-size="12" letter-spacing="3" fill="#0D7A53" font-weight="600">MIMI CANON LEDGER · ARCHIVAL MINT CERTIFICATE</text>
-  <text x="896" y="88" text-anchor="end" font-family="'IBM Plex Mono', monospace" font-size="12" letter-spacing="2" fill="#524E48">${escapeXml(
+  <text x="64" y="88" font-family="'IBM Plex Mono', monospace" font-size="12" letter-spacing="3" fill="${accent}" font-weight="600">MIMI CANON LEDGER · ARCHIVAL MINT CERTIFICATE</text>
+  <text x="896" y="88" text-anchor="end" font-family="'IBM Plex Mono', monospace" font-size="12" letter-spacing="2" fill="${muted}">${escapeXml(
     record.accessionCode
   )}</text>
 
-  <line x1="64" y1="108" x2="896" y2="108" stroke="#141413" stroke-width="1"/>
+  <line x1="64" y1="108" x2="896" y2="108" stroke="${ink}" stroke-width="1"/>
 
-  <text x="64" y="168" font-family="'Cormorant Garamond', Georgia, serif" font-style="italic" font-size="48" fill="#141413">${escapeXml(
+  <text x="64" y="168" font-family="'Cormorant Garamond', Georgia, serif" font-style="italic" font-size="48" fill="${ink}">${escapeXml(
     record.title
   )}</text>
-  <text x="64" y="206" font-family="'IBM Plex Mono', monospace" font-size="13" letter-spacing="2" fill="#524E48">SLOT ${escapeXml(
+  <text x="64" y="206" font-family="'IBM Plex Mono', monospace" font-size="13" letter-spacing="2" fill="${muted}">SLOT ${escapeXml(
     record.slotCode
-  )} · ${escapeXml(record.slotTitle.toUpperCase())} · VESSEL ${escapeXml(record.dollTag)}</text>
+  )} · ${escapeXml(record.slotTitle.toUpperCase())} · ${escapeXml(
+    (record.framingLabel || framing.label).toUpperCase()
+  )} (${escapeXml(record.aspectRatio || framing.ratioLabel)})</text>
 
-  <line x1="64" y1="236" x2="896" y2="236" stroke="#D8D3CA" stroke-width="1"/>
+  <line x1="64" y1="236" x2="896" y2="236" stroke="${rule}" stroke-width="1"/>
 
-  <text x="64" y="276" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#6E6A63">MINTED BY CURATOR</text>
-  <text x="64" y="304" font-family="'Cormorant Garamond', Georgia, serif" font-size="26" fill="#141413">@${escapeXml(
+  <text x="64" y="276" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${subtle}">MINTED BY CURATOR</text>
+  <text x="64" y="304" font-family="'Cormorant Garamond', Georgia, serif" font-size="26" fill="${ink}">@${escapeXml(
     record.creatorHandle
-  )}</text>
+  )} · ${escapeXml(record.dollTag)}</text>
 
-  <text x="360" y="276" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#6E6A63">REFERENCE LINEAGE</text>
-  <text x="360" y="304" font-family="'Cormorant Garamond', Georgia, serif" font-size="22" fill="#141413">${escapeXml(
+  <text x="410" y="276" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${subtle}">REFERENCE LINEAGE</text>
+  <text x="410" y="304" font-family="'Cormorant Garamond', Georgia, serif" font-size="22" fill="${ink}">${escapeXml(
     record.selectedReferenceLabel
   )}</text>
 
-  <text x="64" y="356" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#6E6A63">PROVENANCE STAMP (SHA-256)</text>
-  <text x="64" y="382" font-family="'IBM Plex Mono', monospace" font-size="12" fill="#141413">${escapeXml(
+  <text x="64" y="356" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${subtle}">PROVENANCE STAMP (SHA-256)</text>
+  <text x="64" y="382" font-family="'IBM Plex Mono', monospace" font-size="12" fill="${ink}">${escapeXml(
     record.provenanceHash
   )}</text>
 
   ${inscriptionSvg}
 
-  <line x1="64" y1="494" x2="896" y2="494" stroke="#D8D3CA" stroke-width="1"/>
-  <text x="64" y="518" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#6E6A63">BUILDABLE PROMPT RECIPE</text>
+  <line x1="64" y1="494" x2="896" y2="494" stroke="${rule}" stroke-width="1"/>
+  <text x="64" y="518" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${subtle}">BUILDABLE PROMPT RECIPE</text>
   ${promptSvg}
 
-  <line x1="64" y1="636" x2="896" y2="636" stroke="#141413" stroke-width="1"/>
-  <text x="64" y="666" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#524E48">MIMI::YOU · TASTE IS INFRASTRUCTURE · ${escapeXml(
+  <line x1="64" y1="636" x2="896" y2="636" stroke="${rule}" stroke-width="1"/>
+  <text x="64" y="666" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${muted}">MIMI::YOU · TASTE IS INFRASTRUCTURE · ${escapeXml(
     record.mintedAtIso.slice(0, 10)
   )}</text>
-  <text x="896" y="666" text-anchor="end" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="#0D7A53">FINGERPRINT ${escapeXml(
+  <text x="896" y="666" text-anchor="end" font-family="'IBM Plex Mono', monospace" font-size="11" letter-spacing="2" fill="${accent}">FINGERPRINT ${escapeXml(
     record.shortFingerprint
   )}</text>
 </svg>`;

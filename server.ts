@@ -14,6 +14,14 @@ import { resolveDistributedAiUsageBackend, createUnconfiguredFailClosedBackend }
 import { createWsTicketService, detectForbiddenWsQuerySecrets, type RealtimeWsTargetPath } from "./src/services/wsTicketService";
 import { verifyFirebaseIdToken } from "./src/services/firestoreV2AuthPoC";
 import {
+  getStorageCdnStatus,
+  IMMUTABLE_CDN_CACHE_CONTROL,
+  normalizeUploadFolder,
+  renderCdnOptimizedMedia,
+  resolveR2StorageConfig,
+  uploadAssetToR2Cdn,
+} from "./src/services/cdnStorageServer";
+import {
   createAccountDeletionService,
   AccountDeletionError,
 } from "./src/services/accountDeletionService";
@@ -5782,6 +5790,120 @@ Return a JSON object conforming to:
       const isValidationErr =
         /http:\/\/|Local or private|Private or loopback|restricted network|Invalid URL/i.test(msg);
       return res.status(isValidationErr ? 400 : 502).json({ error: msg });
+    }
+  });
+
+  // 2a-2c. Edge-Cached Responsive Media CDN Optimizer (WebP/AVIF negotiation, allowlisted origins & confined local assets)
+  app.get("/api/media/cdn", async (req, res) => {
+    try {
+      const src = typeof req.query.src === "string" ? req.query.src.trim() : "";
+      if (!src || src.length > 2048) {
+        return res.status(400).json({ error: "Missing or invalid src query parameter." });
+      }
+      const width = req.query.w ? Number(req.query.w) : 1200;
+      const quality = req.query.q ? Number(req.query.q) : 82;
+      const format = typeof req.query.fm === "string" ? req.query.fm : "auto";
+      const acceptHeader = typeof req.headers.accept === "string" ? req.headers.accept : "";
+
+      const rendered = await renderCdnOptimizedMedia({
+        src,
+        width,
+        quality,
+        format,
+        acceptHeader,
+      });
+
+      res.setHeader("Content-Type", rendered.contentType);
+      res.setHeader("ETag", rendered.etag);
+      res.setHeader("Cache-Control", IMMUTABLE_CDN_CACHE_CONTROL);
+      res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Vary", "Accept");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("X-Mimi-CDN-Cache", rendered.cacheHit ? "HIT" : "MISS");
+
+      if (req.headers["if-none-match"] === rendered.etag) {
+        return res.status(304).end();
+      }
+      return res.status(200).send(rendered.buffer);
+    } catch (err: any) {
+      const msg = err?.message || "Media CDN optimization failed.";
+      const isClientErr =
+        /Missing or invalid|Unsupported|Only confined|Only HTTPS|not on the Mimi CDN allowlist|Private network|restricted address/i.test(
+          msg
+        );
+      const isNotFound = /was not found/i.test(msg);
+      res.setHeader("Cache-Control", "no-store");
+      return res
+        .status(isNotFound ? 404 : isClientErr ? 400 : 502)
+        .json({ error: msg });
+    }
+  });
+
+  // 2a-2d. Public non-secret Storage & CDN routing status (used by client upload pipeline)
+  app.get("/api/storage/status", (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=60, s-maxage=120");
+    return res.status(200).json(getStorageCdnStatus(process.env));
+  });
+
+  // 2a-2e. Authenticated Cloudflare R2 / S3-Compatible CDN Upload Endpoint (Content-Addressed SHA-256 + Sharp WebP)
+  app.post("/api/storage/upload", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const r2Config = resolveR2StorageConfig(process.env);
+    if (!r2Config) {
+      return res.status(501).json({
+        error: "Cloudflare R2 CDN storage is not configured on this deployment.",
+        code: "R2_NOT_CONFIGURED",
+      });
+    }
+
+    const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+    const verified = await verifyFirebaseIdToken(authHeader, { requireEmailVerified: true });
+    if (!verified.ok || !verified.caller?.uid) {
+      return res.status(401).json({
+        error: "Verified account sign-in is required to upload to Mimi CDN storage.",
+        code: "UNAUTHENTICATED",
+      });
+    }
+
+    try {
+      const body = req.body || {};
+      const rawBase64 = typeof body.dataBase64 === "string" ? body.dataBase64.trim() : "";
+      if (!rawBase64) {
+        return res.status(400).json({ error: "Missing base64 media payload." });
+      }
+      const cleanedBase64 = rawBase64.includes(",")
+        ? rawBase64.slice(rawBase64.indexOf(",") + 1)
+        : rawBase64;
+      const bytes = Buffer.from(cleanedBase64.replace(/\s+/g, ""), "base64");
+      if (!bytes.byteLength) {
+        return res.status(400).json({ error: "Decoded upload payload is empty." });
+      }
+
+      const folder = normalizeUploadFolder(body.folder);
+      const scope = body.scope === "public" || folder === "publications" ? "public" : "private";
+      const contentType =
+        typeof body.contentType === "string" && body.contentType.trim()
+          ? body.contentType.trim()
+          : "image/png";
+      const filename = typeof body.filename === "string" ? body.filename.trim() : undefined;
+
+      const uploaded = await uploadAssetToR2Cdn({
+        uid: verified.caller.uid,
+        folder,
+        scope,
+        bytes,
+        contentType,
+        filename,
+        config: r2Config,
+      });
+
+      return res.status(200).json(uploaded);
+    } catch (err: any) {
+      const msg = err?.message || "CDN media upload failed.";
+      const isClientErr = /Unsupported|exceeds|empty|Invalid/i.test(msg);
+      return res.status(isClientErr ? 400 : 502).json({ error: msg });
     }
   });
 
@@ -14397,7 +14519,23 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
     });
   } else if (serveFrontend) {
     const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        etag: true,
+        lastModified: true,
+        setHeaders: (res, filePath) => {
+          const rel = path.relative(distPath, filePath).replace(/\\/g, "/");
+          if (rel.startsWith("assets/") || rel.startsWith("images/")) {
+            res.setHeader("Cache-Control", IMMUTABLE_CDN_CACHE_CONTROL);
+            res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
+          } else if (rel.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache");
+          } else {
+            res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400");
+          }
+        },
+      })
+    );
     app.get("/z/:slug", async (req, res) => {
       const indexPath = path.join(distPath, "index.html");
       try {

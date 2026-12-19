@@ -8,8 +8,11 @@ import {
   ChevronUp,
   Download,
   Film,
+  Frame,
   GitFork,
   Layers,
+  Maximize2,
+  Minimize2,
   Sparkles,
 } from 'lucide-react';
 import type {
@@ -28,13 +31,22 @@ import { BrandSpaceShowcaseDrawer } from './BrandSpaceColophon';
 import {
   MIMI_CANON_FILMS,
   type MimiCanonSlotDefinition,
+  PROSCENIUM_FRAMING_OPTIONS,
+  type ProsceniumFramingId,
   getCanonSlotByEditionSlug,
+  getDefaultFramingForSlot,
+  getProsceniumFramingOption,
 } from '../data/mimiCanonSlots';
 import {
   type MimiCanonMintRecord,
   loadCanonMintLedger,
 } from '../services/canonMintLedger';
 import { CanonSpinOffMintModal } from './CanonSpinOffMintModal';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import {
+  type ProsceniumFrameFit,
+  ProsceniumPlateFrame,
+} from './ProsceniumPlateFrame';
 
 interface CuratedSuiteShowcaseProps {
   collection: CuratedCollectionManifest;
@@ -54,11 +66,15 @@ interface CuratedSuiteShowcaseProps {
     compiledPrompt: string;
     referenceImageUrl: string;
     slotTitle: string;
+    framingId: ProsceniumFramingId;
+    foundryPresetId?: 'foundry_bifocal_ivory' | 'foundry_bifocal_obsidian';
   }) => void;
   onCanonMintSuccess?: (record: MimiCanonMintRecord) => void;
   onBridgeToDarkroom?: (recipe: TreatmentRecipe) => void;
   fallbackCoverSvg: (title: string, tone: string) => string;
 }
+
+type SuiteFramingMode = 'slot_native' | ProsceniumFramingId;
 
 export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   collection,
@@ -83,6 +99,13 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   const [isFilmDrawerOpen, setIsFilmDrawerOpen] = useState(false);
   const [activeFilmKey, setActiveFilmKey] = useState<'atelierFilm' | 'manifestoReel'>('atelierFilm');
 
+  // Proscenium Framing Mode for the onboarding showcase (defaults to each slot's native framing register)
+  const [suiteFramingMode, setSuiteFramingMode] = useState<SuiteFramingMode>('slot_native');
+  const [suiteFrameFit, setSuiteFrameFit] = useState<ProsceniumFrameFit>('cover');
+  const [slotFramingOverrides, setSlotFramingOverrides] = useState<
+    Record<string, ProsceniumFramingId>
+  >({});
+
   // Per-edition active reference plate preview override
   const [activeRefBySlug, setActiveRefBySlug] = useState<Record<string, string>>({});
 
@@ -91,6 +114,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
     slot: MimiCanonSlotDefinition;
     edition: ZineMetadata;
     initialReferenceId?: string;
+    initialFramingId?: ProsceniumFramingId;
     initialTab: 'build' | 'mint';
   } | null>(null);
 
@@ -137,6 +161,15 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
     } finally {
       setIsAcquiring(false);
     }
+  };
+
+  const resolveCardFraming = (
+    slug?: string,
+    canonSlot?: MimiCanonSlotDefinition
+  ): ProsceniumFramingId => {
+    if (suiteFramingMode !== 'slot_native') return suiteFramingMode;
+    if (slug && slotFramingOverrides[slug]) return slotFramingOverrides[slug];
+    return getDefaultFramingForSlot(canonSlot);
   };
 
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -325,7 +358,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                   <span>{pad(suiteMintRecords.length)} Minted</span>
                 </div>
                 <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                  Every slot below carries a curated reference sheet and modular prompt recipe. Customize any plate, spin off your own study, and mint your part into the Mimi Canon Ledger with a SHA-256 archival certificate.
+                  Every slot below carries a curated reference sheet, live Proscenium framing controls, and a modular prompt recipe. Customize any plate, spin off your own study, and mint your part into the Mimi Canon Ledger with a SHA-256 archival certificate.
                 </p>
 
                 {suiteMintRecords.length > 0 ? (
@@ -348,8 +381,8 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                           <div className="font-serif italic text-sm text-nous-text truncate">
                             {rec.title}
                           </div>
-                          <div className="font-mono text-[8.5px] text-nous-subtle tabular-nums">
-                            SHA-256 {rec.shortFingerprint}
+                          <div className="font-mono text-[8.5px] text-nous-subtle tabular-nums truncate">
+                            {rec.framingLabel ? `${rec.framingLabel} · ` : ''}SHA-256 {rec.shortFingerprint}
                           </div>
                         </div>
                       </div>
@@ -405,6 +438,66 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
           )}
         </div>
 
+        {/* Live Proscenium Framing Controls Ribbon (Directly Above Onboarding Imagery) */}
+        {hasCanonSlots && (
+          <div
+            data-testid="proscenium-suite-framing-bar"
+            className="px-6 sm:px-8 lg:px-10 py-3.5 border-b border-nous-border bg-nous-base/70 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-nous-text font-semibold inline-flex items-center gap-1.5 mr-1 whitespace-nowrap">
+                <Frame size={11} className="text-[#0D7A53] dark:text-emerald-300" />
+                <span>Proscenium Framing</span>
+              </span>
+
+              <div className="flex flex-wrap items-center gap-1 p-0.5 border border-nous-border bg-nous-surface">
+                <button
+                  type="button"
+                  data-testid="suite-framing-btn-slot_native"
+                  onClick={() => {
+                    setSuiteFramingMode('slot_native');
+                    setSlotFramingOverrides({});
+                  }}
+                  className={`px-2.5 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                    suiteFramingMode === 'slot_native'
+                      ? 'bg-nous-text text-nous-base font-semibold'
+                      : 'text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  Slot Native
+                </button>
+                {PROSCENIUM_FRAMING_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`suite-framing-btn-${opt.id}`}
+                    onClick={() => setSuiteFramingMode(opt.id)}
+                    className={`px-2.5 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                      suiteFramingMode === opt.id
+                        ? 'bg-[#0D7A53] text-white font-semibold'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-testid="suite-framing-fit-toggle"
+              onClick={() =>
+                setSuiteFrameFit((prev) => (prev === 'cover' ? 'contain' : 'cover'))
+              }
+              className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.15em] text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {suiteFrameFit === 'cover' ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+              <span>{suiteFrameFit === 'cover' ? 'Fit Full Sheet' : 'Fill Frame'}</span>
+            </button>
+          </div>
+        )}
+
         {/* Three-Column Edition Gallery */}
         <div className="p-6 sm:p-8 lg:p-10 grid md:grid-cols-3 gap-6">
           {editions.map((ed, index) => {
@@ -418,8 +511,10 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
             const activeRefPlate =
               canonSlot?.referencePlates.find((p) => p.id === activeRefId) ||
               canonSlot?.referencePlates[0];
-            const displayedCoverUrl = activeRefPlate?.assetUrl || ed.coverImageUrl;
+            const displayedCoverUrl = activeRefPlate?.assetUrl || ed.coverImageUrl || undefined;
             const slotMintCount = mintLedger.filter((r) => r.slotSlug === ed.slug).length;
+            const cardFramingId = resolveCardFraming(ed.slug, canonSlot);
+            const cardFraming = getProsceniumFramingOption(cardFramingId);
 
             return (
               <div
@@ -428,32 +523,32 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                 className="border border-nous-border bg-nous-base flex flex-col justify-between overflow-hidden"
               >
                 <div>
-                  {/* 4:5 Monograph Cover / Active Reference Frame */}
+                  {/* Proscenium-Framed Monograph Cover / Active Reference Frame */}
                   <button
                     type="button"
                     onClick={() => onOpenEdition(ed)}
-                    className="w-full aspect-[4/5] bg-[#141413] overflow-hidden border-b border-nous-border block cursor-pointer group relative"
+                    className="w-full border-b border-nous-border block cursor-pointer group text-left"
                     aria-label={`Read ${ed.title}`}
                   >
-                    {displayedCoverUrl ? (
-                      <img
-                        src={displayedCoverUrl}
-                        alt={activeRefPlate?.label || ed.title}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          target.onerror = null;
-                          target.src = fallbackCoverSvg(ed.title, ed.tone || 'Editorial');
-                        }}
-                        className={`w-full h-full object-cover ${
-                          canonSlot?.coverObjectPosition || 'object-center'
-                        } group-hover:scale-[1.015] transition-transform duration-200`}
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center p-6 text-white/80 font-serif italic text-2xl">
-                        {ed.title}
-                      </div>
-                    )}
+                    <ProsceniumPlateFrame
+                      framingId={cardFramingId}
+                      fit={suiteFrameFit}
+                      imageUrl={displayedCoverUrl}
+                      alt={activeRefPlate?.label || ed.title}
+                      slotCode={issueFraction}
+                      captionCode={
+                        canonSlot
+                          ? `${canonSlot.canonPrefix} · ${cardFraming.shortLabel.toUpperCase()}`
+                          : `${issueFraction} · ${cardFraming.shortLabel.toUpperCase()}`
+                      }
+                      objectPositionClass={canonSlot?.coverObjectPosition || 'object-center'}
+                      hoverZoom
+                      onImageError={(e) => {
+                        const target = e.currentTarget;
+                        target.onerror = null;
+                        target.src = fallbackCoverSvg(ed.title, ed.tone || 'Editorial');
+                      }}
+                    />
                   </button>
 
                   {/* Interactive General Reference Sheet Thumbnail Strip */}
@@ -471,6 +566,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                               slot: canonSlot,
                               edition: ed,
                               initialReferenceId: activeRefPlate?.id,
+                              initialFramingId: cardFramingId,
                               initialTab: 'build',
                             })
                           }
@@ -502,9 +598,19 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                               }`}
                             >
                               <img
-                                src={plate.assetUrl}
+                                src={resolveCdnMediaUrl(plate.assetUrl, { width: 240, quality: 76 })}
                                 alt={plate.label}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  const raw = getDirectFallbackMediaUrl(plate.assetUrl);
+                                  if (raw && img.dataset.cdnFallback !== '1') {
+                                    img.dataset.cdnFallback = '1';
+                                    img.src = raw;
+                                  }
+                                }}
                                 className="w-full h-full object-cover"
                               />
                             </button>
@@ -532,9 +638,13 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle tabular-nums">
                         {ed.content?.episodeCode && <span>{ed.content.episodeCode}</span>}
-                        {slotMintCount > 0 && (
+                        {slotMintCount > 0 ? (
                           <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
                             {pad(slotMintCount)} Minted
+                          </span>
+                        ) : (
+                          <span>
+                            {cardFraming.shortLabel} · {cardFraming.ratioLabel}
                           </span>
                         )}
                       </div>
@@ -595,6 +705,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                           slot: canonSlot,
                           edition: ed,
                           initialReferenceId: activeRefPlate?.id,
+                          initialFramingId: cardFramingId,
                           initialTab: 'build',
                         })
                       }
@@ -683,10 +794,21 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
         slot={workshopState?.slot || null}
         edition={workshopState?.edition || null}
         initialReferenceId={workshopState?.initialReferenceId || null}
+        initialFramingId={workshopState?.initialFramingId || null}
+        initialFit={suiteFrameFit}
         initialTab={workshopState?.initialTab || 'build'}
         uid={uid}
         creatorHandle={creatorHandle}
         onClose={() => setWorkshopState(null)}
+        onFramingChange={(nextFraming, nextFit) => {
+          setSuiteFrameFit(nextFit);
+          if (workshopState?.edition.slug) {
+            setSlotFramingOverrides((prev) => ({
+              ...prev,
+              [workshopState.edition.slug!]: nextFraming,
+            }));
+          }
+        }}
         onSendToStudio={onSendCanonSpinOffToStudio}
         onMintComplete={(record) => {
           setMintLedger(loadCanonMintLedger());

@@ -48,8 +48,14 @@ export interface StorageReclaimReport {
   freedBytes: number;
   evictedCacheKeys: string[];
   compressedImageCount: number;
+  offloadedToVaultCount: number;
   prunedHistoryCount: number;
   sweptOrphanBlobs: number;
+}
+
+export interface MediaBlobVaultStats {
+  blobCount: number;
+  totalBytes: number;
 }
 
 const INLINE_DATA_IMAGE_REGEX = /data:image\/(?:png|jpeg|jpg|webp|heic|heif);base64,[A-Za-z0-9+/=]+/g;
@@ -372,6 +378,31 @@ export async function sweepOrphanedMediaBlobs(
 }
 
 /**
+ * Returns the count and total binary footprint stored in the IndexedDB Media Blob Vault.
+ */
+export async function getMediaBlobVaultStats(
+  idbFactory?: IDBFactory
+): Promise<MediaBlobVaultStats> {
+  const db = await openMediaBlobVaultDb(idbFactory);
+  if (!db) return { blobCount: 0, totalBytes: 0 };
+  try {
+    const records = await new Promise<MediaBlobVaultRecord[]>((resolve) => {
+      const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
+      const req = tx.objectStore(MEDIA_BLOB_STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as MediaBlobVaultRecord[]) || []);
+      req.onerror = () => resolve([]);
+    });
+    let totalBytes = 0;
+    for (const rec of records) {
+      totalBytes += Number(rec?.byteLength || rec?.blob?.size || 0);
+    }
+    return { blobCount: records.length, totalBytes };
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Scans `localStorage` to compute total footprint, inline base64 media weight,
  * and reclaimable ephemeral cache size.
  */
@@ -485,6 +516,45 @@ export async function reclaimLocalStorageSpace(options: {
     prunedHistoryCount = 0;
   }
 
+  // 2b. Offload inline data:image/* entries in mimi-blob://-aware stores (e.g. canon mint ledger) to IndexedDB binary vault
+  let offloadedToVaultCount = 0;
+  if (store) {
+    const canonKey = 'mimi_canon_mint_ledger_v1';
+    const canonRaw = store.getItem(canonKey);
+    if (canonRaw && canonRaw.includes('data:image/')) {
+      try {
+        const parsed = JSON.parse(canonRaw);
+        if (Array.isArray(parsed)) {
+          let mutated = false;
+          for (const rec of parsed) {
+            if (
+              rec &&
+              typeof rec.resultImageUrl === 'string' &&
+              rec.resultImageUrl.startsWith('data:image/') &&
+              rec.resultImageUrl.length > 24_000
+            ) {
+              const stored = await storeMediaInBlobVault(rec.resultImageUrl, {
+                compress: true,
+                maxEdge: options.maxEdge ?? 1400,
+                quality: options.quality ?? 0.82,
+              });
+              if (stored?.ref) {
+                rec.resultImageUrl = stored.ref;
+                offloadedToVaultCount += 1;
+                mutated = true;
+              }
+            }
+          }
+          if (mutated) {
+            store.setItem(canonKey, JSON.stringify(parsed));
+          }
+        }
+      } catch {
+        // Retain existing ledger untouched if migration fails
+      }
+    }
+  }
+
   // 3. Re-compress oversized inline base64 images inside localStorage records into compact WebP
   let compressedImageCount = 0;
   const minInlineImageChars = options.minInlineImageChars ?? 90_000;
@@ -565,6 +635,7 @@ export async function reclaimLocalStorageSpace(options: {
     freedBytes: Math.max(0, beforeSummary.usedBytes - afterSummary.usedBytes),
     evictedCacheKeys: evictedKeys,
     compressedImageCount,
+    offloadedToVaultCount,
     prunedHistoryCount,
     sweptOrphanBlobs: 0,
   };

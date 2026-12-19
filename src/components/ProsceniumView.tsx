@@ -2116,7 +2116,14 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       onOpenEdition={(ed) => openCanonicalOrStudio(ed)}
                       onReinterpretEdition={(ed) => stageEditionHandoff(ed, 'reinterpret')}
                       onForkEdition={(ed) => stageEditionHandoff(ed, 'fork_edition')}
-                      onSendCanonSpinOffToStudio={({ edition: targetEd, compiledPrompt, referenceImageUrl, slotTitle }) => {
+                      onSendCanonSpinOffToStudio={({
+                        edition: targetEd,
+                        compiledPrompt,
+                        referenceImageUrl,
+                        slotTitle,
+                        framingId,
+                        foundryPresetId,
+                      }) => {
                         try {
                           localStorage.setItem('mimi_pending_studio_prompt', compiledPrompt);
                           if (targetEd) {
@@ -2129,6 +2136,15 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                               'mimi_pending_enclosure_handoff',
                               JSON.stringify({
                                 ...handoff,
+                                foundryPresetIds: foundryPresetId
+                                  ? [
+                                      foundryPresetId,
+                                      ...handoff.foundryPresetIds.filter(
+                                        (id) => id !== foundryPresetId
+                                      ),
+                                    ]
+                                  : handoff.foundryPresetIds,
+                                prosceniumFramingId: framingId,
                                 castingScenePrompt: compiledPrompt,
                                 castingSceneImageUrl: referenceImageUrl,
                               })
@@ -2141,10 +2157,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                           onBridgeToStudio(
                             {
                               editionId: targetEd?.id || `canon_spinoff_${Date.now()}`,
-                              editionLabel: `${slotTitle} · Canon Spin-Off`,
+                              editionLabel: `${slotTitle} · Canon Spin-Off (${framingId})`,
                               activeCurrentTitle: slotTitle,
                               mandateProposition: compiledPrompt,
-                              applicationNote: `Spun off from Mimi visual canon reference (${slotTitle}).`,
+                              applicationNote: `Spun off from Mimi visual canon reference (${slotTitle}, Proscenium framing: ${framingId}).`,
                               semioticTerms: [],
                               supportingArtifactIds: targetEd ? [targetEd.id] : [],
                               sourceScope: 'stage_public',

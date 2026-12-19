@@ -1,0 +1,165 @@
+import { MEDIA_BLOB_REF_PREFIX, resolveMediaBlobUrl } from './mediaBlobVault';
+
+export interface CdnMediaTransformOptions {
+  width?: number;
+  quality?: number;
+  format?: 'auto' | 'webp' | 'avif' | 'jpeg' | 'png';
+  cdnBaseUrl?: string | null;
+  disableOptimizer?: boolean;
+}
+
+const OPTIMIZABLE_LOCAL_EXT_RE = /\.(png|jpe?g|webp|avif)$/i;
+const ALLOWLISTED_CDN_HOSTS = new Set([
+  'firebasestorage.googleapis.com',
+  'storage.googleapis.com',
+  'mimi.you',
+  'www.mimi.you',
+]);
+
+function readConfiguredCdnBaseUrl(explicitBase?: string | null): string {
+  if (typeof explicitBase === 'string') {
+    return explicitBase.trim().replace(/\/+$/, '');
+  }
+  try {
+    const envBase = (import.meta as any)?.env?.VITE_MEDIA_CDN_BASE_URL;
+    if (typeof envBase === 'string' && envBase.trim()) {
+      return envBase.trim().replace(/\/+$/, '');
+    }
+  } catch {
+    // non-Vite Node runtime
+  }
+  return '';
+}
+
+export function isOptimizableCdnRemoteUrl(url: string, cdnBaseUrl?: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      ALLOWLISTED_CDN_HOSTS.has(host) ||
+      host.endsWith('.firebasestorage.app') ||
+      host.endsWith('.mimi.you') ||
+      host.endsWith('.r2.dev')
+    ) {
+      return true;
+    }
+    if (cdnBaseUrl) {
+      const configuredHost = new URL(cdnBaseUrl).hostname.toLowerCase();
+      if (configuredHost === host) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isOptimizableLocalAssetPath(url: string): boolean {
+  if (!url.startsWith('/assets/') && !url.startsWith('/images/')) return false;
+  if (url.includes('..')) return false;
+  const cleanPath = url.split('?')[0].split('#')[0];
+  return OPTIMIZABLE_LOCAL_EXT_RE.test(cleanPath);
+}
+
+/**
+ * Resolves any Mimi media reference (IndexedDB `mimi-blob://`, local `/assets/*`,
+ * Firebase Storage, or Cloudflare R2 CDN URL) into a fast, responsive, edge-cached
+ * delivery URL while keeping SVGs, videos, data URIs, and blob URLs safe.
+ */
+export function resolveCdnMediaUrl(
+  rawUrl?: string | null,
+  options: CdnMediaTransformOptions = {}
+): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+
+  // 1. IndexedDB binary vault pointer -> active browser ObjectURL
+  if (trimmed.startsWith(MEDIA_BLOB_REF_PREFIX)) {
+    return resolveMediaBlobUrl(trimmed);
+  }
+
+  // 2. Pass through inline/ephemeral URLs or already-optimized CDN endpoints
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:') ||
+    trimmed.startsWith('/api/media/cdn') ||
+    trimmed.includes('/api/media/cdn?')
+  ) {
+    return trimmed;
+  }
+
+  const cdnBase = readConfiguredCdnBaseUrl(options.cdnBaseUrl);
+
+  // 3. Static local non-image assets (e.g. MP4 videos or SVGs) -> prefix with custom CDN if set
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/images/')) {
+    if (options.disableOptimizer || !isOptimizableLocalAssetPath(trimmed)) {
+      return cdnBase ? `${cdnBase}${trimmed}` : trimmed;
+    }
+    const width = Math.max(64, Math.min(2400, Math.round(options.width ?? 1200)));
+    const quality = Math.max(40, Math.min(92, Math.round(options.quality ?? 82)));
+    const fm = options.format || 'auto';
+    const query = `src=${encodeURIComponent(trimmed)}&w=${width}&q=${quality}&fm=${fm}`;
+    return `/api/media/cdn?${query}`;
+  }
+
+  // 4. Allowlisted remote Cloud Storage / CDN URLs -> route through responsive WebP/AVIF edge optimizer
+  if (!options.disableOptimizer && /^https:\/\//i.test(trimmed)) {
+    const cleanNoQuery = trimmed.split('?')[0].toLowerCase();
+    // Skip video/audio/svg remote files from image optimizer
+    if (/\.(mp4|webm|mov|mp3|wav|ogg|svg|pdf|json)$/i.test(cleanNoQuery)) {
+      return trimmed;
+    }
+    if (isOptimizableCdnRemoteUrl(trimmed, cdnBase)) {
+      const width = Math.max(64, Math.min(2400, Math.round(options.width ?? 1200)));
+      const quality = Math.max(40, Math.min(92, Math.round(options.quality ?? 82)));
+      const fm = options.format || 'auto';
+      const query = `src=${encodeURIComponent(trimmed)}&w=${width}&q=${quality}&fm=${fm}`;
+      return `/api/media/cdn?${query}`;
+    }
+  }
+
+  return trimmed;
+}
+
+/**
+ * Generates a responsive `srcSet` string for edge-cached images so mobile devices
+ * download compact 480w/960w plates instead of full-resolution desktop masters.
+ */
+export function buildCdnSrcSet(
+  rawUrl?: string | null,
+  widths: number[] = [480, 960, 1440],
+  options: Omit<CdnMediaTransformOptions, 'width'> = {}
+): string | undefined {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.startsWith(MEDIA_BLOB_REF_PREFIX) ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return undefined;
+  }
+  const cdnBase = readConfiguredCdnBaseUrl(options.cdnBaseUrl);
+  const eligible =
+    isOptimizableLocalAssetPath(trimmed) ||
+    (/^https:\/\//i.test(trimmed) && isOptimizableCdnRemoteUrl(trimmed, cdnBase));
+  if (!eligible || options.disableOptimizer) {
+    return undefined;
+  }
+  return widths
+    .map((w) => `${resolveCdnMediaUrl(trimmed, { ...options, width: w })} ${w}w`)
+    .join(', ');
+}
+
+/**
+ * Returns the direct origin fallback URL if an edge-optimized image fails to load
+ * (e.g., offline mode or direct asset fetch).
+ */
+export function getDirectFallbackMediaUrl(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith(MEDIA_BLOB_REF_PREFIX)) {
+    return resolveMediaBlobUrl(trimmed);
+  }
+  return trimmed;
+}

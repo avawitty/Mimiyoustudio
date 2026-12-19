@@ -1,3 +1,5 @@
+import type { AspectRatio } from '../types';
+
 /**
  * Mimi Onboarding & Proscenium Canon Reference Plates + Buildable Prompt Architecture
  *
@@ -609,6 +611,105 @@ export const MIMI_CANON_SLOTS: MimiCanonSlotDefinition[] = [
   },
 ];
 
+export type ProsceniumFramingId =
+  | 'full_bleed'
+  | 'bifocal_ivory'
+  | 'bifocal_obsidian'
+  | 'contact_sheet'
+  | 'widescreen_proscenium';
+
+export interface ProsceniumFramingOption {
+  id: ProsceniumFramingId;
+  label: string;
+  shortLabel: string;
+  ratioLabel: string;
+  generationAspectRatio: AspectRatio;
+  foundryPresetId?: 'foundry_bifocal_ivory' | 'foundry_bifocal_obsidian';
+  description: string;
+  promptDirective: string;
+  certificateTheme: 'ivory' | 'obsidian';
+}
+
+export const PROSCENIUM_FRAMING_OPTIONS: ProsceniumFramingOption[] = [
+  {
+    id: 'full_bleed',
+    label: 'Full-Bleed Stage',
+    shortLabel: 'Full-Bleed',
+    ratioLabel: '4:5',
+    generationAspectRatio: '3:4',
+    description: 'Edge-to-edge vertical Proscenium monograph plate with generous negative space.',
+    promptDirective:
+      'Framed full-bleed edge-to-edge as a vertical 4:5 Proscenium monograph plate with poised architectural negative space and no outer border',
+    certificateTheme: 'ivory',
+  },
+  {
+    id: 'bifocal_ivory',
+    label: 'Bifocal Ivory Mat',
+    shortLabel: 'Bifocal Ivory',
+    ratioLabel: '4:5',
+    generationAspectRatio: '3:4',
+    foundryPresetId: 'foundry_bifocal_ivory',
+    description: 'Warm cotton-rag ivory exhibition mat (#FAF8F5) with hairline rules and corner brackets.',
+    promptDirective:
+      'Framed inside a Bifocal Ivory Editorial gallery mat (#FAF8F5) with generous museum cotton-rag margins, fine archival bracket ticks, and calm exhibition balance',
+    certificateTheme: 'ivory',
+  },
+  {
+    id: 'bifocal_obsidian',
+    label: 'Bifocal Obsidian Vault',
+    shortLabel: 'Bifocal Obsidian',
+    ratioLabel: '4:5',
+    generationAspectRatio: '3:4',
+    foundryPresetId: 'foundry_bifocal_obsidian',
+    description: 'Deep matte obsidian dossier frame (#0F1011) with restrained pale lavender (#B79CED) registration marks.',
+    promptDirective:
+      'Framed inside a Bifocal Obsidian Dossier interior vault (#0F1011) with crisp double hairline rules, corner registration crosshairs, and restrained pale lavender (#B79CED) edge luminance',
+    certificateTheme: 'obsidian',
+  },
+  {
+    id: 'contact_sheet',
+    label: 'Contact Sheet Proof',
+    shortLabel: 'Contact 1:1',
+    ratioLabel: '1:1',
+    generationAspectRatio: '1:1',
+    description: 'Square medium-format 120mm silver-halide proof frame with rebate indexing.',
+    promptDirective:
+      'Framed as a square 1:1 medium-format 120mm contact proof with dark silver-halide film rebate edges, quiet frame exposure numbering, and geometric symmetry',
+    certificateTheme: 'ivory',
+  },
+  {
+    id: 'widescreen_proscenium',
+    label: 'Proscenium Aperture',
+    shortLabel: 'Aperture 16:9',
+    ratioLabel: '16:9',
+    generationAspectRatio: '16:9',
+    description: 'Widescreen theatrical proscenium letterbox aperture for cinematic staging.',
+    promptDirective:
+      'Framed in a widescreen 16:9 theatrical Proscenium aperture with expansive horizontal staging, asymmetric architectural depth, and quiet dark curtain framing',
+    certificateTheme: 'obsidian',
+  },
+];
+
+export function getProsceniumFramingOption(
+  id?: ProsceniumFramingId | string | null
+): ProsceniumFramingOption {
+  if (id) {
+    const match = PROSCENIUM_FRAMING_OPTIONS.find((opt) => opt.id === id);
+    if (match) return match;
+  }
+  return PROSCENIUM_FRAMING_OPTIONS[0];
+}
+
+export function getDefaultFramingForSlot(
+  slot?: MimiCanonSlotDefinition | null
+): ProsceniumFramingId {
+  if (!slot) return 'full_bleed';
+  if (slot.editionSlug === 'omni-loop-001-origin-fragment') return 'bifocal_ivory';
+  if (slot.editionSlug === 'omni-loop-002-supermodel-cult') return 'contact_sheet';
+  if (slot.editionSlug === 'omni-loop-003-the-interior') return 'bifocal_obsidian';
+  return 'full_bleed';
+}
+
 export function getCanonSlotByEditionSlug(slug?: string): MimiCanonSlotDefinition | undefined {
   if (!slug) return undefined;
   return MIMI_CANON_SLOTS.find((slot) => slot.editionSlug === slug);
@@ -629,6 +730,7 @@ export function compileBuildableCanonPrompt(params: {
   selections: Record<BuildablePromptModule['id'], string>;
   dollTag?: string;
   selectedReference?: CanonReferencePlate | null;
+  framingId?: ProsceniumFramingId;
   customTwist?: string;
 }): string {
   const cleanTag = (params.dollTag || '*Mimi').trim() || '*Mimi';
@@ -644,6 +746,11 @@ export function compileBuildableCanonPrompt(params: {
     }
   }
 
+  const framing = params.framingId ? getProsceniumFramingOption(params.framingId) : null;
+  const framingClause = framing
+    ? `Proscenium framing (${framing.label}, ${framing.ratioLabel}): ${framing.promptDirective}.`
+    : '';
+
   const refCue = params.selectedReference?.motifCue
     ? `Visual canon reference anchor: ${params.selectedReference.label} (${params.selectedReference.motifCue}).`
     : '';
@@ -651,12 +758,11 @@ export function compileBuildableCanonPrompt(params: {
   const twist = (params.customTwist || '').trim();
   const twistClause = twist ? `Curator spin-off direction: ${twist}.` : '';
 
-  const body = parts
-    .map((fragment, index) => (index === 0 ? fragment : fragment))
-    .join(', ');
+  const body = parts.join(', ');
 
   return [
     `${body}.`,
+    framingClause,
     refCue,
     twistClause,
     params.slot.baseStyleGuard,

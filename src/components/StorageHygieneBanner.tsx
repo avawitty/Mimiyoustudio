@@ -72,10 +72,12 @@ export const StorageHygieneBanner: React.FC = () => {
             {report ? (
               <p className="font-sans text-xs text-nous-subtle leading-relaxed">
                 {report.freedBytes > 0
-                  ? `Reclaimed ${formatStorageBytes(report.freedBytes)} (${report.compressedImageCount} image${
-                      report.compressedImageCount === 1 ? '' : 's'
-                    } compressed to WebP) — all zines and media preserved.`
-                  : 'Cache is already compact. Sign in to offload large media directly to Cloud Storage.'}
+                  ? `Reclaimed ${formatStorageBytes(report.freedBytes)} (${report.compressedImageCount} WebP compressed${
+                      report.offloadedToVaultCount > 0
+                        ? `, ${report.offloadedToVaultCount} moved to binary vault`
+                        : ''
+                    }) — all zines and media preserved.`
+                  : 'Cache is already compact. Sign in to offload media directly to Mimi CDN Cloud Storage.'}
               </p>
             ) : (
               <p className="font-sans text-xs text-nous-subtle leading-relaxed">

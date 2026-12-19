@@ -29,11 +29,18 @@ service firebase.storage {
       allow delete: if isOwner(userId);
     }
 
-    // Public / published edition assets (covers, spreads, published zine media)
-    match /public/{allPaths=**} {
+    // Owner-scoped public / published edition assets (covers, spreads, minted canon plates)
+    // Anyone can read published CDN media; only the owning curator can write or delete under their uid prefix.
+    match /public/{userId}/{allPaths=**} {
       allow read: if true;
-      allow write: if isSignedIn() && isValidFileSize() && isPermittedContentType();
-      allow delete: if isSignedIn();
+      allow write: if isOwner(userId) && isValidFileSize() && isPermittedContentType();
+      allow delete: if isOwner(userId);
+    }
+
+    // Legacy read-only compatibility for any top-level public assets
+    match /public/{legacyAsset} {
+      allow read: if true;
+      allow write, delete: if false;
     }
 
     // Default deny for all other paths

@@ -1844,6 +1844,99 @@ export const blobToDataURL = (blob: Blob): Promise<string> => new Promise((resol
   reader.readAsDataURL(blob);
 });
 
+const storageUploadDedupeCache = new Map<string, string>();
+const storageUploadInflight = new Map<string, Promise<string>>();
+let cachedR2UploadAvailability: { checkedAt: number; available: boolean } | null = null;
+
+async function computeUploadSha256Hex(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Fallback deterministic hex fingerprint when SubtleCrypto is unavailable
+  }
+  const bytes = new Uint8Array(buf);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i];
+    h1 = Math.imul(h1 ^ b, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ((b + i) & 0xff), 0x85ebca6b) >>> 0;
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}${bytes.length
+    .toString(16)
+    .padStart(8, '0')}`;
+}
+
+async function isServerR2CdnAvailable(): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return false;
+  const now = Date.now();
+  if (cachedR2UploadAvailability && now - cachedR2UploadAvailability.checkedAt < 5 * 60 * 1000) {
+    return cachedR2UploadAvailability.available;
+  }
+  try {
+    const res = await fetch('/api/storage/status', { method: 'GET' });
+    if (!res.ok) {
+      cachedR2UploadAvailability = { checkedAt: now, available: false };
+      return false;
+    }
+    const status = (await res.json()) as { r2Configured?: boolean };
+    const available = Boolean(status?.r2Configured);
+    cachedR2UploadAvailability = { checkedAt: now, available };
+    return available;
+  } catch {
+    cachedR2UploadAvailability = { checkedAt: now, available: false };
+    return false;
+  }
+}
+
+async function tryUploadToServerR2Cdn(params: {
+  blob: Blob;
+  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports' | 'publications';
+  scope: 'private' | 'public';
+  contentType: string;
+  filename: string;
+}): Promise<string | null> {
+  // Reserve API upload path for <= 12 MB payloads; larger media streams directly to Firebase Storage
+  if (params.blob.size > 12 * 1024 * 1024) return null;
+  if (!(await isServerR2CdnAvailable())) return null;
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    const idToken = await user.getIdToken();
+    const dataUrl = await blobToDataURL(params.blob);
+    const resp = await fetch('/api/storage/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        dataBase64: dataUrl,
+        contentType: params.contentType,
+        folder: params.folder,
+        scope: params.scope,
+        filename: params.filename,
+      }),
+    });
+    if (resp.status === 501) {
+      cachedR2UploadAvailability = { checkedAt: Date.now(), available: false };
+      return null;
+    }
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as { cdnUrl?: string; url?: string };
+    const resolved = json?.cdnUrl || json?.url || '';
+    return /^https?:\/\//i.test(resolved) ? resolved : null;
+  } catch {
+    return null;
+  }
+}
+
 export const uploadMediaToStorage = async (
   uid: string,
   folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports' | 'publications',
@@ -1954,33 +2047,75 @@ export const uploadMediaToStorage = async (
   }
 
   const cleanUid = sanitizeId(uid);
+  const isPublicScope = options?.scope === 'public' || folder === 'publications';
+  const scopeLabel: 'public' | 'private' = isPublicScope ? 'public' : 'private';
+
+  // Content-addressed SHA-256 deduplication: identical media is stored once and served as immutable
+  const contentHash = await computeUploadSha256Hex(uploadBlob);
   const resolvedName = ensureFilenameMatchesMime(
-    filename || `${folder}_${Date.now()}`,
+    `${folder}_${contentHash.slice(0, 32)}`,
     contentType
   );
-  const isPublicScope = options?.scope === 'public' || folder === 'publications';
-  const path = isPublicScope
-    ? `public/${cleanUid}/${folder}/${resolvedName}`
-    : `users/${cleanUid}/${folder}/${resolvedName}`;
-  const fileRef = storageRef(storage, path);
+  const dedupeKey = `${scopeLabel}:${cleanUid}:${folder}:${resolvedName}`;
 
+  const cachedUrl = storageUploadDedupeCache.get(dedupeKey);
+  if (cachedUrl) return cachedUrl;
+
+  const inflight = storageUploadInflight.get(dedupeKey);
+  if (inflight) return inflight;
+
+  const uploadTask = (async () => {
+    // Primary zero-egress path: Cloudflare R2 CDN when configured on the deployment
+    const r2CdnUrl = await tryUploadToServerR2Cdn({
+      blob: uploadBlob,
+      folder,
+      scope: scopeLabel,
+      contentType,
+      filename: resolvedName,
+    });
+    if (r2CdnUrl) {
+      storageUploadDedupeCache.set(dedupeKey, r2CdnUrl);
+      return r2CdnUrl;
+    }
+
+    // Standard path: Firebase Storage with content-addressed immutable CDN caching
+    const path = isPublicScope
+      ? `public/${cleanUid}/${folder}/${resolvedName}`
+      : `users/${cleanUid}/${folder}/${resolvedName}`;
+    const fileRef = storageRef(storage, path);
+
+    try {
+      const uploadAndResolve = (async () => {
+        await uploadBytes(fileRef, uploadBlob, {
+          contentType,
+          cacheControl: isPublicScope
+            ? 'public, max-age=31536000, immutable'
+            : 'private, max-age=31536000, immutable',
+        });
+        return await getDownloadURL(fileRef);
+      })();
+      const url = await Promise.race([
+        uploadAndResolve,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Storage upload timed out for ${path}`)), 18_000)
+        ),
+      ]);
+      storageUploadDedupeCache.set(dedupeKey, url);
+      return url;
+    } catch (error) {
+      console.warn(
+        `[Firebase Storage] Upload failed for ${path} (${contentType}); existing asset retained:`,
+        error
+      );
+      throw error;
+    }
+  })();
+
+  storageUploadInflight.set(dedupeKey, uploadTask);
   try {
-    const uploadAndResolve = (async () => {
-      await uploadBytes(fileRef, uploadBlob, {
-        contentType,
-        cacheControl: 'public, max-age=31536000',
-      });
-      return await getDownloadURL(fileRef);
-    })();
-    return await Promise.race([
-      uploadAndResolve,
-      new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error(`Storage upload timed out for ${path}`)), 18_000)
-      ),
-    ]);
-  } catch (error) {
-    console.warn(`[Firebase Storage] Upload failed for ${path} (${contentType}); existing asset retained:`, error);
-    throw error;
+    return await uploadTask;
+  } finally {
+    storageUploadInflight.delete(dedupeKey);
   }
 };
 

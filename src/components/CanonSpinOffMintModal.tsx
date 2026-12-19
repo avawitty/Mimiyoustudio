@@ -6,8 +6,11 @@ import {
   Copy,
   Download,
   Film,
+  Frame,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
+  Minimize2,
   RotateCcw,
   Sparkles,
   Upload,
@@ -18,8 +21,12 @@ import {
   type BuildablePromptModule,
   type CanonReferencePlate,
   type MimiCanonSlotDefinition,
+  type ProsceniumFramingId,
+  PROSCENIUM_FRAMING_OPTIONS,
   compileBuildableCanonPrompt,
+  getDefaultFramingForSlot,
   getDefaultPromptSelections,
+  getProsceniumFramingOption,
 } from '../data/mimiCanonSlots';
 import {
   type MimiCanonMintRecord,
@@ -34,21 +41,31 @@ import {
   imageUrlToBase64,
   translateVisualAssetWithProvider,
 } from '../services/geminiService';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import {
+  type ProsceniumFrameFit,
+  ProsceniumPlateFrame,
+} from './ProsceniumPlateFrame';
 
 interface CanonSpinOffMintModalProps {
   isOpen: boolean;
   slot: MimiCanonSlotDefinition | null;
   edition?: ZineMetadata | null;
   initialReferenceId?: string | null;
+  initialFramingId?: ProsceniumFramingId | null;
+  initialFit?: ProsceniumFrameFit;
   initialTab?: 'build' | 'mint';
   uid: string;
   creatorHandle: string;
   onClose: () => void;
+  onFramingChange?: (framingId: ProsceniumFramingId, fit: ProsceniumFrameFit) => void;
   onSendToStudio?: (payload: {
     edition?: ZineMetadata | null;
     compiledPrompt: string;
     referenceImageUrl: string;
     slotTitle: string;
+    framingId: ProsceniumFramingId;
+    foundryPresetId?: 'foundry_bifocal_ivory' | 'foundry_bifocal_obsidian';
   }) => void;
   onMintComplete?: (record: MimiCanonMintRecord) => void;
 }
@@ -58,15 +75,20 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
   slot,
   edition,
   initialReferenceId,
+  initialFramingId,
+  initialFit = 'cover',
   initialTab = 'build',
   uid,
   creatorHandle,
   onClose,
+  onFramingChange,
   onSendToStudio,
   onMintComplete,
 }) => {
   const [activeTab, setActiveTab] = useState<'build' | 'mint'>(initialTab);
   const [selectedReferenceId, setSelectedReferenceId] = useState<string>('');
+  const [framingId, setFramingId] = useState<ProsceniumFramingId>('full_bleed');
+  const [frameFit, setFrameFit] = useState<ProsceniumFrameFit>(initialFit);
   const [showFilmPreview, setShowFilmPreview] = useState(false);
 
   const [selections, setSelections] = useState<Record<BuildablePromptModule['id'], string>>({
@@ -107,6 +129,8 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     const defaultRef =
       slot.referencePlates.find((p) => p.id === initialReferenceId) || slot.referencePlates[0];
     setSelectedReferenceId(defaultRef?.id || '');
+    setFramingId(initialFramingId || getDefaultFramingForSlot(slot));
+    setFrameFit(initialFit || 'cover');
     setSelections(getDefaultPromptSelections(slot));
     setCustomTwist('');
     setHasManualPrompt(false);
@@ -118,7 +142,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     setEditionTitle(`${slot.title} — Study`);
     setInscription('');
     setSlotLedger(loadCanonMintLedger().filter((r) => r.slotSlug === slot.editionSlug));
-  }, [isOpen, slot, initialReferenceId, initialTab]);
+  }, [isOpen, slot, initialReferenceId, initialFramingId, initialFit, initialTab]);
 
   // Load saved Dolls for Passport binding
   useEffect(() => {
@@ -156,6 +180,8 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     );
   }, [slot, selectedReferenceId]);
 
+  const activeFraming = useMemo(() => getProsceniumFramingOption(framingId), [framingId]);
+
   const compiledPrompt = useMemo(() => {
     if (!slot) return '';
     return compileBuildableCanonPrompt({
@@ -163,9 +189,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
       selections,
       dollTag,
       selectedReference: activeReference,
+      framingId,
       customTwist,
     });
-  }, [slot, selections, dollTag, activeReference, customTwist]);
+  }, [slot, selections, dollTag, activeReference, framingId, customTwist]);
 
   const livePrompt = hasManualPrompt ? manualPrompt : compiledPrompt;
 
@@ -184,6 +211,18 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
   }, [slot, slotLedger, mintedRecord]);
 
   if (!isOpen || !slot) return null;
+
+  const handleChangeFraming = (nextId: ProsceniumFramingId) => {
+    setFramingId(nextId);
+    setHasManualPrompt(false);
+    onFramingChange?.(nextId, frameFit);
+  };
+
+  const handleToggleFit = () => {
+    const nextFit: ProsceniumFrameFit = frameFit === 'cover' ? 'contain' : 'cover';
+    setFrameFit(nextFit);
+    onFramingChange?.(framingId, nextFit);
+  };
 
   const handleSelectDoll = (dollId: string) => {
     setSelectedDollId(dollId);
@@ -245,7 +284,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
       if (referenceBase64) {
         const result = await translateVisualAssetWithProvider({
           prompt: livePrompt,
-          aspectRatio: '3:4',
+          aspectRatio: activeFraming.generationAspectRatio,
           size: '1K',
           translationMode: 'translation',
           allowFallbackToInterpretation: true,
@@ -262,7 +301,12 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
         });
         setGeneratedImageUrl(result.imageUrl);
       } else {
-        const url = await generateZineImage(livePrompt, '3:4', '1K', false);
+        const url = await generateZineImage(
+          livePrompt,
+          activeFraming.generationAspectRatio,
+          '1K',
+          false
+        );
         setGeneratedImageUrl(url);
       }
     } catch (err) {
@@ -290,13 +334,14 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
         creatorHandle,
         creatorUid: uid,
         dollTag,
+        framingId,
         selectedReferenceId: activeReference?.id || slot.editionSlug,
         selectedReferenceLabel: activeReference?.label || slot.title,
         selectedReferenceUrl: activeReference?.assetUrl || slot.primaryCoverUrl,
         resultImageUrl: activePreviewUrl,
         resultOrigin: activeResultOrigin,
         compiledPrompt: livePrompt,
-        recipeSelections: selections,
+        recipeSelections: { ...selections, prosceniumFraming: framingId },
         customTwist,
         persistToPocket: true,
       });
@@ -326,6 +371,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
       `MIMI CANON LEDGER · ${record.accessionCode}`,
       `Title: ${record.title}`,
       `Slot: ${record.slotCode} · ${record.slotTitle}`,
+      `Proscenium Framing: ${record.framingLabel} (${record.aspectRatio})`,
       `Curator: @${record.creatorHandle} · Vessel: ${record.dollTag}`,
       `Reference Lineage: ${record.selectedReferenceLabel}`,
       record.inscription ? `Inscription: “${record.inscription}”` : null,
@@ -348,7 +394,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`${slot.title} Reference Sheet, Prompt Builder, and Canon Mint`}
+      aria-label={`${slot.title} Reference Sheet, Proscenium Framing, Prompt Builder, and Canon Mint`}
       data-testid="canon-spinoff-mint-modal"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5 overflow-y-auto"
       onClick={(e) => {
@@ -366,7 +412,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
               <span aria-hidden="true">·</span>
               <span>{slot.episodeCode}</span>
               <span aria-hidden="true">·</span>
-              <span>Reference Sheet &amp; Buildable Canon</span>
+              <span>{activeFraming.label} ({activeFraming.ratioLabel})</span>
             </div>
             <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-tight">
               {slot.title}
@@ -414,11 +460,11 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
 
         {/* Main 2-Column Museum Split */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-nous-border">
-          {/* LEFT COLUMN: Active Visual Plate, Reference Sheet Switcher & Film Toggle */}
+          {/* LEFT COLUMN: Active Proscenium Framed Plate, Reference Sheet Switcher & Film Toggle */}
           <div className="lg:col-span-5 p-5 sm:p-6 space-y-5 bg-nous-base/60">
-            {/* Stage Frame */}
+            {/* Stage Frame Header */}
             <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
                 <span>
                   {showFilmPreview
                     ? 'Motion Reference Film'
@@ -426,10 +472,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     ? 'Synthesized Spin-Off Plate'
                     : uploadedImageUrl
                     ? 'Curator Uploaded Plate'
-                    : 'Canon Reference Plate'}
+                    : 'Proscenium Stage Preview'}
                 </span>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   {(generatedImageUrl || uploadedImageUrl) && !showFilmPreview && (
                     <button
                       type="button"
@@ -439,40 +485,41 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       }}
                       className="text-[#0D7A53] dark:text-emerald-300 hover:underline cursor-pointer whitespace-nowrap"
                     >
-                      Show Reference
+                      Show Ref
                     </button>
                   )}
+                  <button
+                    type="button"
+                    data-testid="canon-modal-fit-toggle"
+                    onClick={handleToggleFit}
+                    className="inline-flex items-center gap-1 text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                    title={frameFit === 'cover' ? 'Show full uncropped sheet' : 'Fill frame edge-to-edge'}
+                  >
+                    {frameFit === 'cover' ? <Minimize2 size={11} /> : <Maximize2 size={11} />}
+                    <span>{frameFit === 'cover' ? 'Fit Sheet' : 'Fill Frame'}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowFilmPreview((prev) => !prev)}
                     className="inline-flex items-center gap-1 text-nous-text hover:text-[#0D7A53] cursor-pointer whitespace-nowrap"
                   >
                     {showFilmPreview ? <ImageIcon size={11} /> : <Film size={11} />}
-                    <span>{showFilmPreview ? 'View Plate' : 'Play Film Ref'}</span>
+                    <span>{showFilmPreview ? 'View Plate' : 'Film Ref'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="aspect-[4/5] w-full bg-[#111111] border border-nous-border overflow-hidden relative">
-                {showFilmPreview ? (
-                  <video
-                    key={slot.featuredFilm.assetUrl}
-                    src={slot.featuredFilm.assetUrl}
-                    controls
-                    playsInline
-                    muted
-                    loop
-                    autoPlay
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={activePreviewUrl}
-                    alt={activeReference?.label || slot.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center"
-                  />
-                )}
+              <div className="border border-nous-border overflow-hidden">
+                <ProsceniumPlateFrame
+                  framingId={framingId}
+                  fit={frameFit}
+                  imageUrl={showFilmPreview ? undefined : activePreviewUrl}
+                  videoUrl={showFilmPreview ? slot.featuredFilm.assetUrl : undefined}
+                  alt={activeReference?.label || slot.title}
+                  slotCode={slot.slotCode}
+                  captionCode={`${slot.canonPrefix} · ${activeFraming.shortLabel.toUpperCase()}`}
+                  objectPositionClass={slot.coverObjectPosition}
+                />
               </div>
 
               <div className="space-y-1">
@@ -500,7 +547,11 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
 
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                 {slot.referencePlates.map((plate) => {
-                  const isActive = !showFilmPreview && !generatedImageUrl && !uploadedImageUrl && activeReference?.id === plate.id;
+                  const isActive =
+                    !showFilmPreview &&
+                    !generatedImageUrl &&
+                    !uploadedImageUrl &&
+                    activeReference?.id === plate.id;
                   return (
                     <button
                       key={plate.id}
@@ -521,9 +572,19 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     >
                       <div className="aspect-square bg-[#141413] overflow-hidden">
                         <img
-                          src={plate.assetUrl}
+                          src={resolveCdnMediaUrl(plate.assetUrl, { width: 280, quality: 76 })}
                           alt={plate.label}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            const raw = getDirectFallbackMediaUrl(plate.assetUrl);
+                            if (raw && img.dataset.cdnFallback !== '1') {
+                              img.dataset.cdnFallback = '1';
+                              img.src = raw;
+                            }
+                          }}
                           className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-150"
                         />
                       </div>
@@ -572,9 +633,19 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <img
-                          src={rec.resultImageUrl}
+                          src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 76 })}
                           alt={rec.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const img = e.currentTarget;
+                            const raw = getDirectFallbackMediaUrl(rec.resultImageUrl);
+                            if (raw && img.dataset.cdnFallback !== '1') {
+                              img.dataset.cdnFallback = '1';
+                              img.src = raw;
+                            }
+                          }}
                           className="w-10 h-10 object-cover border border-nous-border shrink-0"
                         />
                         <div className="min-w-0">
@@ -584,6 +655,11 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                           <div className="font-serif italic text-sm text-nous-text truncate">
                             {rec.title}
                           </div>
+                          {rec.framingLabel && (
+                            <div className="font-mono text-[8.5px] text-nous-subtle truncate">
+                              {rec.framingLabel} ({rec.aspectRatio})
+                            </div>
+                          )}
                         </div>
                       </div>
                       <button
@@ -601,16 +677,61 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
             )}
           </div>
 
-          {/* RIGHT COLUMN: Buildable Prompt Workshop OR Mint Your Part */}
+          {/* RIGHT COLUMN: Proscenium Framing + Buildable Prompt Workshop OR Mint Your Part */}
           <div className="lg:col-span-7 p-5 sm:p-7 space-y-6">
             {activeTab === 'build' ? (
               <>
                 <div className="space-y-1.5">
                   <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
-                    Modular Prompt Recipe · Spin Off From Reference
+                    Proscenium Framing &amp; Modular Prompt Builder
                   </div>
                   <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
                     {slot.aestheticSummary}
+                  </p>
+                </div>
+
+                {/* Integrated Proscenium Framing Selector */}
+                <div
+                  data-testid="canon-proscenium-framing-selector"
+                  className="space-y-2.5 pb-5 border-b border-nous-border"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-text font-semibold inline-flex items-center gap-1.5">
+                      <Frame size={11} className="text-[#0D7A53] dark:text-emerald-300" />
+                      <span>Proscenium Framing &amp; Exhibition Register</span>
+                    </span>
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
+                      Output Ratio {activeFraming.generationAspectRatio}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                    {PROSCENIUM_FRAMING_OPTIONS.map((opt) => {
+                      const selected = framingId === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`canon-framing-opt-${opt.id}`}
+                          onClick={() => handleChangeFraming(opt.id)}
+                          className={`px-2.5 py-2.5 text-left border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                            selected
+                              ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-nous-text'
+                              : 'border-nous-border bg-nous-base text-nous-subtle hover:border-nous-text hover:text-nous-text'
+                          }`}
+                        >
+                          <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] leading-tight">
+                            {opt.shortLabel}
+                          </span>
+                          <span className="font-mono text-[8.5px] uppercase tracking-[0.14em] opacity-75 tabular-nums">
+                            {opt.ratioLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="font-sans text-[11.5px] text-nous-subtle leading-snug">
+                    {activeFraming.description}
                   </p>
                 </div>
 
@@ -753,7 +874,11 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     ) : (
                       <Sparkles size={13} />
                     )}
-                    <span>{isGenerating ? 'Synthesizing Spin-Off…' : 'Generate Spin-Off Plate'}</span>
+                    <span>
+                      {isGenerating
+                        ? 'Synthesizing Spin-Off…'
+                        : `Generate ${activeFraming.ratioLabel} Spin-Off`}
+                    </span>
                   </button>
 
                   <button
@@ -779,6 +904,8 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                           compiledPrompt: livePrompt,
                           referenceImageUrl: activePreviewUrl,
                           slotTitle: slot.title,
+                          framingId,
+                          foundryPresetId: activeFraming.foundryPresetId,
                         });
                         onClose();
                       }}
@@ -811,7 +938,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     Mint Your Spin-Off Into {slot.title}
                   </h4>
                   <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
-                    Register your buildable prompt, reference lineage, and plate into the Mimi Canon Ledger. Minting stamps a deterministic SHA-256 accession certificate, archives the plate to your Pocket cabinet, and issues a downloadable museum proof.
+                    Register your Proscenium framing, buildable prompt, reference lineage, and plate into the Mimi Canon Ledger. Minting stamps a deterministic SHA-256 accession certificate, archives the plate to your Pocket cabinet, and issues a downloadable museum proof themed to your chosen framing register.
                   </p>
                 </div>
 
@@ -839,22 +966,18 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     </div>
                     <div>
                       <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
-                        Reference Lineage
+                        Proscenium Framing
                       </dt>
                       <dd className="font-sans text-nous-text mt-0.5">
-                        {activeReference?.label || slot.title}
+                        {activeFraming.label} ({activeFraming.ratioLabel})
                       </dd>
                     </div>
                     <div>
                       <dt className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
-                        Plate Origin
+                        Reference Lineage
                       </dt>
                       <dd className="font-sans text-nous-text mt-0.5">
-                        {activeResultOrigin === 'gemini_spinoff'
-                          ? 'Live Mimi Spin-Off Synthesis'
-                          : activeResultOrigin === 'uploaded_spinoff'
-                          ? 'Curator Uploaded Spin-Off Plate'
-                          : 'Canon Reference + Buildable Prompt Edition'}
+                        {activeReference?.label || slot.title}
                       </dd>
                     </div>
                     <div>
@@ -944,8 +1067,8 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       <div className="font-serif italic text-xl text-nous-text">
                         {mintedRecord.title}
                       </div>
-                      <div className="font-mono text-[10px] text-nous-subtle break-all">
-                        SHA-256: {mintedRecord.provenanceHash}
+                      <div className="font-mono text-[10px] text-nous-subtle">
+                        {mintedRecord.framingLabel} ({mintedRecord.aspectRatio}) · SHA-256: {mintedRecord.provenanceHash}
                       </div>
                     </div>
 
