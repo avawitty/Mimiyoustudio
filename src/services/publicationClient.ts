@@ -112,12 +112,17 @@ export async function publishConfirmedEdition(
   const syncServerPublicationState = async () => {
     const tasks: Array<Promise<unknown>> = [];
 
-    if (routeKeysToInvalidate.length > 0) {
+    const curatorHandle = String(cloudResult.zine?.userHandle || zine.userHandle || '').trim();
+    if (routeKeysToInvalidate.length > 0 || curatorHandle || ownerId) {
       tasks.push(
         fetch('/api/publications/cache-invalidate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...headers },
-          body: JSON.stringify({ routeKeys: routeKeysToInvalidate }),
+          body: JSON.stringify({
+            routeKeys: routeKeysToInvalidate,
+            authorHandle: curatorHandle,
+            ownerId,
+          }),
         }).catch(() => null)
       );
     }

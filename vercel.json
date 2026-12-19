@@ -13,6 +13,8 @@
     { "src": "/live", "dest": "/api/server" },
     { "src": "/z/(.*)", "dest": "/api/server" },
     { "src": "/s/(.*)", "dest": "/api/server" },
+    { "src": "/@(.*)", "dest": "/api/server" },
+    { "src": "/feed\\.(xml|json)", "dest": "/api/server" },
     { "src": "/sitemap\\.xml", "dest": "/api/server" },
     { "src": "/sitemap-[0-9]+\\.xml", "dest": "/api/server" },
     { "src": "/robots\\.txt", "dest": "/api/server" },

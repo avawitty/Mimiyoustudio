@@ -27,6 +27,7 @@ import {
   DETERMINISTIC_FALLBACK_EMBEDDING_SPACE_ID,
 } from "./src/services/aiCapabilityRegistry";
 import {
+  invalidateStandCacheForCurator,
   registerStandApiAndFeedRoutes,
   tryInjectStandHtmlResponse,
   type StandServerContext,
@@ -12556,7 +12557,11 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
     const rawKeys = Array.isArray(req.body?.routeKeys) ? req.body.routeKeys.slice(0, 20) : [];
     const invalidated = invalidateSharedPublicationRestCache(rawKeys);
-    return res.json({ ok: true, invalidated });
+    const standInvalidated = invalidateStandCacheForCurator({
+      handle: typeof req.body?.authorHandle === "string" ? req.body.authorHandle : undefined,
+      ownerId: typeof req.body?.ownerId === "string" ? req.body.ownerId : undefined,
+    });
+    return res.json({ ok: true, invalidated, standInvalidated });
   });
 
   const readPublication = async (key: string, embed = false) => {
@@ -12708,6 +12713,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       if (fs.existsSync(candidate)) {
         res.setHeader("Content-Type", "image/png");
         res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
         res.setHeader("X-Mimi-Share-Fallback", reason);
         return res.status(200).send(fs.readFileSync(candidate));
       }
@@ -12827,6 +12834,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
       res.setHeader("ETag", rendered.etag);
       res.setHeader("Cache-Control", cacheControl);
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
       res.setHeader("X-Mimi-Cover-Version", rendered.coverVersion);
       res.setHeader("X-Mimi-Share-Mode", rendered.mode);
       res.setHeader("X-Mimi-Share-Aspect", rendered.aspect);
@@ -14099,6 +14108,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         [
           "User-agent: *",
           "Allow: /",
+          "Allow: /api/publications/",
+          "Allow: /api/stand/",
           "Disallow: /api/",
           "",
           `Sitemap: ${origin}/sitemap.xml`,
@@ -14216,11 +14227,16 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const vite = await getViteServer();
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectPublicPublicationHead(
           transformed,
           String(req.params.slug || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200
+            ? "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+            : "no-store"
         );
         res.setHeader(
           "X-Robots-Tag",
@@ -14241,11 +14257,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         const vite = await getViteServer();
         const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
         const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectUnlistedPublicationHead(
           transformed,
           String(req.params.token || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200 ? "private, max-age=60" : "no-store"
         );
         res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
         res
@@ -14272,7 +14291,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           handle: rawHandle,
           issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
         });
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Cache-Control",
+          "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+        );
         res
           .status(200)
           .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -14305,7 +14327,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           html: transformed,
           issueSlug: segments[0] || undefined,
         });
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Cache-Control",
+          "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+        );
         return res
           .status(200)
           .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -14377,11 +14402,16 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       const indexPath = path.join(distPath, "index.html");
       try {
         const html = fs.readFileSync(indexPath, "utf8");
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectPublicPublicationHead(
           html,
           String(req.params.slug || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200
+            ? "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+            : "no-store"
         );
         res.setHeader(
           "X-Robots-Tag",
@@ -14401,11 +14431,14 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       const indexPath = path.join(distPath, "index.html");
       try {
         const html = fs.readFileSync(indexPath, "utf8");
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200 ? "private, max-age=60" : "no-store"
         );
         res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
         res
@@ -14427,7 +14460,10 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           handle: String(req.params.handle || ""),
           issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
         });
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Cache-Control",
+          "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+        );
         res
           .status(200)
           .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -14450,7 +14486,10 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
               issueSlug: segments[0] || undefined,
             });
             if (enriched.matched) {
-              res.setHeader("Cache-Control", "no-store");
+              res.setHeader(
+                "Cache-Control",
+                "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+              );
               return res
                 .status(200)
                 .setHeader("Content-Type", "text/html; charset=utf-8")
@@ -14475,11 +14514,16 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
     app.get("/z/:slug", async (req, res) => {
       try {
         const html = resolveTemplateHtml();
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectPublicPublicationHead(
           html,
           String(req.params.slug || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200
+            ? "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+            : "no-store"
         );
         res.setHeader(
           "X-Robots-Tag",
@@ -14502,11 +14546,14 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
     app.get("/s/:token", async (req, res) => {
       try {
         const html = resolveTemplateHtml();
-        res.setHeader("Cache-Control", "no-store");
         const enriched = await injectUnlistedPublicationHead(
           html,
           String(req.params.token || ""),
           req
+        );
+        res.setHeader(
+          "Cache-Control",
+          enriched.status === 200 ? "private, max-age=60" : "no-store"
         );
         res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
         res
@@ -14531,7 +14578,10 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           handle: String(req.params.handle || ""),
           issueSlug: req.params.issueSlug ? String(req.params.issueSlug) : undefined,
         });
-        res.setHeader("Cache-Control", "no-store");
+        res.setHeader(
+          "Cache-Control",
+          "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+        );
         res
           .status(200)
           .setHeader("Content-Type", "text/html; charset=utf-8")

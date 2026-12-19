@@ -128,6 +128,13 @@ import { readIsolatedGeminiByokKey } from '../services/geminiService';
 import type { StripeAdminDiagnostics } from '../types/commerce';
 import { ByokVaultPanel } from './ByokVaultPanel';
 import { ProfileStandDomainCard } from './ProfileStandDomainCard';
+import { TransmissionsPreferencesPanel } from './TransmissionsPreferencesPanel';
+import {
+  loadTransmissionPreferences,
+  normalizeTransmissionPreferences,
+  saveTransmissionPreferences,
+  type TransmissionPreferences,
+} from '../utils/transmissionPreferences';
 
 type VaultTabId = 'account' | 'taste' | 'connections' | 'patronage';
 
@@ -146,7 +153,6 @@ export const UserProfileView: React.FC = () => {
     updateProfile,
     retrySync,
     loadAccountVersion,
-    setIsOnboardingOpen,
     commerceSnapshot,
     stripeReadiness,
     activeTier,
@@ -601,13 +607,16 @@ export const UserProfileView: React.FC = () => {
   const [activePresetName, setActivePresetName] = useState<string>('Balanced Atelier');
   const [copiedFreqJson, setCopiedFreqJson] = useState(false);
 
-  // Taste & Character
+  // Taste & Character (Refraction Bias)
   const [processingMode, setProcessingMode] = useState<UserProfile['processingMode']>('movie');
   const [currentSeason, setCurrentSeason] = useState<UserProfile['currentSeason']>('blooming');
   const [coreNeed, setCoreNeed] = useState<UserProfile['coreNeed']>('truth');
   const [performanceMode, setPerformanceMode] = useState<
-    'white-swan' | 'black-swan' | 'the-corps'
+    'white-swan' | 'ghost' | 'the-corps'
   >('white-swan');
+  const [transmissions, setTransmissions] = useState<TransmissionPreferences>(() =>
+    loadTransmissionPreferences(uid)
+  );
   const [inspirations, setInspirations] = useState('');
   const [keywords, setKeywords] = useState('');
   const [celestialDraft, setCelestialDraft] = useState<UserProfile['celestialProfile']>(null);
@@ -682,11 +691,25 @@ export const UserProfileView: React.FC = () => {
       if (migrated.presetName) setActivePresetName(migrated.presetName);
 
       if (profile.tasteProfile) {
-        setPerformanceMode(
-          (profile.tasteProfile.dominant_archetypes?.[0] as any) || 'white-swan'
-        );
+        const rawArchetype = profile.tasteProfile.dominant_archetypes?.[0];
+        const normalizedArchetype: 'white-swan' | 'ghost' | 'the-corps' =
+          rawArchetype === 'ghost' || rawArchetype === 'black-swan'
+            ? 'ghost'
+            : rawArchetype === 'the-corps'
+              ? 'the-corps'
+              : 'white-swan';
+        setPerformanceMode(normalizedArchetype);
         setInspirations(profile.tasteProfile.inspirations || '');
         setKeywords(profile.tasteProfile.keywords || '');
+      }
+      if (profile.transmissions) {
+        const syncedTransmissions = saveTransmissionPreferences(
+          normalizeTransmissionPreferences(profile.transmissions),
+          profile.uid || uid
+        );
+        setTransmissions(syncedTransmissions);
+      } else {
+        setTransmissions(loadTransmissionPreferences(profile.uid || uid));
       }
       if (hasConfiguredCelestialProfile(profile.celestialProfile)) {
         setCelestialDraft(profile.celestialProfile || null);
@@ -901,12 +924,18 @@ export const UserProfileView: React.FC = () => {
       inspirations,
       keywords,
       performanceMode,
+      transmissions,
       activePresetName,
       palette: currentPalette.name,
     },
     () => handleSaveAll(),
     1500
   );
+
+  const handleTransmissionsChange = (next: TransmissionPreferences) => {
+    const saved = saveTransmissionPreferences(next, uid);
+    setTransmissions(saved);
+  };
 
   const handleSaveAll = async () => {
     if (!profile) return;
@@ -949,6 +978,7 @@ export const UserProfileView: React.FC = () => {
         frequencyProfile,
         aestheticFrequency: frequencyProfile,
         celestialProfile: celestial,
+        transmissions,
         tasteProfile: {
           ...profile.tasteProfile,
           inspirations,
@@ -960,6 +990,44 @@ export const UserProfileView: React.FC = () => {
 
       await updateProfile(updatedProfile);
       setHandle(validation.normalized);
+
+      if (isSignedInCloudAccount && uid && !uid.startsWith('ghost_')) {
+        void (async () => {
+          try {
+            const [{ syncOwnedPublicationHandles }, { loadUserStandConfig, saveUserStandConfig }] =
+              await Promise.all([
+                import('../services/sharedPublicationStore'),
+                import('../services/standService'),
+              ]);
+            const [reconciled, standCfg] = await Promise.all([
+              syncOwnedPublicationHandles(uid, validation.normalized),
+              loadUserStandConfig(uid, updatedProfile),
+            ]);
+            await saveUserStandConfig(
+              { ...standCfg, handle: validation.normalized },
+              { profile: updatedProfile }
+            );
+            if (reconciled.updated > 0 || reconciled.slugs.length > 0) {
+              const { getAuthenticatedBearerHeaders } = await import('../services/commerceClient');
+              const headers = await getAuthenticatedBearerHeaders();
+              if (headers) {
+                await fetch('/api/publications/cache-invalidate', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json', ...headers },
+                  body: JSON.stringify({
+                    routeKeys: reconciled.slugs.slice(0, 20),
+                    authorHandle: validation.normalized,
+                    ownerId: uid,
+                  }),
+                }).catch(() => null);
+              }
+            }
+          } catch {
+            // Non-blocking background reconciliation
+          }
+        })();
+      }
+
       setFeedbackMessage('Profile saved.');
       setTimeout(() => setFeedbackMessage(null), 3200);
     } catch (error) {
@@ -1758,35 +1826,203 @@ export const UserProfileView: React.FC = () => {
                   </span>
                 </label>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsOnboardingOpen(true)}
-                    className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text text-xs font-sans font-medium text-nous-text transition-colors cursor-pointer"
-                  >
-                    Launch Calibration Wizard
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsBioMergeOpen(true)}
-                    className="px-4 py-2 rounded-xl border border-nous-border bg-nous-base/60 hover:border-nous-text text-xs font-sans font-medium text-nous-text transition-colors cursor-pointer"
-                  >
-                    Doll Suite Likeness
-                  </button>
-                </div>
+                <p className="font-sans text-xs text-nous-subtle pt-1">
+                  Doll Passport setup is managed directly inside the Doll Chamber.
+                </p>
               </div>
             </div>
           </section>
+
+          <TransmissionsPreferencesPanel
+            value={transmissions}
+            onChange={handleTransmissionsChange}
+          />
 
           <ProfileStandDomainCard uid={uid} profile={profile} />
         </div>
       )}
 
       {/* =====================================================================
-          TAB 2: TASTE & FREQUENCY (Equalizer + Sovereign Character + Opt-in Celestial)
+          TAB 2: TASTE & FREQUENCY (Refraction Bias + Equalizer + Sovereign Character)
           ===================================================================== */}
       {activeTab === 'taste' && (
         <div className="space-y-6">
+          {/* Refraction Bias (Directly Above Harmonic Equalizer) */}
+          <section
+            data-testid="profile-refraction-bias-section"
+            className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs"
+          >
+            <div className="border-b border-nous-border/60 pb-4 space-y-1">
+              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
+                Editorial Lens
+              </p>
+              <h2 className="font-serif italic text-2xl text-nous-text">Refraction Bias</h2>
+              <p className="font-sans text-xs text-nous-subtle">
+                Shapes how Mimi frames pacing, curatorial posture, and seasonal atmosphere across
+                your studio and dispatches.
+              </p>
+            </div>
+
+            <div className="space-y-6">
+              {/* Processing Mode */}
+              <div className="space-y-2.5">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Processing Mode
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Processing Mode"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                >
+                  {(
+                    [
+                      {
+                        id: 'movie',
+                        label: 'Movie',
+                        desc: 'Cinematic cadence & montage',
+                      },
+                      {
+                        id: 'list',
+                        label: 'List',
+                        desc: 'Structured index & taxonomy',
+                      },
+                      {
+                        id: 'fever-dream',
+                        label: 'Fever Dream',
+                        desc: 'Associative surreal drift',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = processingMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`refraction-processing-${opt.id}`}
+                        onClick={() => setProcessingMode(opt.id)}
+                        className={`min-h-[56px] text-left rounded-2xl border px-4 py-3 transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#109E6C] bg-[#109E6C]/10 text-nous-text'
+                            : 'border-nous-border bg-nous-base/60 text-nous-subtle hover:border-nous-text/50 hover:text-nous-text'
+                        }`}
+                      >
+                        <span className="block font-serif italic text-base text-nous-text">
+                          {opt.label}
+                        </span>
+                        <span className="block font-sans text-[11px] text-nous-subtle mt-0.5">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Curatorial Archetype */}
+              <div className="space-y-2.5 pt-4 border-t border-nous-border/50">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Curatorial Archetype
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Curatorial Archetype"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                >
+                  {(
+                    [
+                      {
+                        id: 'white-swan',
+                        label: 'White Swan',
+                        desc: 'Precision, restraint, clarity',
+                      },
+                      {
+                        id: 'ghost',
+                        label: 'Ghost',
+                        desc: 'Liminal, unseen observer',
+                      },
+                      {
+                        id: 'the-corps',
+                        label: 'The Corps',
+                        desc: 'Ensemble cadence & ritual',
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = performanceMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`refraction-archetype-${opt.id}`}
+                        onClick={() => setPerformanceMode(opt.id)}
+                        className={`min-h-[56px] text-left rounded-2xl border px-4 py-3 transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#109E6C] bg-[#109E6C]/10 text-nous-text'
+                            : 'border-nous-border bg-nous-base/60 text-nous-subtle hover:border-nous-text/50 hover:text-nous-text'
+                        }`}
+                      >
+                        <span className="block font-serif italic text-base text-nous-text">
+                          {opt.label}
+                        </span>
+                        <span className="block font-sans text-[11px] text-nous-subtle mt-0.5">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Current Season */}
+              <div className="space-y-2.5 pt-4 border-t border-nous-border/50">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                  Current Season
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label="Current Season"
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2.5"
+                >
+                  {(
+                    [
+                      { id: 'rotting', label: 'Rotting', desc: 'Slow alchemy' },
+                      { id: 'blooming', label: 'Blooming', desc: 'Lush emergence' },
+                      { id: 'frozen', label: 'Frozen', desc: 'Crystalline pause' },
+                      { id: 'burning', label: 'Burning', desc: 'Incandescent heat' },
+                    ] as const
+                  ).map((opt) => {
+                    const selected = currentSeason === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`refraction-season-${opt.id}`}
+                        onClick={() => setCurrentSeason(opt.id)}
+                        className={`min-h-[56px] text-left rounded-2xl border px-4 py-3 transition-colors cursor-pointer ${
+                          selected
+                            ? 'border-[#109E6C] bg-[#109E6C]/10 text-nous-text'
+                            : 'border-nous-border bg-nous-base/60 text-nous-subtle hover:border-nous-text/50 hover:text-nous-text'
+                        }`}
+                      >
+                        <span className="block font-serif italic text-base text-nous-text">
+                          {opt.label}
+                        </span>
+                        <span className="block font-sans text-[11px] text-nous-subtle mt-0.5">
+                          {opt.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
+
           {/* Aesthetic Frequency Equalizer */}
           <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-nous-border/60 pb-4">

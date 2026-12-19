@@ -984,6 +984,16 @@ export interface UserProfile {
     dominant_archetypes?: string[];
   };
   celestialProfile?: CelestialProfile | null;
+  transmissions?: {
+    dailyTransmission: boolean;
+    marginalia: boolean;
+    memos: boolean;
+    missives: boolean;
+    meows: boolean;
+    purrs: boolean;
+    doNotDisturb: boolean;
+    updatedAt?: number;
+  };
 }
 
 export type ZineLifecycleState =

@@ -688,11 +688,13 @@ export const saveUserProfile = async (profile: UserProfile): Promise<number | nu
     coreNeed: ['truth', 'comfort', 'chaos', 'silence'].includes(normalizedProfile.coreNeed)
       ? normalizedProfile.coreNeed
       : 'truth',
-    performanceMode: ['white-swan', 'black-swan', 'the-corps'].includes(
-      normalizedProfile.tasteProfile?.dominant_archetypes?.[0] || ''
-    )
-      ? normalizedProfile.tasteProfile!.dominant_archetypes![0]
-      : 'white-swan',
+    performanceMode: (() => {
+      const archetype = normalizedProfile.tasteProfile?.dominant_archetypes?.[0] || '';
+      if (archetype === 'ghost') return 'black-swan';
+      return ['white-swan', 'black-swan', 'the-corps'].includes(archetype)
+        ? archetype
+        : 'white-swan';
+    })(),
     inspirations: truncateText(normalizedProfile.tasteProfile?.inspirations || '', 500),
     keywords: truncateText(normalizedProfile.tasteProfile?.keywords || '', 500),
     paletteName:

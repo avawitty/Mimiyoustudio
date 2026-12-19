@@ -314,13 +314,28 @@ export async function saveUserStandConfig(
     }
   }
 
-  // 4. Sync lightweight public snapshot + published edition summaries to Express server cache
+  // 4. Sync lightweight public snapshot + merged live cloud & local edition summaries to Express server cache
   // so /@username, /feed.xml, /feed.json, and /api/stand/:handle/og-image work immediately in preview & Cloud Run.
   try {
     const localEditions = (options?.editions || getLocalZines(uid))
       .filter((z) => z.visibility === 'public' || !z.visibility)
       .slice(0, 24)
       .map((z, idx) => summarizeZineForStand(z, idx));
+
+    let cloudEditions: PublicStandEditionSummary[] = [];
+    if (uid && !uid.startsWith('ghost_')) {
+      try {
+        const { listPublicEditionsForCurator } = await import('./sharedPublicationStore');
+        cloudEditions = await listPublicEditionsForCurator({
+          ownerId: uid,
+          handle: sanitized.handle,
+        });
+      } catch {
+        cloudEditions = [];
+      }
+    }
+
+    const mergedEditions = mergeStandEditionLists(cloudEditions, localEditions).slice(0, 30);
 
     const authHeaders = await getBearerAuthHeader();
     await fetch('/api/stand/sync-preview', {
@@ -331,7 +346,7 @@ export async function saveUserStandConfig(
       },
       body: JSON.stringify({
         snapshot,
-        editions: localEditions,
+        editions: mergedEditions,
       }),
     });
   } catch {
@@ -397,23 +412,86 @@ export interface ResolvedPublicStandResponse {
   ogImageUrl: string;
 }
 
+export function mergeStandEditionLists(
+  primary: PublicStandEditionSummary[],
+  secondary: PublicStandEditionSummary[]
+): PublicStandEditionSummary[] {
+  const bySlug = new Map<string, PublicStandEditionSummary>();
+  for (const item of [...primary, ...secondary]) {
+    const slug = String(item?.slug || '').trim().toLowerCase();
+    if (!slug || slug.startsWith('shr_')) continue;
+    const existing = bySlug.get(slug);
+    if (!existing) {
+      bySlug.set(slug, item);
+    } else if (!existing.coverImageUrl && item.coverImageUrl) {
+      bySlug.set(slug, { ...existing, coverImageUrl: item.coverImageUrl });
+    }
+  }
+  return Array.from(bySlug.values())
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+    .map((ed, idx) => ({
+      ...ed,
+      issueNumber: `NO. ${String(idx + 1).padStart(2, '0')}`,
+    }));
+}
+
 export async function fetchResolvedPublicStand(params: {
   handle?: string;
   host?: string;
+  viewerUid?: string;
+  viewerHandle?: string;
 }): Promise<ResolvedPublicStandResponse | null> {
   const qs = new URLSearchParams();
   if (params.handle) qs.set('handle', normalizeStandHandle(params.handle));
   if (params.host) qs.set('host', normalizeStandDomain(params.host));
 
+  let resolvedFromServer: ResolvedPublicStandResponse | null = null;
   try {
     const resp = await fetch(`/api/stand/resolve?${qs.toString()}`, {
       headers: { Accept: 'application/json' },
+      cache: 'no-store',
     });
     if (resp.ok) {
-      return (await resp.json()) as ResolvedPublicStandResponse;
+      resolvedFromServer = (await resp.json()) as ResolvedPublicStandResponse;
     }
   } catch {
     // Fallback to direct client-side Firestore lookup if server cache misses
+  }
+
+  const lookupLiveEditions = async (
+    standHandle: string,
+    standOwnerId?: string
+  ): Promise<PublicStandEditionSummary[]> => {
+    try {
+      const { listPublicEditionsForCurator } = await import('./sharedPublicationStore');
+      const normalizedStand = normalizeStandHandle(standHandle);
+      const normalizedViewer = normalizeStandHandle(params.viewerHandle || '');
+      const effectiveOwnerId =
+        standOwnerId ||
+        (params.viewerUid && normalizedViewer && normalizedViewer === normalizedStand
+          ? params.viewerUid
+          : undefined);
+      return await listPublicEditionsForCurator({
+        ownerId: effectiveOwnerId,
+        handle: normalizedStand,
+      });
+    } catch {
+      return [];
+    }
+  };
+
+  if (resolvedFromServer) {
+    const liveEditions = await lookupLiveEditions(
+      resolvedFromServer.stand.handle,
+      resolvedFromServer.stand.ownerId
+    );
+    if (liveEditions.length > 0) {
+      return {
+        ...resolvedFromServer,
+        editions: mergeStandEditionLists(liveEditions, resolvedFromServer.editions || []),
+      };
+    }
+    return resolvedFromServer;
   }
 
   if (db && params.handle) {
@@ -425,15 +503,17 @@ export async function fetchResolvedPublicStand(params: {
           const rawPayload = snap.data()?.payload;
           if (typeof rawPayload === 'string') {
             const stand = JSON.parse(rawPayload) as PublicStandSnapshot;
+            const liveEditions = await lookupLiveEditions(cleanHandle, stand.ownerId);
             const customActive = isCustomDomainVerified(stand.customDomain);
             const origin =
               typeof window !== 'undefined' ? window.location.origin : 'https://www.mimi.you';
-            const canonicalUrl = customActive && stand.customDomain?.domain
-              ? `https://${stand.customDomain.domain}`
-              : `${origin}/@${encodeURIComponent(cleanHandle)}`;
+            const canonicalUrl =
+              customActive && stand.customDomain?.domain
+                ? `https://${stand.customDomain.domain}`
+                : `${origin}/@${encodeURIComponent(cleanHandle)}`;
             return {
               stand,
-              editions: [],
+              editions: liveEditions,
               resolvedBy: 'handle',
               canonicalUrl,
               rssXmlUrl: `${canonicalUrl}/feed.xml`,
@@ -450,3 +530,4 @@ export async function fetchResolvedPublicStand(params: {
 
   return null;
 }
+

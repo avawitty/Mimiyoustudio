@@ -19,11 +19,13 @@ import {
 import {
   auth,
   db,
+  getUserProfile,
   handleFirestoreError,
   OperationType,
   uploadMediaToStorage,
 } from './firebase';
 import { buildZineSlug } from './localArchive';
+import { normalizeStandHandle, type PublicStandEditionSummary } from '../utils/standConfig';
 import { projectPublicAperture } from '../utils/publicAperture';
 import {
   buildPublicationChunkId,
@@ -1531,19 +1533,23 @@ export async function publishSharedEditionToCloud(
   const hydratedZine = await hydrateEditionMediaForCloudPublication(zine, ownerId, cleanZineId);
 
   let resolvedSlug = initialSlug;
-  const authorHandle =
+  const authorHandle = await resolveCanonicalAccountHandle(
+    ownerId,
     String(hydratedZine.userHandle || currentUser.displayName || 'curator')
-      .trim()
-      .slice(0, 60) || 'curator';
+  );
+  const canonicalZineForProjection: ZineMetadata = {
+    ...hydratedZine,
+    userHandle: authorHandle,
+  };
   const rawCover =
-    hydratedZine.coverImageUrl ||
-    hydratedZine.content?.coverMediaUrl ||
-    hydratedZine.content?.pages?.find(
+    canonicalZineForProjection.coverImageUrl ||
+    canonicalZineForProjection.content?.coverMediaUrl ||
+    canonicalZineForProjection.content?.pages?.find(
       (p: any) =>
         (p?.originalMediaUrl && !String(p.originalMediaUrl).startsWith('data:')) ||
         (p?.imageUrl && !String(p.imageUrl).startsWith('data:'))
     )?.originalMediaUrl ||
-    hydratedZine.content?.screenwritePlate?.imageUrl ||
+    canonicalZineForProjection.content?.screenwritePlate?.imageUrl ||
     '';
   const safeCoverUrl = sanitizeCoverUrlForCloud(rawCover);
 
@@ -1553,7 +1559,12 @@ export async function publishSharedEditionToCloud(
   ) => {
     const isPublicRoute = targetVis === 'public';
     const projected = projectPublicAperture(
-      { ...hydratedZine, slug: slugToUse, visibility: targetVis, isPublic: isPublicRoute },
+      {
+        ...canonicalZineForProjection,
+        slug: slugToUse,
+        visibility: targetVis,
+        isPublic: isPublicRoute,
+      },
       { visibility: targetVis }
     ).zine;
     const searchKeywords = isPublicRoute ? extractDiscoveryKeywords(projected, 16) : [];
@@ -2089,3 +2100,179 @@ export async function hydrateSelectedSharedZineIfChunked(
   const full = await fetchSharedPublicationFromCloud(routeKey);
   return full?.zine || zine;
 }
+
+/**
+ * Resolves the canonical persistent username tied to the Firebase account so
+ * published editions always carry the curator's current handle rather than stale draft metadata.
+ */
+export async function resolveCanonicalAccountHandle(
+  ownerId: string,
+  fallbackHandle?: string
+): Promise<string> {
+  try {
+    const profile = await getUserProfile(ownerId);
+    const fromProfile = normalizeStandHandle(String(profile?.handle || ''));
+    if (fromProfile && fromProfile.length >= 3) {
+      return fromProfile;
+    }
+  } catch {
+    // Fall back to provided handle
+  }
+
+  const normalizedFallback = normalizeStandHandle(String(fallbackHandle || ''));
+  if (normalizedFallback && normalizedFallback.length >= 2) {
+    return normalizedFallback;
+  }
+  const cleanRaw = String(fallbackHandle || '').trim().replace(/^@+/, '').slice(0, 60);
+  return cleanRaw || 'curator';
+}
+
+/**
+ * Reconciles `authorHandle` across all owned `/shared_publications` documents so a
+ * curator's persistent handle is reflected uniformly across Proscenium and their Public Stand.
+ */
+export async function syncOwnedPublicationHandles(
+  ownerId: string,
+  canonicalHandle: string
+): Promise<{ updated: number; slugs: string[] }> {
+  if (!db || !ownerId || !auth?.currentUser || auth.currentUser.uid !== ownerId) {
+    return { updated: 0, slugs: [] };
+  }
+  const cleanHandle = normalizeStandHandle(canonicalHandle);
+  if (!cleanHandle || cleanHandle.length < 3) {
+    return { updated: 0, slugs: [] };
+  }
+
+  const slugs: string[] = [];
+  let updated = 0;
+
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, SHARED_PUBLICATIONS_COLLECTION),
+        where('ownerId', '==', ownerId),
+        limit(200)
+      )
+    );
+
+    for (const row of snap.docs) {
+      const data = row.data() as Partial<SharedPublicationRecord>;
+      const existingHandle = normalizeStandHandle(String(data.authorHandle || ''));
+      if (data.slug) slugs.push(String(data.slug));
+      if (existingHandle === cleanHandle && data.authorHandle === cleanHandle) {
+        continue;
+      }
+      try {
+        await updateDoc(doc(db, SHARED_PUBLICATIONS_COLLECTION, row.id), {
+          authorHandle: cleanHandle,
+          updatedAt: serverTimestamp(),
+        });
+        updated += 1;
+      } catch (err) {
+        console.warn('[SharedPublicationStore] Could not backfill authorHandle on', row.id, err);
+      }
+    }
+  } catch (err) {
+    console.warn('[SharedPublicationStore] syncOwnedPublicationHandles skipped:', err);
+  }
+
+  return { updated, slugs: Array.from(new Set(slugs)) };
+}
+
+function compactHandleForComparison(raw: string): string {
+  return normalizeStandHandle(raw).replace(/[._-]/g, '');
+}
+
+/**
+ * Fetches live public editions for a curator directly from Firestore `/shared_publications`,
+ * matching both persistent `ownerId` and normalized handle variants.
+ */
+export async function listPublicEditionsForCurator(params: {
+  ownerId?: string;
+  handle?: string;
+}): Promise<PublicStandEditionSummary[]> {
+  if (!db) return [];
+  const cleanHandle = normalizeStandHandle(params.handle || '');
+  const compactTarget = compactHandleForComparison(cleanHandle);
+  const ownerId = String(params.ownerId || '').trim();
+  if (!cleanHandle && !ownerId) return [];
+
+  const bySlug = new Map<string, PublicStandEditionSummary>();
+
+  const collectRow = (docId: string, data: Partial<SharedPublicationRecord>) => {
+    if (data.status !== 'published' || data.visibility !== 'public' || data.routeKind !== 'slug') {
+      return;
+    }
+    const slug = String(data.routeKey || data.slug || docId).trim().toLowerCase();
+    if (!slug || slug.startsWith('shr_')) return;
+
+    const rowOwner = String(data.ownerId || '').trim();
+    const rowHandle = normalizeStandHandle(String(data.authorHandle || ''));
+    const compactRow = compactHandleForComparison(rowHandle);
+
+    const matchesOwner = Boolean(ownerId && rowOwner && rowOwner === ownerId);
+    const matchesHandle = Boolean(
+      cleanHandle &&
+        rowHandle &&
+        (rowHandle === cleanHandle || (compactTarget.length >= 4 && compactRow === compactTarget))
+    );
+    if (!matchesOwner && !matchesHandle) return;
+
+    const publishedAtMs = Number(data.publishedAtMs || Date.now());
+    const cover = String(data.coverImageUrl || '').trim();
+    if (!bySlug.has(slug)) {
+      bySlug.set(slug, {
+        id: String(data.zineId || slug),
+        slug,
+        title: String(data.title || 'Untitled Edition').trim(),
+        subtitle: String(data.subtitle || '').trim(),
+        issueNumber: `NO. ${String(bySlug.size + 1).padStart(2, '0')}`,
+        publishedAt: new Date(
+          Number.isFinite(publishedAtMs) && publishedAtMs > 0 ? publishedAtMs : Date.now()
+        ).toISOString(),
+        coverImageUrl: cover,
+        plateCount: 6,
+        specimenPlateUrls: cover ? [cover] : [],
+        tags: Array.isArray(data.searchKeywords) ? data.searchKeywords.slice(0, 6) : [],
+        editorsNote: String(data.subtitle || '').trim(),
+        visibility: 'public',
+      });
+    }
+  };
+
+  try {
+    // If signed in as this curator, query owned documents directly first (zero miss even with handle drift)
+    if (ownerId && auth?.currentUser && auth.currentUser.uid === ownerId) {
+      const ownedSnap = await getDocs(
+        query(
+          collection(db, SHARED_PUBLICATIONS_COLLECTION),
+          where('ownerId', '==', ownerId),
+          limit(200)
+        )
+      );
+      ownedSnap.forEach((row) => collectRow(row.id, row.data() as Partial<SharedPublicationRecord>));
+    }
+
+    // Also query publicly listable Proscenium slug records
+    const publicSnap = await getDocs(
+      query(
+        collection(db, SHARED_PUBLICATIONS_COLLECTION),
+        where('status', '==', 'published'),
+        where('visibility', '==', 'public'),
+        where('routeKind', '==', 'slug'),
+        limit(200)
+      )
+    );
+    publicSnap.forEach((row) => collectRow(row.id, row.data() as Partial<SharedPublicationRecord>));
+  } catch (err) {
+    console.warn('[SharedPublicationStore] listPublicEditionsForCurator fallback:', err);
+  }
+
+  return Array.from(bySlug.values())
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+    .map((ed, idx) => ({
+      ...ed,
+      issueNumber: `NO. ${String(idx + 1).padStart(2, '0')}`,
+    }));
+}
+

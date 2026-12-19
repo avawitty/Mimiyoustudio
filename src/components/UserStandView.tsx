@@ -75,6 +75,8 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
       const fromServer = await fetchResolvedPublicStand({
         handle: normalizedHandle || undefined,
         host: !normalizedHandle ? customDomainHost : undefined,
+        viewerUid: user?.uid || profile?.uid,
+        viewerHandle: profile?.handle,
       });
 
       if (fromServer && active) {
@@ -121,9 +123,18 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
       }
     };
 
-    resolveStand();
+    void resolveStand();
+    const handleProsceniumUpdated = () => {
+      void resolveStand();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mimi:proscenium-updated', handleProsceniumUpdated);
+    }
     return () => {
       active = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mimi:proscenium-updated', handleProsceniumUpdated);
+      }
     };
   }, [normalizedHandle, customDomainHost, profile?.handle, user?.uid]);
 

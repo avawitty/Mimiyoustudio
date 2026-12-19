@@ -10,6 +10,7 @@ import {
   Loader2,
   Newspaper,
   Plus,
+  RefreshCw,
   Rss,
   Share2,
   Sparkles,
@@ -25,6 +26,7 @@ import {
   getFontPairingCss,
   isCustomDomainVerified,
   resolveActiveStandTheme,
+  type PublicStandEditionSummary,
   type StandBorderRadius,
   type StandFontPairing,
   type StandLayoutMode,
@@ -36,6 +38,10 @@ import {
   subscribeStandConfigUpdated,
 } from '../services/standService';
 import { getLocalZines } from '../services/localArchive';
+import {
+  listPublicEditionsForCurator,
+  syncOwnedPublicationHandles,
+} from '../services/sharedPublicationStore';
 import { CustomDomainSetupModal } from './CustomDomainSetupModal';
 
 interface TailorStandAndOgPanelProps {
@@ -117,6 +123,8 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
   const [newLinkLabel, setNewLinkLabel] = useState('');
   const [newLinkUrl, setNewLinkUrl] = useState('');
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [cloudEditions, setCloudEditions] = useState<PublicStandEditionSummary[]>([]);
+  const [isSyncingWorks, setIsSyncingWorks] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const localEditions: ZineMetadata[] = useMemo(() => {
@@ -127,18 +135,56 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
     }
   }, [uid]);
 
+  useEffect(() => {
+    let active = true;
+    const loadCloud = async () => {
+      try {
+        const list = await listPublicEditionsForCurator({
+          ownerId: uid && !uid.startsWith('ghost_') ? uid : undefined,
+          handle: profile?.handle,
+        });
+        if (active) setCloudEditions(list);
+      } catch {
+        // Non-fatal fallback to local editions
+      }
+    };
+    void loadCloud();
+    const onProsceniumUpdated = () => {
+      void loadCloud();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('mimi:proscenium-updated', onProsceniumUpdated);
+    }
+    return () => {
+      active = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('mimi:proscenium-updated', onProsceniumUpdated);
+      }
+    };
+  }, [uid, profile?.handle]);
+
   const featuredCoverUrl = useMemo(() => {
-    const pinned = config?.pinnedIssueSlug
-      ? localEditions.find((z) => z.slug === config.pinnedIssueSlug || z.id === config.pinnedIssueSlug)
+    const pinnedCloud = config?.pinnedIssueSlug
+      ? cloudEditions.find(
+          (e) => e.slug === config.pinnedIssueSlug || e.id === config.pinnedIssueSlug
+        )
       : null;
-    const candidate = pinned || localEditions[0];
+    if (pinnedCloud?.coverImageUrl) return pinnedCloud.coverImageUrl;
+
+    const pinnedLocal = config?.pinnedIssueSlug
+      ? localEditions.find(
+          (z) => z.slug === config.pinnedIssueSlug || z.id === config.pinnedIssueSlug
+        )
+      : null;
+    const candidate = pinnedLocal || localEditions[0];
     return (
+      cloudEditions[0]?.coverImageUrl ||
       candidate?.coverImageUrl ||
       candidate?.mediaBindings?.coverPlateUrl ||
       candidate?.content?.pages?.[0]?.originalMediaUrl ||
       ''
     );
-  }, [config?.pinnedIssueSlug, localEditions]);
+  }, [config?.pinnedIssueSlug, cloudEditions, localEditions]);
 
   useEffect(() => {
     let active = true;
@@ -212,16 +258,63 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
+      let handleSyncCount = 0;
+      if (uid && !uid.startsWith('ghost_') && config.handle) {
+        const reconciled = await syncOwnedPublicationHandles(uid, config.handle).catch(() => ({
+          updated: 0,
+          slugs: [],
+        }));
+        handleSyncCount = reconciled.updated;
+      }
       const saved = await saveUserStandConfig(config, {
         profile,
         calibration,
         editions: localEditions,
       });
+      const refreshedCloud = await listPublicEditionsForCurator({
+        ownerId: uid && !uid.startsWith('ghost_') ? uid : undefined,
+        handle: saved.handle,
+      }).catch(() => cloudEditions);
+      setCloudEditions(refreshedCloud);
       setConfig(saved);
-      setSaveStamp('Saved to Stand & synced live Open Graph card');
-      window.setTimeout(() => setSaveStamp(null), 3200);
+      setSaveStamp(
+        handleSyncCount > 0
+          ? `Synced @${saved.handle} across ${handleSyncCount} published ${handleSyncCount === 1 ? 'work' : 'works'} & updated Stand`
+          : `Saved Stand (${refreshedCloud.length} live ${refreshedCloud.length === 1 ? 'edition' : 'editions'}) & synced Open Graph card`
+      );
+      window.setTimeout(() => setSaveStamp(null), 4000);
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleSyncPublishedWorks = async () => {
+    setIsSyncingWorks(true);
+    try {
+      const reconciled =
+        uid && !uid.startsWith('ghost_') && config.handle
+          ? await syncOwnedPublicationHandles(uid, config.handle)
+          : { updated: 0, slugs: [] };
+      const saved = await saveUserStandConfig(config, {
+        profile,
+        calibration,
+        editions: localEditions,
+      });
+      const refreshedCloud = await listPublicEditionsForCurator({
+        ownerId: uid && !uid.startsWith('ghost_') ? uid : undefined,
+        handle: saved.handle,
+      });
+      setCloudEditions(refreshedCloud);
+      setConfig(saved);
+      setSaveStamp(
+        `Synced ${refreshedCloud.length} live ${refreshedCloud.length === 1 ? 'edition' : 'editions'} to @${saved.handle}` +
+          (reconciled.updated > 0
+            ? ` (updated username on ${reconciled.updated} ${reconciled.updated === 1 ? 'work' : 'works'})`
+            : '')
+      );
+      window.setTimeout(() => setSaveStamp(null), 4500);
+    } finally {
+      setIsSyncingWorks(false);
     }
   };
 
@@ -297,8 +390,23 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            data-testid="sync-stand-published-works-btn"
+            onClick={() => void handleSyncPublishedWorks()}
+            disabled={isSyncingWorks}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#CFC7B8] bg-white px-3 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#171614] transition-colors hover:border-[#0D7A53] disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-100 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isSyncingWorks ? 'animate-spin' : ''}`} />
+            <span>
+              {isSyncingWorks
+                ? 'Syncing…'
+                : `Sync Published Set (${cloudEditions.length})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsDomainModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#0D7A53] bg-[#0D7A53] px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#0A6343]"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#0D7A53] bg-[#0D7A53] px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.14em] text-white transition-colors hover:bg-[#0A6343] cursor-pointer"
           >
             <Globe className="h-3.5 w-3.5" />
             <span>

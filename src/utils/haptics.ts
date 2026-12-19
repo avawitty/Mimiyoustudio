@@ -1,13 +1,20 @@
 /**
  * Mimi::you Haptics Utility
- * Provides device vibration haptics on user actions when supported.
+ * Provides device vibration haptics on user actions when supported and Purrs are enabled.
  */
+
+import { arePurrsEnabled } from './transmissionPreferences';
 
 export type HapticType = 'light' | 'medium' | 'heavy' | 'selection' | 'success';
 
 export function triggerHaptic(type: HapticType = 'light'): void {
   try {
-    if (typeof window !== 'undefined' && 'navigator' in window && typeof navigator.vibrate === 'function') {
+    if (!arePurrsEnabled()) return;
+    if (
+      typeof window !== 'undefined' &&
+      'navigator' in window &&
+      typeof navigator.vibrate === 'function'
+    ) {
       switch (type) {
         case 'light':
           navigator.vibrate(15);

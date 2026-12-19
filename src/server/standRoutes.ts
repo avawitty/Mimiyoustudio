@@ -51,6 +51,44 @@ const MAX_STAND_CACHE = 120;
 const standCacheByHandle = new Map<string, CachedStandEntry>();
 const domainToHandleCache = new Map<string, { handle: string; status: string; updatedAtMs: number }>();
 
+function compactStandHandle(raw: string): string {
+  return normalizeStandHandle(raw).replace(/[._-]/g, '');
+}
+
+/**
+ * Evicts cached stand metadata/editions for a curator after publishing, revoking, or updating handle.
+ */
+export function invalidateStandCacheForCurator(params: {
+  handle?: string;
+  ownerId?: string;
+}): number {
+  const cleanHandle = normalizeStandHandle(params.handle || '');
+  const cleanOwnerId = String(params.ownerId || '').trim();
+  let removed = 0;
+
+  if (cleanHandle && standCacheByHandle.has(cleanHandle)) {
+    standCacheByHandle.delete(cleanHandle);
+    removed += 1;
+  }
+
+  if (cleanOwnerId || cleanHandle) {
+    for (const [cachedHandle, entry] of standCacheByHandle.entries()) {
+      const ownerMatches = Boolean(cleanOwnerId && entry.stand?.ownerId === cleanOwnerId);
+      const compactMatches = Boolean(
+        cleanHandle &&
+          compactStandHandle(cleanHandle).length >= 4 &&
+          compactStandHandle(cachedHandle) === compactStandHandle(cleanHandle)
+      );
+      if (ownerMatches || compactMatches) {
+        standCacheByHandle.delete(cachedHandle);
+        removed += 1;
+      }
+    }
+  }
+
+  return removed;
+}
+
 const PLATFORM_HOSTS = new Set([
   'localhost',
   '127.0.0.1',
@@ -287,16 +325,21 @@ async function fetchPublicEditionsForHandle(
           if (!f) continue;
           const rowOwner = String(f.ownerId?.stringValue || '');
           const rowHandle = normalizeStandHandle(String(f.authorHandle?.stringValue || ''));
+          const compactTarget = compactStandHandle(cleanHandle);
+          const compactRow = compactStandHandle(rowHandle);
           const matchesCurator =
             (ownerId && rowOwner && rowOwner === ownerId) ||
-            (rowHandle && rowHandle === cleanHandle);
+            (rowHandle && rowHandle === cleanHandle) ||
+            (compactTarget.length >= 4 && compactRow && compactRow === compactTarget);
           if (!matchesCurator) continue;
 
           const slug = String(f.routeKey?.stringValue || '').trim().toLowerCase();
           if (!slug || slug.startsWith('shr_')) continue;
           const title = String(f.title?.stringValue || 'Untitled Edition').trim();
           const cover = String(f.coverImageUrl?.stringValue || '').trim();
-          const summary = String(f.summary?.stringValue || f.editorialDescription?.stringValue || '').trim();
+          const summary = String(
+            f.summary?.stringValue || f.subtitle?.stringValue || f.editorialDescription?.stringValue || ''
+          ).trim();
           const msRaw = Number(f.publishedAtMs?.integerValue ?? f.publishedAtMs?.doubleValue);
           const publishedAt = Number.isFinite(msRaw) && msRaw > 0
             ? new Date(msRaw).toISOString()
@@ -309,7 +352,7 @@ async function fetchPublicEditionsForHandle(
               id: String(f.zineId?.stringValue || slug),
               slug,
               title,
-              subtitle: '',
+              subtitle: String(f.subtitle?.stringValue || '').trim(),
               issueNumber: `NO. ${String(idx).padStart(2, '0')}`,
               publishedAt,
               coverImageUrl: cover,
@@ -336,7 +379,12 @@ async function fetchPublicEditionsForHandle(
     const authorHandle = normalizeStandHandle(
       String(entry.zine?.userHandle || entry.publication?.authorHandle || '')
     );
-    if (authorHandle && authorHandle === cleanHandle && !bySlug.has(slug)) {
+    const matchesStoreCurator =
+      (ownerId && entry.zine?.userId && entry.zine.userId === ownerId) ||
+      (authorHandle && authorHandle === cleanHandle) ||
+      (compactStandHandle(cleanHandle).length >= 4 &&
+        compactStandHandle(authorHandle) === compactStandHandle(cleanHandle));
+    if (matchesStoreCurator && !bySlug.has(slug)) {
       fallbackIdx += 1;
       bySlug.set(slug, summarizeZineForStand(entry.zine, fallbackIdx - 1));
     }
@@ -353,9 +401,12 @@ async function fetchPublicEditionsForHandle(
     }
   }
 
-  return Array.from(bySlug.values()).sort(
-    (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-  );
+  return Array.from(bySlug.values())
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+    .map((ed, idx) => ({
+      ...ed,
+      issueNumber: `NO. ${String(idx + 1).padStart(2, '0')}`,
+    }));
 }
 
 export async function resolveStandPayload(
@@ -578,12 +629,16 @@ export function injectStandMetaIntoHtml(params: {
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(targetUrl)}" />`,
     `<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
+    `<meta property="og:image:secure_url" content="${escapeHtmlAttr(ogImageUrl)}" />`,
+    `<meta property="og:image:type" content="image/png" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
+    `<meta property="og:image:alt" content="${escapeHtmlAttr(title)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
     `<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
+    `<meta name="twitter:image:alt" content="${escapeHtmlAttr(title)}" />`,
   ];
 
   if (resolvedBy === 'custom_domain') {
@@ -827,7 +882,7 @@ export function registerStandApiAndFeedRoutes(
       if (!resolved) {
         return res.status(404).json({ error: 'User Stand not found.' });
       }
-      res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
       return res.status(200).json(resolved);
     } catch (err) {
       console.warn('[Mimi Stand Resolve] Error:', err);
@@ -864,6 +919,8 @@ export function registerStandApiAndFeedRoutes(
 
       res.setHeader('ETag', rendered.etag);
       res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       res.setHeader('X-Mimi-Stand-OG-Render-Ms', String(rendered.renderMs));
       res.setHeader('X-Mimi-Stand-OG-Cache', rendered.cacheHit ? 'hit' : 'miss');
       if (req.headers['if-none-match'] === rendered.etag) {

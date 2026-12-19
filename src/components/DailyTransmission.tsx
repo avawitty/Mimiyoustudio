@@ -26,6 +26,10 @@ import {
   toRomanEdition,
   CONSTITUTIONAL_INVARIANTS,
 } from '../utils/livingConstitutionAndPalimpsest';
+import {
+  isDailyTransmissionEnabled,
+  TRANSMISSIONS_CHANGED_EVENT,
+} from '../utils/transmissionPreferences';
 
 export type { EdictDirectiveVersion };
 export { getOriginalDirectiveVersion };
@@ -61,6 +65,17 @@ export const DailyTransmission: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isDismissed, setIsDismissed] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
+  const [isChannelEnabled, setIsChannelEnabled] = useState(() =>
+    isDailyTransmissionEnabled(uid)
+  );
+
+  useEffect(() => {
+    setIsChannelEnabled(isDailyTransmissionEnabled(uid));
+    if (typeof window === 'undefined') return;
+    const onChanged = () => setIsChannelEnabled(isDailyTransmissionEnabled(uid));
+    window.addEventListener(TRANSMISSIONS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(TRANSMISSIONS_CHANGED_EVENT, onChanged);
+  }, [uid]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -265,7 +280,7 @@ export const DailyTransmission: React.FC = () => {
     }
   };
 
-  if (isDismissed) return null;
+  if (isDismissed || !isChannelEnabled) return null;
 
   return (
     <div

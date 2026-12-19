@@ -157,16 +157,51 @@ async function fetchSafeCoverBuffer(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const resp = await fetch(parsed.toString(), {
-      method: 'GET',
-      redirect: 'error',
-      signal: controller.signal,
-      headers: {
-        Accept: 'image/png,image/jpeg,image/webp,image/*;q=0.8',
-        'User-Agent': 'MimiStandOgRenderer/1.0 (+https://www.mimi.you)',
-      },
-    });
-    if (!resp.ok) return null;
+    let currentUrl = parsed;
+    let resp: Response | null = null;
+    const MAX_REDIRECTS = 2;
+
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const currentHost = currentUrl.hostname.toLowerCase();
+      if (
+        (currentUrl.protocol !== 'https:' && currentUrl.protocol !== 'http:') ||
+        currentHost === 'localhost' ||
+        currentHost.endsWith('.local') ||
+        currentHost.endsWith('.internal')
+      ) {
+        return null;
+      }
+      if (hop > 0) {
+        const hopRecords = await dnsLookup(currentHost, { all: true }).catch(() => []);
+        if (!hopRecords.length || hopRecords.some((r) => isPrivateOrReservedIp(r.address))) {
+          return null;
+        }
+      }
+
+      resp = await fetch(currentUrl.toString(), {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          Accept: 'image/png,image/jpeg,image/webp,image/*;q=0.8',
+          'User-Agent': 'MimiStandOgRenderer/1.0 (+https://www.mimi.you)',
+        },
+      });
+
+      if (resp.status >= 300 && resp.status < 400) {
+        const location = resp.headers.get('location');
+        if (!location || hop === MAX_REDIRECTS) return null;
+        try {
+          currentUrl = new URL(location, currentUrl);
+        } catch {
+          return null;
+        }
+        continue;
+      }
+      break;
+    }
+
+    if (!resp || !resp.ok) return null;
     const ct = (resp.headers.get('content-type') || '').toLowerCase();
     if (!ct.startsWith('image/') || ct.includes('svg')) return null;
     const arr = await resp.arrayBuffer();

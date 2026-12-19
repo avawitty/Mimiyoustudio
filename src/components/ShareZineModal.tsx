@@ -400,6 +400,7 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
     try {
       const zineForPublish: ZineMetadata = {
         ...zineMetadata,
+        userHandle: profile?.handle || zineMetadata.userHandle,
         slug: confirmedBundle?.slug || existingPub?.slug || zineMetadata.slug || initialBundle.slug,
         shareSourceNotes: includeSourceNotesInShare,
         content: {

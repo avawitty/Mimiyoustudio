@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Allow: /api/publications/
+Allow: /api/stand/
 Disallow: /api/
 
 Sitemap: https://www.mimi.you/sitemap.xml
