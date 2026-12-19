@@ -12,6 +12,7 @@ import {
   PocketItem,
 } from '../types';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
+import { resolveCdnMediaUrl } from '../services/mediaCdn';
 import {
   getLocalAnchors,
   saveLocalAnchor,
@@ -782,8 +783,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     >
                       {doll.canonicalPortraitUrl ? (
                         <img
-                          src={doll.canonicalPortraitUrl}
+                          src={resolveCdnMediaUrl(doll.canonicalPortraitUrl, { width: 160, quality: 78 })}
                           alt={doll.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
                         />
                       ) : (
@@ -912,8 +915,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     <div className="flex items-center gap-4 min-w-0">
                       {selectedDoll.canonicalPortraitUrl ? (
                         <img
-                          src={selectedDoll.canonicalPortraitUrl}
+                          src={resolveCdnMediaUrl(selectedDoll.canonicalPortraitUrl, { width: 192, quality: 80 })}
                           alt={selectedDoll.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-16 h-16 rounded-2xl object-cover border border-nous-border shadow-xs shrink-0"
                         />
                       ) : (
@@ -1027,8 +1032,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                           </div>
                           <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-nous-base">
                             <img
-                              src={selectedDoll.canonicalPortraitUrl}
+                              src={resolveCdnMediaUrl(selectedDoll.canonicalPortraitUrl, { width: 640, quality: 82 })}
                               alt={`${selectedDoll.name} confirmed likeness`}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover"
                             />
                           </div>
@@ -1041,8 +1048,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                           </div>
                           <div className="aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-nous-base">
                             <img
-                              src={selectedDoll.baseDollUrl}
+                              src={resolveCdnMediaUrl(selectedDoll.baseDollUrl, { width: 640, quality: 82 })}
                               alt={`${selectedDoll.name} source photo`}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover"
                             />
                           </div>
@@ -1053,8 +1062,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                         <div className="sm:col-span-5 aspect-[3/4] rounded-2xl overflow-hidden border border-nous-border bg-nous-panel">
                           {selectedDoll.canonicalPortraitUrl || selectedDoll.baseDollUrl ? (
                             <img
-                              src={selectedDoll.canonicalPortraitUrl || selectedDoll.baseDollUrl}
+                              src={resolveCdnMediaUrl(selectedDoll.canonicalPortraitUrl || selectedDoll.baseDollUrl, { width: 640, quality: 82 })}
                               alt={`${selectedDoll.name} confirmed likeness`}
+                              loading="lazy"
+                              decoding="async"
                               className="w-full h-full object-cover"
                             />
                           ) : (
@@ -1597,8 +1608,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                       {(a.assetDataUrl || a.imageUrl) && (
                         <div className="h-32 w-full overflow-hidden bg-[#F4F0E8] relative">
                           <img
-                            src={a.assetDataUrl || a.imageUrl}
+                            src={resolveCdnMediaUrl(a.assetDataUrl || a.imageUrl, { width: 480, quality: 78 })}
                             alt={a.label}
+                            loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover"
                           />
                           {hasCustomAsset && (
@@ -1778,8 +1791,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                         </div>
                         {sp.assetDataUrl && (
                           <img
-                            src={sp.assetDataUrl}
+                            src={resolveCdnMediaUrl(sp.assetDataUrl, { width: 128, quality: 78 })}
                             alt={sp.title}
+                            loading="lazy"
+                            decoding="async"
                             className="w-12 h-12 rounded-xl object-cover border border-[#109E6C] shrink-0"
                           />
                         )}
@@ -2067,8 +2082,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                     {/* Visual Plate Frame */}
                     <div className="aspect-[4/3] rounded-2xl overflow-hidden border border-nous-border bg-[#FBF9F5] flex items-center justify-center relative">
                       <img
-                        src={displayMediaUrl}
+                        src={resolveCdnMediaUrl(displayMediaUrl, { width: 800, quality: 82 })}
                         alt={selectedSpecimen.title}
+                        loading="lazy"
+                        decoding="async"
                         className={
                           isBrandMarkSvg
                             ? 'w-full h-full object-contain p-10 sm:p-14'

@@ -1,4 +1,4 @@
-import JSZip from 'jszip';
+// jszip is loaded dynamically on demand when exporting a share kit archive
 import type { PocketItem, ZineMetadata, ZinePage } from '../types';
 import {
   escapeXmlHtml,
@@ -1581,6 +1581,7 @@ export async function buildShareKitZipBundle(params: {
   filename: string;
   filesForDrive: Array<{ name: string; mimeType: string; content: Blob | string }>;
 }> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const safeSlug = params.ctx.slug || 'edition';
   const filesForDrive: Array<{ name: string; mimeType: string; content: Blob | string }> = [];

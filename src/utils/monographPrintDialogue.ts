@@ -1,4 +1,4 @@
-import JSZip from 'jszip';
+// jszip is loaded dynamically on demand when exporting a monograph print package
 import type { PublicationEditionManifest, ZineMetadata } from '../types';
 import {
   escapeExportHtml,
@@ -1064,6 +1064,7 @@ export async function buildEditableMonographPackageZip(
   markdownString: string;
   tokensJson: string;
 }> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const htmlString = buildEditableMonographHtml(doc, config);
   const markdownString = buildEditableManuscriptMarkdown(doc, config);

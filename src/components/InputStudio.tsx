@@ -32,7 +32,7 @@ import {
   formatBridgedVersionLabel,
   type PendingContinuumBridgePayload,
 } from '../utils/continuumBridge';
-import React, { useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import React, { Suspense, lazy, useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
 import { FastStudioTextarea, FastStudioTextInput, type FastBufferedFieldHandle } from './FastBufferedInputs';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { mimiIcons } from '../constants/mimiIcons';
@@ -113,11 +113,20 @@ import {
 import { addToPocket, getCloudUserState } from '../services/firebase';
 import { readSavedState, type TailorDraft } from '../services/userStatePersistence';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
-import { DocumentAnalysisPanel } from './DocumentAnalysisPanel';
-import { DeepResearchPanel } from './DeepResearchPanel';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
-import { StudioLoomSpecPicker, type PulledLoomSpecPayload } from './StudioLoomSpecPicker';
-import { StudioFoundryPicker } from './StudioFoundryPicker';
+import type { PulledLoomSpecPayload } from './StudioLoomSpecPicker';
+const DocumentAnalysisPanel = lazy(() =>
+  import('./DocumentAnalysisPanel').then((m) => ({ default: m.DocumentAnalysisPanel }))
+);
+const DeepResearchPanel = lazy(() =>
+  import('./DeepResearchPanel').then((m) => ({ default: m.DeepResearchPanel }))
+);
+const StudioLoomSpecPicker = lazy(() =>
+  import('./StudioLoomSpecPicker').then((m) => ({ default: m.StudioLoomSpecPicker }))
+);
+const StudioFoundryPicker = lazy(() =>
+  import('./StudioFoundryPicker').then((m) => ({ default: m.StudioFoundryPicker }))
+);
 import { resolveActiveFoundryPresetSync } from '../services/foundryStore';
 import {
   getLocalAnchors,
@@ -158,10 +167,12 @@ import {
   rolesForApplicationTarget,
   toZineReferenceSnapshot,
 } from '../utils/specimenCabinetSync';
-import {
-  SpecimenReferenceInspectorModal,
-  SpecimenReferenceInspectorData,
-} from './SpecimenReferenceInspectorModal';
+import type { SpecimenReferenceInspectorData } from './SpecimenReferenceInspectorModal';
+const SpecimenReferenceInspectorModal = lazy(() =>
+  import('./SpecimenReferenceInspectorModal').then((m) => ({
+    default: m.SpecimenReferenceInspectorModal,
+  }))
+);
 import {
   formatProofCode,
   resolveActiveApprovedProof,
@@ -172,7 +183,9 @@ import {
   recordAuthorizedOperation,
   reconcileOperationResult,
 } from '../utils/editorialCheckpoint';
-import { EditorialCheckpointModal } from './EditorialCheckpointModal';
+const EditorialCheckpointModal = lazy(() =>
+  import('./EditorialCheckpointModal').then((m) => ({ default: m.EditorialCheckpointModal }))
+);
 import {
   CompositionalIntentPanel,
   CompositionalIntentTrigger,
@@ -185,7 +198,9 @@ import {
   migrateLegacyCreativeModeToIntent,
   normalizeCompositionalIntent,
 } from '../utils/compositionalIntentCompiler';
-import { InquiryWorkbenchModal } from './InquiryWorkbenchModal';
+const InquiryWorkbenchModal = lazy(() =>
+  import('./InquiryWorkbenchModal').then((m) => ({ default: m.InquiryWorkbenchModal }))
+);
 import {
   buildStudioSeedFromInquiry,
   INQUIRY_INTENT_CATALOG,
@@ -203,7 +218,9 @@ import {
   classifyAndNormalizeApertureFile,
   STUDIO_APERTURE_ACCEPT_TYPES,
 } from '../utils/attachmentLogic';
-import { AscensionDrawerModal } from './AscensionDrawerModal';
+const AscensionDrawerModal = lazy(() =>
+  import('./AscensionDrawerModal').then((m) => ({ default: m.AscensionDrawerModal }))
+);
 import {
   AscensionReferenceSelection,
   getAscensionDrawerSelections,
@@ -237,12 +254,20 @@ import type {
 } from '../types';
 import { stripEditorialContextBundle, compileStyleDna } from '../utils/zineLogic';
 import { formatChamberActionTooltip, getChamberContract } from '../utils/chamberContract';
-import { MioApprovalGatewayModal } from './MioApprovalGatewayModal';
-import { MioProvenanceTracerModal } from './MioProvenanceTracerModal';
+const MioApprovalGatewayModal = lazy(() =>
+  import('./MioApprovalGatewayModal').then((m) => ({ default: m.MioApprovalGatewayModal }))
+);
+const MioProvenanceTracerModal = lazy(() =>
+  import('./MioProvenanceTracerModal').then((m) => ({ default: m.MioProvenanceTracerModal }))
+);
 import { mimiIntelligenceService } from '../services/mimiIntelligenceService';
 import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
 import { MimiObservationCard } from './intelligence/MimiObservationCard';
-import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
+const SuggestionEvidenceDrawer = lazy(() =>
+  import('./intelligence/SuggestionEvidenceDrawer').then((m) => ({
+    default: m.SuggestionEvidenceDrawer,
+  }))
+);
 import { EditorialPresentationControl } from './EditorialPresentationControl';
 import {
   EDITORIAL_LAYOUT_PRESETS,
@@ -330,17 +355,38 @@ import {
   validateBlankAccountIssueInitiation,
 } from '../utils/livingConstitutionAndPalimpsest';
 import { PalimpsestDirectiveProvenance } from '../types';
-import { VoiceRecorderModal } from './VoiceRecorderModal';
+const VoiceRecorderModal = lazy(() =>
+  import('./VoiceRecorderModal').then((m) => ({ default: m.VoiceRecorderModal }))
+);
 import { VoiceMemoPlayer } from './VoiceMemoPlayer';
-import { MediaManagerDrawer } from './MediaManagerDrawer';
-import { UniversalAttachmentDrawer } from './UniversalAttachmentDrawer';
-import { VisualTreatmentsDrawer } from './VisualTreatmentsDrawer';
-import { ContinuumDrawer } from './ContinuumDrawer';
-import { AnchorsDrawer } from './AnchorsDrawer';
-import { ContextReceiptModal } from './ContextReceiptModal';
+const MediaManagerDrawer = lazy(() =>
+  import('./MediaManagerDrawer').then((m) => ({ default: m.MediaManagerDrawer }))
+);
+const UniversalAttachmentDrawer = lazy(() =>
+  import('./UniversalAttachmentDrawer').then((m) => ({ default: m.UniversalAttachmentDrawer }))
+);
+const VisualTreatmentsDrawer = lazy(() =>
+  import('./VisualTreatmentsDrawer').then((m) => ({ default: m.VisualTreatmentsDrawer }))
+);
+const ContinuumDrawer = lazy(() =>
+  import('./ContinuumDrawer').then((m) => ({ default: m.ContinuumDrawer }))
+);
+const AnchorsDrawer = lazy(() =>
+  import('./AnchorsDrawer').then((m) => ({ default: m.AnchorsDrawer }))
+);
+const ContextReceiptModal = lazy(() =>
+  import('./ContextReceiptModal').then((m) => ({ default: m.ContextReceiptModal }))
+);
 import { StudioReferenceTray } from './StudioReferenceTray';
-import { StudioMaterialReferenceDrawer } from './StudioMaterialReferenceDrawer';
-import { PocketReferencePicker, ReferencePickerInitialTab } from './PocketReferencePicker';
+const StudioMaterialReferenceDrawer = lazy(() =>
+  import('./StudioMaterialReferenceDrawer').then((m) => ({
+    default: m.StudioMaterialReferenceDrawer,
+  }))
+);
+import type { ReferencePickerInitialTab } from './PocketReferencePicker';
+const PocketReferencePicker = lazy(() =>
+  import('./PocketReferencePicker').then((m) => ({ default: m.PocketReferencePicker }))
+);
 import { DestinationControls, DestinationGlyph, useDestinationRegistry } from './DestinationControls';
 import {
   buildEditAlias,
@@ -351,8 +397,12 @@ import {
   MATERIAL_REFERENCE_INTENTS,
   resolveMaterialReferences,
 } from '../utils/materialReferenceResolver';
-import { StudioInstrumentDrawer } from './StudioInstrumentDrawer';
-import { StudioContextPanel } from './StudioContextPanel';
+const StudioInstrumentDrawer = lazy(() =>
+  import('./StudioInstrumentDrawer').then((m) => ({ default: m.StudioInstrumentDrawer }))
+);
+const StudioContextPanel = lazy(() =>
+  import('./StudioContextPanel').then((m) => ({ default: m.StudioContextPanel }))
+);
 import { SonicSignatureTailorControl } from './SonicSignatureTailorControl';
 import {
   loadSonicSignature,
@@ -8088,144 +8138,152 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               )}
 
               {activeStudioWorkbench === 'document' && (
-                <DocumentAnalysisPanel
-                  compact
-                  title="Studio Document Desk"
-                  onClose={() => setActiveStudioWorkbench('none')}
-                  onUseInStudio={({ title, promptText }) => {
-                    setCustomCoverTitle((prev) => prev || title);
-                    setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${promptText}` : promptText));
-                    setActiveStudioWorkbench('none');
-                  }}
-                  onSaveToPocket={async ({ fileName, title, summary, keyPoints, entities }) => {
-                    const body = `${summary}\n\nKey Points:\n- ${keyPoints.join('\n- ')}`;
-                    await addToPocket(
-                      uid,
-                      'script',
-                      {
-                        scriptHeadline: `${title} (${fileName})`,
-                        scriptBody: body,
-                        prompt: summary,
-                        sourceChamber: 'studio',
-                        tags: ['Document Analysis', ...entities.slice(0, 4)],
-                      },
-                      { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
-                    );
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <DocumentAnalysisPanel
+                    compact
+                    title="Studio Document Desk"
+                    onClose={() => setActiveStudioWorkbench('none')}
+                    onUseInStudio={({ title, promptText }) => {
+                      setCustomCoverTitle((prev) => prev || title);
+                      setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${promptText}` : promptText));
+                      setActiveStudioWorkbench('none');
+                    }}
+                    onSaveToPocket={async ({ fileName, title, summary, keyPoints, entities }) => {
+                      const body = `${summary}\n\nKey Points:\n- ${keyPoints.join('\n- ')}`;
+                      await addToPocket(
+                        uid,
+                        'script',
+                        {
+                          scriptHeadline: `${title} (${fileName})`,
+                          scriptBody: body,
+                          prompt: summary,
+                          sourceChamber: 'studio',
+                          tags: ['Document Analysis', ...entities.slice(0, 4)],
+                        },
+                        { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                      );
+                    }}
+                  />
+                </Suspense>
               )}
 
               {activeStudioWorkbench === 'deep_research' && (
-                <DeepResearchPanel
-                  initialPrompt={input}
-                  onClose={() => setActiveStudioWorkbench('none')}
-                  onPromoteToStudio={({ prompt: rPrompt, reportText, citations }) => {
-                    const citationBlock =
-                      citations.length > 0
-                        ? `\n\nCited Sources:\n${citations
-                            .slice(0, 8)
-                            .map((c) => `- ${c.title}: ${c.uri}`)
-                            .join('\n')}`
-                        : '';
-                    setInput(`${rPrompt}\n\nDeep Research Findings:\n${reportText.slice(0, 3500)}${citationBlock}`);
-                    setUseSearch(true);
-                    setActiveStudioWorkbench('none');
-                  }}
-                  onSaveToPocket={async ({ title, reportText, citations }) => {
-                    const citationLines = citations
-                      .slice(0, 8)
-                      .map((c) => `- ${c.title}: ${c.uri}`)
-                      .join('\n');
-                    const body = `${reportText.slice(0, 5500)}${citationLines ? `\n\nSources:\n${citationLines}` : ''}`;
-                    await addToPocket(
-                      uid,
-                      'script',
-                      {
-                        scriptHeadline: title,
-                        scriptBody: body,
-                        prompt: reportText.slice(0, 500),
-                        sourceChamber: 'studio',
-                        tags: ['Deep Research', 'Cited Findings'],
-                      },
-                      { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
-                    );
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <DeepResearchPanel
+                    initialPrompt={input}
+                    onClose={() => setActiveStudioWorkbench('none')}
+                    onPromoteToStudio={({ prompt: rPrompt, reportText, citations }) => {
+                      const citationBlock =
+                        citations.length > 0
+                          ? `\n\nCited Sources:\n${citations
+                              .slice(0, 8)
+                              .map((c) => `- ${c.title}: ${c.uri}`)
+                              .join('\n')}`
+                          : '';
+                      setInput(`${rPrompt}\n\nDeep Research Findings:\n${reportText.slice(0, 3500)}${citationBlock}`);
+                      setUseSearch(true);
+                      setActiveStudioWorkbench('none');
+                    }}
+                    onSaveToPocket={async ({ title, reportText, citations }) => {
+                      const citationLines = citations
+                        .slice(0, 8)
+                        .map((c) => `- ${c.title}: ${c.uri}`)
+                        .join('\n');
+                      const body = `${reportText.slice(0, 5500)}${citationLines ? `\n\nSources:\n${citationLines}` : ''}`;
+                      await addToPocket(
+                        uid,
+                        'script',
+                        {
+                          scriptHeadline: title,
+                          scriptBody: body,
+                          prompt: reportText.slice(0, 500),
+                          sourceChamber: 'studio',
+                          tags: ['Deep Research', 'Cited Findings'],
+                        },
+                        { folderId: 'folder_notes', source: 'user_stated', approvalState: 'approved' }
+                      );
+                    }}
+                  />
+                </Suspense>
               )}
               {activeStudioWorkbench === 'loom_spec' && (
-                <StudioLoomSpecPicker
-                  uid={uid}
-                  onClose={() => setActiveStudioWorkbench('none')}
-                  onPullSpec={(spec: PulledLoomSpecPayload) => {
-                    setInput((prev) =>
-                      prev.trim()
-                        ? `${prev.trim()}\n\n${spec.promptText}`
-                        : spec.promptText
-                    );
-                    setCustomCoverTitle((prev) => prev || spec.suggestedTitle);
-                    if (spec.sessionAuraOverride) {
-                      setSessionAuraOverride(spec.sessionAuraOverride);
-                    }
-                    if (spec.chromaticThemeId) {
-                      setSessionChromaticThemeId(spec.chromaticThemeId);
-                    }
-                    if (spec.chromaticAdherence) {
-                      setSessionChromaticAdherence(spec.chromaticAdherence);
-                    }
-                    if (spec.referenceMedia.length > 0) {
-                      const now = Date.now();
-                      const importedItems: StudioMediaItem[] = [];
-                      const importedMedia: MediaFile[] = [];
-                      spec.referenceMedia.forEach((ref, idx) => {
-                        const mediaType: 'image' | 'audio' | 'video' = ref.mimeType.startsWith('audio/')
-                          ? 'audio'
-                          : ref.mimeType.startsWith('video/')
-                          ? 'video'
-                          : 'image';
-                        const base64Body = ref.dataUrl.includes(',')
-                          ? ref.dataUrl.split(',')[1]
-                          : ref.dataUrl;
-                        const itemId = `loom_ref_${now}_${idx}`;
-                        importedItems.push({
-                          id: itemId,
-                          name: ref.name,
-                          type: mediaType,
-                          role: 'reference',
-                          data: base64Body,
-                          mimeType: ref.mimeType,
-                          subjectContext: ref.note || `Loom reference · ${spec.sourceLabel}`,
-                          permissions: { analyze: true, publish: false, transform: false },
-                          url: ref.dataUrl,
-                          timestamp: now,
+                <Suspense fallback={null}>
+                  <StudioLoomSpecPicker
+                    uid={uid}
+                    onClose={() => setActiveStudioWorkbench('none')}
+                    onPullSpec={(spec: PulledLoomSpecPayload) => {
+                      setInput((prev) =>
+                        prev.trim()
+                          ? `${prev.trim()}\n\n${spec.promptText}`
+                          : spec.promptText
+                      );
+                      setCustomCoverTitle((prev) => prev || spec.suggestedTitle);
+                      if (spec.sessionAuraOverride) {
+                        setSessionAuraOverride(spec.sessionAuraOverride);
+                      }
+                      if (spec.chromaticThemeId) {
+                        setSessionChromaticThemeId(spec.chromaticThemeId);
+                      }
+                      if (spec.chromaticAdherence) {
+                        setSessionChromaticAdherence(spec.chromaticAdherence);
+                      }
+                      if (spec.referenceMedia.length > 0) {
+                        const now = Date.now();
+                        const importedItems: StudioMediaItem[] = [];
+                        const importedMedia: MediaFile[] = [];
+                        spec.referenceMedia.forEach((ref, idx) => {
+                          const mediaType: 'image' | 'audio' | 'video' = ref.mimeType.startsWith('audio/')
+                            ? 'audio'
+                            : ref.mimeType.startsWith('video/')
+                            ? 'video'
+                            : 'image';
+                          const base64Body = ref.dataUrl.includes(',')
+                            ? ref.dataUrl.split(',')[1]
+                            : ref.dataUrl;
+                          const itemId = `loom_ref_${now}_${idx}`;
+                          importedItems.push({
+                            id: itemId,
+                            name: ref.name,
+                            type: mediaType,
+                            role: 'reference',
+                            data: base64Body,
+                            mimeType: ref.mimeType,
+                            subjectContext: ref.note || `Loom reference · ${spec.sourceLabel}`,
+                            permissions: { analyze: true, publish: false, transform: false },
+                            url: ref.dataUrl,
+                            timestamp: now,
+                          });
+                          importedMedia.push({
+                            type: mediaType,
+                            url: ref.dataUrl,
+                            data: base64Body,
+                            mimeType: ref.mimeType,
+                            name: ref.name,
+                            isFacade: false,
+                            accessionId: itemId,
+                            permissions: { analyze: true, publish: false, transform: false },
+                          });
                         });
-                        importedMedia.push({
-                          type: mediaType,
-                          url: ref.dataUrl,
-                          data: base64Body,
-                          mimeType: ref.mimeType,
-                          name: ref.name,
-                          isFacade: false,
-                          accessionId: itemId,
-                          permissions: { analyze: true, publish: false, transform: false },
-                        });
-                      });
-                      setStudioMediaItems((prev) => [...prev, ...importedItems]);
-                      setMediaFiles((prev) => [...prev, ...importedMedia]);
-                    }
-                    setPulledLoomSpecLabel(spec.sourceLabel);
-                    setActiveStudioWorkbench('none');
-                  }}
-                />
+                        setStudioMediaItems((prev) => [...prev, ...importedItems]);
+                        setMediaFiles((prev) => [...prev, ...importedMedia]);
+                      }
+                      setPulledLoomSpecLabel(spec.sourceLabel);
+                      setActiveStudioWorkbench('none');
+                    }}
+                  />
+                </Suspense>
               )}
               {activeStudioWorkbench === 'foundry' && (
-                <StudioFoundryPicker
-                  onOpenFoundryChamber={onOpenFoundry}
-                  onSelectPreset={(preset) => {
-                    if (preset) {
-                      setActiveFoundryPresetName(preset.name);
-                    }
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <StudioFoundryPicker
+                    onOpenFoundryChamber={onOpenFoundry}
+                    onSelectPreset={(preset) => {
+                      if (preset) {
+                        setActiveFoundryPresetName(preset.name);
+                      }
+                    }}
+                  />
+                </Suspense>
               )}
             </div>
                   </div>
@@ -9329,37 +9387,43 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       </div>
 
       {/* Voice Recorder Modal (App-controlled capture + Gemini 3.5 Transcribe into Scribe with Provenance) */}
-      <VoiceRecorderModal
-        isOpen={isVoiceRecorderOpen}
-        onClose={() => setIsVoiceRecorderOpen(false)}
-        onConfirmTranscript={(transcript, audioItem, provenance) => {
-          if (transcript) {
-            setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-          }
-          if (audioItem) {
-            const memoItem: StudioMediaItem = {
-              id: `memo_${Date.now()}`,
-              name:
-                provenance?.transcriptionMode === 'verbatim'
-                  ? 'Voice Memo (Verbatim)'
-                  : 'Voice Memo',
-              type: 'audio',
-              role: 'audio_memo',
-              data: audioItem.data,
-              mimeType: audioItem.mimeType,
-              url: audioItem.url,
-              transcript,
-              scribeProvenance: provenance,
-              timestamp: Date.now(),
-            };
-            setStudioMediaItems((prev) => [...prev, memoItem]);
-          }
-        }}
-      />
+      {isVoiceRecorderOpen && (
+        <Suspense fallback={null}>
+          <VoiceRecorderModal
+            isOpen={isVoiceRecorderOpen}
+            onClose={() => setIsVoiceRecorderOpen(false)}
+            onConfirmTranscript={(transcript, audioItem, provenance) => {
+              if (transcript) {
+                setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+              }
+              if (audioItem) {
+                const memoItem: StudioMediaItem = {
+                  id: `memo_${Date.now()}`,
+                  name:
+                    provenance?.transcriptionMode === 'verbatim'
+                      ? 'Voice Memo (Verbatim)'
+                      : 'Voice Memo',
+                  type: 'audio',
+                  role: 'audio_memo',
+                  data: audioItem.data,
+                  mimeType: audioItem.mimeType,
+                  url: audioItem.url,
+                  transcript,
+                  scribeProvenance: provenance,
+                  timestamp: Date.now(),
+                };
+                setStudioMediaItems((prev) => [...prev, memoItem]);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Accession & Annotation Inspector Modal (Evolved from Multimodal Accession) */}
-      <MediaManagerDrawer
-        isOpen={isMediaDrawerOpen}
+      {isMediaDrawerOpen && (
+        <Suspense fallback={null}>
+          <MediaManagerDrawer
+            isOpen={isMediaDrawerOpen}
         onClose={() => setIsMediaDrawerOpen(false)}
         mediaItems={studioMediaItems}
         onAddMedia={(item: StudioMediaItem) => {
@@ -9476,226 +9540,262 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         wardrobeItems={wardrobeLibrary}
         cabinetSpecimens={allSpecimens}
       />
+        </Suspense>
+      )}
 
       {/* Visual Treatments Drawer (Archival tactile recipes & darkroom shaders) */}
-      <VisualTreatmentsDrawer
-        isOpen={isTreatmentsDrawerOpen}
-        onClose={() => setIsTreatmentsDrawerOpen(false)}
-        activeTreatmentId={activeTreatment?.id || null}
-        activeIntensity={treatmentIntensity}
-        executionMode={treatmentExecutionMode}
-        onChangeExecutionMode={setTreatmentExecutionMode}
-        applicationScope={treatmentScope}
-        onChangeApplicationScope={setTreatmentScope}
-        selectedPlates={treatmentSelectedPlates}
-        onToggleSelectedPlate={(plateNum) =>
-          setTreatmentSelectedPlates((prev) =>
-            prev.includes(plateNum)
-              ? prev.filter((p) => p !== plateNum)
-              : [...prev, plateNum].sort((a, b) => a - b)
-          )
-        }
-        onSelectTreatment={(recipe, intensity) => {
-          setActiveTreatment(recipe);
-          if (typeof intensity === 'number') setTreatmentIntensity(intensity);
-        }}
-        uid={uid}
-      />
+      {isTreatmentsDrawerOpen && (
+        <Suspense fallback={null}>
+          <VisualTreatmentsDrawer
+            isOpen={isTreatmentsDrawerOpen}
+            onClose={() => setIsTreatmentsDrawerOpen(false)}
+            activeTreatmentId={activeTreatment?.id || null}
+            activeIntensity={treatmentIntensity}
+            executionMode={treatmentExecutionMode}
+            onChangeExecutionMode={setTreatmentExecutionMode}
+            applicationScope={treatmentScope}
+            onChangeApplicationScope={setTreatmentScope}
+            selectedPlates={treatmentSelectedPlates}
+            onToggleSelectedPlate={(plateNum) =>
+              setTreatmentSelectedPlates((prev) =>
+                prev.includes(plateNum)
+                  ? prev.filter((p) => p !== plateNum)
+                  : [...prev, plateNum].sort((a, b) => a - b)
+              )
+            }
+            onSelectTreatment={(recipe, intensity) => {
+              setActiveTreatment(recipe);
+              if (typeof intensity === 'number') setTreatmentIntensity(intensity);
+            }}
+            uid={uid}
+          />
+        </Suspense>
+      )}
 
       {/* Continuum Drawer (Link earlier zine issues & motifs from user archive as context) */}
-      <ContinuumDrawer
-        isOpen={isContinuumDrawerOpen}
-        onClose={() => setIsContinuumDrawerOpen(false)}
-        selectedZineIds={selectedContinuumIds}
-        onToggleZine={(id: string) => {
-          setSelectedContinuumIds((prev) =>
-            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-          );
-        }}
-        onSelectMotifCallback={(reference, promptSeed) => {
-          setActiveConcordanceReferences((prev) =>
-            prev.some((r) => r.sourceType === reference.sourceType && r.sourceId === reference.sourceId)
-              ? prev
-              : [...prev, reference]
-          );
-          setInput((prev) => (prev.trim() ? `${prev.trim()}\n${promptSeed}` : promptSeed));
-        }}
-        onRevisitInquiry={(inquiry) => {
-          const seed = buildStudioSeedFromInquiry(inquiry);
-          setInput(seed.promptText);
-          setActiveValidatedInquiry(inquiry);
-          setIsContinuumDrawerOpen(false);
-        }}
-        onStageBridgeParent={(zine) => {
-          const payload = buildPendingContinuumBridgeFromZine(zine, { kind: 'bridged_fork' });
-          setStagedContinuumBridge(payload);
-          setSelectedContinuumIds((prev) =>
-            prev.includes(zine.id) ? prev : [zine.id, ...prev]
-          );
-          if (!input.trim() && payload.suggestedPrompt) {
-            setInput(payload.suggestedPrompt);
-          }
-          setIsContinuumDrawerOpen(false);
-        }}
-        uid={uid}
-      />
+      {isContinuumDrawerOpen && (
+        <Suspense fallback={null}>
+          <ContinuumDrawer
+            isOpen={isContinuumDrawerOpen}
+            onClose={() => setIsContinuumDrawerOpen(false)}
+            selectedZineIds={selectedContinuumIds}
+            onToggleZine={(id: string) => {
+              setSelectedContinuumIds((prev) =>
+                prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+              );
+            }}
+            onSelectMotifCallback={(reference, promptSeed) => {
+              setActiveConcordanceReferences((prev) =>
+                prev.some((r) => r.sourceType === reference.sourceType && r.sourceId === reference.sourceId)
+                  ? prev
+                  : [...prev, reference]
+              );
+              setInput((prev) => (prev.trim() ? `${prev.trim()}\n${promptSeed}` : promptSeed));
+            }}
+            onRevisitInquiry={(inquiry) => {
+              const seed = buildStudioSeedFromInquiry(inquiry);
+              setInput(seed.promptText);
+              setActiveValidatedInquiry(inquiry);
+              setIsContinuumDrawerOpen(false);
+            }}
+            onStageBridgeParent={(zine) => {
+              const payload = buildPendingContinuumBridgeFromZine(zine, { kind: 'bridged_fork' });
+              setStagedContinuumBridge(payload);
+              setSelectedContinuumIds((prev) =>
+                prev.includes(zine.id) ? prev : [zine.id, ...prev]
+              );
+              if (!input.trim() && payload.suggestedPrompt) {
+                setInput(payload.suggestedPrompt);
+              }
+              setIsContinuumDrawerOpen(false);
+            }}
+            uid={uid}
+          />
+        </Suspense>
+      )}
 
       {/* Anchors Drawer (Inspect, replace, or unbind semantic tags) */}
-      <AnchorsDrawer
-        isOpen={isAnchorsDrawerOpen}
-        onClose={() => setIsAnchorsDrawerOpen(false)}
-        activeAnchorIds={activeAnchorIds}
-        onToggleAnchor={(anchorId) => {
-          setActiveAnchorIds((prev) =>
-            prev.includes(anchorId)
-              ? prev.filter((id) => id !== anchorId)
-              : [...prev, anchorId]
-          );
-        }}
-        onSetActiveAnchorIds={setActiveAnchorIds}
-        onAnchorsUpdated={(updated) => setApprovedAnchors(updated)}
-        uid={uid}
-      />
+      {isAnchorsDrawerOpen && (
+        <Suspense fallback={null}>
+          <AnchorsDrawer
+            isOpen={isAnchorsDrawerOpen}
+            onClose={() => setIsAnchorsDrawerOpen(false)}
+            activeAnchorIds={activeAnchorIds}
+            onToggleAnchor={(anchorId) => {
+              setActiveAnchorIds((prev) =>
+                prev.includes(anchorId)
+                  ? prev.filter((id) => id !== anchorId)
+                  : [...prev, anchorId]
+              );
+            }}
+            onSetActiveAnchorIds={setActiveAnchorIds}
+            onAnchorsUpdated={(updated) => setApprovedAnchors(updated)}
+            uid={uid}
+          />
+        </Suspense>
+      )}
 
       {/* Universal Reference Compiler & Material Reference Picker Drawer */}
-      <StudioMaterialReferenceDrawer
-        isOpen={isMaterialRefDrawerOpen}
-        onClose={() => setIsMaterialRefDrawerOpen(false)}
-        wardrobeItems={wardrobeLibrary}
-        edits={savedEditLibrary}
-        activeReferences={activeMaterialReferences}
-        onAddReference={(ref) =>
-          setActiveMaterialReferences((prev) =>
-            prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
-              ? prev
-              : [...prev, ref]
-          )
-        }
-        onUpdateReference={(referenceId, patch) =>
-          setActiveMaterialReferences((prev) =>
-            prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
-          )
-        }
-        onRemoveReference={(referenceId) =>
-          setActiveMaterialReferences((prev) =>
-            prev.filter((r) => r.referenceId !== referenceId)
-          )
-        }
-        concordanceLibrary={concordanceLibrary}
-        concordanceReferences={activeConcordanceReferences}
-        onAddConcordanceRef={(ref) =>
-          setActiveConcordanceReferences((prev) =>
-            prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
-              ? prev
-              : [...prev, ref]
-          )
-        }
-        onUpdateConcordanceRef={(referenceId, patch) =>
-          setActiveConcordanceReferences((prev) =>
-            prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
-          )
-        }
-        onRemoveConcordanceRef={(referenceId) => {
-          setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
-          setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
-        }}
-        onInsertAliasIntoPrompt={(aliasToken) =>
-          setInput((prev) =>
-            prev.includes(aliasToken)
-              ? prev
-              : prev.trim()
-              ? `${prev.trim()} ${aliasToken} `
-              : `${aliasToken} `
-          )
-        }
-      />
+      {isMaterialRefDrawerOpen && (
+        <Suspense fallback={null}>
+          <StudioMaterialReferenceDrawer
+            isOpen={isMaterialRefDrawerOpen}
+            onClose={() => setIsMaterialRefDrawerOpen(false)}
+            wardrobeItems={wardrobeLibrary}
+            edits={savedEditLibrary}
+            activeReferences={activeMaterialReferences}
+            onAddReference={(ref) =>
+              setActiveMaterialReferences((prev) =>
+                prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
+                  ? prev
+                  : [...prev, ref]
+              )
+            }
+            onUpdateReference={(referenceId, patch) =>
+              setActiveMaterialReferences((prev) =>
+                prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
+              )
+            }
+            onRemoveReference={(referenceId) =>
+              setActiveMaterialReferences((prev) =>
+                prev.filter((r) => r.referenceId !== referenceId)
+              )
+            }
+            concordanceLibrary={concordanceLibrary}
+            concordanceReferences={activeConcordanceReferences}
+            onAddConcordanceRef={(ref) =>
+              setActiveConcordanceReferences((prev) =>
+                prev.some((r) => r.sourceType === ref.sourceType && r.sourceId === ref.sourceId)
+                  ? prev
+                  : [...prev, ref]
+              )
+            }
+            onUpdateConcordanceRef={(referenceId, patch) =>
+              setActiveConcordanceReferences((prev) =>
+                prev.map((r) => (r.referenceId === referenceId ? { ...r, ...patch } : r))
+              )
+            }
+            onRemoveConcordanceRef={(referenceId) => {
+              setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+              setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+            }}
+            onInsertAliasIntoPrompt={(aliasToken) =>
+              setInput((prev) =>
+                prev.includes(aliasToken)
+                  ? prev
+                  : prev.trim()
+                  ? `${prev.trim()} ${aliasToken} `
+                  : `${aliasToken} `
+              )
+            }
+          />
+        </Suspense>
+      )}
 
       {/* Pre-Flight Context Receipt Modal (Inspect entire creative brief before binding) */}
-      <ContextReceiptModal
-        isOpen={isReceiptOpen}
-        onClose={() => setIsReceiptOpen(false)}
-        brief={brief}
-        activeTreatment={activeTreatment}
-        studioConfig={compiledSession.config}
-        preflight={compiledSession.preflight}
-        activeProofCode={activeApprovedProofCode}
-        activeProofLabel={activeTasteVersion?.label || null}
-        pocketGrantLabels={resolvedStudioRefs.resolvedReferenceBindings.filter(b => b.pocketSource && b.influenceStrength > 0 && !rawModeActive).map(b => b.objectName)}
-        concordanceManifest={compiledConcordance.manifest}
-        editorialThesis={compiledEditorialThesis}
-        onRemoveConcordanceRef={(referenceId) => {
-          setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
-          setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
-        }}
-        onProceedToBind={() => {
-          setIsReceiptOpen(false);
-          handleRequestLift();
-        }}
-      />
+      {isReceiptOpen && (
+        <Suspense fallback={null}>
+          <ContextReceiptModal
+            isOpen={isReceiptOpen}
+            onClose={() => setIsReceiptOpen(false)}
+            brief={brief}
+            activeTreatment={activeTreatment}
+            studioConfig={compiledSession.config}
+            preflight={compiledSession.preflight}
+            activeProofCode={activeApprovedProofCode}
+            activeProofLabel={activeTasteVersion?.label || null}
+            pocketGrantLabels={resolvedStudioRefs.resolvedReferenceBindings.filter(b => b.pocketSource && b.influenceStrength > 0 && !rawModeActive).map(b => b.objectName)}
+            concordanceManifest={compiledConcordance.manifest}
+            editorialThesis={compiledEditorialThesis}
+            onRemoveConcordanceRef={(referenceId) => {
+              setActiveConcordanceReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+              setActiveMaterialReferences((prev) => prev.filter((r) => r.referenceId !== referenceId));
+            }}
+            onProceedToBind={() => {
+              setIsReceiptOpen(false);
+              handleRequestLift();
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Shared Editorial Checkpoint: Action-Specific Generation Release */}
-      <EditorialCheckpointModal
-        spec={pendingLiftCheckpoint}
-        isBusy={isThinking}
-        onCancel={() => setPendingLiftCheckpoint(null)}
-        onConfirm={(spec) => {
-          const op = recordAuthorizedOperation({
-            spec,
-            subjectLabel: input.trim().slice(0, 64) || 'Studio Composition',
-          });
-          setPendingLiftCheckpoint(null);
-          reconcileOperationResult(op.id, {
-            status: 'completed',
-            actualResultSummary: `Dispatched Studio Lift (${effortMode}${
-              activeApprovedProofCode ? `, proof ${activeApprovedProofCode}` : ''
-            }).`,
-          });
-          if (activeValidatedInquiry) {
-            const updatedInquiry = attachReceiptToInquiryRecord(activeValidatedInquiry, op.id);
-            upsertLocalValidatedInquiry(updatedInquiry, uid);
-            setActiveValidatedInquiry(updatedInquiry);
-          }
-          handleSubmit();
-        }}
-      />
+      {pendingLiftCheckpoint && (
+        <Suspense fallback={null}>
+          <EditorialCheckpointModal
+            spec={pendingLiftCheckpoint}
+            isBusy={isThinking}
+            onCancel={() => setPendingLiftCheckpoint(null)}
+            onConfirm={(spec) => {
+              const op = recordAuthorizedOperation({
+                spec,
+                subjectLabel: input.trim().slice(0, 64) || 'Studio Composition',
+              });
+              setPendingLiftCheckpoint(null);
+              reconcileOperationResult(op.id, {
+                status: 'completed',
+                actualResultSummary: `Dispatched Studio Lift (${effortMode}${
+                  activeApprovedProofCode ? `, proof ${activeApprovedProofCode}` : ''
+                }).`,
+              });
+              if (activeValidatedInquiry) {
+                const updatedInquiry = attachReceiptToInquiryRecord(activeValidatedInquiry, op.id);
+                upsertLocalValidatedInquiry(updatedInquiry, uid);
+                setActiveValidatedInquiry(updatedInquiry);
+              }
+              handleSubmit();
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Phase P2: 8-Stage Inquiry-to-Knowledge Lifecycle Workbench */}
-      <InquiryWorkbenchModal
-        isOpen={isInquiryWorkbenchOpen}
-        onClose={() => setIsInquiryWorkbenchOpen(false)}
-        uid={uid}
-        initialThought={input}
-        profile={profile}
-        onSeedStudioFromInquiry={({ record, promptText }) => {
-          setInput(promptText);
-          setActiveValidatedInquiry(record);
-        }}
-        onLaunchScryQuery={(queryText) => {
-          onOpenScry?.(queryText);
-        }}
-        onInquiriesUpdated={(records) => {
-          setValidatedInquiriesCount(records.length);
-          if (activeValidatedInquiry) {
-            const refreshed = records.find((r) => r.id === activeValidatedInquiry.id) || null;
-            setActiveValidatedInquiry(refreshed);
-          }
-        }}
-      />
+      {isInquiryWorkbenchOpen && (
+        <Suspense fallback={null}>
+          <InquiryWorkbenchModal
+            isOpen={isInquiryWorkbenchOpen}
+            onClose={() => setIsInquiryWorkbenchOpen(false)}
+            uid={uid}
+            initialThought={input}
+            profile={profile}
+            onSeedStudioFromInquiry={({ record, promptText }) => {
+              setInput(promptText);
+              setActiveValidatedInquiry(record);
+            }}
+            onLaunchScryQuery={(queryText) => {
+              onOpenScry?.(queryText);
+            }}
+            onInquiriesUpdated={(records) => {
+              setValidatedInquiriesCount(records.length);
+              if (activeValidatedInquiry) {
+                const refreshed = records.find((r) => r.id === activeValidatedInquiry.id) || null;
+                setActiveValidatedInquiry(refreshed);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Surface 2: Full 53-Instrument Drawer */}
-      <StudioInstrumentDrawer
-        isOpen={isInstrumentDrawerOpen}
-        onClose={() => setIsInstrumentDrawerOpen(false)}
-        config={compiledSession.config}
-        mediaCount={studioMediaItems.length}
-        activeTreatmentName={activeTreatment?.name || null}
-        onToggleInstrument={handleToggleInstrumentFromDrawer}
-        onOpenPanel={(panelKey) => handleOpenContextPanel(panelKey)}
-      />
+      {isInstrumentDrawerOpen && (
+        <Suspense fallback={null}>
+          <StudioInstrumentDrawer
+            isOpen={isInstrumentDrawerOpen}
+            onClose={() => setIsInstrumentDrawerOpen(false)}
+            config={compiledSession.config}
+            mediaCount={studioMediaItems.length}
+            activeTreatmentName={activeTreatment?.name || null}
+            onToggleInstrument={handleToggleInstrumentFromDrawer}
+            onOpenPanel={(panelKey) => handleOpenContextPanel(panelKey)}
+          />
+        </Suspense>
+      )}
 
       {/* Surface 3: Contextual Configuration Panels */}
-      <StudioContextPanel
-        activePanel={activeContextPanel}
+      {activeContextPanel && (
+        <Suspense fallback={null}>
+          <StudioContextPanel
+            activePanel={activeContextPanel}
         onClose={() => setActiveContextPanel(null)}
         config={compiledSession.config}
         activeLenses={activeLenses}
@@ -9847,40 +9947,46 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         onResetSession={handleClearInput}
         onCaptureImageFile={(file) => handleFileUpload(file, false)}
       />
+        </Suspense>
+      )}
 
       {/* Unified Pocket (♡) & Open Desk (♧) Reference Drawer */}
-      <PocketReferencePicker
-        isOpen={isPocketPickerOpen}
-        onClose={() => setIsPocketPickerOpen(false)}
-        initialTab={referencePickerInitialTab}
-        activeBoundSourceIds={[
-          ...activeReferenceBindings.map((b) => b.sourceObjectId),
-          ...activeConcordanceReferences.map((r) => r.sourceId),
-        ]}
-        onBindReference={(binding) => {
-          setActiveReferenceBindings((prev) => [
-            ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
-            binding,
-          ]);
-        }}
-        onBindUniversalReference={(ref) => {
-          setActiveConcordanceReferences((prev) =>
-            prev.some((r) => r.sourceId === ref.sourceId && r.sourceType === ref.sourceType)
-              ? prev
-              : [...prev, ref]
-          );
-          setConcordanceRefreshTick((t) => t + 1);
-        }}
-        onRemoveActiveBinding={(sourceObjectId) => {
-          setActiveReferenceBindings((prev) =>
-            prev.filter((b) => b.sourceObjectId !== sourceObjectId)
-          );
-          setActiveConcordanceReferences((prev) =>
-            prev.filter((r) => r.sourceId !== sourceObjectId)
-          );
-        }}
-        userId={uid}
-      />
+      {isPocketPickerOpen && (
+        <Suspense fallback={null}>
+          <PocketReferencePicker
+            isOpen={isPocketPickerOpen}
+            onClose={() => setIsPocketPickerOpen(false)}
+            initialTab={referencePickerInitialTab}
+            activeBoundSourceIds={[
+              ...activeReferenceBindings.map((b) => b.sourceObjectId),
+              ...activeConcordanceReferences.map((r) => r.sourceId),
+            ]}
+            onBindReference={(binding) => {
+              setActiveReferenceBindings((prev) => [
+                ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
+                binding,
+              ]);
+            }}
+            onBindUniversalReference={(ref) => {
+              setActiveConcordanceReferences((prev) =>
+                prev.some((r) => r.sourceId === ref.sourceId && r.sourceType === ref.sourceType)
+                  ? prev
+                  : [...prev, ref]
+              );
+              setConcordanceRefreshTick((t) => t + 1);
+            }}
+            onRemoveActiveBinding={(sourceObjectId) => {
+              setActiveReferenceBindings((prev) =>
+                prev.filter((b) => b.sourceObjectId !== sourceObjectId)
+              );
+              setActiveConcordanceReferences((prev) =>
+                prev.filter((r) => r.sourceId !== sourceObjectId)
+              );
+            }}
+            userId={uid}
+          />
+        </Suspense>
+      )}
 
       {/* Scribe & Saved Drafts Panel */}
       {isDraftsModalOpen && (() => {
@@ -10301,82 +10407,106 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       )}
 
       {/* ASCENSION VISUAL REFERENCE DRAWER MODAL (@ Visual Asset Linking) */}
-      <AscensionDrawerModal
-        isOpen={isAscensionDrawerOpen}
-        onClose={() => setIsAscensionDrawerOpen(false)}
-        uid={uid}
-        destination="zine_image_plate"
-        translationMode="translation"
-        onSelectionsChange={(nextSelections) => {
-          setAscensionSelections(nextSelections);
-        }}
-      />
+      {isAscensionDrawerOpen && (
+        <Suspense fallback={null}>
+          <AscensionDrawerModal
+            isOpen={isAscensionDrawerOpen}
+            onClose={() => setIsAscensionDrawerOpen(false)}
+            uid={uid}
+            destination="zine_image_plate"
+            translationMode="translation"
+            onSelectionsChange={(nextSelections) => {
+              setAscensionSelections(nextSelections);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* OPTIONAL ADVANCED APERTURE INTAKE MODAL */}
-      <UniversalAttachmentDrawer
-        isOpen={isUniversalAttachmentOpen}
-        onClose={() => setIsUniversalAttachmentOpen(false)}
-        chamber="journal"
-        onFileUpload={handleUniversalFileUpload}
-        onOpenLinkModal={handleOpenLinkModal}
-        onOpenLibrary={() => setIsMediaDrawerOpen(true)}
-        onOpenVoiceRecorder={() => setIsVoiceRecorderOpen(true)}
-        onOpenCameraCapture={() => setActiveContextPanel('camera')}
-      />
+      {isUniversalAttachmentOpen && (
+        <Suspense fallback={null}>
+          <UniversalAttachmentDrawer
+            isOpen={isUniversalAttachmentOpen}
+            onClose={() => setIsUniversalAttachmentOpen(false)}
+            chamber="journal"
+            onFileUpload={handleUniversalFileUpload}
+            onOpenLinkModal={handleOpenLinkModal}
+            onOpenLibrary={() => setIsMediaDrawerOpen(true)}
+            onOpenVoiceRecorder={() => setIsVoiceRecorderOpen(true)}
+            onOpenCameraCapture={() => setActiveContextPanel('camera')}
+          />
+        </Suspense>
+      )}
 
       {/* MIO CONSENT & APPROVAL GATEWAY MODAL */}
-      <MioApprovalGatewayModal
-        isOpen={isMioGatewayOpen}
-        onClose={() => setIsMioGatewayOpen(false)}
-      />
+      {isMioGatewayOpen && (
+        <Suspense fallback={null}>
+          <MioApprovalGatewayModal
+            isOpen={isMioGatewayOpen}
+            onClose={() => setIsMioGatewayOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* WHY THIS? EVIDENCE INSPECTION DRAWER */}
-      <SuggestionEvidenceDrawer
-        ownerId={studioSuggestions.ownerId}
-        isOpen={Boolean(studioSuggestions.inspectingTarget)}
-        observation={studioSuggestions.inspectingTarget?.observation}
-        suggestion={studioSuggestions.inspectingTarget?.suggestion}
-        mios={studioSuggestions.workspaceData.mios}
-        pocketItems={studioSuggestions.workspaceData.pocketItems}
-        zines={studioSuggestions.workspaceData.zines}
-        tasteNodes={studioSuggestions.workspaceData.tasteNodes}
-        onClose={studioSuggestions.closeEvidenceDrawer}
-        onExploreInScry={
-          studioSuggestions.inspectingTarget?.suggestion
-            ? () => studioSuggestions.exploreSuggestionInScry(studioSuggestions.inspectingTarget!.suggestion!)
-            : undefined
-        }
-        onFeedback={
-          studioSuggestions.inspectingTarget?.suggestion
-            ? (action, details) => {
-                void studioSuggestions.submitFeedback({
-                  suggestion: studioSuggestions.inspectingTarget!.suggestion!,
-                  action,
-                  correctedText: details?.correctedText,
-                  correctedScope: details?.correctedScope,
-                  note: details?.note,
-                });
-              }
-            : undefined
-        }
-      />
+      {Boolean(studioSuggestions.inspectingTarget) && (
+        <Suspense fallback={null}>
+          <SuggestionEvidenceDrawer
+            ownerId={studioSuggestions.ownerId}
+            isOpen={Boolean(studioSuggestions.inspectingTarget)}
+            observation={studioSuggestions.inspectingTarget?.observation}
+            suggestion={studioSuggestions.inspectingTarget?.suggestion}
+            mios={studioSuggestions.workspaceData.mios}
+            pocketItems={studioSuggestions.workspaceData.pocketItems}
+            zines={studioSuggestions.workspaceData.zines}
+            tasteNodes={studioSuggestions.workspaceData.tasteNodes}
+            onClose={studioSuggestions.closeEvidenceDrawer}
+            onExploreInScry={
+              studioSuggestions.inspectingTarget?.suggestion
+                ? () => studioSuggestions.exploreSuggestionInScry(studioSuggestions.inspectingTarget!.suggestion!)
+                : undefined
+            }
+            onFeedback={
+              studioSuggestions.inspectingTarget?.suggestion
+                ? (action, details) => {
+                    void studioSuggestions.submitFeedback({
+                      suggestion: studioSuggestions.inspectingTarget!.suggestion!,
+                      action,
+                      correctedText: details?.correctedText,
+                      correctedScope: details?.correctedScope,
+                      note: details?.note,
+                    });
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
       {/* MIO PROVENANCE TRACER MODAL */}
-      <MioProvenanceTracerModal
-        isOpen={isMioTracerOpen}
-        onClose={() => setIsMioTracerOpen(false)}
-        artifactId={selectedTraceArtifactId}
-      />
+      {isMioTracerOpen && (
+        <Suspense fallback={null}>
+          <MioProvenanceTracerModal
+            isOpen={isMioTracerOpen}
+            onClose={() => setIsMioTracerOpen(false)}
+            artifactId={selectedTraceArtifactId}
+          />
+        </Suspense>
+      )}
 
       {/* SPECIMEN REFERENCE INSPECTOR MODAL (Opens immediately on attach or chip click) */}
-      <SpecimenReferenceInspectorModal
-        isOpen={Boolean(activeInspectedReferenceData)}
-        mode="studio"
-        reference={activeInspectedReferenceData}
-        onClose={() => setInspectingReferenceId(null)}
-        onSave={handleSaveInspectedReference}
-        onRemove={handleRemoveInspectedReference}
-      />
+      {Boolean(activeInspectedReferenceData) && (
+        <Suspense fallback={null}>
+          <SpecimenReferenceInspectorModal
+            isOpen={Boolean(activeInspectedReferenceData)}
+            mode="studio"
+            reference={activeInspectedReferenceData}
+            onClose={() => setInspectingReferenceId(null)}
+            onSave={handleSaveInspectedReference}
+            onRemove={handleRemoveInspectedReference}
+          />
+        </Suspense>
+      )}
 
       <input
         type="file"

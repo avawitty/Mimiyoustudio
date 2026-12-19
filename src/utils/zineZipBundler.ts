@@ -1,4 +1,4 @@
-import JSZip from 'jszip';
+// jszip is loaded dynamically on demand when building a zine zip archive
 import type { EditorialEmblemSymbolKey, ZineMetadata } from '../types';
 import {
   MIMI_WORDMARK_PATH,
@@ -978,6 +978,7 @@ export async function buildZineZipArchive(
   };
 
   const plan = planZineArchiveBundle(zine, options);
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const skippedAssets: { path: string; reason: string }[] = [];
 

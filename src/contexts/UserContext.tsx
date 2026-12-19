@@ -219,11 +219,15 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }, 4000);
 
+    let deferredSyncTimer: number | null = null;
     const unsubscribe = onAuthStateChanged(auth, async fbUser => {
       authCallbackFired = true;
       window.clearTimeout(authBootFallbackTimer);
+      if (deferredSyncTimer !== null) {
+        window.clearTimeout(deferredSyncTimer);
+        deferredSyncTimer = null;
+      }
       const epoch = ++identityEpoch.current;
-      setLoading(true);
       hydrationFailed.current = false;
       const current = () => !disposed && epoch === identityEpoch.current;
       if (!fbUser) {
@@ -238,9 +242,24 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         return;
       }
+      const sameAccount = getLocalProfile(fbUser.uid);
+      const nextAuthUser = {
+        uid: fbUser.uid,
+        isAnonymous: fbUser.isAnonymous,
+        email: fbUser.email,
+        emailVerified: fbUser.emailVerified,
+        providerIds: fbUser.providerData.map((p) => p.providerId),
+      };
+      // Instant local-first paint when cached profile already exists on device
+      if (sameAccount && current()) {
+        presentProfile(sameAccount);
+        setUser(nextAuthUser);
+        setLoading(false);
+      } else {
+        setLoading(true);
+      }
       try {
         const previousGuest = profileRef.current?.uid.startsWith('ghost_') ? profileRef.current : null;
-        const sameAccount = getLocalProfile(fbUser.uid);
         const cloud = await getUserProfile(fbUser.uid);
         if (!current()) return;
         let next: UserProfile;
@@ -269,28 +288,26 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
         const normalized = presentProfile(next);
-        setUser({
-          uid: fbUser.uid,
-          isAnonymous: fbUser.isAnonymous,
-          email: fbUser.email,
-          emailVerified: fbUser.emailVerified,
-          providerIds: fbUser.providerData.map((p) => p.providerId),
-        });
+        setUser(nextAuthUser);
         saveProfileLocally(normalized);
-        // Hydrate ALL account-scoped collections and local-only archives across devices
-        void syncFullAccountArchive(fbUser.uid, {
-          sourceGuestUid: previousGuest?.uid || null,
-        })
-          .then((report) => {
-            if (current()) setLastFullSyncReport(report);
+        // Defer full 18-collection cross-device archive hydration until after initial render settles
+        const guestUidToMigrate = previousGuest?.uid || null;
+        deferredSyncTimer = window.setTimeout(() => {
+          if (!current()) return;
+          void syncFullAccountArchive(fbUser.uid, {
+            sourceGuestUid: guestUidToMigrate,
           })
-          .catch(() => {
-            void Promise.allSettled([
-              fetchCompleteTreatmentRecipes(fbUser.uid),
-              fetchCompleteSemioticSlips(fbUser.uid),
-              fetchCompleteIdiolect(fbUser.uid),
-            ]);
-          });
+            .then((report) => {
+              if (current()) setLastFullSyncReport(report);
+            })
+            .catch(() => {
+              void Promise.allSettled([
+                fetchCompleteTreatmentRecipes(fbUser.uid),
+                fetchCompleteSemioticSlips(fbUser.uid),
+                fetchCompleteIdiolect(fbUser.uid),
+              ]);
+            });
+        }, 2000);
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
         if (!cloud || next.syncStatus === 'local' || next.syncStatus === 'failed' || !cloud.cloudRevision) {
           const revision = await saveUserProfile(normalized);
@@ -324,6 +341,9 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       disposed = true;
       window.clearTimeout(authBootFallbackTimer);
+      if (deferredSyncTimer !== null) {
+        window.clearTimeout(deferredSyncTimer);
+      }
       ++identityEpoch.current;
       unsubscribe();
     };
@@ -556,21 +576,30 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isSignedInCloudAccount]);
 
   useEffect(() => {
+    if (isSignedInCloudAccount) return;
     let active = true;
-    fetchStripeOperationalReadiness().then((readiness) => {
-      if (active && readiness) setStripeReadiness(readiness);
-    });
+    const timer = window.setTimeout(() => {
+      fetchStripeOperationalReadiness().then((readiness) => {
+        if (active && readiness) setStripeReadiness(readiness);
+      });
+    }, 1500);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [isSignedInCloudAccount]);
 
   useEffect(() => {
     if (!isSignedInCloudAccount) {
       setCommerceSnapshot(null);
       return;
     }
-    refreshCommerceSnapshot().catch(() => {});
+    const timer = window.setTimeout(() => {
+      refreshCommerceSnapshot().catch(() => {});
+    }, 900);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [isSignedInCloudAccount, user?.uid, refreshCommerceSnapshot]);
 
   useEffect(() => {

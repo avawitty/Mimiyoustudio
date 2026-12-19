@@ -17,6 +17,7 @@ import {
   getStorageCdnStatus,
   IMMUTABLE_CDN_CACHE_CONTROL,
   normalizeUploadFolder,
+  prewarmLocalCdnAssets,
   renderCdnOptimizedMedia,
   resolveR2StorageConfig,
   uploadAssetToR2Cdn,
@@ -49,6 +50,7 @@ import {
   type WardrobeLinkImportMode,
 } from "./src/utils/wardrobeLinkImport";
 import express from "express";
+import compression from "compression";
 import { createServer as createHttpServer } from "http";
 import { pathToFileURL } from "node:url";
 import { lookup as dnsLookup } from "node:dns/promises";
@@ -993,6 +995,18 @@ export async function createMimiServer({
   sitemapMaxUrlsPerFile?: number;
 } = {}) {
   const app = express();
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.path === "/api/media/cdn") return false;
+        if (req.headers["x-no-compression"]) return false;
+        const accept = String(req.headers.accept || "");
+        if (accept.includes("text/event-stream")) return false;
+        return compression.filter(req, res);
+      },
+    })
+  );
   const httpServer = createHttpServer(app);
 
   const commerceService = createStripeCommerceService({
@@ -14340,10 +14354,43 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       }
       return vitePromise;
     };
+    // Serve static public assets with 1-year immutable edge caching even in dev preview
+    // so heavy local imagery/audio isn't re-fetched with no-cache on every navigation.
+    const publicDir = path.join(process.cwd(), "public");
+    app.use(
+      "/assets",
+      express.static(path.join(publicDir, "assets"), {
+        etag: true,
+        lastModified: true,
+        maxAge: "365d",
+        immutable: true,
+        setHeaders: (res) => {
+          res.setHeader("Cache-Control", IMMUTABLE_CDN_CACHE_CONTROL);
+          res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
+        },
+      })
+    );
+    app.use(
+      "/images",
+      express.static(path.join(publicDir, "images"), {
+        etag: true,
+        lastModified: true,
+        maxAge: "365d",
+        immutable: true,
+        setHeaders: (res) => {
+          res.setHeader("Cache-Control", IMMUTABLE_CDN_CACHE_CONTROL);
+          res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
+        },
+      })
+    );
     // Warm Vite immediately after HTTP listen() completes so port 3000 binds without delay.
     setImmediate(() => {
       void getViteServer();
     });
+    // Pre-warm the heaviest onboarding images in the Sharp CDN LRU cache after boot
+    setTimeout(() => {
+      void prewarmLocalCdnAssets(publicDir).catch(() => {});
+    }, 2500).unref();
     app.get("/z/:slug", async (req, res, next) => {
       try {
         const vite = await getViteServer();

@@ -27,6 +27,10 @@ export interface R2StorageConfig {
 export interface StorageCdnStatus {
   provider: 'cloudflare_r2' | 'firebase_storage';
   r2Configured: boolean;
+  r2Bucket: string | null;
+  r2Endpoint: string | null;
+  r2CatalogUri: string | null;
+  r2Warehouse: string | null;
   cdnBaseUrl: string | null;
   edgeOptimizerPath: string;
   firebaseStorageBucket: string;
@@ -122,22 +126,82 @@ function hmacSha256(key: Buffer | string, data: string): Buffer {
   return crypto.createHmac('sha256', key).update(data, 'utf8').digest();
 }
 
+const DEFAULT_MIMI_R2_ACCOUNT_ID = '4ff2d6db6c70a42dacfb0f2e01702855';
+const DEFAULT_MIMI_R2_BUCKET = 'mimi';
+const DEFAULT_MIMI_R2_CATALOG_URI = `https://catalog.cloudflarestorage.com/${DEFAULT_MIMI_R2_ACCOUNT_ID}/${DEFAULT_MIMI_R2_BUCKET}`;
+const DEFAULT_MIMI_R2_WAREHOUSE = `${DEFAULT_MIMI_R2_ACCOUNT_ID}_${DEFAULT_MIMI_R2_BUCKET}`;
+
+function sanitizeEnvUrl(raw?: string | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  // Unwrap accidental Markdown links like "[https://assets.mimi.you](https://assets.mimi.you)"
+  const mdMatch = trimmed.match(/^\[[^\]]*\]\((https?:\/\/[^)\s]+)\)$/i);
+  const candidate = (mdMatch ? mdMatch[1] : trimmed).trim().replace(/^<|>$/g, '');
+  return candidate.replace(/\/+$/, '');
+}
+
+export function parseR2CatalogHint(env: NodeJS.ProcessEnv = process.env): {
+  accountId: string;
+  bucket: string;
+  catalogUri: string;
+  warehouse: string;
+} {
+  const rawCatalogUri = sanitizeEnvUrl(env.R2_CATALOG_URI);
+  const rawWarehouse = String(env.R2_WAREHOUSE || '').trim();
+  let parsedAccountId = '';
+  let parsedBucket = '';
+
+  if (rawCatalogUri) {
+    try {
+      const parsed = new URL(rawCatalogUri);
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length >= 2) {
+        parsedAccountId = segments[0];
+        parsedBucket = segments[1];
+      }
+    } catch {
+      // Ignore malformed catalog URI
+    }
+  }
+
+  if ((!parsedAccountId || !parsedBucket) && rawWarehouse.includes('_')) {
+    const idx = rawWarehouse.indexOf('_');
+    parsedAccountId = parsedAccountId || rawWarehouse.slice(0, idx).trim();
+    parsedBucket = parsedBucket || rawWarehouse.slice(idx + 1).trim();
+  }
+
+  const accountId =
+    String(env.CLOUDFLARE_ACCOUNT_ID || env.Cloudflare_Account_ID || '').trim() ||
+    parsedAccountId ||
+    DEFAULT_MIMI_R2_ACCOUNT_ID;
+  const bucket = String(env.R2_BUCKET || '').trim() || parsedBucket || DEFAULT_MIMI_R2_BUCKET;
+
+  return {
+    accountId,
+    bucket,
+    catalogUri: rawCatalogUri || `https://catalog.cloudflarestorage.com/${accountId}/${bucket}`,
+    warehouse: rawWarehouse || `${accountId}_${bucket}`,
+  };
+}
+
 export function resolveR2StorageConfig(env: NodeJS.ProcessEnv = process.env): R2StorageConfig | null {
-  const bucket = String(env.R2_BUCKET || '').trim();
   const accessKeyId = String(env.R2_ACCESS_KEY_ID || '').trim();
   const secretAccessKey = String(env.R2_SECRET_ACCESS_KEY || '').trim();
-  const accountId = String(env.CLOUDFLARE_ACCOUNT_ID || env.Cloudflare_Account_ID || '').trim();
-  const rawEndpoint = String(env.R2_ENDPOINT || '').trim();
-  const endpoint = (
-    rawEndpoint || (accountId ? `https://${accountId}.r2.cloudflarestorage.com` : '')
-  ).replace(/\/+$/, '');
-  const publicBaseUrl = String(
+  const publicBaseUrl = sanitizeEnvUrl(
     env.MEDIA_CDN_BASE_URL || env.R2_PUBLIC_BASE_URL || env.VITE_MEDIA_CDN_BASE_URL || ''
-  )
-    .trim()
-    .replace(/\/+$/, '');
+  );
 
-  if (!bucket || !accessKeyId || !secretAccessKey || !endpoint || !publicBaseUrl) {
+  if (!accessKeyId || !secretAccessKey || !publicBaseUrl) {
+    return null;
+  }
+
+  const hint = parseR2CatalogHint(env);
+  const bucket = String(env.R2_BUCKET || '').trim() || hint.bucket;
+  const rawEndpoint = sanitizeEnvUrl(env.R2_ENDPOINT);
+  const endpoint =
+    rawEndpoint || (hint.accountId ? `https://${hint.accountId}.r2.cloudflarestorage.com` : '');
+
+  if (!bucket || !endpoint) {
     return null;
   }
 
@@ -156,15 +220,20 @@ export function getStorageCdnStatus(
   firebaseStorageBucket = 'mimiyou.firebasestorage.app'
 ): StorageCdnStatus {
   const r2 = resolveR2StorageConfig(env);
-  const customCdnBase = String(
+  const hint = parseR2CatalogHint(env);
+  const customCdnBase = sanitizeEnvUrl(
     env.MEDIA_CDN_BASE_URL || env.R2_PUBLIC_BASE_URL || env.VITE_MEDIA_CDN_BASE_URL || ''
-  )
-    .trim()
-    .replace(/\/+$/, '');
+  );
 
   return {
     provider: r2 ? 'cloudflare_r2' : 'firebase_storage',
     r2Configured: Boolean(r2),
+    r2Bucket: r2?.bucket || hint.bucket || DEFAULT_MIMI_R2_BUCKET,
+    r2Endpoint:
+      r2?.endpoint ||
+      (hint.accountId ? `https://${hint.accountId}.r2.cloudflarestorage.com` : null),
+    r2CatalogUri: hint.catalogUri || DEFAULT_MIMI_R2_CATALOG_URI,
+    r2Warehouse: hint.warehouse || DEFAULT_MIMI_R2_WAREHOUSE,
     cdnBaseUrl: r2?.publicBaseUrl || customCdnBase || null,
     edgeOptimizerPath: '/api/media/cdn',
     firebaseStorageBucket,
@@ -172,6 +241,35 @@ export function getStorageCdnStatus(
     supportsAvif: true,
     supportsWebp: true,
   };
+}
+
+const PREWARM_ONBOARDING_ASSETS = [
+  '/assets/aistudio/IMG_7525_64975a49.png',
+  '/assets/aistudio/IMG_7473_f0973380.png',
+  '/assets/aistudio/Screenshot_2025-11-27_at_12.26.29_PM_f8e92e27.png',
+  '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_4_90ee25c6.png',
+  '/assets/aistudio/IMG_7937_dd06f2a1.png',
+  '/assets/aistudio/IMG_5265_476ff8e0.JPG',
+];
+
+let prewarmStarted = false;
+
+export async function prewarmLocalCdnAssets(publicDir: string): Promise<void> {
+  if (prewarmStarted) return;
+  prewarmStarted = true;
+  for (const src of PREWARM_ONBOARDING_ASSETS) {
+    try {
+      await renderCdnOptimizedMedia({
+        src,
+        width: 640,
+        quality: 82,
+        acceptHeader: 'image/webp,*/*',
+        publicDir,
+      });
+    } catch {
+      // Non-fatal: ignore missing optional asset
+    }
+  }
 }
 
 function encodeRfc3986(value: string): string {

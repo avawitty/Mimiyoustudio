@@ -93,7 +93,6 @@ import {
   normalizeAliasHandle,
 } from '../utils/materialReferenceResolver';
 import { describeEditObjectFacets } from '../utils/interiorContinuity';
-import html2canvas from 'html2canvas';
 
 interface TheEditChamberProps {
   onSendEditToStudio?: (ref: MaterialReference, promptSeed?: string) => void;

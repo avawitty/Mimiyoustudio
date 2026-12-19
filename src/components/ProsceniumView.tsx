@@ -18,6 +18,7 @@ import {
   subscribeToPublicProsceniumEditions,
   getStoredStableShareToken,
 } from '../services/sharedPublicationStore';
+import { resolveCdnMediaUrl } from '../services/mediaCdn';
 import {
   getFieldGuideCollection,
   getFoundationalOverrides,
@@ -1441,8 +1442,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                   >
                     {coverThumb ? (
                       <img
-                        src={coverThumb}
+                        src={resolveCdnMediaUrl(coverThumb, { width: 160, quality: 78 })}
                         alt={zine.title}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -1628,8 +1631,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               <div className="lg:col-span-5 relative bg-[#121214] min-h-[340px] lg:min-h-[480px] overflow-hidden">
                 {featuredFoundational.coverImageUrl ? (
                   <img
-                    src={featuredFoundational.coverImageUrl}
+                    src={resolveCdnMediaUrl(featuredFoundational.coverImageUrl, { width: 960, quality: 82 })}
                     alt={featuredFoundational.title}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover object-center"
                   />
@@ -1789,8 +1793,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     <div className="relative aspect-[16/10] bg-[#121214] overflow-hidden border-b border-nous-border/80">
                       {edition.coverImageUrl ? (
                         <img
-                          src={edition.coverImageUrl}
+                          src={resolveCdnMediaUrl(edition.coverImageUrl, { width: 640, quality: 80 })}
                           alt={edition.title}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-center hover:scale-[1.02] transition-transform duration-500"
                         />
@@ -1947,8 +1953,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 <div className="md:col-span-3 aspect-[4/3] rounded-2xl bg-[#121214] overflow-hidden border border-nous-border/80">
                   {fieldGuide.stapleReference.coverImageUrl ? (
                     <img
-                      src={fieldGuide.stapleReference.coverImageUrl}
+                      src={resolveCdnMediaUrl(fieldGuide.stapleReference.coverImageUrl, { width: 480, quality: 80 })}
                       alt={fieldGuide.stapleReference.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
@@ -2268,11 +2276,14 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       <div className="space-y-2.5">
                         <div className="flex items-center gap-3 min-w-0">
                           <img
-                            src={
+                            src={resolveCdnMediaUrl(
                               curator.avatarUrl ||
-                              createEditorialSvgDataUri(curator.handle, 'Editorial')
-                            }
+                                createEditorialSvgDataUri(curator.handle, 'Editorial'),
+                              { width: 128, quality: 78 }
+                            )}
                             alt={curator.displayName}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={(e) => {
                               const target = e.currentTarget;
@@ -2806,11 +2817,14 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             >
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={
+                  src={resolveCdnMediaUrl(
                     lookedUpCurator.avatarUrl ||
-                    createEditorialSvgDataUri(lookedUpCurator.handle, 'Editorial')
-                  }
+                      createEditorialSvgDataUri(lookedUpCurator.handle, 'Editorial'),
+                    { width: 128, quality: 78 }
+                  )}
                   alt={lookedUpCurator.displayName || `@${lookedUpCurator.handle}`}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-11 h-11 rounded-xl object-cover border border-nous-border shrink-0"
                 />
@@ -3183,11 +3197,14 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         >
                           <div className="flex items-center gap-3 min-w-0">
                             <img
-                              src={
+                              src={resolveCdnMediaUrl(
                                 friend.avatarUrl ||
-                                createEditorialSvgDataUri(friend.handle, 'Editorial')
-                              }
+                                  createEditorialSvgDataUri(friend.handle, 'Editorial'),
+                                { width: 128, quality: 78 }
+                              )}
                               alt={friend.displayName}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={(e) => {
                                 const target = e.currentTarget;
@@ -3395,8 +3412,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       {entry.coverUrl && (
                         <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-[#121214] border border-nous-border/60">
                           <img
-                            src={entry.coverUrl}
+                            src={resolveCdnMediaUrl(entry.coverUrl, { width: 720, quality: 80 })}
                             alt={entry.title}
+                            loading="lazy"
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             onError={(e) => {
                               const target = e.currentTarget;

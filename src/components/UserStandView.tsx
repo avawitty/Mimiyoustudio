@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { AccountAccessPanel } from './AccountAccessPanel';
+import { resolveCdnMediaUrl } from '../services/mediaCdn';
 import {
   buildStandEmbedSnippets,
   DEFAULT_STAND_THEME,
@@ -525,8 +526,9 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                       >
                         {heroEdition.coverImageUrl ? (
                           <img
-                            src={heroEdition.coverImageUrl}
+                            src={resolveCdnMediaUrl(heroEdition.coverImageUrl, { width: 1080, quality: 82 })}
                             alt={heroEdition.title}
+                            decoding="async"
                             className="aspect-[4/3] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.025]"
                           />
                         ) : (
@@ -857,8 +859,10 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                           >
                             {ed.coverImageUrl ? (
                               <img
-                                src={ed.coverImageUrl}
+                                src={resolveCdnMediaUrl(ed.coverImageUrl, { width: 640, quality: 80 })}
                                 alt={ed.title}
+                                loading="lazy"
+                                decoding="async"
                                 className="aspect-[4/5] w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
                               />
                             ) : (
@@ -924,8 +928,10 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                                   style={{ borderColor: theme.borderColor }}
                                 >
                                   <img
-                                    src={plateUrl}
+                                    src={resolveCdnMediaUrl(plateUrl, { width: 480, quality: 78 })}
                                     alt={`${ed.title} specimen plate ${pIdx + 1}`}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="aspect-[3/4] w-full object-cover"
                                   />
                                 </a>

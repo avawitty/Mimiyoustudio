@@ -503,7 +503,7 @@ export class AudioSessionController {
         if (!this.htmlAudio) {
           this.htmlAudio = new Audio();
           this.htmlAudio.loop = true;
-          this.htmlAudio.preload = 'auto';
+          this.htmlAudio.preload = 'none';
         }
         if (this.htmlAudio.src !== wavUrl) {
           this.htmlAudio.src = wavUrl;

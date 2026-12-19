@@ -16,14 +16,20 @@ const ALLOWLISTED_CDN_HOSTS = new Set([
   'www.mimi.you',
 ]);
 
+function sanitizeClientCdnBase(raw: string): string {
+  const trimmed = raw.trim();
+  const mdMatch = trimmed.match(/^\[[^\]]*\]\((https?:\/\/[^)\s]+)\)$/i);
+  return (mdMatch ? mdMatch[1] : trimmed).trim().replace(/^<|>$/g, '').replace(/\/+$/, '');
+}
+
 function readConfiguredCdnBaseUrl(explicitBase?: string | null): string {
   if (typeof explicitBase === 'string') {
-    return explicitBase.trim().replace(/\/+$/, '');
+    return sanitizeClientCdnBase(explicitBase);
   }
   try {
     const envBase = (import.meta as any)?.env?.VITE_MEDIA_CDN_BASE_URL;
     if (typeof envBase === 'string' && envBase.trim()) {
-      return envBase.trim().replace(/\/+$/, '');
+      return sanitizeClientCdnBase(envBase);
     }
   } catch {
     // non-Vite Node runtime

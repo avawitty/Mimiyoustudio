@@ -34,12 +34,7 @@ import {
   buildRegenerateInvocationRecord,
   createStudioInvocationRecord,
 } from './utils/brandLikeness';
-import {
-  createZine,
-  createExplicitFallbackDraft,
-  generateSemanticEmbeddings,
-  MediaFile,
-} from './services/geminiService';
+import type { MediaFile } from './services/geminiService';
 import {
   formatGenerationFailureBanner,
   resolveGenerationMode,
@@ -51,7 +46,6 @@ import {
 } from './utils/editorialPresentation';
 import { isCloudUser, saveZineToProfile } from './services/firebase';
 import { hydrateSelectedSharedZineIfChunked } from './services/sharedPublicationStore';
-import { extractZineSemanticSignals } from './utils/scryTelemetryAndVectors';
 import { ElevatorLoader } from './components/ElevatorLoader';
 import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
@@ -696,6 +690,7 @@ const MainApp: React.FC<MainAppProps> = ({
         const activeUserProfile = profile
           ? { ...profile, uid: user?.uid || profile.uid }
           : null;
+        const { createZine } = await import('./services/geminiService');
         const rawContent = await createZine(text, mediaFiles, tone, activeUserProfile, resolvedOptions);
         const resolvedPresentation = normalizeEditorialPresentation(
           options.editorialPresentation ||
@@ -816,14 +811,21 @@ const MainApp: React.FC<MainAppProps> = ({
         setZineMetadata(savedZineMeta);
         setLastStudioInvocation((prev) => (prev ? { ...prev, sourceZineId: id } : prev));
         if (isCloudUser(ownerId)) {
-          const semanticDoc = extractZineSemanticSignals(savedZineMeta).semanticDocument;
-          if (semanticDoc) {
-            void generateSemanticEmbeddings([semanticDoc], {
-              ownerId,
-              artifactType: 'zine',
-              artifactId: id,
-            }).catch(() => {});
-          }
+          void Promise.all([
+            import('./utils/scryTelemetryAndVectors'),
+            import('./services/geminiService'),
+          ])
+            .then(([{ extractZineSemanticSignals }, { generateSemanticEmbeddings }]) => {
+              const semanticDoc = extractZineSemanticSignals(savedZineMeta).semanticDocument;
+              if (semanticDoc) {
+                return generateSemanticEmbeddings([semanticDoc], {
+                  ownerId,
+                  artifactType: 'zine',
+                  artifactId: id,
+                });
+              }
+            })
+            .catch(() => {});
         }
         setAppState(AppState.REVEALED);
       } catch (e) {
@@ -885,6 +887,7 @@ const MainApp: React.FC<MainAppProps> = ({
         const activeUserProfile = profile
           ? { ...profile, uid: user?.uid || profile.uid }
           : null;
+        const { createZine } = await import('./services/geminiService');
         const rawContent = await createZine(promptText, files, tone, activeUserProfile, resolvedOptions);
         const preservedPresentation = normalizeEditorialPresentation(
           currentZine.editorialPresentation ||
@@ -958,14 +961,21 @@ const MainApp: React.FC<MainAppProps> = ({
         setZineMetadata(regeneratedZineMeta);
         setLastStudioInvocation((prev) => (prev ? { ...prev, sourceZineId: id } : prev));
         if (isCloudUser(ownerId)) {
-          const semanticDoc = extractZineSemanticSignals(regeneratedZineMeta).semanticDocument;
-          if (semanticDoc) {
-            void generateSemanticEmbeddings([semanticDoc], {
-              ownerId,
-              artifactType: 'zine',
-              artifactId: id,
-            }).catch(() => {});
-          }
+          void Promise.all([
+            import('./utils/scryTelemetryAndVectors'),
+            import('./services/geminiService'),
+          ])
+            .then(([{ extractZineSemanticSignals }, { generateSemanticEmbeddings }]) => {
+              const semanticDoc = extractZineSemanticSignals(regeneratedZineMeta).semanticDocument;
+              if (semanticDoc) {
+                return generateSemanticEmbeddings([semanticDoc], {
+                  ownerId,
+                  artifactType: 'zine',
+                  artifactId: id,
+                });
+              }
+            })
+            .catch(() => {});
         }
         setAppState(AppState.REVEALED);
       } catch (e) {
@@ -1008,6 +1018,7 @@ const MainApp: React.FC<MainAppProps> = ({
       studioConfig: zineMetadata?.content.studioConfig,
       sessionProvenance: zineMetadata?.content.sessionProvenance,
     };
+    const { createExplicitFallbackDraft } = await import('./services/geminiService');
     const rawContent = createExplicitFallbackDraft(promptText, files, tone, profile, {
       ...opts,
       fallbackReason: generationError?.message || 'User opened explicit local template draft',

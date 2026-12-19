@@ -1,4 +1,4 @@
-import html2canvas from 'html2canvas';
+// html2canvas is loaded dynamically on demand when capturing DOM plates
 
 export const PNG_MAGIC_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
@@ -655,6 +655,7 @@ export async function captureElementToPngBlob(
         return props;
       });
 
+      const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(element, {
         scale: options?.scale ?? 2,
         useCORS: true,

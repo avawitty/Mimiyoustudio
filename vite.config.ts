@@ -43,7 +43,17 @@ export default defineConfig(() => {
     },
     optimizeDeps: {
       entries: ['index.html'],
-      include: ['react', 'react-dom'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'motion/react',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'firebase/storage',
+      ],
       exclude: ['heic-to'],
     },
     build: {
@@ -52,10 +62,6 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;
-            if (id.includes('/d3') || id.includes('/recharts/')) return 'vendor-charts';
-            if (id.includes('/jspdf/') || id.includes('/html2canvas/') || id.includes('/jszip/')) {
-              return 'vendor-export';
-            }
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
             if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'vendor-motion';
             if (id.includes('/lucide-react/')) return 'vendor-icons';

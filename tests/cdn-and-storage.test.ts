@@ -211,4 +211,22 @@ describe('Mimi Media CDN, Responsive Image Optimizer & Storage Architecture', ()
     );
     assert.equal(hasFirebaseImmutableAssets, true, 'firebase.json must set immutable headers on /assets/**');
   });
+
+  it('6. Derives Mimi Cloudflare R2 S3 endpoint and bucket from R2 Data Catalog URI & warehouse', () => {
+    const resolved = resolveR2StorageConfig({
+      R2_CATALOG_URI: 'https://catalog.cloudflarestorage.com/4ff2d6db6c70a42dacfb0f2e01702855/mimi',
+      R2_WAREHOUSE: '4ff2d6db6c70a42dacfb0f2e01702855_mimi',
+      R2_ACCESS_KEY_ID: 'TEST_R2_KEY',
+      R2_SECRET_ACCESS_KEY: 'TEST_R2_SECRET',
+      MEDIA_CDN_BASE_URL: 'https://cdn.mimi.you',
+    });
+    assert.ok(resolved);
+    assert.equal(resolved!.bucket, 'mimi');
+    assert.equal(
+      resolved!.endpoint,
+      'https://4ff2d6db6c70a42dacfb0f2e01702855.r2.cloudflarestorage.com'
+    );
+    assert.equal(resolved!.publicBaseUrl, 'https://cdn.mimi.you');
+  });
 });
+
