@@ -2081,6 +2081,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       packRecipes={packRecipes}
                       isSuiteAcquired={isSuiteAcquired}
                       isHighlighted={focusedSuiteSlug === collection.slug}
+                      uid={uid}
+                      creatorHandle={handle}
                       onAcquireCompleteEnclosure={async () => {
                         for (const recipe of packRecipes) {
                           await saveCompleteTreatmentRecipe(uid, recipe);
@@ -2114,6 +2116,50 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       onOpenEdition={(ed) => openCanonicalOrStudio(ed)}
                       onReinterpretEdition={(ed) => stageEditionHandoff(ed, 'reinterpret')}
                       onForkEdition={(ed) => stageEditionHandoff(ed, 'fork_edition')}
+                      onSendCanonSpinOffToStudio={({ edition: targetEd, compiledPrompt, referenceImageUrl, slotTitle }) => {
+                        try {
+                          localStorage.setItem('mimi_pending_studio_prompt', compiledPrompt);
+                          if (targetEd) {
+                            const handoff = buildEnclosureHandoffPayload({
+                              mode: 'reinterpret',
+                              zine: targetEd,
+                              overridePromptSeed: compiledPrompt,
+                            });
+                            sessionStorage.setItem(
+                              'mimi_pending_enclosure_handoff',
+                              JSON.stringify({
+                                ...handoff,
+                                castingScenePrompt: compiledPrompt,
+                                castingSceneImageUrl: referenceImageUrl,
+                              })
+                            );
+                          }
+                        } catch {
+                          // ignore storage quota errors
+                        }
+                        if (onBridgeToStudio) {
+                          onBridgeToStudio(
+                            {
+                              editionId: targetEd?.id || `canon_spinoff_${Date.now()}`,
+                              editionLabel: `${slotTitle} · Canon Spin-Off`,
+                              activeCurrentTitle: slotTitle,
+                              mandateProposition: compiledPrompt,
+                              applicationNote: `Spun off from Mimi visual canon reference (${slotTitle}).`,
+                              semioticTerms: [],
+                              supportingArtifactIds: targetEd ? [targetEd.id] : [],
+                              sourceScope: 'stage_public',
+                            },
+                            'studio'
+                          );
+                        } else if (targetEd) {
+                          onSelectZine(targetEd);
+                        }
+                      }}
+                      onCanonMintSuccess={(record) => {
+                        showNotice(
+                          `Minted ${record.accessionCode} (“${record.title}”) into the Mimi Canon Ledger and archived to Pocket.`
+                        );
+                      }}
                       onBridgeToDarkroom={onBridgeToDarkroom}
                       fallbackCoverSvg={createEditorialSvgDataUri}
                     />

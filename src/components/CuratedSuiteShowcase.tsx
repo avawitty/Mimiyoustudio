@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
+  Film,
   GitFork,
   Layers,
   Sparkles,
@@ -17,11 +21,20 @@ import type {
 import {
   buildCollectionSuiteEnclosure,
   buildMonographEnclosureManifest,
-  DEFAULT_HOUSE_PRESS_COLOPHON,
 } from '../utils/monographEnclosure';
 import { SPONSORSHIP_STATUS_LABELS } from '../utils/brandEnclosureGovernance';
 import { EditorialEmblemMark } from './TreatmentEmblemSystem';
 import { BrandSpaceShowcaseDrawer } from './BrandSpaceColophon';
+import {
+  MIMI_CANON_FILMS,
+  type MimiCanonSlotDefinition,
+  getCanonSlotByEditionSlug,
+} from '../data/mimiCanonSlots';
+import {
+  type MimiCanonMintRecord,
+  loadCanonMintLedger,
+} from '../services/canonMintLedger';
+import { CanonSpinOffMintModal } from './CanonSpinOffMintModal';
 
 interface CuratedSuiteShowcaseProps {
   collection: CuratedCollectionManifest;
@@ -30,10 +43,19 @@ interface CuratedSuiteShowcaseProps {
   packRecipes: TreatmentRecipe[];
   isSuiteAcquired: boolean;
   isHighlighted?: boolean;
+  uid?: string;
+  creatorHandle?: string;
   onAcquireCompleteEnclosure: () => Promise<void>;
   onOpenEdition: (edition: ZineMetadata) => void;
   onReinterpretEdition: (edition: ZineMetadata) => void;
   onForkEdition: (edition: ZineMetadata) => void;
+  onSendCanonSpinOffToStudio?: (payload: {
+    edition?: ZineMetadata | null;
+    compiledPrompt: string;
+    referenceImageUrl: string;
+    slotTitle: string;
+  }) => void;
+  onCanonMintSuccess?: (record: MimiCanonMintRecord) => void;
   onBridgeToDarkroom?: (recipe: TreatmentRecipe) => void;
   fallbackCoverSvg: (title: string, tone: string) => string;
 }
@@ -45,21 +67,61 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   packRecipes,
   isSuiteAcquired,
   isHighlighted = false,
+  uid = 'ghost_user',
+  creatorHandle = 'subject_01',
   onAcquireCompleteEnclosure,
   onOpenEdition,
   onReinterpretEdition,
   onForkEdition,
+  onSendCanonSpinOffToStudio,
+  onCanonMintSuccess,
   onBridgeToDarkroom,
   fallbackCoverSvg,
 }) => {
   const [isAcquiring, setIsAcquiring] = useState(false);
   const [isBrandDrawerOpen, setIsBrandDrawerOpen] = useState(false);
+  const [isFilmDrawerOpen, setIsFilmDrawerOpen] = useState(false);
+  const [activeFilmKey, setActiveFilmKey] = useState<'atelierFilm' | 'manifestoReel'>('atelierFilm');
+
+  // Per-edition active reference plate preview override
+  const [activeRefBySlug, setActiveRefBySlug] = useState<Record<string, string>>({});
+
+  // Spin-Off & Mint Workshop Modal state
+  const [workshopState, setWorkshopState] = useState<{
+    slot: MimiCanonSlotDefinition;
+    edition: ZineMetadata;
+    initialReferenceId?: string;
+    initialTab: 'build' | 'mint';
+  } | null>(null);
+
+  // Live minted canon ledger state
+  const [mintLedger, setMintLedger] = useState<MimiCanonMintRecord[]>(() => loadCanonMintLedger());
+
+  useEffect(() => {
+    const syncLedger = () => setMintLedger(loadCanonMintLedger());
+    window.addEventListener('mimi:canon-ledger-updated', syncLedger);
+    window.addEventListener('storage', syncLedger);
+    return () => {
+      window.removeEventListener('mimi:canon-ledger-updated', syncLedger);
+      window.removeEventListener('storage', syncLedger);
+    };
+  }, []);
 
   const suiteEnclosure = buildCollectionSuiteEnclosure({
     collection,
     editions,
     packRecipes,
   });
+
+  const hasCanonSlots = useMemo(
+    () => editions.some((ed) => Boolean(getCanonSlotByEditionSlug(ed.slug))),
+    [editions]
+  );
+
+  const suiteMintRecords = useMemo(() => {
+    const slugSet = new Set(editions.map((e) => e.slug).filter(Boolean));
+    return mintLedger.filter((rec) => slugSet.has(rec.slotSlug));
+  }, [editions, mintLedger]);
 
   const statusLabel =
     collection.previewClassification === 'preview_edition'
@@ -78,6 +140,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   };
 
   const pad = (n: number) => String(n).padStart(2, '0');
+  const activeFilm = MIMI_CANON_FILMS[activeFilmKey];
 
   return (
     <>
@@ -146,7 +209,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
               </div>
             </div>
 
-            {/* Suite-Level Acquisition & Brand Space Actions */}
+            {/* Suite-Level Acquisition, Reference Films & Brand Space Actions */}
             <div className="flex flex-wrap lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
               {packRecipes.length > 0 && (
                 <button
@@ -154,7 +217,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                   data-testid={`acquire-suite-enclosure-${collection.slug}`}
                   disabled={isSuiteAcquired || isAcquiring}
                   onClick={handleAcquire}
-                  className={`px-5 py-3 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[42px] px-5 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                     isSuiteAcquired
                       ? 'bg-[#0D7A53] text-white'
                       : 'bg-[#109E6C] hover:bg-[#0D7A53] text-white'
@@ -171,17 +234,135 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                 </button>
               )}
 
-              <button
-                type="button"
-                data-testid={`suite-brand-space-btn-${collection.slug}`}
-                onClick={() => setIsBrandDrawerOpen(true)}
-                className="px-4 py-2.5 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>Explore Brand Space</span>
-                <ArrowRight size={11} />
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {hasCanonSlots && (
+                  <button
+                    type="button"
+                    data-testid={`suite-reference-films-btn-${collection.slug}`}
+                    onClick={() => setIsFilmDrawerOpen((prev) => !prev)}
+                    className="min-h-[40px] px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Film size={12} />
+                    <span>Reference Films</span>
+                    {isFilmDrawerOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  data-testid={`suite-brand-space-btn-${collection.slug}`}
+                  onClick={() => setIsBrandDrawerOpen(true)}
+                  className="min-h-[40px] px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>Explore Brand Space</span>
+                  <ArrowRight size={11} />
+                </button>
+              </div>
             </div>
           </div>
+
+          {/* Expandable Reference Motion Films & Minted Canon Wall */}
+          {hasCanonSlots && isFilmDrawerOpen && (
+            <div
+              data-testid="suite-reference-films-panel"
+              className="pt-6 border-t border-nous-border grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+            >
+              <div className="lg:col-span-7 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    Visual Canon Motion Reference
+                  </span>
+                  <div className="flex items-center border border-nous-border bg-nous-base p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveFilmKey('atelierFilm')}
+                      className={`px-3 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                        activeFilmKey === 'atelierFilm'
+                          ? 'bg-nous-text text-nous-base font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      Press &amp; Doll Film
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveFilmKey('manifestoReel')}
+                      className={`px-3 py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                        activeFilmKey === 'manifestoReel'
+                          ? 'bg-nous-text text-nous-base font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      Manifesto Reel
+                    </button>
+                  </div>
+                </div>
+
+                <div className="aspect-video w-full bg-[#111111] border border-nous-border overflow-hidden">
+                  <video
+                    key={activeFilm.assetUrl}
+                    src={activeFilm.assetUrl}
+                    controls
+                    playsInline
+                    muted
+                    loop
+                    className="w-full h-full object-contain bg-black"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="font-serif italic text-base text-nous-text">
+                    {activeFilm.label}
+                  </div>
+                  <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                    {activeFilm.caption}
+                  </p>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 space-y-3">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle tabular-nums">
+                  <span className="text-nous-text font-semibold">Mimi Canon Participation</span>
+                  <span>{pad(suiteMintRecords.length)} Minted</span>
+                </div>
+                <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                  Every slot below carries a curated reference sheet and modular prompt recipe. Customize any plate, spin off your own study, and mint your part into the Mimi Canon Ledger with a SHA-256 archival certificate.
+                </p>
+
+                {suiteMintRecords.length > 0 ? (
+                  <div className="space-y-2 pt-1">
+                    {suiteMintRecords.slice(0, 4).map((rec) => (
+                      <div
+                        key={rec.id}
+                        className="p-2.5 border border-nous-border bg-nous-base flex items-center gap-3"
+                      >
+                        <img
+                          src={rec.resultImageUrl}
+                          alt={rec.title}
+                          referrerPolicy="no-referrer"
+                          className="w-11 h-11 object-cover border border-nous-border shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300 tabular-nums">
+                            {rec.accessionCode} · @{rec.creatorHandle}
+                          </div>
+                          <div className="font-serif italic text-sm text-nous-text truncate">
+                            {rec.title}
+                          </div>
+                          <div className="font-mono text-[8.5px] text-nous-subtle tabular-nums">
+                            SHA-256 {rec.shortFingerprint}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="p-4 border border-dashed border-nous-border bg-nous-base/60 font-sans text-xs text-nous-subtle">
+                    No spin-offs minted in this suite yet. Select <strong className="text-nous-text">Build &amp; Mint</strong> on any slot below to author and stamp the first edition.
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Unboxed Suite Enclosure Inventory & Rights Bar */}
           <div className="pt-5 border-t border-nous-border/70 flex flex-col lg:flex-row lg:items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
@@ -195,6 +376,14 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
               <span>{pad((suiteEnclosure.castingSceneIds || []).length)} Casting Scenes</span>
               <span aria-hidden="true">·</span>
               <span>{pad((suiteEnclosure.foundryPresetIds || []).length)} Foundry Presets</span>
+              {suiteMintRecords.length > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                    {pad(suiteMintRecords.length)} Minted in Canon
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -224,6 +413,13 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
             const issueFraction =
               ed.content?.issueFraction ||
               `${String(index + 1).padStart(3, '0')} / ${String(editions.length).padStart(3, '0')}`;
+            const canonSlot = getCanonSlotByEditionSlug(ed.slug);
+            const activeRefId = ed.slug ? activeRefBySlug[ed.slug] : undefined;
+            const activeRefPlate =
+              canonSlot?.referencePlates.find((p) => p.id === activeRefId) ||
+              canonSlot?.referencePlates[0];
+            const displayedCoverUrl = activeRefPlate?.assetUrl || ed.coverImageUrl;
+            const slotMintCount = mintLedger.filter((r) => r.slotSlug === ed.slug).length;
 
             return (
               <div
@@ -232,24 +428,26 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                 className="border border-nous-border bg-nous-base flex flex-col justify-between overflow-hidden"
               >
                 <div>
-                  {/* 4:5 Monograph Cover Frame */}
+                  {/* 4:5 Monograph Cover / Active Reference Frame */}
                   <button
                     type="button"
                     onClick={() => onOpenEdition(ed)}
-                    className="w-full aspect-[4/5] bg-[#121214] overflow-hidden border-b border-nous-border block cursor-pointer group"
+                    className="w-full aspect-[4/5] bg-[#141413] overflow-hidden border-b border-nous-border block cursor-pointer group relative"
                     aria-label={`Read ${ed.title}`}
                   >
-                    {ed.coverImageUrl ? (
+                    {displayedCoverUrl ? (
                       <img
-                        src={ed.coverImageUrl}
-                        alt={ed.title}
+                        src={displayedCoverUrl}
+                        alt={activeRefPlate?.label || ed.title}
                         referrerPolicy="no-referrer"
                         onError={(e) => {
                           const target = e.currentTarget;
                           target.onerror = null;
                           target.src = fallbackCoverSvg(ed.title, ed.tone || 'Editorial');
                         }}
-                        className="w-full h-full object-cover object-top group-hover:scale-[1.015] transition-transform duration-200"
+                        className={`w-full h-full object-cover ${
+                          canonSlot?.coverObjectPosition || 'object-center'
+                        } group-hover:scale-[1.015] transition-transform duration-200`}
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center p-6 text-white/80 font-serif italic text-2xl">
@@ -257,6 +455,64 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                       </div>
                     )}
                   </button>
+
+                  {/* Interactive General Reference Sheet Thumbnail Strip */}
+                  {canonSlot && canonSlot.referencePlates.length > 1 && (
+                    <div
+                      data-testid={`canon-ref-strip-${ed.slug}`}
+                      className="px-4 py-3 border-b border-nous-border bg-nous-surface/70 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.16em] text-nous-subtle">
+                        <span className="truncate">{activeRefPlate?.label}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWorkshopState({
+                              slot: canonSlot,
+                              edition: ed,
+                              initialReferenceId: activeRefPlate?.id,
+                              initialTab: 'build',
+                            })
+                          }
+                          className="text-[#0D7A53] dark:text-emerald-300 font-semibold hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Spin off →
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {canonSlot.referencePlates.map((plate) => {
+                          const isSelected = activeRefPlate?.id === plate.id;
+                          return (
+                            <button
+                              key={plate.id}
+                              type="button"
+                              aria-label={`Preview reference: ${plate.label}`}
+                              title={plate.label}
+                              onClick={() => {
+                                if (!ed.slug) return;
+                                setActiveRefBySlug((prev) => ({
+                                  ...prev,
+                                  [ed.slug!]: plate.id,
+                                }));
+                              }}
+                              className={`w-11 h-11 shrink-0 overflow-hidden border transition-all cursor-pointer bg-[#141413] ${
+                                isSelected
+                                  ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]'
+                                  : 'border-nous-border opacity-75 hover:opacity-100 hover:border-nous-text'
+                              }`}
+                            >
+                              <img
+                                src={plate.assetUrl}
+                                alt={plate.label}
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Unboxed Edition Metadata & Title */}
                   <div className="p-5 space-y-3">
@@ -274,11 +530,14 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      {ed.content?.episodeCode && (
-                        <div className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
-                          {ed.content.episodeCode}
-                        </div>
-                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle tabular-nums">
+                        {ed.content?.episodeCode && <span>{ed.content.episodeCode}</span>}
+                        {slotMintCount > 0 && (
+                          <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+                            {pad(slotMintCount)} Minted
+                          </span>
+                        )}
+                      </div>
                       <h5 className="font-serif italic text-2xl text-nous-text leading-snug">
                         {ed.title}
                       </h5>
@@ -315,23 +574,42 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                   </div>
                 </div>
 
-                {/* Distinct Edition Actions (Read · Reinterpret · Fork) */}
+                {/* Distinct Edition Actions (Read · Build & Mint · Reinterpret · Fork) */}
                 <div className="px-5 py-4 border-t border-nous-border/70 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     data-testid={`open-curated-edition-${ed.slug || ed.id}`}
                     onClick={() => onOpenEdition(ed)}
-                    className="px-3 py-2 bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                    className="min-h-[38px] px-3 py-2 bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   >
                     <BookOpen size={11} />
                     <span>Read Edition</span>
                   </button>
 
+                  {canonSlot && (
+                    <button
+                      type="button"
+                      data-testid={`build-mint-curated-edition-${ed.slug || ed.id}`}
+                      onClick={() =>
+                        setWorkshopState({
+                          slot: canonSlot,
+                          edition: ed,
+                          initialReferenceId: activeRefPlate?.id,
+                          initialTab: 'build',
+                        })
+                      }
+                      className="min-h-[38px] px-3 py-2 bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Award size={11} />
+                      <span>Build &amp; Mint</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     data-testid={`reinterpret-curated-edition-${ed.slug || ed.id}`}
                     onClick={() => onReinterpretEdition(ed)}
-                    className="px-3 py-2 border border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[38px] px-3 py-2 border border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles size={11} />
                     <span>Reinterpret</span>
@@ -342,7 +620,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                       type="button"
                       data-testid={`fork-curated-edition-${ed.slug || ed.id}`}
                       onClick={() => onForkEdition(ed)}
-                      className="px-2.5 py-2 border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[38px] px-2.5 py-2 border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                       title="Clone editable structural cadence into a private Studio draft"
                     >
                       <GitFork size={11} />
@@ -398,6 +676,22 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
         isOpen={isBrandDrawerOpen}
         onClose={() => setIsBrandDrawerOpen(false)}
         initialGovernance={suiteEnclosure.brandGovernance || collection.brandGovernance}
+      />
+
+      <CanonSpinOffMintModal
+        isOpen={Boolean(workshopState)}
+        slot={workshopState?.slot || null}
+        edition={workshopState?.edition || null}
+        initialReferenceId={workshopState?.initialReferenceId || null}
+        initialTab={workshopState?.initialTab || 'build'}
+        uid={uid}
+        creatorHandle={creatorHandle}
+        onClose={() => setWorkshopState(null)}
+        onSendToStudio={onSendCanonSpinOffToStudio}
+        onMintComplete={(record) => {
+          setMintLedger(loadCanonMintLedger());
+          onCanonMintSuccess?.(record);
+        }}
       />
     </>
   );

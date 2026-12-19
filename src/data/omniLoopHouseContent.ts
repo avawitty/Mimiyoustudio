@@ -43,9 +43,15 @@ const PACK_ID = 'omni_loop_house_pack';
 const BASE_TIMESTAMP = 1765152000000;
 
 export const OMNI_LOOP_MEDIA = {
-  originCover: '/assets/omni-loop/shell-001-origin.jpg',
-  castingCover: '/assets/omni-loop/shell-002-ensemble.jpg',
-  interiorCover: '/assets/omni-loop/shell-003-interior.jpg',
+  originCover: '/assets/aistudio/4A78D509-69A7-4EE5-917C-D5980930A5DE_06d90e3a.jpg',
+  castingCover: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_1_135e666b.png',
+  interiorCover: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_2_0232445c.png',
+  chromaticBlueprint: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_4_90ee25c6.png',
+  patentCollage: '/assets/aistudio/IMG_2114_b4d8db32.JPG',
+  mosaicDoll: '/assets/aistudio/IMG_5265_476ff8e0.JPG',
+  roseDecaySheet: '/assets/aistudio/IMG_7937_dd06f2a1.png',
+  atelierFilm: '/assets/aistudio/mimi-you-taste-is-infrastructure-extended-cut-02_87d21b0b.mp4',
+  manifestoReel: '/assets/aistudio/Headlines__Poster__US___3007e78a.mp4',
 } as const;
 
 const biopraxisCalibration = normalizeTreatmentCalibration({
@@ -1044,18 +1050,18 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-IGIN',
-        title: 'Inhabit the Androgynous Porcelain Mimi Shell',
+        title: 'Draft Your Mimi Field Spec Sheet',
         subtitle:
-          'Ready-to-cast gender-ambiguous BJD "Mimi Shell" prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—to project any likeness or gender expression into the open porcelain vessel.',
-        sceneSetting: 'Androgynous pearlescent porcelain BJD shell · Articulated shoulder & elbow joints · Ghost Mode echoes',
+          'Buildable archival Field Spec Dossier prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—to spin off your own sepia drafting plate, RGB joint blueprint, or porcelain BJD study.',
+        sceneSetting: 'Sepia cotton-rag Field Spec Dossier · Exploded resin & steel joints · Manila Evidence tab · Blooming daylight',
         referenceImageUrl: OMNI_LOOP_MEDIA.originCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Minimalist sleeveless matte-ivory mock-neck shell with clean unisex architectural lines revealing articulated porcelain joints',
-        lightingCue: 'Dreamy soft-focus Bloom Intensity halation, pearlescent studio daylight, fine analog film grain, twin translucent echoes',
+        wardrobeCue: 'Unglazed bisque porcelain shell with articulated steel-and-resin ball joints, glass eyes, and minimalist ivory atelier shift',
+        lightingCue: 'Aged sepia drafting-table north-window daylight, hairline ink dimension callouts, fine 120mm silver grain',
         accountMotifTag: '👻 Ghost Mode · 🦢 White Swan · Blooming Season',
         recommendedRecipeId: 'omni_biopraxis_origin',
         promptTemplate:
-          'Translate {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) into a gender-ambiguous, sculptural glossy porcelain ball-jointed doll (BJD) "Mimi Shell" portrait against a warm matte taupe-ivory studio backdrop. Sculpt {{DOLL_TAG}} with luminous glazed ceramic skin, slender neck, visible articulated shoulder and elbow ball joints, and a minimalist sleeveless ivory mock-neck architectural shell top, accompanied by soft translucent Ghost Mode 👻 double-exposure echoes. Optical finish: dreamy soft-focus bloom halation, fine analog film grain, Blooming season stillness, preserving exact facial likeness and gaze with zero text or logos.',
+          'Translate {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) into an archival Mimi Doll Field Spec Sheet dossier on aged sepia cotton-rag drafting paper. Present {{DOLL_TAG}} as a poised unglazed bisque porcelain ball-jointed doll (BJD) in front and profile architectural study alongside exploded resin and steel hardware callouts, millimeter scale lines, interchangeable articulated hands, and a tucked manila Evidence folder tab. Optical finish: Blooming season north-window daylight, crisp ink technical linework, fine analog film grain, preserving exact facial likeness and gaze with zero corporate logos.',
       },
       continuumDispatches: [
         {
@@ -1309,18 +1315,18 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
-        title: 'Cast Your Mimi Into the Five-Shell Couture Ensemble',
+        title: 'Stage Your 2x2 Print-House Editorial Poster',
         subtitle:
-          'Pre-configured gender-fluid BJD campaign casting plate referencing your Doll Passport entry. Step into the center of the Burning season architectural ensemble and open directly in Studio.',
-        sceneSetting: 'Matte obsidian runway studio · Five androgynous porcelain BJD shells · Structured blazer, organza cape & mandarin gold',
+          'Buildable monochrome print-house contact poster prompt wired to your Doll Passport. Cast yourself into the four-panel couture quadriptych with sage twine hang-tag and vermilion print-house authority.',
+        sceneSetting: 'Warm ivory cotton poster stock · 2x2 monochrome contact grid · Loom, sculptural wool coat, wide-brim hat & concrete plinth · Twine hang-tag',
         referenceImageUrl: OMNI_LOOP_MEDIA.castingCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Unisex architectural tailoring: structured matte black wool blazer, draped charcoal vest, sheer organza cape, ivory mock-neck shell, and muted antique gold mandarin-collar jacket',
-        lightingCue: 'Editorial flash specular highlights on glossy porcelain shoulders, dreamy soft-focus bloom glow, 120mm analog silver grain',
+        wardrobeCue: 'Architectural sculpted wool coat with fine atelier seam callouts, dramatic structured headwear, and stark monochrome tailoring',
+        lightingCue: 'High-contrast 120mm Tri-X silver-halide flash, crisp concrete shadow geometry, warm ivory paper border with sage hang-tag on twine',
         accountMotifTag: '🦢 Black Swan · 🕷️ The Corps · Burning Season',
         recommendedRecipeId: 'omni_haute_simulation',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as the poised center glossy porcelain ball-jointed doll (BJD) in an avant-garde, gender-fluid five-doll couture ensemble against a deep matte charcoal-obsidian studio backdrop. Wardrobe: sharp unisex architectural tailoring—structured matte black wool blazer, draped charcoal vest, sheer black organza cape, sleeveless raw ivory tunic, and muted antique gold mandarin-collar jacket—with visible articulated porcelain shoulder and elbow joints. Mood: Burning season Black Swan 🦢 editorial flash, dreamy halation bloom, fine silver-halide grain, preserving exact facial likeness and gaze with zero brand logos or text.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) inside a 2x2 independent print-house monochrome editorial poster on warm ivory cotton rag stock. Pair four high-contrast silver-halide frames: an industrial atelier loom silhouette, {{DOLL_TAG}} in a sculptural tailored wool coat with delicate seam-line callouts, {{DOLL_TAG}} in an avant-garde structured hat against raw concrete, and a white Persian cat resting on a stainless steel plinth, finished with a sage archival paper hang-tag tied with natural twine at the bottom margin. Mood: Burning season Black Swan 🦢 studio flash, crisp 120mm film grain, preserving exact facial likeness and gaze with zero commercial brand logos.',
       },
       continuumDispatches: [
         {
@@ -1560,18 +1566,18 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-MENT',
-        title: 'Seat Your Mimi Behind the Unit 7 Obsidian Desk',
+        title: 'Split Your Mimi Into the Obsidian Interior Cutaway',
         subtitle:
-          'Nocturnal gender-ambiguous BJD dossier casting prompt pre-wired to your Doll Passport. Choose your saved Doll below and stage yourself across the reflective black glass from the sealed cream envelope.',
-        sceneSetting: 'Pitch-obsidian archive vault · Reflective black glass desk · Single cream envelope · Pale lavender (#B79CED) rim glow',
+          'Buildable nocturnal obsidian cutaway prompt wired to your Doll Passport. Contrast serene porcelain stillness against exposed mechanical optics, dashed blueprint grids, or reflective memory mosaics.',
+        sceneSetting: 'Stark matte obsidian split plate · Porcelain bust vs exposed clockwork cutaway · Dashed blueprint frame · Pale lavender (#B79CED) rim light',
         referenceImageUrl: OMNI_LOOP_MEDIA.interiorCover,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Minimalist unisex dark charcoal architectural mock-neck top revealing glossy articulated porcelain shoulder joints and hands',
-        lightingCue: 'Velvet obsidian shadow with subtle pale lavender (#B79CED) rim light, soft-focus halation bloom, tactile dark static grain',
+        wardrobeCue: 'Minimalist matte-charcoal architectural silhouette framing porcelain collarbone and delicate mechanical cutaway detail',
+        lightingCue: 'High-contrast obsidian shadow with crisp alabaster speculars, restrained pale lavender (#B79CED) edge light, fine darkroom static grain',
         accountMotifTag: '🕷️ Spider Web · 👻 Ghost Mode · Frozen / Rotting Season',
         recommendedRecipeId: 'omni_biofragment_merge',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as an androgynous articulated glossy porcelain ball-jointed doll (BJD) seated symmetrically behind a dark reflective obsidian glass archive desk in a pitch-charcoal archive room. Center a single unmarked matte cream paper envelope on the reflective glass between the porcelain hands of {{DOLL_TAG}}. Wardrobe: minimalist unisex dark charcoal structured mock-neck architectural top revealing glossy porcelain shoulder joints. Lighting: velvet nocturnal shadow with restrained pale lavender (#B79CED) rim light tracing the contour, dreamy soft-focus bloom, fine dark analog static grain. Mood: Frozen season Ghost Mode 👻 sovereignty, preserving exact facial likeness and gaze with zero text or logos.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) in a high-contrast obsidian split-frame archival study contrasting two states: on one half, {{DOLL_TAG}} sculpted as an unglazed porcelain doll with an intricate exposed mechanical eye and clockwork cranium cutaway; on the opposite half, an inverted serene portrait of {{DOLL_TAG}} resting inside a fine dashed technical blueprint frame. Lighting: velvety matte-obsidian negative blacks with crisp alabaster highlights, restrained pale lavender (#B79CED) architectural rim light, and tactile silver-halide static grain. Mood: Frozen and Rotting season Ghost Mode 👻 interiority, preserving exact facial likeness and composure with zero logos.',
       },
       continuumDispatches: [
         {
