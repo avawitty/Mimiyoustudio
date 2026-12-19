@@ -17,7 +17,12 @@ import {
 import { useTheme, PALETTES } from '../contexts/ThemeContext';
 import { MimiWordmark } from './MimiWordmark';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
-import { auth, checkUsernameAvailability, signInWithEmail, signUpWithEmail } from '../services/firebase';
+import {
+  auth,
+  checkUsernameAvailability,
+  formatFirebaseAuthError,
+  getUserProfile,
+} from '../services/firebase';
 import {
   buildEditorialMonogramDataUrl,
   OnboardingAvatarMode,
@@ -26,21 +31,34 @@ import {
   resolveOnboardingAvatarSelection,
 } from '../utils/onboardingIdentityCompromise';
 import { validateUsername } from '../utils/usernameValidation';
-
-type OnboardingStep = 'identity' | 'calibration' | 'taste' | 'commitment';
-
-const STEP_INDEX: Record<OnboardingStep, number> = {
-  identity: 1,
-  calibration: 2,
-  taste: 3,
-  commitment: 4,
-};
+import {
+  ONBOARDING_STEP_INDEX,
+  resolveInitialOnboardingStep,
+  resolvePostAuthOnboardingAction,
+  type OnboardingStep,
+} from '../utils/onboardingFlow';
 
 export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose }) => {
-  const { user, profile, updateProfile, login, ghostLogin, isAdminCurator } = useUser();
+  const {
+    user,
+    profile,
+    updateProfile,
+    login,
+    loginWithEmail,
+    registerWithEmail,
+    resetPassword,
+    ghostLogin,
+    isAdminCurator,
+  } = useUser();
   const { applyPalette, currentPalette } = useTheme();
 
-  const [step, setStep] = useState<OnboardingStep>('identity');
+  const isSignedInAccount = Boolean(
+    user && !user.isAnonymous && !(user.uid || '').startsWith('ghost_')
+  );
+
+  const [step, setStep] = useState<OnboardingStep>(() =>
+    resolveInitialOnboardingStep(isSignedInAccount)
+  );
   const [handle, setHandle] = useState(profile?.handle || 'subject_01');
   const [processingMode, setProcessingMode] = useState<UserProfile['processingMode']>(
     profile?.processingMode || 'movie'
@@ -102,10 +120,11 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
   const [authMode, setAuthMode] = useState<'google' | 'email_login' | 'email_signup'>('google');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (profile) {
-      setHandle((prev) => prev || profile.handle);
+      setHandle((prev) => (!prev || prev === 'subject_01' ? profile.handle : prev));
       setProcessingMode(profile.processingMode);
       setCurrentSeason(profile.currentSeason);
       setCoreNeed(profile.coreNeed);
@@ -180,48 +199,116 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
     return liveMonogramUrl;
   }, [avatarMode, committedCharacter, gradedPortraitUrl, liveMonogramUrl]);
 
-  const handleFinalize = async (mode: 'google' | 'email' | 'ghost') => {
+  const handleStepOneAuth = async (mode: 'google' | 'email' | 'ghost') => {
+    setIsSubmitting(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      if (mode === 'ghost') {
+        if (!user) {
+          await ghostLogin(handle || undefined);
+        }
+        setStep('identity');
+        return;
+      }
+
+      if (mode === 'google') {
+        await login();
+      } else {
+        if (!email.trim() || !password) {
+          setStatusError('Email and password are required.');
+          return;
+        }
+        if (authMode === 'email_login') {
+          await loginWithEmail(email.trim(), password);
+        } else {
+          await registerWithEmail(email.trim(), password);
+        }
+      }
+
+      const activeAuthUser = auth.currentUser;
+      const existingCloudProfile =
+        activeAuthUser?.uid && !activeAuthUser.isAnonymous
+          ? await getUserProfile(activeAuthUser.uid).catch(() => null)
+          : null;
+
+      const postAuthAction = resolvePostAuthOnboardingAction({
+        authAction: mode === 'google' ? 'google' : authMode,
+        hasExistingCloudProfile: Boolean(existingCloudProfile),
+        cloudRevision: existingCloudProfile?.cloudRevision,
+        firebaseCreationTime: activeAuthUser?.metadata?.creationTime ?? null,
+        firebaseLastSignInTime: activeAuthUser?.metadata?.lastSignInTime ?? null,
+      });
+
+      if (postAuthAction === 'close_returning') {
+        onClose?.();
+        return;
+      }
+
+      if (existingCloudProfile?.handle) {
+        setHandle(existingCloudProfile.handle);
+      }
+      setStep('identity');
+    } catch (err: any) {
+      setStatusError(
+        formatFirebaseAuthError(err) ||
+          err?.message ||
+          'Authentication could not complete; you can continue in Ghost Mode.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordReset = async () => {
+    if (!email.trim()) {
+      setStatusError('Enter your email address first to receive a password reset link.');
+      return;
+    }
+    setIsSubmitting(true);
+    setStatusError(null);
+    setStatusNotice(null);
+    try {
+      await resetPassword(email.trim());
+      setStatusNotice(`Password reset link sent to ${email.trim()}.`);
+    } catch (err: any) {
+      setStatusError(formatFirebaseAuthError(err) || err?.message || 'Unable to send reset email.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveCalibration = async () => {
     const preCheck = validateUsername(handle, { allowFounderReserved });
     if (!preCheck.valid) {
       setStatusError(preCheck.error || 'Please enter a valid curator handle before saving.');
+      setStep('identity');
       return;
     }
     const cleanHandle = preCheck.normalized;
     setIsSubmitting(true);
     setStatusError(null);
     try {
-      if (mode === 'google') {
-        await login();
-      } else if (mode === 'email') {
-        if (!email || !password) {
-          setStatusError('Email and password are required.');
-          setIsSubmitting(false);
-          return;
-        }
-        if (authMode === 'email_login') {
-          await signInWithEmail(email, password);
-        } else {
-          await signUpWithEmail(email, password);
-        }
-      } else if (!user) {
+      const activeAuthUser = auth.currentUser;
+      const isSignedIn = Boolean(activeAuthUser && !activeAuthUser.isAnonymous);
+
+      if (!isSignedIn && !user) {
         await ghostLogin(cleanHandle);
       }
 
-      const activeAuthUser = auth.currentUser;
       const effectiveUid =
-        (mode !== 'ghost' && activeAuthUser?.uid) ||
+        (isSignedIn && activeAuthUser?.uid) ||
         user?.uid ||
         profile?.uid ||
         `ghost_${Date.now()}`;
 
-      if (mode !== 'ghost' && activeAuthUser && !activeAuthUser.isAnonymous) {
+      if (isSignedIn && activeAuthUser) {
         const availability = await checkUsernameAvailability(cleanHandle, effectiveUid);
         if (!availability.valid || !availability.available) {
           setStatusError(
             availability.reason || `The curator handle "@${cleanHandle}" is already claimed.`
           );
           setStep('identity');
-          setIsSubmitting(false);
           return;
         }
       }
@@ -267,14 +354,16 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
       onClose?.();
     } catch (err: any) {
       setStatusError(
-        err?.message || 'Authentication could not complete; you can continue in Ghost Mode.'
+        formatFirebaseAuthError(err) ||
+          err?.message ||
+          'Could not save profile calibration. Please try again.'
       );
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const currentStepNumber = STEP_INDEX[step];
+  const currentStepNumber = ONBOARDING_STEP_INDEX[step];
 
   return (
     <div
@@ -290,7 +379,9 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
             <div className="flex items-center gap-2 sm:gap-2.5 text-xs font-sans text-nous-subtle min-w-0">
               <MimiWordmark height={20} title={null} className="text-nous-text shrink-0" />
               <span aria-hidden="true">·</span>
-              <span className="truncate">Identity Calibration</span>
+              <span className="truncate">
+                {step === 'auth' ? 'Sign In & Entry' : 'Identity Calibration'}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums font-medium text-nous-text whitespace-nowrap shrink-0">
                 0{currentStepNumber} / 04
@@ -322,19 +413,189 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
           </div>
         </div>
 
-        {/* STEP 01: EDITORIAL IDENTITY & AVATAR COMPROMISE */}
-        {step === 'identity' && (
-          <div className="space-y-6">
+        {/* STEP 01: SIGN IN & ACCOUNT ENTRY (BEFORE DOLL PASSPORT & REFRACTION BIAS) */}
+        {step === 'auth' && (
+          <div className="space-y-6" data-testid="onboarding-step-auth">
             <div className="space-y-1.5">
               <h2
                 id="onboarding-title"
                 className="font-serif text-3xl sm:text-4xl italic text-balance"
               >
-                01. Editorial Identity
+                01. Sign In &amp; Entry
+              </h2>
+              <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+                Returning curators sign straight into their archive with Google or Email. New
+                accounts continue into Doll Passport &amp; Refraction Bias setup.
+              </p>
+            </div>
+
+            {statusError && (
+              <div className="p-3 border border-rose-500/40 bg-rose-500/10 text-xs font-sans text-rose-700 dark:text-rose-300 rounded-xl">
+                {statusError}
+              </div>
+            )}
+
+            {statusNotice && (
+              <div className="p-3 border border-emerald-500/40 bg-emerald-500/10 text-xs font-sans text-emerald-800 dark:text-emerald-300 rounded-xl">
+                {statusNotice}
+              </div>
+            )}
+
+            <div className="space-y-4">
+              {/* Segmented Auth Mode Selector */}
+              <div
+                role="tablist"
+                aria-label="Sign-in method"
+                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border"
+              >
+                {(
+                  [
+                    { id: 'google', label: 'Google' },
+                    { id: 'email_login', label: 'Email' },
+                    { id: 'email_signup', label: 'Sign Up' },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={authMode === m.id}
+                    onClick={() => {
+                      setAuthMode(m.id);
+                      setStatusError(null);
+                      setStatusNotice(null);
+                    }}
+                    className={`min-h-[40px] px-2 py-2 rounded-lg font-sans text-xs font-medium transition-colors whitespace-nowrap truncate cursor-pointer ${
+                      authMode === m.id
+                        ? 'bg-nous-base text-nous-text shadow-2xs font-semibold border border-nous-border/70'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {authMode === 'google' ? (
+                <button
+                  type="button"
+                  data-testid="onboarding-google-signin-btn"
+                  onClick={() => void handleStepOneAuth('google')}
+                  disabled={isSubmitting}
+                  className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {isSubmitting ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <ShieldCheck size={16} />
+                  )}
+                  <span>Continue with Google</span>
+                </button>
+              ) : (
+                <form
+                  className="space-y-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleStepOneAuth('email');
+                  }}
+                >
+                  <div className="space-y-2.5">
+                    <div className="relative">
+                      <Mail
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nous-subtle"
+                        size={15}
+                      />
+                      <input
+                        type="email"
+                        aria-label="Email address"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => {
+                          setEmail(e.target.value);
+                          setStatusError(null);
+                        }}
+                        placeholder="Email address"
+                        className="w-full bg-nous-surface border border-nous-border rounded-xl pl-10 pr-4 py-3 font-sans text-sm text-nous-text focus:outline-none focus:border-nous-text"
+                      />
+                    </div>
+                    <div className="relative">
+                      <Lock
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nous-subtle"
+                        size={15}
+                      />
+                      <input
+                        type="password"
+                        aria-label="Password"
+                        autoComplete={
+                          authMode === 'email_login' ? 'current-password' : 'new-password'
+                        }
+                        value={password}
+                        onChange={(e) => {
+                          setPassword(e.target.value);
+                          setStatusError(null);
+                        }}
+                        placeholder="Password"
+                        className="w-full bg-nous-surface border border-nous-border rounded-xl pl-10 pr-4 py-3 font-sans text-sm text-nous-text focus:outline-none focus:border-nous-text"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    data-testid="onboarding-email-submit-btn"
+                    disabled={isSubmitting}
+                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : authMode === 'email_login' ? (
+                      <LogIn size={16} />
+                    ) : (
+                      <UserPlus size={16} />
+                    )}
+                    <span>{authMode === 'email_login' ? 'Sign In' : 'Create Account'}</span>
+                  </button>
+
+                  {authMode === 'email_login' && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void handlePasswordReset()}
+                        disabled={isSubmitting}
+                        className="font-sans text-xs text-nous-subtle hover:text-nous-text underline underline-offset-4 cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
+                </form>
+              )}
+
+              <button
+                type="button"
+                data-testid="onboarding-ghost-mode-btn"
+                onClick={() => void handleStepOneAuth('ghost')}
+                disabled={isSubmitting}
+                className="w-full min-h-[44px] py-3 px-5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Continue in Ghost Mode 👻 (Set Up Locally)
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 02: EDITORIAL IDENTITY & DOLL PASSPORT */}
+        {step === 'identity' && (
+          <div className="space-y-6" data-testid="onboarding-step-identity">
+            <div className="space-y-1.5">
+              <h2
+                id="onboarding-title"
+                className="font-serif text-3xl sm:text-4xl italic text-balance"
+              >
+                02. Editorial Identity
               </h2>
               <p className="font-sans text-sm text-nous-subtle leading-relaxed">
                 Choose your curator handle and profile mark. Start immediately with a monogram or
-                personal portrait, or open the Doll Suite.
+                personal portrait, or set up your Doll Passport.
               </p>
             </div>
 
@@ -550,7 +811,25 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
               </div>
             </div>
 
-            <div className="flex justify-end pt-1">
+            <div className="flex items-center justify-between gap-3 pt-1">
+              {!isSignedInAccount ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusError(null);
+                    setStep('auth');
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl border border-nous-border text-xs font-sans font-medium hover:border-nous-text cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+                >
+                  <ArrowLeft size={14} />
+                  <span>Sign In</span>
+                </button>
+              ) : (
+                <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle truncate">
+                  Signed in{user?.email ? ` · ${user.email}` : ''}
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -572,15 +851,15 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
           </div>
         )}
 
-        {/* STEP 02: REFRACTION BIAS (ZERO CLIPPING / ZERO OVAL WRAPPING) */}
+        {/* STEP 03: REFRACTION BIAS (ZERO CLIPPING / ZERO OVAL WRAPPING) */}
         {step === 'calibration' && (
-          <div className="space-y-6">
+          <div className="space-y-6" data-testid="onboarding-step-calibration">
             <div className="space-y-1.5">
               <h2
                 id="onboarding-title"
                 className="font-serif text-3xl sm:text-4xl italic text-balance"
               >
-                02. Refraction Bias
+                03. Refraction Bias
               </h2>
               <p className="font-sans text-sm text-nous-subtle leading-relaxed">
                 Configure how Mimi structures your raw fragments into visual spreads.
@@ -695,20 +974,26 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
           </div>
         )}
 
-        {/* STEP 03: AESTHETIC SIGNIFIERS (3x3 PALETTE GRID — ZERO PORCELAIN CLIPPING) */}
+        {/* STEP 04: AESTHETIC SIGNIFIERS (3x3 PALETTE GRID — ZERO PORCELAIN CLIPPING) */}
         {step === 'taste' && (
-          <div className="space-y-6">
+          <div className="space-y-6" data-testid="onboarding-step-taste">
             <div className="space-y-1.5">
               <h2
                 id="onboarding-title"
                 className="font-serif text-3xl sm:text-4xl italic text-balance"
               >
-                03. Aesthetic Signifiers
+                04. Aesthetic Signifiers
               </h2>
               <p className="font-sans text-sm text-nous-subtle leading-relaxed">
-                Specify your visual references and select a paper &amp; ink stock.
+                Specify your visual references and select a paper &amp; ink stock to finish setup.
               </p>
             </div>
+
+            {statusError && (
+              <div className="p-3 border border-rose-500/40 bg-rose-500/10 text-xs font-sans text-rose-700 dark:text-rose-300 rounded-xl">
+                {statusError}
+              </div>
+            )}
 
             <div className="space-y-2">
               <label
@@ -764,162 +1049,25 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
               <button
                 type="button"
                 onClick={() => setStep('calibration')}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-nous-border text-xs font-sans font-medium hover:border-nous-text cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
-              >
-                <ArrowLeft size={14} />
-                <span>Back</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep('commitment')}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center gap-2 cursor-pointer hover:opacity-90 transition-opacity whitespace-nowrap"
-              >
-                <span>Next: Archive Mode</span>
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 04: ARCHIVE PERMANENCE (CLEAN AUTH TABS + BACK NAVIGATION) */}
-        {step === 'commitment' && (
-          <div className="space-y-6">
-            <div className="space-y-1.5">
-              <h2
-                id="onboarding-title"
-                className="font-serif text-3xl sm:text-4xl italic text-balance"
-              >
-                04. Archive Permanence
-              </h2>
-              <p className="font-sans text-sm text-nous-subtle leading-relaxed">
-                Sign in with Google or Email for cloud sync and Studio AI allowance, or continue in
-                local Ghost Mode for private manual journaling and zine composition.
-              </p>
-            </div>
-
-            {statusError && (
-              <div className="p-3 border border-rose-500/40 bg-rose-500/10 text-xs font-sans text-rose-700 dark:text-rose-300 rounded-xl">
-                {statusError}
-              </div>
-            )}
-
-            <div className="space-y-4">
-              {/* Segmented Auth Mode Selector */}
-              <div
-                role="tablist"
-                aria-label="Sign-in method"
-                className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-nous-surface border border-nous-border"
-              >
-                {(
-                  [
-                    { id: 'google', label: 'Google' },
-                    { id: 'email_login', label: 'Email' },
-                    { id: 'email_signup', label: 'Sign Up' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={authMode === m.id}
-                    onClick={() => {
-                      setAuthMode(m.id);
-                      setStatusError(null);
-                    }}
-                    className={`min-h-[40px] px-2 py-2 rounded-lg font-sans text-xs font-medium transition-colors whitespace-nowrap truncate cursor-pointer ${
-                      authMode === m.id
-                        ? 'bg-nous-base text-nous-text shadow-2xs font-semibold border border-nous-border/70'
-                        : 'text-nous-subtle hover:text-nous-text'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              {authMode === 'google' ? (
-                <button
-                  type="button"
-                  onClick={() => handleFinalize('google')}
-                  disabled={isSubmitting}
-                  className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-                >
-                  {isSubmitting ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <ShieldCheck size={16} />
-                  )}
-                  <span>Sign In with Google</span>
-                </button>
-              ) : (
-                <div className="space-y-3">
-                  <div className="space-y-2.5">
-                    <div className="relative">
-                      <Mail
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nous-subtle"
-                        size={15}
-                      />
-                      <input
-                        type="email"
-                        aria-label="Email address"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email address"
-                        className="w-full bg-nous-surface border border-nous-border rounded-xl pl-10 pr-4 py-3 font-sans text-sm text-nous-text focus:outline-none focus:border-nous-text"
-                      />
-                    </div>
-                    <div className="relative">
-                      <Lock
-                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-nous-subtle"
-                        size={15}
-                      />
-                      <input
-                        type="password"
-                        aria-label="Password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Password"
-                        className="w-full bg-nous-surface border border-nous-border rounded-xl pl-10 pr-4 py-3 font-sans text-sm text-nous-text focus:outline-none focus:border-nous-text"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleFinalize('email')}
-                    disabled={isSubmitting}
-                    className="w-full min-h-[48px] py-3.5 px-5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 size={16} className="animate-spin" />
-                    ) : authMode === 'email_login' ? (
-                      <LogIn size={16} />
-                    ) : (
-                      <UserPlus size={16} />
-                    )}
-                    <span>{authMode === 'email_login' ? 'Sign In' : 'Create Account'}</span>
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleFinalize('ghost')}
-                disabled={isSubmitting}
-                className="w-full min-h-[44px] py-3 px-5 rounded-xl border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
-              >
-                Continue in Ghost Mode 👻 (Offline Entry Tier)
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => setStep('taste')}
                 disabled={isSubmitting}
                 className="min-h-[44px] px-4 py-2.5 rounded-xl border border-nous-border text-xs font-sans font-medium hover:border-nous-text cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
               >
                 <ArrowLeft size={14} />
                 <span>Back</span>
+              </button>
+              <button
+                type="button"
+                data-testid="onboarding-save-finish-btn"
+                onClick={() => void handleSaveCalibration()}
+                disabled={isSubmitting}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-nous-text text-nous-base font-sans text-xs font-semibold flex items-center gap-2 cursor-pointer hover:opacity-90 transition-opacity disabled:opacity-50 whitespace-nowrap"
+              >
+                {isSubmitting ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <ShieldCheck size={14} />
+                )}
+                <span>Save &amp; Enter Studio</span>
               </button>
             </div>
           </div>

@@ -557,7 +557,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               )}
             </button>
 
-            {/* Mobile: Direct 1-Tap Identity Vault Button */}
+            {/* Mobile: Unified 1-Tap Account / Sign-In Person Icon */}
             <button
               type="button"
               data-testid="mobile-header-identity-vault-btn"
@@ -565,18 +565,22 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                 triggerHaptic('selection');
                 setIsMobileOverflowOpen(false);
                 setIsDrawerOpen(false);
-                onResetAppState();
-                onSelectView('profile');
+                if (isGhostEntry) {
+                  onOpenOnboarding();
+                } else {
+                  onResetAppState();
+                  onSelectView('profile');
+                }
               }}
-              aria-label="Open Identity Vault"
-              title={`Identity Vault (@${userHandle})`}
-              className={`sm:hidden w-10 h-10 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
-                activeView === 'profile'
+              aria-label={isGhostEntry ? 'Sign in or create account' : 'Open Identity Vault'}
+              title={isGhostEntry ? 'Sign In' : `Identity Vault (@${userHandle})`}
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer overflow-hidden shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+                !isGhostEntry && activeView === 'profile'
                   ? 'border-[#109E6C] bg-[#109E6C]/15 text-[#0D7A53] dark:text-emerald-300'
-                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+                  : 'border-nous-border/75 bg-nous-panel/65 text-nous-text hover:border-nous-text/60 hover:bg-nous-panel'
               }`}
             >
-              {profile?.photoURL ? (
+              {!isGhostEntry && profile?.photoURL ? (
                 <img
                   src={profile.photoURL}
                   alt={userHandle}
@@ -584,7 +588,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <User size={16} className="text-nous-text" />
+                <User size={15.5} className="text-nous-text" />
               )}
             </button>
 
@@ -699,23 +703,6 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
               </button>
             </div>
 
-            {/* Direct Mobile Sign In CTA for signed-out visitors opening shared links in-app */}
-            {isGhostEntry && (
-              <button
-                type="button"
-                data-testid="mobile-header-signin-btn"
-                onClick={() => {
-                  triggerHaptic('selection');
-                  setIsDrawerOpen(false);
-                  setIsMobileOverflowOpen(false);
-                  onOpenOnboarding();
-                }}
-                className="sm:hidden h-10 px-3.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)]"
-              >
-                <span>Sign In</span>
-              </button>
-            )}
-
             {/* Mobile Overflow '···' Button (Visible only on sm:hidden) */}
             <button
               type="button"
@@ -731,13 +718,13 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                   : 'Open Mobile Menu Options'
               }
               title="More Actions & Translation (···)"
-              className={`sm:hidden w-10 h-10 rounded-full border flex items-center justify-center transition-colors shadow-2xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`sm:hidden w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 isMobileOverflowOpen || targetLanguage !== 'en'
                   ? 'border-[#109E6C] bg-[#109E6C]/12 text-[#0D7A53] dark:text-emerald-300'
-                  : 'border-nous-border bg-nous-panel text-nous-text hover:border-nous-text'
+                  : 'border-nous-border/75 bg-nous-panel/65 text-nous-text hover:border-nous-text/60 hover:bg-nous-panel'
               }`}
             >
-              <MoreHorizontal size={17} />
+              <MoreHorizontal size={16} />
             </button>
 
             {/* Top-Right Down-Caret Workbench Spring Drawer Trigger */}
@@ -765,7 +752,7 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
                     }
                   : undefined
               }
-              className={`w-10 h-10 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
+              className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-focus)] ${
                 isDrawerOpen
                   ? 'bg-nous-accent text-[var(--color-on-accent)] border-nous-accent'
                   : 'bg-nous-panel/65 border-nous-border/75 text-nous-text hover:border-nous-text/60 hover:bg-nous-panel'

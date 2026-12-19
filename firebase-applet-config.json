@@ -3,6 +3,7 @@
   "appId": "1:73519437713:web:7604dfca538802c451ec30",
   "apiKey": "AIzaSyCtaxRH5xDsbDX1oLZZFqwtw0K6MymYBls",
   "authDomain": "mimiyou-ce618.firebaseapp.com",
+  "firestoreDatabaseId": "memeindex",
   "storageBucket": "mimiyou.firebasestorage.app",
   "messagingSenderId": "73519437713",
   "measurementId": "",
