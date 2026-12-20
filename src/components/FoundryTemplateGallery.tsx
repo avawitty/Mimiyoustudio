@@ -6,6 +6,10 @@ import {
   type FoundryPlatePreset,
   type FoundryPlateRole,
 } from '../utils/foundryPlateEngine';
+import {
+  isInteractiveCardClick,
+  PorcelainProvenanceDrawer,
+} from './PorcelainProvenanceDrawer';
 
 export type FoundryStarterCategory = 'all' | 'imprint' | 'surface' | 'cinematic';
 
@@ -524,6 +528,16 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
       ? 'Preview archival paper stocks, optical finishes, and ink pairings on the live stage before committing.'
       : 'Click any thumbnail to inspect it full-size on the live plate stage without modifying your draft, then Apply when ready.';
 
+  const [galleryProvenanceExpanded, setGalleryProvenanceExpanded] = useState(false);
+
+  const inspectedMeta = useMemo(
+    () =>
+      FOUNDRY_LAYOUT_TEMPLATES.find((tpl) => tpl.id === inspectedTemplateId) ||
+      visibleTemplates[0] ||
+      null,
+    [inspectedTemplateId, visibleTemplates]
+  );
+
   return (
     <section
       data-testid={
@@ -531,7 +545,16 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
           ? `foundry-template-gallery-${lockedCategory}`
           : 'foundry-template-gallery'
       }
+      data-provenance-card={compact ? undefined : 'true'}
       aria-label={headingTitle}
+      onClick={
+        compact
+          ? undefined
+          : (e) => {
+              if (isInteractiveCardClick(e.target)) return;
+              setGalleryProvenanceExpanded((prev) => !prev);
+            }
+      }
       className={
         compact
           ? 'rounded-2xl border border-nous-border/70 bg-[#FAF8F5]/75 dark:bg-stone-900/50 p-4 space-y-3.5'
@@ -721,6 +744,42 @@ export const FoundryTemplateGallery: React.FC<FoundryTemplateGalleryProps> = ({
           );
         })}
       </div>
+
+      {!compact && (
+        <PorcelainProvenanceDrawer
+          eyebrow="FOUNDRY CATALOG · TEMPLATE PROVENANCE"
+          title={inspectedMeta ? inspectedMeta.name : headingTitle}
+          subtitle="Non-destructive plate blueprint catalog derived from Foundry's archival typographic and surface specs."
+          expanded={galleryProvenanceExpanded}
+          onExpandedChange={setGalleryProvenanceExpanded}
+          notes={[
+            {
+              heading: inspectedMeta
+                ? `Active Blueprint · ${inspectedMeta.name}`
+                : 'Catalog Architecture',
+              body: inspectedMeta
+                ? `${inspectedMeta.subtitle} Blueprint specification: ${inspectedMeta.specLine}.`
+                : headingSubtitle,
+            },
+            {
+              heading: 'Non-Destructive Preview Guarantee',
+              body: 'Inspecting any template previews its structural patch on the live stage without mutating your current saved preset until Apply is confirmed.',
+            },
+          ]}
+          provenance={[
+            { label: 'Active Filter', value: lockedCategory || effectiveCategory, accent: true },
+            { label: 'Visible Blueprints', value: `${visibleTemplates.length} templates` },
+            { label: 'Total Catalog', value: `${FOUNDRY_LAYOUT_TEMPLATES.length} archival specs` },
+            { label: 'Preview Role', value: previewRole },
+            {
+              label: 'Inspected Template',
+              value: inspectedMeta ? inspectedMeta.name : 'None selected',
+            },
+          ]}
+          triggerHint={`${visibleTemplates.length} blueprints · ${lockedCategory || effectiveCategory}`}
+          testIdPrefix="foundry-gallery-provenance"
+        />
+      )}
     </section>
   );
 };

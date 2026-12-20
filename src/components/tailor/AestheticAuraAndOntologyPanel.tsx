@@ -25,6 +25,10 @@ import {
   importLegacyTailorLogic,
   normalizeExpressiveOntology,
 } from '../../utils/tailorExpressiveOntology';
+import {
+  isInteractiveCardClick,
+  PorcelainProvenanceDrawer,
+} from '../PorcelainProvenanceDrawer';
 
 interface AestheticAuraAndOntologyPanelProps {
   calibration: TailorCalibrationInput;
@@ -242,9 +246,20 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
     }
   };
 
+  const [ontologyProvenanceExpanded, setOntologyProvenanceExpanded] = useState(false);
+  const activeAura = ontology.aestheticAura;
+  const activeInfluence = ontology.influenceCalibration || DEFAULT_INFLUENCE_CALIBRATION;
+  const activeLaws = ontology.creativeLaws || [];
+  const activeStatements = ontology.statements || [];
+
   return (
     <section
       id="tailor-axis-aura"
+      data-provenance-card="true"
+      onClick={(e) => {
+        if (isInteractiveCardClick(e.target)) return;
+        setOntologyProvenanceExpanded((prev) => !prev);
+      }}
       className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-6 border border-nous-border/80 min-w-0"
     >
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-nous-border pb-5">
@@ -868,6 +883,48 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
           </div>
         </div>
       )}
+
+      <PorcelainProvenanceDrawer
+        eyebrow="TAILOR ONTOLOGY · EXPRESSIVE AURA PROVENANCE"
+        title="Aesthetic Aura & Creative Laws Dossier"
+        subtitle="Medium-independent sensibility ledger governing writing, imagery, campaigns, spaces, and audio."
+        expanded={ontologyProvenanceExpanded}
+        onExpandedChange={setOntologyProvenanceExpanded}
+        notes={[
+          {
+            heading: 'Ambient Identity',
+            body:
+              activeAura?.ambientIdentity ||
+              'No ambient identity thesis defined yet. Describe the recurring atmosphere that unifies your work across mediums.',
+          },
+          {
+            heading: 'Emotional Atmosphere',
+            body:
+              activeAura?.emotionalAtmosphere ||
+              'Emotional atmosphere defaults to your visual vocabulary and narrative register until specified.',
+          },
+        ]}
+        provenance={[
+          { label: 'Schema Version', value: 'Tailor Ontology v2', accent: true },
+          { label: 'Influence Preset', value: activeInfluence.preset || 'balanced' },
+          { label: 'Creative Laws', value: `${activeLaws.length} active` },
+          { label: 'Domain Statements', value: `${activeStatements.length} recorded` },
+          {
+            label: 'Aesthetic Tensions',
+            value: `${activeAura?.aestheticTensions?.length || 0} pairs`,
+          },
+          {
+            label: 'Conceptual Links',
+            value: `${activeAura?.conceptualAssociations?.length || 0} associations`,
+          },
+        ]}
+        lineageItems={[
+          ...(activeAura?.aestheticTensions || []),
+          ...(activeAura?.conceptualAssociations || []),
+        ]}
+        triggerHint={`${activeLaws.length} laws · ${activeStatements.length} domain statements`}
+        testIdPrefix="tailor-ontology-provenance"
+      />
     </section>
   );
 };

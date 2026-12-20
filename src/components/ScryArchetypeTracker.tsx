@@ -7,6 +7,12 @@ import {
   type ArchetypeTrackerScope,
   type ScryArchetypeEntry,
 } from '../utils/scryArchetypeTracker';
+import {
+  isInteractiveCardClick,
+  PorcelainProvenanceDrawer,
+  type PorcelainNoteSection,
+  type PorcelainProvenanceItem,
+} from './PorcelainProvenanceDrawer';
 
 export interface ScryArchetypeTrackerProps {
   personalZines: ZineMetadata[];
@@ -34,6 +40,8 @@ export const ScryArchetypeTracker: React.FC<ScryArchetypeTrackerProps> = ({
   onSeedStudioFromArchetype,
 }) => {
   const [scope, setScope] = useState<ArchetypeTrackerScope>('all');
+  const [provenanceExpanded, setProvenanceExpanded] = useState(false);
+  const [focusedArchetypeId, setFocusedArchetypeId] = useState<string | null>(null);
 
   const report = useMemo(
     () =>
@@ -51,15 +59,86 @@ export const ScryArchetypeTracker: React.FC<ScryArchetypeTrackerProps> = ({
     [report.entries]
   );
 
+  const focusedEntry = useMemo(
+    () =>
+      report.entries.find((e) => e.id === focusedArchetypeId) ||
+      report.entries[0] ||
+      null,
+    [report.entries, focusedArchetypeId]
+  );
+
   const renderCadenceLabel = (cadence: ScryArchetypeEntry['cadence']) => {
     if (cadence === 'trending') return 'Rising';
     if (cadence === 'established') return 'Recurring';
     return 'Emerging';
   };
 
+  const scopeLabel =
+    SCOPE_OPTIONS.find((opt) => opt.id === scope)?.label || 'All Users';
+
+  const drawerNotes: PorcelainNoteSection[] = useMemo(() => {
+    if (!focusedEntry) {
+      return [
+        {
+          heading: 'Index Status',
+          body:
+            scope === 'personal'
+              ? 'No personal editions have recorded an archetype signature yet. Generate a zine in Studio or switch scope to All Users to inspect circulating lineages.'
+              : 'Published editions with archetype metadata are indexed automatically into this circulation ledger.',
+        },
+      ];
+    }
+    const recentList =
+      focusedEntry.recentTitles.length > 0
+        ? `Recent editions carrying this archetype include ${focusedEntry.recentTitles.join(', ')}.`
+        : 'Archetype is recorded across editions without public title excerpts.';
+    return [
+      {
+        heading: `Focused Archetype · ${focusedEntry.name}`,
+        body: `${focusedEntry.name} accounts for ${focusedEntry.sharePct}% of indexed editions in ${scopeLabel} (${focusedEntry.count} ${focusedEntry.count === 1 ? 'zine' : 'zines'} across ${focusedEntry.userCount} ${focusedEntry.userCount === 1 ? 'curator' : 'curators'}). Dominant tonal register: ${focusedEntry.dominantTone}.`,
+      },
+      {
+        heading: 'Circulation & Archive Notes',
+        body: `${recentList} Cadence reads as ${renderCadenceLabel(focusedEntry.cadence).toLowerCase()}${focusedEntry.isUserReceived ? ', and this archetype is present in your personal archive.' : '.'}`,
+      },
+    ];
+  }, [focusedEntry, scope, scopeLabel]);
+
+  const drawerProvenance: PorcelainProvenanceItem[] = useMemo(() => {
+    const items: PorcelainProvenanceItem[] = [
+      { label: 'Active Scope', value: scopeLabel },
+      { label: 'Indexed Editions', value: `${report.totalZinesTracked}` },
+      { label: 'Distinct Archetypes', value: `${report.uniqueArchetypes}` },
+      {
+        label: 'Personal Archive',
+        value: `${personalZines.length} ${personalZines.length === 1 ? 'zine' : 'zines'}`,
+      },
+      {
+        label: 'Community Feed',
+        value: `${communityZines.length} ${communityZines.length === 1 ? 'zine' : 'zines'}`,
+      },
+    ];
+    if (focusedEntry) {
+      items.unshift(
+        { label: 'Focused Entry', value: focusedEntry.name, accent: true },
+        { label: 'Dominant Tone', value: focusedEntry.dominantTone },
+        {
+          label: 'Cadence / Share',
+          value: `${renderCadenceLabel(focusedEntry.cadence)} · ${focusedEntry.sharePct}%`,
+        }
+      );
+    }
+    return items;
+  }, [scopeLabel, report.totalZinesTracked, report.uniqueArchetypes, personalZines.length, communityZines.length, focusedEntry]);
+
   return (
     <section
       data-testid="scry-archetype-tracker"
+      data-provenance-card="true"
+      onClick={(e) => {
+        if (isInteractiveCardClick(e.target)) return;
+        setProvenanceExpanded((prev) => !prev);
+      }}
       className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4"
     >
       {/* Header */}
@@ -197,7 +276,17 @@ export const ScryArchetypeTracker: React.FC<ScryArchetypeTrackerProps> = ({
               <div
                 key={entry.id}
                 data-testid={`scry-archetype-row-${entry.id}`}
-                className="p-3 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/60 border border-nous-border hover:border-[#109E6C]/60 transition-all space-y-2"
+                onClick={(e) => {
+                  if (isInteractiveCardClick(e.target)) return;
+                  e.stopPropagation();
+                  setFocusedArchetypeId(entry.id);
+                  setProvenanceExpanded(true);
+                }}
+                className={`p-3 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-800/60 border transition-all space-y-2 cursor-pointer ${
+                  focusedEntry?.id === entry.id && provenanceExpanded
+                    ? 'border-[#0D7A53] dark:border-emerald-500/70'
+                    : 'border-nous-border hover:border-[#109E6C]/60'
+                }`}
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <div className="flex items-baseline gap-2 min-w-0">
@@ -289,6 +378,23 @@ export const ScryArchetypeTracker: React.FC<ScryArchetypeTrackerProps> = ({
           })}
         </div>
       )}
+
+      <PorcelainProvenanceDrawer
+        eyebrow="SCRY INDEX · ARCHETYPE PROVENANCE"
+        title={focusedEntry ? focusedEntry.name : 'Zine Archetype Tracker'}
+        subtitle="Click any archetype row or the card surface to inspect expanded circulation notes and archive provenance."
+        expanded={provenanceExpanded}
+        onExpandedChange={setProvenanceExpanded}
+        notes={drawerNotes}
+        provenance={drawerProvenance}
+        lineageItems={focusedEntry?.recentTitles || []}
+        triggerHint={
+          focusedEntry
+            ? `${focusedEntry.name} · ${report.totalZinesTracked} indexed`
+            : `${report.totalZinesTracked} indexed`
+        }
+        testIdPrefix="scry-archetype-provenance"
+      />
     </section>
   );
 };

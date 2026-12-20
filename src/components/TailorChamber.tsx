@@ -47,6 +47,10 @@ import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import {
+  isInteractiveCardClick,
+  PorcelainProvenanceDrawer,
+} from './PorcelainProvenanceDrawer';
+import {
   mergeExpressiveOntologyFromCommencer,
   normalizeExpressiveOntology,
 } from '../utils/tailorExpressiveOntology';
@@ -282,6 +286,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   const [exportFrameBg, setExportFrameBg] = useState('#FFFFFF'); // #FFFFFF default for light mode contact sheet
   const [exportBorderColor, setExportBorderColor] = useState('#E4E4E7');
   const [exportGrainIntensity, setExportGrainIntensity] = useState<number>(35);
+  const [previewProvenanceExpanded, setPreviewProvenanceExpanded] = useState(false);
+  const [commencerAuraExpanded, setCommencerAuraExpanded] = useState(false);
+  const [axis01ProvenanceExpanded, setAxis01ProvenanceExpanded] = useState(false);
 
   // Quick input states for tag lists
   const [newVocab, setNewVocab] = useState('');
@@ -2761,7 +2768,15 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               const signals = commencerResult.compiledAuraSignals;
               if (!extractedAura) return null;
               return (
-                <div className="porcelain-card rounded-3xl p-4 sm:p-5 space-y-3">
+                <div
+                  data-testid="tailor-extracted-aura-card"
+                  data-provenance-card="true"
+                  onClick={(e) => {
+                    if (isInteractiveCardClick(e.target)) return;
+                    setCommencerAuraExpanded((prev) => !prev);
+                  }}
+                  className="porcelain-card rounded-3xl p-4 sm:p-5 space-y-3"
+                >
                   <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-nous-border/70 pb-2.5">
                     <div>
                       <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
@@ -2815,6 +2830,42 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                       </div>
                     )}
                   </div>
+
+                  <PorcelainProvenanceDrawer
+                    eyebrow="COMMENCER · EXTRACTED AURA PROVENANCE"
+                    title="Upload-Synthesized Aesthetic Aura"
+                    subtitle="Distilled from your uploaded Commencer contact sheet references prior to baseline merge."
+                    expanded={commencerAuraExpanded}
+                    onExpandedChange={setCommencerAuraExpanded}
+                    notes={[
+                      { heading: 'Ambient Identity', body: extractedAura.ambientIdentity },
+                      { heading: 'Emotional Atmosphere', body: extractedAura.emotionalAtmosphere },
+                    ]}
+                    provenance={[
+                      {
+                        label: 'Chromatic Temp',
+                        value: signals?.chromaticTemperature || 'Balanced',
+                        accent: true,
+                      },
+                      {
+                        label: 'Extraction Source',
+                        value: 'Commencer Upload Grid',
+                      },
+                      {
+                        label: 'Tensions Extracted',
+                        value: `${extractedAura.aestheticTensions.length}`,
+                      },
+                      {
+                        label: 'Conceptual Links',
+                        value: `${extractedAura.conceptualAssociations.length}`,
+                      },
+                    ]}
+                    lineageItems={[
+                      ...extractedAura.aestheticTensions,
+                      ...extractedAura.conceptualAssociations,
+                    ]}
+                    testIdPrefix="tailor-extracted-aura-provenance"
+                  />
                 </div>
               );
             })()}
@@ -2852,7 +2903,15 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             }}
           />
 
-          <section id="tailor-axis-01" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0">
+          <section
+            id="tailor-axis-01"
+            data-provenance-card="true"
+            onClick={(e) => {
+              if (isInteractiveCardClick(e.target)) return;
+              setAxis01ProvenanceExpanded((prev) => !prev);
+            }}
+            className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0"
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle block">
@@ -2967,6 +3026,50 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 <span>ADD</span>
               </button>
             </div>
+
+            <PorcelainProvenanceDrawer
+              eyebrow="TAILOR AXIS 01 · VOCABULARY PROVENANCE"
+              title="Visual Vocabulary & Proof Ledger"
+              subtitle="Reference canon anchoring Studio generation and Proof Archive revisions."
+              expanded={axis01ProvenanceExpanded}
+              onExpandedChange={setAxis01ProvenanceExpanded}
+              notes={[
+                {
+                  heading: 'Calibration Notes',
+                  body:
+                    calibration.editorialIntent ||
+                    'Visual vocabulary terms steer visual composition, lighting references, and archival citations across Studio zines.',
+                },
+                {
+                  heading: 'Proof Governance',
+                  body:
+                    effectiveProofState === 'approved'
+                      ? `Approved proof ${activeProofCode || 'P/01'} is actively inherited by Studio. Any edit forks a working draft until re-anchored.`
+                      : effectiveProofState === 'anchored'
+                      ? `Proof ${activeProofCode || 'P/01'} is versioned in the Proof Archive and awaits approval to become Studio's active baseline.`
+                      : 'Working draft is currently editable locally; anchor a proof to preserve a versioned snapshot.',
+                },
+              ]}
+              provenance={[
+                {
+                  label: 'Proof State',
+                  value:
+                    effectiveProofState === 'approved'
+                      ? `${activeProofCode || 'P/01'} Approved`
+                      : effectiveProofState === 'anchored'
+                      ? `${activeProofCode || 'P/01'} Anchored`
+                      : 'Draft (Editable)',
+                  accent: effectiveProofState === 'approved',
+                },
+                { label: 'Persistence', value: persistenceCopy.label },
+                { label: 'Vocabulary Terms', value: `${calibration.visualVocabulary.length}` },
+                { label: 'Cultural Lineage', value: `${calibration.culturalLineage.length}` },
+                { label: 'Saved Proofs', value: `${versions.length}` },
+              ]}
+              lineageItems={calibration.visualVocabulary}
+              triggerHint={`${calibration.visualVocabulary.length} references · ${persistenceCopy.label}`}
+              testIdPrefix="tailor-axis01-provenance"
+            />
           </section>
 
           {/* 02. Chromatics */}
@@ -5073,6 +5176,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         >
           <div
             data-testid="tailor-illustrative-preview"
+            data-provenance-card="true"
+            onClick={(e) => {
+              if (isInteractiveCardClick(e.target)) return;
+              setPreviewProvenanceExpanded((prev) => !prev);
+            }}
             className="porcelain-card rounded-3xl p-5 xl:p-6 space-y-4 min-w-0"
           >
             <div className="flex items-start justify-between gap-3">
@@ -5319,6 +5427,77 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 })()}
               </div>
             )}
+
+            {(() => {
+              const activeLayout = derivePresentationFromTailorCalibration(calibration);
+              const layoutTokens = resolveEditorialPresentationTokens(activeLayout);
+              const aura = calibration.expressiveOntology?.aestheticAura;
+              const previewNotes = [
+                {
+                  heading: 'Manifestation & Lifecycle Notice',
+                  body: tailorLifecycle.previewNotice,
+                },
+                ...(calibration.editorialIntent
+                  ? [{ heading: 'Editorial Intent', body: calibration.editorialIntent }]
+                  : []),
+                ...(aura?.ambientIdentity
+                  ? [
+                      {
+                        heading: 'Aesthetic Aura',
+                        body: `${aura.ambientIdentity}${aura.emotionalAtmosphere ? ` — ${aura.emotionalAtmosphere}` : ''}`,
+                      },
+                    ]
+                  : []),
+                ...(calibration.creativeBoundaries.length > 0
+                  ? [
+                      {
+                        heading: 'Creative Boundaries & Exclusions',
+                        body: calibration.creativeBoundaries.join(' · '),
+                      },
+                    ]
+                  : []),
+              ];
+              const previewProvenance = [
+                {
+                  label: 'Active Proof',
+                  value: activeApprovedProof
+                    ? `${activeApprovedProof.proofCode || formatProofCode(activeApprovedProof.versionNumber)} Approved`
+                    : effectiveProofState === 'anchored'
+                    ? `${activeProofCode || 'P/01'} Anchored`
+                    : 'Working Draft',
+                  accent: Boolean(activeApprovedProof),
+                },
+                { label: 'Persistence', value: persistenceCopy.label || 'Local Draft' },
+                { label: 'Layout Engine', value: layoutTokens.presetDef.name || 'Editorial' },
+                { label: 'Typography', value: compiledDna.typographicCadence || 'Editorial Serif' },
+                { label: 'Proof Revisions', value: `${versions.length} archived` },
+                {
+                  label: 'References',
+                  value: `${calibration.visualVocabulary.length} visual · ${calibration.culturalLineage.length} lineage`,
+                },
+              ];
+
+              return (
+                <PorcelainProvenanceDrawer
+                  eyebrow="TAILOR DOSSIER · STYLE DNA PROVENANCE"
+                  title="Style DNA Plate Preview"
+                  subtitle="Click anywhere on this plate card to expand calibration notes, proof lineage, and the compiled prompt specification."
+                  expanded={previewProvenanceExpanded}
+                  onExpandedChange={setPreviewProvenanceExpanded}
+                  notes={previewNotes}
+                  provenance={previewProvenance}
+                  lineageItems={[
+                    ...calibration.visualVocabulary.slice(0, 6),
+                    ...calibration.culturalLineage.slice(0, 6),
+                  ]}
+                  paletteHexes={compiledDna.paletteHexes}
+                  excerptLabel="03 // Compiled Style DNA Prompt Block"
+                  excerptText={compiledDna.compiledPromptBlock}
+                  triggerHint={`${activeApprovedProof ? activeApprovedProof.proofCode || formatProofCode(activeApprovedProof.versionNumber) : 'Draft'} · ${versions.length} proofs`}
+                  testIdPrefix="tailor-preview-provenance"
+                />
+              );
+            })()}
           </div>
         </aside>
       </div>

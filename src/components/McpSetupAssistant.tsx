@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   Eye,
   EyeOff,
+  Pencil,
   RotateCcw,
 } from 'lucide-react';
 import { COLOPHON_MCP_GUIDE } from '../data/colophonData';
@@ -104,6 +107,8 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
   const [showMemoryToken, setShowMemoryToken] = useState<boolean>(false);
   const [outputTab, setOutputTab] = useState<OutputTab>('json');
   const [copiedTarget, setCopiedTarget] = useState<'json' | 'env' | null>(null);
+  const [isEditingJson, setIsEditingJson] = useState<boolean>(false);
+  const [customJsonDraft, setCustomJsonDraft] = useState<string>('');
 
   const activeClientMeta = useMemo(
     () => CLIENT_TARGETS.find((item) => item.id === client) || CLIENT_TARGETS[0],
@@ -188,6 +193,108 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
     ].join('\n');
   }, [resolvedEndpoint, resolvedAlias, selectedScopes, tokenMode, memoryToken]);
 
+  const activeJsonText = isEditingJson ? customJsonDraft : generatedJson;
+
+  const jsonValidation = useMemo(() => {
+    const raw = activeJsonText;
+    const byteLength = new TextEncoder().encode(raw).length;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {
+          valid: false,
+          schemaValid: false,
+          error: 'Root value must be a JSON object ({ ... }).',
+          summary: 'Invalid root type',
+          byteLength,
+        };
+      }
+      const servers = parsed.mcpServers;
+      if (!servers || typeof servers !== 'object' || Array.isArray(servers)) {
+        return {
+          valid: true,
+          schemaValid: false,
+          error: 'Missing "mcpServers" object required by MCP clients.',
+          summary: 'Valid JSON · missing mcpServers',
+          byteLength,
+        };
+      }
+      const serverKeys = Object.keys(servers as Record<string, unknown>);
+      if (serverKeys.length === 0) {
+        return {
+          valid: true,
+          schemaValid: false,
+          error: '"mcpServers" must contain at least one server entry.',
+          summary: 'Valid JSON · no server entry',
+          byteLength,
+        };
+      }
+      const firstEntry = (servers as Record<string, unknown>)[serverKeys[0]] as
+        | Record<string, unknown>
+        | undefined;
+      const entryUrl = typeof firstEntry?.url === 'string' ? firstEntry.url : '';
+      let hasValidUrl = false;
+      try {
+        const u = new URL(entryUrl);
+        hasValidUrl = u.protocol === 'https:' || u.protocol === 'http:';
+      } catch {
+        hasValidUrl = false;
+      }
+      const headers = firstEntry?.headers as Record<string, unknown> | undefined;
+      const hasAuthHeader =
+        typeof headers?.Authorization === 'string' &&
+        headers.Authorization.trim().toLowerCase().startsWith('bearer ');
+
+      if (!hasValidUrl) {
+        return {
+          valid: true,
+          schemaValid: false,
+          error: `Server "${serverKeys[0]}" needs a valid http(s) "url".`,
+          summary: 'Valid JSON · invalid URL',
+          byteLength,
+        };
+      }
+      if (!hasAuthHeader) {
+        return {
+          valid: true,
+          schemaValid: false,
+          error: `Server "${serverKeys[0]}" should include a "Bearer ..." Authorization header.`,
+          summary: 'Valid JSON · missing Bearer header',
+          byteLength,
+        };
+      }
+      return {
+        valid: true,
+        schemaValid: true,
+        error: null,
+        summary: `Valid JSON · ${serverKeys.length} server · ${byteLength} bytes`,
+        byteLength,
+      };
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to parse JSON syntax.';
+      return {
+        valid: false,
+        schemaValid: false,
+        error: message,
+        summary: 'Syntax error',
+        byteLength,
+      };
+    }
+  }, [activeJsonText]);
+
+  const envValidation = useMemo(() => {
+    const lines = generatedEnv
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('#'));
+    const validPairs = lines.filter((line) => /^[A-Z_][A-Z0-9_]*=/.test(line));
+    return {
+      valid: validPairs.length > 0 && validPairs.length === lines.length,
+      varCount: validPairs.length,
+    };
+  }, [generatedEnv]);
+
   const toggleScope = (scopeId: string) => {
     setSelectedScopes((prev) =>
       prev.includes(scopeId) ? prev.filter((item) => item !== scopeId) : [...prev, scopeId]
@@ -207,12 +314,22 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
   };
 
   const handleCopy = (target: OutputTab) => {
-    const text = target === 'json' ? generatedJson : generatedEnv;
+    if (target === 'json' && !jsonValidation.valid) return;
+    const text = target === 'json' ? activeJsonText : generatedEnv;
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
     setCopiedTarget(target);
     window.setTimeout(() => setCopiedTarget(null), 2200);
+  };
+
+  const handleToggleEditJson = () => {
+    if (!isEditingJson) {
+      setCustomJsonDraft(generatedJson);
+      setIsEditingJson(true);
+    } else {
+      setIsEditingJson(false);
+    }
   };
 
   const handleReset = () => {
@@ -225,6 +342,8 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
     setMemoryToken('');
     setShowMemoryToken(false);
     setOutputTab('json');
+    setIsEditingJson(false);
+    setCustomJsonDraft('');
   };
 
   return (
@@ -564,11 +683,23 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {outputTab === 'json' && (
+                  <button
+                    type="button"
+                    data-testid="mcp-assistant-edit-json"
+                    onClick={handleToggleEditJson}
+                    className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil size={11} aria-hidden="true" />
+                    <span>{isEditingJson ? 'Use Generated' : 'Edit & Validate'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   data-testid="mcp-assistant-copy-output"
                   onClick={() => handleCopy(outputTab)}
-                  className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                  disabled={outputTab === 'json' && !jsonValidation.valid}
+                  className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {copiedTarget === outputTab ? (
                     <Check size={12} className="text-[#0D7A53]" />
@@ -586,11 +717,12 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
                 <button
                   type="button"
                   data-testid="mcp-assistant-download-output"
+                  disabled={outputTab === 'json' && !jsonValidation.valid}
                   onClick={() =>
                     outputTab === 'json'
                       ? triggerTextDownload(
                           client === 'cursor' ? 'mcp.json' : 'claude_desktop_config.snippet.json',
-                          generatedJson + '\n',
+                          activeJsonText + '\n',
                           'application/json'
                         )
                       : triggerTextDownload(
@@ -599,7 +731,7 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
                           'text/plain'
                         )
                   }
-                  className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Download size={12} />
                   <span>{outputTab === 'json' ? 'Download JSON' : 'Download .env'}</span>
@@ -607,12 +739,81 @@ export const McpSetupAssistant: React.FC<McpSetupAssistantProps> = ({
               </div>
             </div>
 
-            <pre
-              data-testid="mcp-assistant-output"
-              className="rounded-xl border border-nous-border/80 bg-[#141413] text-[#FAF8F5] p-4 overflow-x-auto font-mono text-[11.5px] leading-relaxed"
+            {/* Real-Time Validation Indicator Strip */}
+            <div
+              role="status"
+              aria-live="polite"
+              data-testid="mcp-assistant-validation-status"
+              className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border font-mono text-[10.5px] ${
+                outputTab === 'json'
+                  ? jsonValidation.valid && jsonValidation.schemaValid
+                    ? 'border-[#0D7A53]/40 bg-[#0D7A53]/8 text-[#0A6242] dark:text-emerald-300'
+                    : jsonValidation.valid
+                      ? 'border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                      : 'border-rose-500/45 bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                  : envValidation.valid
+                    ? 'border-[#0D7A53]/40 bg-[#0D7A53]/8 text-[#0A6242] dark:text-emerald-300'
+                    : 'border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+              }`}
             >
-              <code>{outputTab === 'json' ? generatedJson : generatedEnv}</code>
-            </pre>
+              <div className="flex items-center gap-2 min-w-0">
+                {outputTab === 'json' ? (
+                  jsonValidation.valid && jsonValidation.schemaValid ? (
+                    <CheckCircle2 size={13} className="shrink-0" aria-hidden="true" />
+                  ) : (
+                    <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
+                  )
+                ) : envValidation.valid ? (
+                  <CheckCircle2 size={13} className="shrink-0" aria-hidden="true" />
+                ) : (
+                  <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
+                )}
+                <span className="truncate">
+                  {outputTab === 'json'
+                    ? jsonValidation.error
+                      ? `${jsonValidation.summary} — ${jsonValidation.error}`
+                      : jsonValidation.summary
+                    : envValidation.valid
+                      ? `Valid .env · ${envValidation.varCount} variables ready`
+                      : 'Check environment variable formatting'}
+                </span>
+              </div>
+
+              <span className="uppercase tracking-[0.14em] text-[9.5px] shrink-0">
+                {outputTab === 'json'
+                  ? jsonValidation.valid && jsonValidation.schemaValid
+                    ? 'Ready to copy'
+                    : jsonValidation.valid
+                      ? 'Review schema'
+                      : 'Copy blocked'
+                  : envValidation.valid
+                    ? 'Ready to copy'
+                    : 'Review template'}
+              </span>
+            </div>
+
+            {outputTab === 'json' && isEditingJson ? (
+              <textarea
+                data-testid="mcp-assistant-json-editor"
+                value={customJsonDraft}
+                onChange={(e) => setCustomJsonDraft(e.target.value)}
+                spellCheck={false}
+                rows={12}
+                aria-label="Editable MCP JSON configuration"
+                className={`w-full rounded-xl border bg-[#141413] text-[#FAF8F5] p-4 font-mono text-[11.5px] leading-relaxed focus:outline-none ${
+                  jsonValidation.valid
+                    ? 'border-[#0D7A53]/60 focus:border-[#109E6C]'
+                    : 'border-rose-500/80 focus:border-rose-400'
+                }`}
+              />
+            ) : (
+              <pre
+                data-testid="mcp-assistant-output"
+                className="rounded-xl border border-nous-border/80 bg-[#141413] text-[#FAF8F5] p-4 overflow-x-auto font-mono text-[11.5px] leading-relaxed"
+              >
+                <code>{outputTab === 'json' ? activeJsonText : generatedEnv}</code>
+              </pre>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-nous-subtle">
               <span>

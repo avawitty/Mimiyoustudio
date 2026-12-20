@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ConcordanceManifestEntry,
   CreativeDirectionBrief,
@@ -54,7 +55,21 @@ export const ContextReceiptModal: React.FC<ContextReceiptModalProps> = ({
   onRemoveConcordanceRef,
   onProceedToBind,
 }) => {
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const facadeCount = brief.mediaItems.filter((m) => m.role === 'facade').length;
   const plateCount = brief.mediaItems.filter((m) => m.role === 'plate').length;
@@ -63,38 +78,45 @@ export const ContextReceiptModal: React.FC<ContextReceiptModalProps> = ({
   ).length;
   const s = studioConfig?.studio;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="receipt-modal-title"
       data-testid="studio-preflight-receipt-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200"
+      onClick={onClose}
+      className="fixed inset-0 z-[255] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200 overflow-hidden"
     >
-      <div className="relative w-full max-w-xl bg-[#FAF8F5] text-[#141414] rounded-3xl p-6 sm:p-8 shadow-2xl border border-black/10 space-y-5 animate-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close Receipt Modal"
-          className="absolute top-5 right-5 w-8 h-8 rounded-full border border-black/10 flex items-center justify-center text-zinc-500 hover:text-black hover:border-black/30 transition-colors cursor-pointer"
-        >
-          <X size={15} />
-        </button>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-xl max-h-[92dvh] sm:max-h-[min(88dvh,780px)] bg-[#FAF8F5] text-[#141414] rounded-t-3xl sm:rounded-3xl shadow-2xl border-t sm:border border-black/10 flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+      >
+        {/* Pinned Header */}
+        <div className="shrink-0 relative space-y-1.5 px-5 sm:px-8 pt-5 sm:pt-7 pb-4 border-b border-black/10 bg-[#FAF8F5]">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Receipt Modal"
+            className="absolute top-4 right-4 sm:top-5 sm:right-5 w-9 h-9 rounded-full border border-black/10 flex items-center justify-center text-zinc-500 hover:text-black hover:border-black/30 transition-colors cursor-pointer"
+          >
+            <X size={15} />
+          </button>
 
-        {/* Header */}
-        <div className="space-y-1.5 border-b border-black/10 pb-4">
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold">
-            <FileCheck size={12} className="text-[#109E6C]" />
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold pr-10">
+            <FileCheck size={12} className="text-[#109E6C] shrink-0" />
             <span>Pre-Flight Context Receipt · Inspectable Brief</span>
           </div>
 
-          <h2 id="receipt-modal-title" className="font-serif italic text-3xl text-[#141414]">
+          <h2 id="receipt-modal-title" className="font-serif italic text-2xl sm:text-3xl text-[#141414] pr-10">
             Assembled Creative Direction
           </h2>
           <p className="text-xs font-sans text-zinc-600">
             Verify effort tier, grounding sources, lenses, bound references, and privacy boundaries prior to execution.
           </p>
         </div>
+
+        {/* Scrollable Brief Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 sm:px-8 py-4 sm:py-5 space-y-5">
 
         <div className="text-xs space-y-1" data-testid="pocket-context-preflight">
           <p className="font-semibold">Pocket image context: {pocketGrantLabels.length} granted</p>
@@ -364,31 +386,35 @@ export const ContextReceiptModal: React.FC<ContextReceiptModalProps> = ({
           )}
         </div>
 
-        {/* Footer */}
-        <div className="pt-2 flex items-center justify-end gap-3 border-t border-black/10">
+        </div>
+
+        {/* Pinned Footer — Always Visible Without Scrolling */}
+        <div className="shrink-0 px-5 sm:px-8 pt-3.5 pb-[max(1.1rem,env(safe-area-inset-bottom))] flex items-center justify-end gap-3 border-t border-black/10 bg-[#FAF8F5]">
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-full border border-black/15 text-zinc-600 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] hover:text-black transition-colors cursor-pointer"
+            className="min-h-[42px] px-5 py-2.5 rounded-full border border-black/15 text-zinc-600 font-sans text-[10px] font-semibold uppercase tracking-[0.18em] hover:text-black transition-colors cursor-pointer whitespace-nowrap"
           >
             Adjust Brief
           </button>
 
           <button
             type="button"
+            data-testid="studio-receipt-confirm-btn"
             disabled={preflight ? !preflight.ready : false}
             onClick={() => {
               onClose();
               onProceedToBind();
             }}
-            className="px-6 py-2.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] disabled:opacity-45 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+            className="min-h-[42px] px-6 py-2.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] disabled:opacity-45 text-white font-sans text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-1.5 transition-all shadow-sm cursor-pointer whitespace-nowrap"
           >
-            <span>CONFIRM & GENERATE</span>
+            <span>CONFIRM &amp; GENERATE</span>
             <ArrowRight size={13} />
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

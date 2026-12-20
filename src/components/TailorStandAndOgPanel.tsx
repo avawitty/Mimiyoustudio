@@ -43,6 +43,7 @@ import {
   syncOwnedPublicationHandles,
 } from '../services/sharedPublicationStore';
 import { CustomDomainSetupModal } from './CustomDomainSetupModal';
+import { OpenGraphPreviewCard } from './OpenGraphPreviewCard';
 
 interface TailorStandAndOgPanelProps {
   uid: string;
@@ -1150,6 +1151,42 @@ export const TailorStandAndOgPanel: React.FC<TailorStandAndOgPanelProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* OPENGRAPH & SOCIAL CARD UNFURL SPECIMEN LAB (X · Discord · Telegram) */}
+      <div
+        id="tailor-opengraph-specimen-lab"
+        data-testid="tailor-opengraph-specimen-lab"
+        className="space-y-5 border-t border-[#DDD6C8] pt-6 dark:border-zinc-700/80"
+      >
+        <div className="max-w-3xl space-y-1.5">
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+            OPENGRAPH &amp; SOCIAL CARDS · UNFURL SPECIMEN LAB
+          </p>
+          <h4
+            className="font-serif italic text-2xl sm:text-3xl text-[#171614] dark:text-zinc-100 leading-tight"
+            style={{ fontFamily: '"Cormorant Garamond", "IM Fell English", Georgia, serif' }}
+          >
+            Test Personalized Share Links &amp; Social Cards
+          </h4>
+          <p className="font-sans text-xs text-[#5E5A52] dark:text-zinc-400 leading-relaxed">
+            Inspect how your live <code className="font-mono text-[11px]">1200×630</code> Open Graph PNG,
+            Twitter summary card, and Schema.org metadata unfurl on X, Discord, and Telegram across{' '}
+            <code className="font-mono text-[11px]">mimi.you/@{config.handle}</code> or your verified custom domain.
+          </p>
+        </div>
+
+        <OpenGraphPreviewCard
+          syncedStandDraft={{
+            handle: config.handle,
+            title: previewTitle,
+            description: previewDescription,
+            customDomain: customDomainActive ? config.customDomain.domain : '',
+            customImageUrl:
+              config.ogConfig.mode === 'custom' ? config.ogConfig.customImageUrl : '',
+            mode: config.ogConfig.mode,
+          }}
+        />
       </div>
 
       {/* Save Bar */}

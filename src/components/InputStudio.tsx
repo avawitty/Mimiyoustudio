@@ -4186,8 +4186,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   }, [inspectingReferenceId, activeReferenceBindings]);
 
   const handleRequestLift = () => {
+    const liveInput = promptFieldRef.current?.flush() ?? latestInputRef.current ?? input;
     const initiationCheck = validateBlankAccountIssueInitiation({
-      promptText: input,
+      promptText: liveInput,
       userProfile: null,
       attachedSpecimensCount:
         studioMediaItems.length + resolvedStudioRefs.matchedSpecimens.length,
@@ -4312,7 +4313,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
     const spec = buildEditorialCheckpoint({
       actionType: 'generate',
-      premise: input.trim(),
+      premise: liveInput.trim(),
       effortMode: effortMode.toUpperCase(),
       outputType: outputType.toUpperCase(),
       activeProofCode: activeApprovedProofCode,

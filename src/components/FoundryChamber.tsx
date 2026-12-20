@@ -81,6 +81,10 @@ import {
   EditableLayerStudio,
   type EditableLayerArchiveDefaultPayload,
 } from './EditableLayerStudio';
+import {
+  isInteractiveCardClick,
+  PorcelainProvenanceDrawer,
+} from './PorcelainProvenanceDrawer';
 
 type FoundryWorkspaceTab = 'repertoire' | 'composition' | 'imprint' | 'surface' | 'layers';
 
@@ -198,6 +202,7 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
   const [inspectedTemplate, setInspectedTemplate] = useState<FoundryLayoutTemplate | null>(null);
 
   const customMotifInputRef = useRef<HTMLInputElement | null>(null);
+  const [stageProvenanceExpanded, setStageProvenanceExpanded] = useState(false);
 
   // Hydrate account presets, Motif Cabinet, and Tailor Chromatic Themes
   useEffect(() => {
@@ -876,7 +881,15 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 lg:grid-rows-[auto_1fr] gap-6 lg:gap-8 items-start">
         {/* LEFT COLUMN (ROW 1): Live Anatomical Plate Stage */}
         <aside className="lg:col-span-5 lg:col-start-1 lg:row-start-1 space-y-4">
-          <div className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <div
+            data-testid="foundry-live-plate-card"
+            data-provenance-card="true"
+            onClick={(e) => {
+              if (isInteractiveCardClick(e.target)) return;
+              setStageProvenanceExpanded((prev) => !prev);
+            }}
+            className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4"
+          >
             {/* Stage Controls Row */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div
@@ -1221,6 +1234,86 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
                 <span>{isRestylingArchive ? 'Restyling...' : 'Restyle Archive'}</span>
               </button>
             </div>
+
+            {(() => {
+              const archetypeMeta = FOUNDRY_ARCHETYPE_CATALOG.find(
+                (item) => item.id === stagePreset.repertoire.archetype
+              );
+              const layerModeLabel = hasCustomLayeredPlate(stagePreset)
+                ? stagePreset.customLayeredPlate?.kind === 'cutout_png'
+                  ? 'Transparent Cutout Layer'
+                  : stagePreset.customLayeredPlate?.kind === 'decomposed_composite'
+                  ? 'Decomposed Layer Stack'
+                  : 'Layered Vector SVG'
+                : 'Procedural Repertoire Engine';
+              const stageNotes = [
+                {
+                  heading: 'Architectural Rationale',
+                  body:
+                    archetypeMeta?.summary ||
+                    `Active plate uses the ${stagePreset.repertoire.archetype} repertoire geometry for the ${previewRole} spread role.`,
+                },
+                ...(inspectedTemplate
+                  ? [
+                      {
+                        heading: `Inspected Template · ${inspectedTemplate.name}`,
+                        body: `${inspectedTemplate.subtitle} Specification: ${inspectedTemplate.specLine}.`,
+                      },
+                    ]
+                  : []),
+                {
+                  heading: 'Surface & Print Specification',
+                  body: `Typography register set to ${stagePreset.composition.typographyStyle.replace(/_/g, ' ')}, outer border ${stagePreset.repertoire.borderStyle.replace(/_/g, ' ')}, surface treatment ${stagePreset.surface.treatment.replace(/_/g, ' ')}, with ${contrastRatio.toFixed(1)}:1 foreground/paper contrast.`,
+                },
+              ];
+              const stageProvenance = [
+                { label: 'Plate Identity', value: stagePreset.name, accent: true },
+                {
+                  label: 'Status',
+                  value: inspectedTemplate
+                    ? 'Non-Destructive Preview'
+                    : draft.isDefault
+                    ? 'Account Default'
+                    : hasUnsavedEdits
+                    ? 'Working Draft (Unsaved)'
+                    : 'Saved Preset',
+                },
+                { label: 'Preview Role', value: previewRole },
+                { label: 'Engine Mode', value: layerModeLabel },
+                { label: 'Archetype', value: archetypeMeta?.label || stagePreset.repertoire.archetype },
+                {
+                  label: 'Export Target',
+                  value:
+                    exportFormat === 'svg'
+                      ? '800 × 1000 Vector SVG'
+                      : `${800 * exportScale} × ${1000 * exportScale} ${exportFormat.toUpperCase()}`,
+                },
+                {
+                  label: 'Motif Cabinet',
+                  value: `${customMotifs.length} custom · ${BUILTIN_FOUNDRY_MOTIFS.length} archival`,
+                },
+              ];
+              const stageSwatches = [
+                stagePreset.surface.backgroundHex,
+                stagePreset.surface.inkHex,
+                stagePreset.surface.accentHex,
+              ].filter(Boolean);
+
+              return (
+                <PorcelainProvenanceDrawer
+                  eyebrow="FOUNDRY · PLATE PROVENANCE DOSSIER"
+                  title={inspectedTemplate ? inspectedTemplate.name : stagePreset.name}
+                  subtitle="Architectural plate specification, surface stock notes, and active preset provenance."
+                  expanded={stageProvenanceExpanded}
+                  onExpandedChange={setStageProvenanceExpanded}
+                  notes={stageNotes}
+                  provenance={stageProvenance}
+                  paletteHexes={stageSwatches}
+                  triggerHint={`${archetypeMeta?.label || stagePreset.repertoire.archetype} · ${contrastRatio.toFixed(1)}:1`}
+                  testIdPrefix="foundry-stage-provenance"
+                />
+              );
+            })()}
           </div>
         </aside>
 

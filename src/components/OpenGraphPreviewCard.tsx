@@ -36,8 +36,18 @@ interface ResolvedStandApiResponse {
   ogImageUrl: string;
 }
 
+export interface OpenGraphSyncedStandDraft {
+  handle: string;
+  title: string;
+  description: string;
+  customDomain?: string;
+  customImageUrl?: string;
+  mode?: 'brand_likeness' | 'custom';
+}
+
 interface OpenGraphPreviewCardProps {
   onOpenTailorStand?: () => void;
+  syncedStandDraft?: OpenGraphSyncedStandDraft | null;
 }
 
 function escapeAttrForPreview(value: string): string {
@@ -50,6 +60,7 @@ function escapeAttrForPreview(value: string): string {
 
 export const OpenGraphPreviewCard: React.FC<OpenGraphPreviewCardProps> = ({
   onOpenTailorStand,
+  syncedStandDraft,
 }) => {
   const userCtx = useOptionalUser();
   const signedInHandle = useMemo(
@@ -225,14 +236,45 @@ export const OpenGraphPreviewCard: React.FC<OpenGraphPreviewCardProps> = ({
     [handleInput]
   );
 
-  // Auto-seed once when signed-in user profile resolves
+  // Auto-seed once when signed-in user profile resolves (unless driven by Tailor Stand draft)
   useEffect(() => {
+    if (syncedStandDraft) return;
     if (!hasSeededFromUserRef.current && signedInHandle) {
       hasSeededFromUserRef.current = true;
       setHandleInput(signedInHandle);
       void handleLoadLiveStand(signedInHandle);
     }
-  }, [signedInHandle, handleLoadLiveStand]);
+  }, [signedInHandle, handleLoadLiveStand, syncedStandDraft]);
+
+  // Live-sync Tailor Stand & OG draft fields when embedded inside TailorStandAndOgPanel
+  useEffect(() => {
+    if (!syncedStandDraft) return;
+    const nextHandle = normalizeStandHandle(syncedStandDraft.handle || '');
+    if (nextHandle) {
+      setHandleInput(nextHandle);
+    }
+    if (!selectedIssueSlug) {
+      if (syncedStandDraft.title) setTitleText(syncedStandDraft.title);
+      if (syncedStandDraft.description) setDescriptionText(syncedStandDraft.description);
+    }
+    setCustomDomain(
+      syncedStandDraft.customDomain ? normalizeStandDomain(syncedStandDraft.customDomain) : ''
+    );
+    if (syncedStandDraft.mode === 'custom' && syncedStandDraft.customImageUrl?.trim()) {
+      setCardMode('custom_image');
+      setCustomImagePreviewUrl(syncedStandDraft.customImageUrl.trim());
+    } else if (syncedStandDraft.mode === 'brand_likeness') {
+      setCardMode('live_png');
+    }
+  }, [
+    syncedStandDraft?.handle,
+    syncedStandDraft?.title,
+    syncedStandDraft?.description,
+    syncedStandDraft?.customDomain,
+    syncedStandDraft?.customImageUrl,
+    syncedStandDraft?.mode,
+    selectedIssueSlug,
+  ]);
 
   // When switching issues from a loaded stand, update title/description to match crawler injection
   const handleSelectIssue = (slug: string) => {
