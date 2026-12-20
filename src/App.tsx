@@ -678,6 +678,8 @@ const MainApp: React.FC<MainAppProps> = ({
         editorialTitleStyle?: import('./types').EditorialTitleStyle;
         biosemiotics?: any;
         obsidianMirror?: { enabled: boolean };
+        celestial?: { enabled: boolean };
+        marketResearch?: { enabled: boolean; focusTopic?: string };
         tailorGuide?: any;
         brandLikeness?: boolean;
         brandLikenessOverlay?: BrandLikenessOverlayConfig | null;

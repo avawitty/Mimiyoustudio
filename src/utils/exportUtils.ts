@@ -334,6 +334,57 @@ export function buildZineMarkdownExport(
     lines.push('');
   }
 
+  if (
+    safeContent.marketResearchPlate &&
+    safeContent.marketResearchPlate.includedInPublication !== false
+  ) {
+    const mkt = safeContent.marketResearchPlate;
+    lines.push(`## ${mkt.title || `Market & Competitor Brief: ${mkt.subject}`}`);
+    lines.push(`*As of ${mkt.asOfDate} · Google Search Grounded*`);
+    lines.push('');
+    if (mkt.executiveSummary) {
+      lines.push(mkt.executiveSummary);
+      lines.push('');
+    }
+    if (Array.isArray(mkt.citedFacts) && mkt.citedFacts.length > 0) {
+      lines.push('### Cited Facts');
+      mkt.citedFacts.forEach((fact, idx) => {
+        const cites = fact.sourceIndices?.map((n) => `[${n}]`).join(' ') || '';
+        lines.push(
+          `${idx + 1}. ${fact.metric ? `**${fact.metric}** — ` : ''}${fact.claim}${cites ? ` ${cites}` : ''}`
+        );
+      });
+      lines.push('');
+    }
+    if (Array.isArray(mkt.comparisonTable?.rows) && mkt.comparisonTable.rows.length > 0) {
+      lines.push('### Competitor Comparison');
+      lines.push('| Company | Positioning | Pricing & Model | Core Strength | Vulnerability | Recent Move |');
+      lines.push('| --- | --- | --- | --- | --- | --- |');
+      mkt.comparisonTable.rows.forEach((row) => {
+        lines.push(
+          `| ${row.name} | ${row.positioning} | ${row.pricingOrModel} | ${row.keyStrength} | ${row.keyVulnerability} | ${row.recentMove} |`
+        );
+      });
+      lines.push('');
+    }
+    if (Array.isArray(mkt.recentNews) && mkt.recentNews.length > 0) {
+      lines.push('### Recent News');
+      mkt.recentNews.forEach((item) => {
+        const meta = [item.date, item.publisher].filter(Boolean).join(' · ');
+        const title = item.url ? `[${item.headline}](${item.url})` : item.headline;
+        lines.push(`- **${title}**${meta ? ` (${meta})` : ''}: ${item.summary}`);
+      });
+      lines.push('');
+    }
+    if (Array.isArray(mkt.sources) && mkt.sources.length > 0) {
+      lines.push('### Sources');
+      mkt.sources.forEach((src, idx) => {
+        lines.push(`[${idx + 1}] ${src.title} — ${src.url}`);
+      });
+      lines.push('');
+    }
+  }
+
   if (isPublishableCelestialPlate(safeContent.celestialCalibration)) {
     const cel = safeContent.celestialCalibration!;
     lines.push('## Celestial Calibration');

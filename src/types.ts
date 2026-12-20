@@ -415,6 +415,62 @@ export interface BiosemioticsPlate {
   ethicalGuardrailNote?: string;
 }
 
+export interface MarketResearchSource {
+  id: string;
+  title: string;
+  url: string;
+  publisher?: string;
+  publishedDate?: string;
+}
+
+export interface MarketResearchFact {
+  claim: string;
+  category: 'market_size' | 'financials' | 'product' | 'strategy' | 'risk' | 'trend';
+  metric?: string;
+  sourceIndices: number[];
+}
+
+export interface MarketResearchNewsItem {
+  headline: string;
+  date?: string;
+  publisher?: string;
+  summary: string;
+  impact: string;
+  url?: string;
+  sourceIndex?: number;
+}
+
+export interface MarketResearchCompetitorRow {
+  name: string;
+  positioning: string;
+  pricingOrModel: string;
+  keyStrength: string;
+  keyVulnerability: string;
+  recentMove: string;
+  isPrimarySubject?: boolean;
+}
+
+export interface MarketResearchBriefPlate {
+  id?: string;
+  subject: string;
+  title: string;
+  executiveSummary: string;
+  asOfDate: string;
+  sector?: string;
+  citedFacts: MarketResearchFact[];
+  recentNews: MarketResearchNewsItem[];
+  comparisonTable: {
+    columns: string[];
+    rows: MarketResearchCompetitorRow[];
+  };
+  strategicTakeaways: string[];
+  sources: MarketResearchSource[];
+  searchQueries?: string[];
+  modelUsed?: string;
+  includedInPublication?: boolean;
+  generatedAtMs?: number;
+}
+
 export interface PalimpsestDirectiveProvenance {
   directiveVersionId: string;
   directiveVersion: string;
@@ -529,6 +585,7 @@ export interface ZineContent {
   compositionalIntent?: CompositionalIntentInput;
   gatewayPacket?: CompositionalGatewayPacket;
   celestialCalibration?: CelestialCalibrationPlate;
+  marketResearchPlate?: MarketResearchBriefPlate;
   structuralConclusion?: string;
   screenwritePlate?: ScreenwritePlate;
   conclusionPlate?: ConclusionPlate;

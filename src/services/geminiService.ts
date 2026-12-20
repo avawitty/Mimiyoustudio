@@ -38,6 +38,7 @@ import {
   ConcordanceManifestEntry,
   EditorialThesis,
   UniversalReference,
+  MarketResearchBriefPlate,
 } from '../types';
 import { reconcileMaterialIndexWithZineOutput } from '../utils/materialReferenceResolver';
 import { reconcileConcordanceManifestWithOutput } from '../utils/universalReferenceCompiler';
@@ -76,6 +77,7 @@ import {
   buildZinePlateFromPersonalProfile,
   hasConfiguredCelestialProfile,
 } from '../utils/celestialReadingEngine';
+import { createUnauthorizedCelestialPlate } from '../utils/celestialProvider';
 import {
   buildDefaultMirrorReading,
   generateDynamicRefractionAudit,
@@ -373,6 +375,8 @@ export const createZine = async (
     worktableSubtitle?: string;
     biosemiotics?: { enabled?: boolean; mode?: string; analysis?: any };
     obsidianMirror?: { enabled?: boolean };
+    celestial?: { enabled?: boolean };
+    marketResearch?: { enabled?: boolean; focusTopic?: string };
     tailorGuide?: TailorStudioGuideConfig | null;
     brandLikeness?: boolean;
     brandLikenessOverlay?: import('../types').BrandLikenessOverlayConfig | null;
@@ -547,6 +551,8 @@ export const createZine = async (
           preferredLanguage: userProfile?.preferredLanguage || 'en',
           biosemiotics: options.biosemiotics,
           obsidianMirror: options.obsidianMirror,
+          celestial: options.celestial,
+          marketResearch: options.marketResearch,
           useSearch: Boolean(options.useSearch),
           idiolectContext: options.idiolectContext?.enabled ? options.idiolectContext : undefined,
         }),
@@ -646,6 +652,8 @@ export const createZine = async (
             preferredLanguage: userProfile?.preferredLanguage || 'en',
             biosemiotics: options.biosemiotics,
             obsidianMirror: options.obsidianMirror,
+            celestial: options.celestial,
+            marketResearch: options.marketResearch,
             useSearch: Boolean(options.useSearch),
           }),
         });
@@ -750,27 +758,30 @@ export const createZine = async (
       });
       fallbackDraft.seedPrompt =
         verbatimUserPrompt || preserveFullUserPrompt(fallbackDraft.seedPrompt || '') || cleanInputThought;
-      fallbackDraft.celestialCalibration = hasConfiguredCelestialProfile(userProfile?.celestialProfile)
-        ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
-            zineTitle: fallbackDraft.title,
-            zineArchetype: fallbackDraft.archetype_identity,
-            zineTone: tone,
-            seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
-            activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
-            visualPalette: fallbackDraft.analysis?.visualPalette,
-            entropySeed,
-          })
-        : buildIssueCreationCelestialPlate({
-            createdAtMs: Date.now(),
-            zineTitle: fallbackDraft.title,
-            zineArchetype: fallbackDraft.archetype_identity,
-            zineTone: tone,
-            seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
-            activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
-            visualPalette: fallbackDraft.analysis?.visualPalette,
-            entropySeed,
-            includedInPublication: true,
-          });
+      fallbackDraft.celestialCalibration =
+        options.celestial?.enabled === false
+          ? createUnauthorizedCelestialPlate()
+          : hasConfiguredCelestialProfile(userProfile?.celestialProfile)
+            ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
+                zineTitle: fallbackDraft.title,
+                zineArchetype: fallbackDraft.archetype_identity,
+                zineTone: tone,
+                seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
+                activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
+                visualPalette: fallbackDraft.analysis?.visualPalette,
+                entropySeed,
+              })
+            : buildIssueCreationCelestialPlate({
+                createdAtMs: Date.now(),
+                zineTitle: fallbackDraft.title,
+                zineArchetype: fallbackDraft.archetype_identity,
+                zineTone: tone,
+                seedPrompt: fallbackDraft.seedPrompt || cleanInputThought,
+                activeScryTags: fallbackDraft.analysis?.recurringThemes?.slice(0, 3),
+                visualPalette: fallbackDraft.analysis?.visualPalette,
+                entropySeed,
+                includedInPublication: true,
+              });
       return fallbackDraft;
     }
 
@@ -1064,7 +1075,9 @@ export const createZine = async (
     finalZine.gatewayPacket = options.gatewayPacket;
   }
   finalZine.provocation = resolveEditionProvocation(finalZine);
-  if (
+  if (options.celestial?.enabled === false) {
+    finalZine.celestialCalibration = createUnauthorizedCelestialPlate();
+  } else if (
     hasConfiguredCelestialProfile(userProfile?.celestialProfile) &&
     (!finalZine.celestialCalibration ||
       finalZine.celestialCalibration.sourceKind === 'issue_creation_chart')
@@ -1340,27 +1353,30 @@ export const createExplicitFallbackDraft = (
       });
   }
   const fallbackEntropy = options.entropySeed ?? Date.now();
-  finalDraft.celestialCalibration = hasConfiguredCelestialProfile(userProfile?.celestialProfile)
-    ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
-        zineTitle: finalDraft.title,
-        zineArchetype: finalDraft.archetype_identity,
-        zineTone: tone,
-        seedPrompt: finalDraft.seedPrompt || text,
-        activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
-        visualPalette: finalDraft.analysis?.visualPalette,
-        entropySeed: fallbackEntropy,
-      })
-    : buildIssueCreationCelestialPlate({
-        createdAtMs: Date.now(),
-        zineTitle: finalDraft.title,
-        zineArchetype: finalDraft.archetype_identity,
-        zineTone: tone,
-        seedPrompt: finalDraft.seedPrompt || text,
-        activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
-        visualPalette: finalDraft.analysis?.visualPalette,
-        entropySeed: fallbackEntropy,
-        includedInPublication: true,
-      });
+  finalDraft.celestialCalibration =
+    options.celestial?.enabled === false
+      ? createUnauthorizedCelestialPlate()
+      : hasConfiguredCelestialProfile(userProfile?.celestialProfile)
+        ? buildZinePlateFromPersonalProfile(userProfile!.celestialProfile!, {
+            zineTitle: finalDraft.title,
+            zineArchetype: finalDraft.archetype_identity,
+            zineTone: tone,
+            seedPrompt: finalDraft.seedPrompt || text,
+            activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
+            visualPalette: finalDraft.analysis?.visualPalette,
+            entropySeed: fallbackEntropy,
+          })
+        : buildIssueCreationCelestialPlate({
+            createdAtMs: Date.now(),
+            zineTitle: finalDraft.title,
+            zineArchetype: finalDraft.archetype_identity,
+            zineTone: tone,
+            seedPrompt: finalDraft.seedPrompt || text,
+            activeScryTags: finalDraft.analysis?.recurringThemes?.slice(0, 3),
+            visualPalette: finalDraft.analysis?.visualPalette,
+            entropySeed: fallbackEntropy,
+            includedInPublication: true,
+          });
   const fallbackFoundryUid = options.foundryUid || userProfile?.uid;
   const { preset: fallbackFoundryPreset, customMotifs: fallbackFoundryMotifs } =
     resolveActiveFoundryPresetSync(fallbackFoundryUid);
@@ -4397,5 +4413,30 @@ export async function fetchStudioCulturalNewsContext(
   return data as import('../types').StudioCulturalContextBrief;
 }
 
-
-
+export async function requestMarketResearchBrief(params: {
+  subject: string;
+  context?: string;
+  tone?: string;
+}): Promise<MarketResearchBriefPlate> {
+  const cleanSubject = params.subject.trim();
+  if (!cleanSubject) {
+    throw new Error('Enter a company, brand, or market topic to generate a brief.');
+  }
+  const headers = await buildAiRequestHeaders();
+  const response = await fetch('/api/market-research/brief', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      subject: cleanSubject,
+      context: params.context?.trim() || '',
+      tone: params.tone || 'Editorial',
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload?.plate) {
+    throw new Error(
+      payload?.error || `Live market research brief failed (${response.status}).`
+    );
+  }
+  return payload.plate as MarketResearchBriefPlate;
+}

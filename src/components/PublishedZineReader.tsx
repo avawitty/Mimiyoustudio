@@ -20,6 +20,7 @@ import { resolveEditionProvocation } from '../utils/zineCompositionDirectives';
 import { PressProofLightbox } from './PressProofLightbox';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
+import { MarketResearchPlateComponent } from './MarketResearchPlateComponent';
 import {
   ContinuumGossipDispatchesSection,
   DollPassportCastingPlateCard,
@@ -967,16 +968,19 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     rawSemioticTouchpoints,
     (zine.content.referenceLedger || []).map((r) => ({ title: r.title, uri: r.uri }))
   );
-  const celestialCalibration = isAuthorizedCelestialPlate(zine.content.celestialCalibration)
-    ? zine.content.celestialCalibration!
-    : buildIssueCreationCelestialPlate({
-        createdAtMs: zine.timestamp,
-        zineTitle: zine.title,
-        zineArchetype: zine.content.archetype_identity,
-        zineTone: zine.tone,
-        seedPrompt: zine.content.seedPrompt,
-        includedInPublication: true,
-      });
+  const celestialCalibration =
+    zine.content.celestialCalibration?.enabled === false
+      ? zine.content.celestialCalibration
+      : isAuthorizedCelestialPlate(zine.content.celestialCalibration)
+        ? zine.content.celestialCalibration!
+        : buildIssueCreationCelestialPlate({
+            createdAtMs: zine.timestamp,
+            zineTitle: zine.title,
+            zineArchetype: zine.content.archetype_identity,
+            zineTone: zine.tone,
+            seedPrompt: zine.content.seedPrompt,
+            includedInPublication: true,
+          });
   const screenwritePlate =
     zine.content.screenwritePlate ||
     buildDefaultScreenwritePlate(
@@ -4391,19 +4395,32 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             />
           )}
 
-          {/* Automatic Celestial Calibration Plate */}
-          {celestialCalibration.includedInPublication !== false && (
-            <CelestialCalibrationPlate
-              plate={celestialCalibration}
-              zineTitle={zine.title}
-              zineArchetype={zine.content.archetype_identity}
-              zineTone={zine.tone}
-              seedPrompt={zine.content.seedPrompt}
-              createdAtMs={zine.timestamp}
-              defaultExpanded={false}
-              isReadingMode={true}
-            />
-          )}
+          {/* Optional Live Market & Competitor Research Brief (only when opted in & included) */}
+          {zine.content.marketResearchPlate &&
+            zine.content.marketResearchPlate.includedInPublication !== false && (
+              <MarketResearchPlateComponent
+                plate={zine.content.marketResearchPlate}
+                zineTitle={zine.title}
+                zineTone={zine.tone}
+                userHandle={zine.userHandle || 'edition'}
+                isReadingMode={true}
+              />
+            )}
+
+          {/* Optional Celestial Calibration Plate */}
+          {celestialCalibration.enabled !== false &&
+            celestialCalibration.includedInPublication !== false && (
+              <CelestialCalibrationPlate
+                plate={celestialCalibration}
+                zineTitle={zine.title}
+                zineArchetype={zine.content.archetype_identity}
+                zineTone={zine.tone}
+                seedPrompt={zine.content.seedPrompt}
+                createdAtMs={zine.timestamp}
+                defaultExpanded={false}
+                isReadingMode={true}
+              />
+            )}
 
           {/* Creator-Dropped Featured Links & Dispatch (Promotions / References) */}
           {(() => {

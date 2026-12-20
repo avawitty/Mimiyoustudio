@@ -1,5 +1,6 @@
 import { createGatewayEmbeddingClient, GATEWAY_EMBEDDING_ENDPOINTS } from './src/server/gatewayEmbeddings';
 import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
+import { generateMarketResearchBrief } from './src/server/marketResearchBrief';
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
@@ -2873,6 +2874,12 @@ ${wiki.summary ? `Reference Notes:\n${wiki.summary}\n` : ""}Return strict JSON w
           ? body.biosemiotics.mode.trim().slice(0, 32)
           : "morphological";
       const guestObsidianEnabled = Boolean(body.obsidianMirror?.enabled);
+      const guestCelestialEnabled = body.celestial?.enabled !== false;
+      const guestMarketResearchEnabled = Boolean(body.marketResearch?.enabled);
+      const guestMarketResearchFocus =
+        typeof body.marketResearch?.focusTopic === "string"
+          ? body.marketResearch.focusTopic.trim().slice(0, 220)
+          : "";
       const guestUseSearch = Boolean(body.useSearch);
 
       let guestGroundingSources: Array<{
@@ -3003,14 +3010,30 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
       parsedZine.seedPrompt = cleanPrompt;
       parsedZine.provocation = resolveEditionProvocation(parsedZine);
 
-      parsedZine.celestialCalibration = buildIssueCreationCelestialPlate({
-        createdAtMs: nowMs,
-        zineTitle: parsedZine.title,
-        zineArchetype: parsedZine.archetype_identity,
-        zineTone: safeTone,
-        seedPrompt: cleanPrompt,
-        includedInPublication: true,
-      });
+      if (guestCelestialEnabled) {
+        parsedZine.celestialCalibration = buildIssueCreationCelestialPlate({
+          createdAtMs: nowMs,
+          zineTitle: parsedZine.title,
+          zineArchetype: parsedZine.archetype_identity,
+          zineTone: safeTone,
+          seedPrompt: cleanPrompt,
+          includedInPublication: true,
+        });
+      } else {
+        parsedZine.celestialCalibration = createUnauthorizedCelestialPlate();
+      }
+
+      if (guestMarketResearchEnabled) {
+        try {
+          parsedZine.marketResearchPlate = await generateMarketResearchBrief({
+            subject: guestMarketResearchFocus || cleanPrompt,
+            context: parsedZine.title,
+            tone: safeTone,
+          });
+        } catch (mktErr: any) {
+          console.warn("[Guest Zine] Market research brief grounding failed:", mktErr?.message || mktErr);
+        }
+      }
 
       if (parsedZine.semioticTouchpoints) {
         parsedZine.semioticTouchpoints = enrichSemioticTouchpointsWithGroundingLinks(
@@ -3133,6 +3156,50 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
   const checkTranslateBatchRateLimit = createSlidingWindowLimiter(120, 60_000);
   const checkReadAloudTtsRateLimit = createSlidingWindowLimiter(90, 60_000);
   const checkLiveTranslateWsRateLimit = createSlidingWindowLimiter(25, 10 * 60_000);
+  const checkMarketResearchRateLimit = createSlidingWindowLimiter(30, 10 * 60_000);
+
+  // Live Market & Competitor Research Brief (Gemini Helium + Google Search Grounding)
+  app.post("/api/market-research/brief", async (req, res) => {
+    const ipKey = req.ip || req.socket?.remoteAddress || "unknown";
+    if (!checkMarketResearchRateLimit(ipKey)) {
+      return res.status(429).json({
+        error: "Too many live research requests. Please wait a moment and try again.",
+      });
+    }
+    const rawSubject = typeof req.body?.subject === "string" ? req.body.subject.trim() : "";
+    if (!rawSubject) {
+      return res.status(400).json({
+        error: "Please enter a company, brand, or market topic to research.",
+      });
+    }
+    const context = typeof req.body?.context === "string" ? req.body.context.trim().slice(0, 420) : "";
+    const tone = typeof req.body?.tone === "string" ? req.body.tone.trim().slice(0, 60) : "Editorial";
+    const headerApiKey =
+      typeof req.headers["x-gemini-api-key"] === "string"
+        ? req.headers["x-gemini-api-key"].trim()
+        : "";
+    try {
+      const plate = await generateMarketResearchBrief({
+        subject: rawSubject.slice(0, 240),
+        context,
+        tone,
+        apiKey: headerApiKey || undefined,
+      });
+      return res.json({ plate });
+    } catch (err: any) {
+      const msg = err?.message || "Failed to generate live market research brief.";
+      const status =
+        /PERMISSION_DENIED|403/i.test(msg)
+          ? 403
+          : /RESOURCE_EXHAUSTED|429/i.test(msg)
+            ? 429
+            : /API_KEY_INVALID|not configured/i.test(msg)
+              ? 400
+              : 502;
+      console.error("[/api/market-research/brief] Error:", msg);
+      return res.status(status).json({ error: msg });
+    }
+  });
 
   // Bounded in-memory LRU cache for translated UI / zine snippets (keyed by lang::source)
   const TRANSLATION_CACHE_MAX = 4000;
@@ -3781,6 +3848,19 @@ Write one complete, articulate editorial paragraph per plate.
       const obsidianMirrorBlock = obsidianMirrorEnabled
         ? `- OBSIDIAN MIRROR READING DIRECTIVE: Obsidian Mirror Reading is ACTIVE. Populate mirrorSpecimenPlate with a query-informed motifTitle, reflectiveInterpretation, chromaticVectors, citationTrail, and qualitativeAlignment.`
         : `- OBSIDIAN MIRROR OMITTED: Do NOT populate mirrorSpecimenPlate (the user did not select Obsidian Mirror Reading for this issue).`;
+
+      const celestialEnabled =
+        options?.celestial?.enabled !== false && req.body?.celestial?.enabled !== false;
+      const marketResearchEnabled = Boolean(
+        options?.marketResearch?.enabled ||
+        req.body?.marketResearch?.enabled ||
+        activeLenses.some((l: any) => l.id === "market_research")
+      );
+      const marketResearchFocus = String(
+        options?.marketResearch?.focusTopic || req.body?.marketResearch?.focusTopic || ""
+      )
+        .trim()
+        .slice(0, 220);
 
       const lensesDirective = activeLenses.length > 0
         ? `ACTIVE INTERPRETIVE LENSES (Weighted Dialectics): ${activeLenses
@@ -4621,12 +4701,12 @@ ${obsidianMirrorBlock}
         delete parsed.biosemioticsPlate;
       }
 
-      // Celestial Calibration is pre-rendered ahead of time:
-      // 1. Prefer explicit personal celestial authorization or the user's configured profile celestial calibration.
-      // 2. Otherwise automatically compute the Issue Creation Chart (zero invented personal birth PII).
+      // Celestial Calibration: respect explicit Studio toggle-off; otherwise compute Personal Profile or Issue Creation Chart.
       const explicitCelestialAuth =
         options?.celestialAuthorization || req.body?.celestialAuthorization || null;
-      if (
+      if (!celestialEnabled) {
+        parsed.celestialCalibration = createUnauthorizedCelestialPlate();
+      } else if (
         explicitCelestialAuth &&
         explicitCelestialAuth.isUserAuthorized === true &&
         typeof explicitCelestialAuth.birthDate === "string" &&
@@ -4678,6 +4758,26 @@ ${obsidianMirrorBlock}
         });
       } else {
         delete parsed.mirrorSpecimenPlate;
+      }
+
+      if (marketResearchEnabled) {
+        try {
+          const marketApiKey =
+            (typeof req.headers["x-gemini-api-key"] === "string" &&
+              req.headers["x-gemini-api-key"].trim()) ||
+            (typeof req.body?.customApiKey === "string" && req.body.customApiKey.trim()) ||
+            undefined;
+          parsed.marketResearchPlate = await generateMarketResearchBrief({
+            subject: marketResearchFocus || fullAgenda.cleanInquiry || text,
+            context: parsed.title,
+            tone,
+            apiKey: marketApiKey,
+          });
+        } catch (mktErr: any) {
+          console.warn("[Zine Synthesis] Live market research brief failed:", mktErr?.message || mktErr);
+        }
+      } else {
+        delete parsed.marketResearchPlate;
       }
 
       if (parsed.semioticTouchpoints) {

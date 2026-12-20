@@ -504,6 +504,13 @@ interface InputStudioProps {
       obsidianMirror?: {
         enabled: boolean;
       };
+      celestial?: {
+        enabled: boolean;
+      };
+      marketResearch?: {
+        enabled: boolean;
+        focusTopic?: string;
+      };
       tailorGuide?: TailorStudioGuideConfig | null;
       semioticCulturalCurrency?: 'contemporary' | 'balanced' | 'archival';
       semioticGuidanceCue?: string;
@@ -1306,10 +1313,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [isPreFlightBriefOpen, setIsPreFlightBriefOpen] = useState(false);
   const [isAnchorsTrayOpen, setIsAnchorsTrayOpen] = useState(false);
 
-  // Biosemiotic Lens Intelligence Layer State
+  // Biosemiotic, Celestial, and Live Market Research Add-on Reading Toggles
   const [enableBiosemiotics, setEnableBiosemiotics] = useState(false);
   const [biosemioticMode, setBiosemioticMode] = useState<BiosemioticMode>('morphological');
   const [isBiosemioticModalOpen, setIsBiosemioticModalOpen] = useState(false);
+  const [enableCelestialCalibration, setEnableCelestialCalibration] = useState(true);
+  const [enableMarketResearch, setEnableMarketResearch] = useState(false);
+  const [marketResearchFocus, setMarketResearchFocus] = useState('');
 
   // *Name-Tag Specimen / Marker / Asset Theme / Wardrobe Picker State
   const [isStarTagTrayOpen, setIsStarTagTrayOpen] = useState(false);
@@ -4757,6 +4767,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         obsidianMirror: {
           enabled: activeLenses.some((l) => l.id === 'obsidian_mirror'),
         },
+        celestial: {
+          enabled: enableCelestialCalibration,
+        },
+        marketResearch: {
+          enabled: enableMarketResearch,
+          focusTopic: marketResearchFocus.trim() || undefined,
+        },
         tailorGuide: resolvedTailorGuide,
         semioticCulturalCurrency: tailorGuideState.semioticCulturalCurrency,
         semioticGuidanceCue: tailorGuideState.semioticGuidanceCue.trim() || undefined,
@@ -7786,6 +7803,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               useSearch ? 'Search On' : null,
               bioLensActive ? 'Biosemiotic' : null,
               obsidianMirrorActive ? 'Obsidian Mirror' : null,
+              enableCelestialCalibration ? 'Celestial' : null,
+              enableMarketResearch ? 'Market Brief' : null,
               pulledLoomSpecLabel ? 'Loom Spec' : null,
               `Foundry · ${activeFoundryPresetName.slice(0, 16)}`,
             ].filter(Boolean) as string[];
@@ -7971,7 +7990,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       </div>
                     </div>
 
-                    {/* Optional Zine Readings Selector (Biosemiotic + Obsidian Mirror opt-in; Celestial Calibration automatic) */}
+                    {/* Optional Zine Readings Selector (Biosemiotic, Obsidian Mirror, Celestial Calibration, Market & Competitor Brief) */}
             {(() => {
               const bioLensActive =
                 enableBiosemiotics || activeLenses.some((l) => l.id === 'biosemiotic');
@@ -8001,17 +8020,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               return (
                 <div
                   data-testid="studio-readings-selector"
-                  className="pt-3 border-t border-nous-border/40 space-y-1.5"
+                  className="pt-3 border-t border-nous-border/40 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
                       Add Readings
                     </span>
-                    <span
-                      data-testid="studio-celestial-auto-note"
-                      className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle/75"
-                    >
-                      Fortune Reading · Auto
+                    <span className="font-mono text-[9.5px] tracking-[0.06em] text-nous-subtle/75">
+                      Toggle add-on plates for this issue
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -8066,7 +8082,57 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         {obsidianMirrorActive ? '✓ Obsidian Mirror' : '+ Obsidian Mirror'}
                       </span>
                     </button>
+
+                    <button
+                      type="button"
+                      data-testid="studio-toggle-celestial"
+                      aria-pressed={enableCelestialCalibration}
+                      onClick={() => setEnableCelestialCalibration((prev) => !prev)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                        enableCelestialCalibration
+                          ? 'bg-[#141413] text-white border-[#141413] dark:bg-stone-100 dark:text-stone-950 dark:border-stone-100'
+                          : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
+                      }`}
+                    >
+                      <span>
+                        {enableCelestialCalibration
+                          ? '✓ Celestial Calibration'
+                          : '+ Celestial Calibration'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid="studio-toggle-market-research"
+                      aria-pressed={enableMarketResearch}
+                      onClick={() => setEnableMarketResearch((prev) => !prev)}
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-mono text-[11px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                        enableMarketResearch
+                          ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                          : 'bg-[#FAF8F5] dark:bg-stone-900/70 border-nous-border/70 text-nous-subtle hover:text-nous-text hover:border-[#0D7A53]/50'
+                      }`}
+                    >
+                      <Globe size={11} aria-hidden="true" />
+                      <span>
+                        {enableMarketResearch
+                          ? '✓ Market & Competitor Brief'
+                          : '+ Market & Competitor Brief'}
+                      </span>
+                    </button>
                   </div>
+
+                  {enableMarketResearch && (
+                    <div className="pt-1">
+                      <input
+                        type="text"
+                        data-testid="studio-market-research-focus-input"
+                        value={marketResearchFocus}
+                        onChange={(e) => setMarketResearchFocus(e.target.value)}
+                        placeholder="Optional company or market focus (defaults to your prompt) · Live Google Search"
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-[#0D7A53]/35 bg-white dark:bg-stone-900/90 text-xs text-nous-text placeholder:text-nous-subtle/75 focus:outline-none focus:border-[#0D7A53]"
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })()}

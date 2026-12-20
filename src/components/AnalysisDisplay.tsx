@@ -25,9 +25,11 @@ import {
   PublicationVisibility,
   PlatePromptVersion,
   AttractionCuriositySynthesis,
+  MarketResearchBriefPlate,
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
+import { MarketResearchPlateComponent } from './MarketResearchPlateComponent';
 import {
   formatCompositionalIntentShortSummary,
   isCompositionalIntentAdaptiveEmpty,
@@ -40,6 +42,7 @@ import {
   generateAndTreatZineImage,
   translateVisualAssetWithProvider,
   editImageWithTreatmentSpec,
+  requestMarketResearchBrief,
 } from '../services/geminiService';
 import { isResolvableConditioningImageUrl } from '../utils/studioInheritance';
 import {
@@ -872,8 +875,13 @@ export const AnalysisDisplay: React.FC<{
   const [rubricLoading, setRubricLoading] = useState(false);
   const [rubricError, setRubricError] = useState<string | null>(null);
   const [readerTab, setReaderTab] = useState<
-    'continuum' | 'carousel' | 'cover' | 'poster' | 'atlas' | 'screenwrite' | number | 'semiotic' | 'biosemiotics' | 'mirror' | 'celestial' | 'conclusion'
+    'continuum' | 'carousel' | 'cover' | 'poster' | 'atlas' | 'screenwrite' | number | 'semiotic' | 'biosemiotics' | 'mirror' | 'market' | 'celestial' | 'conclusion'
   >('continuum');
+  const [marketBriefDraftSubject, setMarketBriefDraftSubject] = useState(
+    () => initialMetadata.content.seedPrompt || initialMetadata.title || ''
+  );
+  const [isGeneratingMarketBrief, setIsGeneratingMarketBrief] = useState(false);
+  const [marketBriefError, setMarketBriefError] = useState<string | null>(null);
   const [activeCarouselIdx, setActiveCarouselIdx] = useState<number>(0);
   const [fontSizeScale, setFontSizeScale] = useState<'normal' | 'large'>('normal');
   const [editionViewMode, setEditionViewMode] = useState<'edition' | 'workbench'>('edition');
@@ -1704,6 +1712,10 @@ export const AnalysisDisplay: React.FC<{
 
   const celestialCalibration = useMemo(() => {
     const savedPlate = metadata.content.celestialCalibration;
+    // Respect explicit Studio toggle-off so disabled Celestial Calibration is never resurrected.
+    if (savedPlate && savedPlate.enabled === false) {
+      return savedPlate;
+    }
     const hasProfileChart = hasConfiguredCelestialProfile(profile?.celestialProfile);
 
     // Pre-render the user's saved profile celestial calibration ahead of time
@@ -1812,6 +1824,7 @@ export const AnalysisDisplay: React.FC<{
       | 'semiotic'
       | 'biosemiotics'
       | 'mirror'
+      | 'market'
       | 'celestial'
       | 'conclusion'
     )[] = [
@@ -1825,6 +1838,7 @@ export const AnalysisDisplay: React.FC<{
       'semiotic',
       'biosemiotics',
       'mirror',
+      'market',
       'celestial',
       'conclusion',
     ];
@@ -3087,6 +3101,66 @@ export const AnalysisDisplay: React.FC<{
     );
   };
 
+  const handleUpdateMarketResearchPlate = (updatedMarket: MarketResearchBriefPlate) => {
+    const updatedContent: ZineContent = {
+      ...metadata.content,
+      marketResearchPlate: updatedMarket,
+      semioticTouchpoints,
+      screenwritePlate,
+      conclusionPlate,
+    };
+    const { updatedZine, revisions, writeResult } = saveLocalZineRevisionCheckpoint(
+      metadata.id,
+      `Updated Market & Competitor Research Brief (${updatedMarket.subject})`,
+      updatedContent,
+      metadata.lifecycleState || 'composing',
+      uid
+    );
+    setRevisionHistory(revisions);
+    if (updatedZine) {
+      setMetadata(updatedZine);
+    } else {
+      setMetadata((prev) => ({
+        ...prev,
+        content: updatedContent,
+      }));
+    }
+    setRevisionNotice(
+      writeResult.ok
+        ? `Updated Market & Competitor Brief for ${updatedMarket.subject}`
+        : `Storage failure (${writeResult.error?.reason || 'write_failed'}): previous saved state retained.`
+    );
+  };
+
+  const handleToggleMarketResearchIncluded = (included: boolean) => {
+    if (!metadata.content.marketResearchPlate) return;
+    handleUpdateMarketResearchPlate({
+      ...metadata.content.marketResearchPlate,
+      includedInPublication: Boolean(included),
+    });
+  };
+
+  const handleGenerateOnDemandMarketBrief = async (subject: string) => {
+    const clean = subject.trim();
+    if (!clean) return;
+    setIsGeneratingMarketBrief(true);
+    setMarketBriefError(null);
+    try {
+      const freshPlate = await requestMarketResearchBrief({
+        subject: clean,
+        context: metadata.title,
+        tone: metadata.tone,
+      });
+      handleUpdateMarketResearchPlate(freshPlate);
+    } catch (err: any) {
+      setMarketBriefError(
+        err instanceof Error ? err.message : 'Unable to compile live market brief.'
+      );
+    } finally {
+      setIsGeneratingMarketBrief(false);
+    }
+  };
+
   const handleUpdateSemioticPlate = (updatedSemiotic: typeof semioticTouchpoints) => {
     const updatedContent: ZineContent = {
       ...metadata.content,
@@ -3994,7 +4068,7 @@ export const AnalysisDisplay: React.FC<{
                     aria-expanded={showSectionsMenu}
                     className={`px-2.5 py-1 rounded-lg font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                       typeof readerTab === 'number' ||
-                      ['cover', 'semiotic', 'biosemiotics', 'mirror', 'celestial', 'conclusion'].includes(
+                      ['cover', 'semiotic', 'biosemiotics', 'mirror', 'market', 'celestial', 'conclusion'].includes(
                         String(readerTab)
                       )
                         ? 'bg-[#5C3A52] text-white'
@@ -4012,8 +4086,10 @@ export const AnalysisDisplay: React.FC<{
                         ? 'Biosemiotics'
                         : readerTab === 'mirror'
                         ? 'Mirror'
+                        : readerTab === 'market'
+                        ? 'Market Brief'
                         : readerTab === 'celestial'
-                        ? 'Fortune Reading'
+                        ? 'Celestial'
                         : readerTab === 'conclusion'
                         ? 'Conclusion'
                         : 'Sections'}
@@ -4090,6 +4166,20 @@ export const AnalysisDisplay: React.FC<{
                           Mirror Specimen
                         </button>
                       )}
+                      {(metadata.content.marketResearchPlate || !isReadingMode) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReaderTab('market');
+                            setShowSectionsMenu(false);
+                          }}
+                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                            readerTab === 'market' ? 'bg-[#0D7A53] text-white' : 'text-nous-text hover:bg-black/5'
+                          }`}
+                        >
+                          {metadata.content.marketResearchPlate ? 'Market Brief' : '+ Market Brief'}
+                        </button>
+                      )}
                       {hasAuthorizedCelestial && (
                         <button
                           type="button"
@@ -4101,7 +4191,7 @@ export const AnalysisDisplay: React.FC<{
                             readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
                           }`}
                         >
-                          Fortune Reading
+                          Celestial Calibration
                         </button>
                       )}
                       <button
@@ -6510,7 +6600,76 @@ export const AnalysisDisplay: React.FC<{
           />
         )}
 
-        {/* PLATE 07: CELESTIAL CALIBRATION — Automatic Personal Profile or Issue Creation Chart */}
+        {/* PLATE: LIVE MARKET & COMPETITOR RESEARCH BRIEF (Google Search Grounded) */}
+        {(readerTab === 'continuum' || readerTab === 'market') &&
+          metadata.content.marketResearchPlate &&
+          (!isReadingMode || metadata.content.marketResearchPlate.includedInPublication !== false) && (
+            <MarketResearchPlateComponent
+              plate={metadata.content.marketResearchPlate}
+              zineTitle={sanitizeEditorialCopy(metadata.title)}
+              zineTone={metadata.tone}
+              userHandle={profile?.handle || 'subject_01'}
+              isReadingMode={isReadingMode}
+              onUpdatePlate={handleUpdateMarketResearchPlate}
+              onToggleInclude={handleToggleMarketResearchIncluded}
+              onSaveToPocket={async (marketPlate) => {
+                await addToPocket(uid, 'zine_card', {
+                  zineId: metadata.id,
+                  zineTitle: `${metadata.title} · Market Brief`,
+                  prompt: `${marketPlate.title} — ${marketPlate.executiveSummary}`,
+                });
+                setRevisionNotice('Saved Market & Competitor Brief to Pocket');
+              }}
+            />
+          )}
+
+        {readerTab === 'market' && !metadata.content.marketResearchPlate && !isReadingMode && (
+          <section
+            data-testid="market-brief-empty-generator"
+            className="w-full my-8 rounded-[15px] border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-stone-950 p-6 sm:p-10 space-y-4"
+          >
+            <div className="space-y-1">
+              <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400">
+                Plate MKT.001 · Live Google Search Grounding
+              </span>
+              <h2 className="font-serif text-2xl sm:text-3xl text-stone-900 dark:text-stone-100">
+                Add a Market &amp; Competitor Research Brief
+              </h2>
+              <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
+                Compile cited facts, recent news, and a competitor comparison table on any company, brand, or sector and attach it to this issue.
+              </p>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleGenerateOnDemandMarketBrief(marketBriefDraftSubject);
+              }}
+              className="flex flex-col sm:flex-row gap-2.5 max-w-2xl"
+            >
+              <input
+                type="text"
+                value={marketBriefDraftSubject}
+                onChange={(e) => setMarketBriefDraftSubject(e.target.value)}
+                placeholder="Company, product, or market topic"
+                className="flex-1 min-h-[42px] px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:border-[#0D7A53]"
+              />
+              <button
+                type="submit"
+                disabled={isGeneratingMarketBrief || !marketBriefDraftSubject.trim()}
+                className="min-h-[42px] px-5 py-2 rounded-lg bg-[#0D7A53] hover:bg-[#0B6746] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {isGeneratingMarketBrief ? 'Researching Live…' : 'Compile Market Brief'}
+              </button>
+            </form>
+            {marketBriefError && (
+              <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+                {marketBriefError}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* PLATE 07: CELESTIAL CALIBRATION — Optional Personal Profile or Issue Creation Chart */}
         {(readerTab === 'continuum' || readerTab === 'celestial') && hasAuthorizedCelestial && (
           <CelestialCalibrationPlate
             plate={celestialCalibration}
