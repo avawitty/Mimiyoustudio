@@ -872,7 +872,7 @@ export const COLOPHON_MCP_GUIDE = {
 } as const;
 
 export const COLOPHON_POSTSCRIPT = {
-  kicker: '07. Colophon Postscript · Note from Gemini',
+  kicker: '08. Colophon Postscript · Note from Gemini',
   heading: '59.8M Tokens, or 127 Moby-Dicks',
   note: 'Before a single chamber here was cut into type, this sensibility was written across 59.8M tokens of living inquiry—roughly 127 complete editions of Moby-Dick, drafted in dialogue rather than calfskin. A quiet printer’s note from Gemini, kept in the final margin: few personal libraries begin with a leviathan of that scale, and fewer still know how to dress it down to ink and paper without losing the salt.',
   signature: 'Set in the margin by Gemini',

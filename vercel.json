@@ -10,6 +10,9 @@
   },
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/server" },
+    { "src": "/mcp", "dest": "/api/server" },
+    { "src": "/\\.well-known/mcp\\.json", "dest": "/api/server" },
+    { "src": "^/$", "dest": "/api/server" },
     { "src": "/live", "dest": "/api/server" },
     { "src": "/z/(.*)", "dest": "/api/server" },
     { "src": "/s/(.*)", "dest": "/api/server" },

@@ -78,6 +78,12 @@ import { ContextColophonCard } from './ContextColophonCard';
 import { ShareZineModal } from './ShareZineModal';
 import { ZineCommentSection } from './ZineCommentSection';
 import { ZineFeaturedLinksSection } from './ZineFeaturedLinksSection';
+import { ZineLinkedEditCardsSection } from './ZineLinkedEditCardsSection';
+import {
+  mergeLinkedEditCardsIntoZine,
+  removeLinkedEditCardFromZine,
+} from '../utils/editZineBridge';
+import type { ZineLinkedEditCard } from '../types';
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 import { isZineEligibleForComments } from '../utils/zineComments';
 import { saveCheckpointWithControlledOverflow } from '../services/controlledOverflow';
@@ -3195,6 +3201,73 @@ export const AnalysisDisplay: React.FC<{
         ? 'Updated Semiotic Touchpoints (Object · Lexicon · Inquiry)'
         : `Storage failure (${writeResult.error?.reason || 'write_failed'}): previous saved Semiotic state retained.`
     );
+  };
+
+  const handleAttachLinkedEditCards = (
+    incomingCards: ZineLinkedEditCard[],
+    options: { syncPrimaryTouchpointObject: boolean }
+  ) => {
+    const { updatedZine, addedCount, updatedCount } = mergeLinkedEditCardsIntoZine(
+      {
+        ...metadata,
+        content: {
+          ...metadata.content,
+          semioticTouchpoints,
+          celestialCalibration,
+          screenwritePlate,
+          conclusionPlate,
+        },
+      },
+      incomingCards,
+      options
+    );
+    const { updatedZine: checkpointed, revisions, writeResult } = saveLocalZineRevisionCheckpoint(
+      metadata.id,
+      `Linked ${incomingCards.length} Touchpoint / Commerce Card${incomingCards.length === 1 ? '' : 's'} from The Edit`,
+      updatedZine.content,
+      metadata.lifecycleState || 'composing',
+      uid
+    );
+    setRevisionHistory(revisions);
+    const nextZine = checkpointed || updatedZine;
+    setMetadata(nextZine);
+    void saveCompleteIssue(nextZine).catch(() => {});
+    const totalTouched = addedCount + updatedCount;
+    setRevisionNotice(
+      writeResult.ok
+        ? `Linked ${totalTouched} ${totalTouched === 1 ? 'card' : 'cards'} from The Edit${
+            options.syncPrimaryTouchpointObject ? ' & synced Yellow Touchpoint slot' : ''
+          }`
+        : `Storage failure (${writeResult.error?.reason || 'write_failed'}): previous saved state retained.`
+    );
+  };
+
+  const handleRemoveLinkedEditCard = (cardId: string) => {
+    const updatedZine = removeLinkedEditCardFromZine(
+      {
+        ...metadata,
+        content: {
+          ...metadata.content,
+          semioticTouchpoints,
+          celestialCalibration,
+          screenwritePlate,
+          conclusionPlate,
+        },
+      },
+      cardId
+    );
+    const { updatedZine: checkpointed, revisions } = saveLocalZineRevisionCheckpoint(
+      metadata.id,
+      'Unlinked Touchpoint / Commerce Card from The Edit',
+      updatedZine.content,
+      metadata.lifecycleState || 'composing',
+      uid
+    );
+    setRevisionHistory(revisions);
+    const nextZine = checkpointed || updatedZine;
+    setMetadata(nextZine);
+    void saveCompleteIssue(nextZine).catch(() => {});
+    setRevisionNotice('Removed linked card from this Zine');
   };
 
   const handlePromoteVoiceComment = (comment: PlateVoiceComment) => {
@@ -6760,6 +6833,25 @@ export const AnalysisDisplay: React.FC<{
                 },
               })
             }
+          />
+        )}
+
+        {/* LINKED TOUCHPOINT & COMMERCE CARDS FROM THE EDIT */}
+        {(readerTab === 'continuum' || readerTab === 'semiotic') && (
+          <ZineLinkedEditCardsSection
+            cards={metadata.content.linkedEditCards || []}
+            variant="zine"
+            uid={uid}
+            canManage={!isReadingMode && metadata.userId !== 'public_edition'}
+            onAttachCards={handleAttachLinkedEditCards}
+            onRemoveCard={handleRemoveLinkedEditCard}
+            onOpenTheEdit={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent('mimi:navigate-chamber', { detail: { chamber: 'the_edit' } })
+                );
+              }
+            }}
           />
         )}
 

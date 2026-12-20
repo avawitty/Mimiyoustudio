@@ -102,7 +102,7 @@ export interface EditObject {
     captureDate: string;
     sourcePermissions: string;
     whySaved?: string;
-    sourceEcosystemKind: 'wardrobe' | 'pocket' | 'ascension_pile' | 'cover_material' | 'zine' | 'external';
+    sourceEcosystemKind: 'wardrobe' | 'pocket' | 'ascension_pile' | 'cover_material' | 'zine' | 'touchpoint' | 'external';
   };
   embedArchetype?: EditEmbedArchetype;
   embedHighlights?: EditEmbedSpecHighlight[];

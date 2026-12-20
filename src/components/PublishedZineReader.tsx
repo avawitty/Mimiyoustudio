@@ -206,6 +206,7 @@ import {
   openSocialShareCard9x16,
 } from '../utils/socialShareCard9x16';
 import { ZineFeaturedLinksSection } from './ZineFeaturedLinksSection';
+import { ZineLinkedEditCardsSection } from './ZineLinkedEditCardsSection';
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 import { resolveZineSourceUploads } from '../utils/zineReaderHelpers';
 
@@ -4405,6 +4406,15 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             isReadingMode={true}
             onOpenNativeInstrument={handleOpenNativeSemioticInstrument}
           />
+
+          {/* Linked Touchpoint & Commerce Cards compiled in The Edit */}
+          {Array.isArray(zine.content.linkedEditCards) && zine.content.linkedEditCards.length > 0 && (
+            <ZineLinkedEditCardsSection
+              cards={zine.content.linkedEditCards}
+              variant="monograph"
+              canManage={false}
+            />
+          )}
 
           {/* Optional Biosemiotic Reading (only when opted in for this issue) */}
           {zine.content.biosemioticsPlate && (

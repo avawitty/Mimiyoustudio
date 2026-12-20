@@ -15,6 +15,7 @@ import {
 import {
   buildStandJsonFeed,
   buildStandRssXml,
+  decodeSafeRasterDataUrl,
   renderStandPrintHouseOgCard,
 } from '../src/services/standOgRenderer';
 import { injectStandMetaIntoHtml } from '../src/server/standRoutes';
@@ -231,5 +232,65 @@ test('injectStandMetaIntoHtml escapes XSS payloads and injects OG, theme-color, 
   assert.ok(result.includes('property="og:url" content="https://press.example.com"'));
   assert.ok(result.includes('name="theme-color" content="#EFEAE0"'));
   assert.ok(result.includes('application/rss+xml'));
+  assert.ok(result.includes('application/ld+json'));
+  assert.ok(result.includes('"@type":"ProfilePage"'));
   assert.ok(result.includes('window.__MIMI_CUSTOM_DOMAIN_STAND__'));
 });
+
+test('decodeSafeRasterDataUrl accepts PNG/JPEG/WebP data URLs and blocks SVG data URLs', async () => {
+  const pngBuf = await sharp({
+    create: { width: 16, height: 16, channels: 3, background: { r: 22, g: 120, b: 90 } },
+  })
+    .png()
+    .toBuffer();
+  const dataUrl = `data:image/png;base64,${pngBuf.toString('base64')}`;
+
+  const decoded = decodeSafeRasterDataUrl(dataUrl);
+  assert.ok(decoded && decoded.byteLength === pngBuf.byteLength);
+
+  const svgBlocked = decodeSafeRasterDataUrl(
+    `data:image/svg+xml;base64,${Buffer.from('<svg><script>alert(1)</script></svg>').toString('base64')}`
+  );
+  assert.equal(svgBlocked, null);
+});
+
+test('renderStandPrintHouseOgCard renders full-bleed 1200x630 PNG from custom uploaded data URL', async () => {
+  const customBuf = await sharp({
+    create: { width: 400, height: 210, channels: 3, background: { r: 16, g: 158, b: 108 } },
+  })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+
+  const stand: PublicStandSnapshot = {
+    ownerId: 'uid-custom-og',
+    handle: 'custom_card_test',
+    issnSerial: 'ISSN // @CUSTOM_CARD_TEST',
+    publicationTitle: 'Custom Card Press',
+    curatorStatement: 'Custom uploaded 1200x630 artwork.',
+    outboundLinks: [],
+    layoutMode: 'broadsheet',
+    resolvedTheme: { ...DEFAULT_STAND_THEME },
+    customDomain: null,
+    ogConfig: {
+      mode: 'custom',
+      customTitle: 'Custom Card Press',
+      customDescription: 'Uploaded custom artwork.',
+      customImageUrl: `data:image/jpeg;base64,${customBuf.toString('base64')}`,
+    },
+    updatedAt: '2026-12-20T12:00:00.000Z',
+  };
+
+  const rendered = await renderStandPrintHouseOgCard({
+    stand,
+    editions: [],
+    issue: null,
+  });
+  const meta = await sharp(rendered.buffer).metadata();
+  assert.equal(meta.format, 'png');
+  assert.equal(meta.width, 1200);
+  assert.equal(meta.height, 630);
+  const stats = await sharp(rendered.buffer).stats();
+  // Dominant green channel verifies the full-bleed custom image rendered instead of paperTint
+  assert.ok(stats.channels[1].mean > 130 && stats.channels[0].mean < 50);
+});
+

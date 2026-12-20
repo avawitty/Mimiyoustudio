@@ -611,11 +611,67 @@ export function injectStandMetaIntoHtml(params: {
 
   const themeColor = stand.resolvedTheme?.paperTint || DEFAULT_STAND_THEME.paperTint;
 
-  // Strip existing OG / Twitter / canonical / theme-color / RSS alternate tags to avoid duplicates
+  const ogImageType =
+    ogImageUrl.includes('/og-image') || /\.png(?:[?#]|$)/i.test(ogImageUrl)
+      ? 'image/png'
+      : /\.jpe?g(?:[?#]|$)/i.test(ogImageUrl)
+      ? 'image/jpeg'
+      : /\.webp(?:[?#]|$)/i.test(ogImageUrl)
+      ? 'image/webp'
+      : '';
+
+  const structuredData = issue
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: issue.title,
+        description,
+        url: targetUrl,
+        image: ogImageUrl,
+        datePublished: issue.publishedAt,
+        author: {
+          '@type': 'Person',
+          name: stand.publicationTitle || `@${stand.handle}`,
+          alternateName: `@${stand.handle}`,
+          url: canonicalUrl,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: 'Mimi.you',
+          url: DEFAULT_MIMI_ORIGIN,
+        },
+      }
+    : {
+        '@context': 'https://schema.org',
+        '@type': 'ProfilePage',
+        name: title,
+        description,
+        url: targetUrl,
+        primaryImageOfPage: {
+          '@type': 'ImageObject',
+          url: ogImageUrl,
+          width: 1200,
+          height: 630,
+        },
+        mainEntity: {
+          '@type': 'Person',
+          name: stand.publicationTitle || `@${stand.handle}`,
+          alternateName: `@${stand.handle}`,
+          description,
+          url: targetUrl,
+          image: ogImageUrl,
+          identifier: stand.issnSerial,
+        },
+      };
+
+  const safeJsonLd = JSON.stringify(structuredData).replace(/</g, '\\u003c');
+
+  // Strip existing OG / Twitter / canonical / theme-color / RSS alternate / JSON-LD tags to avoid duplicates
   let cleaned = html
     .replace(/<title>[\s\S]*?<\/title>/i, '')
     .replace(/<meta\s+(?:property|name)="(?:og:[^"]+|twitter:[^"]+|description|theme-color)"[^>]*>/gi, '')
-    .replace(/<link\s+rel="(?:canonical|alternate)"[^>]*>/gi, '');
+    .replace(/<link\s+rel="(?:canonical|alternate)"[^>]*>/gi, '')
+    .replace(/<script\s+type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/gi, '');
 
   const metaTags = [
     `<title>${escapeHtmlAttr(title)}</title>`,
@@ -623,14 +679,14 @@ export function injectStandMetaIntoHtml(params: {
     `<meta name="theme-color" content="${escapeHtmlAttr(themeColor)}" />`,
     `<link rel="canonical" href="${escapeHtmlAttr(targetUrl)}" />`,
     `<link rel="alternate" type="application/rss+xml" title="${escapeHtmlAttr(stand.publicationTitle)} RSS Feed" href="${escapeHtmlAttr(rssXmlUrl)}" />`,
-    `<meta property="og:type" content="${issue ? 'article' : 'website'}" />`,
+    `<meta property="og:type" content="${issue ? 'article' : 'profile'}" />`,
     `<meta property="og:site_name" content="${escapeHtmlAttr(siteName)}" />`,
     `<meta property="og:title" content="${escapeHtmlAttr(title)}" />`,
     `<meta property="og:description" content="${escapeHtmlAttr(description)}" />`,
     `<meta property="og:url" content="${escapeHtmlAttr(targetUrl)}" />`,
     `<meta property="og:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
     `<meta property="og:image:secure_url" content="${escapeHtmlAttr(ogImageUrl)}" />`,
-    `<meta property="og:image:type" content="image/png" />`,
+    ...(ogImageType ? [`<meta property="og:image:type" content="${ogImageType}" />`] : []),
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${escapeHtmlAttr(title)}" />`,
@@ -639,6 +695,7 @@ export function injectStandMetaIntoHtml(params: {
     `<meta name="twitter:description" content="${escapeHtmlAttr(description)}" />`,
     `<meta name="twitter:image" content="${escapeHtmlAttr(ogImageUrl)}" />`,
     `<meta name="twitter:image:alt" content="${escapeHtmlAttr(title)}" />`,
+    `<script type="application/ld+json">${safeJsonLd}</script>`,
   ];
 
   if (resolvedBy === 'custom_domain') {

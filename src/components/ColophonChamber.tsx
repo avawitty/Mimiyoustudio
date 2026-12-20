@@ -5,6 +5,7 @@ import { ArrowRight, ArrowUpRight, Check, Copy, Search, X } from 'lucide-react';
 import type { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
 import { McpSetupAssistant } from './McpSetupAssistant';
+import { OpenGraphPreviewCard } from './OpenGraphPreviewCard';
 import {
   COLOPHON_CHAMBERS,
   COLOPHON_ESSAY,
@@ -148,6 +149,14 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
               className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
             >
               MCP &amp; Account Linking
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-opengraph')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              OpenGraph Preview
             </button>
           </div>
         </div>
@@ -1065,7 +1074,38 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         </div>
       </section>
 
-      {/* SECTION 07: CLOSING COLOPHON POSTSCRIPT & ORIGIN ARCHIVE */}
+      {/* SECTION 07: OPENGRAPH & SOCIAL UNFURL PREVIEW LAB */}
+      <section
+        id="colophon-opengraph"
+        data-testid="colophon-opengraph-section"
+        aria-labelledby="colophon-opengraph-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="max-w-3xl space-y-2 border-b border-nous-border/60 pb-6">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+            07. OpenGraph &amp; Social Cards · Unfurl Specimen Lab
+          </p>
+          <h2
+            id="colophon-opengraph-heading"
+            style={{ textWrap: 'balance' }}
+            className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+          >
+            Test Personalized Share Links &amp; Social Cards
+          </h2>
+          <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+            Every published Mimi Stand serves dynamic{' '}
+            <code className="font-mono text-xs text-nous-text">1200×630</code> Open Graph PNGs,
+            Twitter summary cards, and Schema.org JSON-LD at{' '}
+            <code className="font-mono text-xs text-nous-text">mimi.you/@handle</code> or your
+            verified custom domain. Preview how your personalized card unfurls on X, Discord, and
+            Telegram before sharing.
+          </p>
+        </div>
+
+        <OpenGraphPreviewCard onOpenTailorStand={() => onSelectView('tailor')} />
+      </section>
+
+      {/* SECTION 08: CLOSING COLOPHON POSTSCRIPT & ORIGIN ARCHIVE */}
       <footer
         id="colophon-postscript"
         data-testid="colophon-postscript-section"

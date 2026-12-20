@@ -87,8 +87,8 @@ async function compressImageFileToOgDataUrl(file: File): Promise<string> {
       img.onerror = () => reject(new Error('Invalid image file.'));
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const targetW = 600;
-        const targetH = 315;
+        const targetW = 1200;
+        const targetH = 630;
         canvas.width = targetW;
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
@@ -100,7 +100,7 @@ async function compressImageFileToOgDataUrl(file: File): Promise<string> {
         const drawW = img.width * scale;
         const drawH = img.height * scale;
         ctx.drawImage(img, (targetW - drawW) / 2, (targetH - drawH) / 2, drawW, drawH);
-        resolve(canvas.toDataURL('image/jpeg', 0.72));
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
       };
       img.src = String(reader.result || '');
     };

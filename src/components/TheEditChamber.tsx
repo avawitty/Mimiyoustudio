@@ -35,6 +35,7 @@ import {
   CheckCircle2,
   Sliders,
   Sparkle,
+  Link2,
 } from 'lucide-react';
 import {
   EditLayoutTemplate,
@@ -49,12 +50,19 @@ import {
   WardrobeItem,
   WardrobeLook,
   WornCitationState,
+  ZineMetadata,
 } from '../types';
 import { PublicEmbedCard } from './PublicEmbedCard';
 import { EvidenceDrawer, EvidenceItem } from './EvidenceDrawer';
 import { EmbedPreviewModal } from './EmbedPreviewModal';
 import { ObjectDossierDrawer } from './ObjectDossierDrawer';
 import { SourceRegistryModal } from './SourceRegistryModal';
+import { LinkEditToZineModal } from './LinkEditToZineModal';
+import { fetchCompleteSemioticSlips } from '../services/semioticSlips';
+import {
+  buildEditObjectFromSemioticSlip,
+  buildEditObjectFromZineTouchpoint,
+} from '../utils/editZineBridge';
 import { DestinationControls } from './DestinationControls';
 import {
   EditObject,
@@ -134,12 +142,14 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
   const [isEmbedModalOpen, setIsEmbedModalOpen] = useState(false);
   const [isTasteApprovalModalOpen, setIsTasteApprovalModalOpen] = useState(false);
   const [isMobileChecklistOpen, setIsMobileChecklistOpen] = useState(false);
+  const [linkZineModalObjectIds, setLinkZineModalObjectIds] = useState<string[] | null>(null);
 
   // Live Ecosystem Data
   const [liveWardrobeItems, setLiveWardrobeItems] = useState<WardrobeItem[]>([]);
   const [liveSavedLooks, setLiveSavedLooks] = useState<WardrobeLook[]>([]);
   const [liveSpecimens, setLiveSpecimens] = useState<EvidenceItem[]>([]);
   const [liveZines, setLiveZines] = useState<EvidenceItem[]>([]);
+  const [completeZines, setCompleteZines] = useState<ZineMetadata[]>([]);
 
   // Curatorial Set Intelligence (Canonical Wardrobe links + Approved Relationships)
   const canonicalWardrobeItems = useMemo(
@@ -412,7 +422,11 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
     } catch {}
 
     try {
-      const zines = await fetchCompleteIssues(uid);
+      const [zines, savedSlips] = await Promise.all([
+        fetchCompleteIssues(uid),
+        fetchCompleteSemioticSlips(uid).catch(() => []),
+      ]);
+      if (active) setCompleteZines(zines);
       const mappedZines: EvidenceItem[] = zines.slice(0, 12).map((z) => ({
         id: z.id,
         title: z.title,
@@ -432,6 +446,25 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
         notes: z.content?.expanded_reflection?.slice(0, 180),
       }));
       if (active) setLiveZines(mappedZines);
+
+      // Hydrate saved Semiotic Touchpoint Slips & Zine Touchpoint Objects into Source Registry
+      const touchpointDossiers = [
+        ...savedSlips
+          .filter((s) => s.status !== 'archived')
+          .map((slip) => buildEditObjectFromSemioticSlip(slip)),
+        ...zines
+          .slice(0, 24)
+          .map((z) => buildEditObjectFromZineTouchpoint(z))
+          .filter((d): d is EditObject => Boolean(d)),
+      ];
+      if (active && touchpointDossiers.length > 0) {
+        setAllEditObjects((prev) => {
+          const existingIds = new Set(prev.map((o) => o.id));
+          const additions = touchpointDossiers.filter((d) => !existingIds.has(d.id));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      }
+
       const available = await fetchAuthoredCollection<EditCompilation>(uid, 'editCompilations');
       await fetchAuthoredCollection<EditReport>(uid, 'editReports');
       if (active) {
@@ -999,6 +1032,16 @@ ${activeObjects
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  data-testid="edit-accession-link-to-zine-btn"
+                  onClick={() => setLinkZineModalObjectIds([])}
+                  disabled={activeObjects.length === 0}
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 disabled:opacity-50 font-sans text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Link2 size={13} />
+                  <span>Link Cards to Zine</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setIsEmbedModalOpen(true)}
                   className="min-h-[44px] px-3.5 py-2 rounded-xl bg-nous-surface border border-nous-border font-mono text-xs text-[#0D7A53] dark:text-[#109E6C] hover:border-[#109E6C] flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
@@ -1297,20 +1340,33 @@ ${activeObjects
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDossier(obj)}
-                                  className="min-h-[32px] px-1 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer"
+                                  className="min-h-[32px] px-1 text-xs font-mono text-[#0D7A53] dark:text-[#109E6C] hover:underline flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                 >
-                                  <span>Inspect Dossier</span>
+                                  <span>Inspect</span>
                                   <ArrowRight size={12} />
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleSelectObject(obj.id)}
-                                  className="min-h-[32px] px-2 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer"
-                                  title="Remove from active compilation"
-                                >
-                                  Remove
-                                </button>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    data-testid={`edit-link-card-to-zine-${obj.id}`}
+                                    onClick={() => setLinkZineModalObjectIds([obj.id])}
+                                    className="min-h-[32px] px-2 text-xs font-mono text-nous-text hover:text-[#0D7A53] dark:hover:text-[#109E6C] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                                    title="Link this touchpoint or commerce card directly into a Zine"
+                                  >
+                                    <Link2 size={11} />
+                                    <span>Link to Zine</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleSelectObject(obj.id)}
+                                    className="min-h-[32px] px-1.5 text-xs font-mono text-nous-subtle hover:text-red-500 cursor-pointer whitespace-nowrap"
+                                    title="Remove from active compilation"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
                               </div>
                             </div>
                           </article>
@@ -2637,16 +2693,26 @@ ${activeObjects
                     type="button"
                     data-testid="edit-export-proof-btn"
                     onClick={() => setIsEmbedModalOpen(true)}
-                    className="min-h-[42px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer flex items-center gap-1.5"
+                    className="min-h-[42px] px-4 py-2 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <Code size={13} className="text-[#109E6C]" />
                     <span>Export proof</span>
                   </button>
                   <button
                     type="button"
+                    data-testid="edit-circulation-link-to-zine-btn"
+                    onClick={() => setLinkZineModalObjectIds([])}
+                    disabled={activeObjects.length === 0}
+                    className="min-h-[42px] px-4 py-2 rounded-full border border-[#0D7A53]/60 bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs font-semibold hover:bg-[#0D7A53]/15 disabled:opacity-50 transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Link2 size={13} />
+                    <span>Link Cards to Zine</span>
+                  </button>
+                  <button
+                    type="button"
                     data-testid="edit-stage-in-studio-btn"
                     onClick={handleSendToStudioZine}
-                    className="min-h-[42px] px-5 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs flex items-center gap-1.5"
+                    className="min-h-[42px] px-5 py-2 rounded-full bg-nous-text text-nous-base font-sans text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer shadow-xs flex items-center gap-1.5 whitespace-nowrap"
                   >
                     <FileText size={13} />
                     <span>Stage in Studio to Publish</span>
@@ -2739,6 +2805,32 @@ ${activeObjects
               );
             } catch {}
           }
+        }}
+      />
+
+      {/* 6. Link Compiled Touchpoint & Commerce Cards to Zines */}
+      <LinkEditToZineModal
+        isOpen={linkZineModalObjectIds !== null}
+        onClose={() => setLinkZineModalObjectIds(null)}
+        editId={compilation.id}
+        editTitle={compilation.title || 'Untitled Working Compilation'}
+        objects={activeObjects}
+        initialSelectedObjectIds={
+          linkZineModalObjectIds && linkZineModalObjectIds.length > 0
+            ? linkZineModalObjectIds
+            : undefined
+        }
+        zines={completeZines}
+        onLinkedSuccess={({ linkedZineCount, linkedCardCount, updatedZines }) => {
+          setCompleteZines((prev) => {
+            const updatedMap = new Map(updatedZines.map((z) => [z.id, z]));
+            return prev.map((z) => updatedMap.get(z.id) || z);
+          });
+          showToast(
+            `Linked ${linkedCardCount} ${
+              linkedCardCount === 1 ? 'card' : 'cards'
+            } to ${linkedZineCount} ${linkedZineCount === 1 ? 'Zine' : 'Zines'}.`
+          );
         }}
       />
     </ChamberInterior>

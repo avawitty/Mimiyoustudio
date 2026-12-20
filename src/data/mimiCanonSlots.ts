@@ -57,13 +57,13 @@ export interface MimiCanonSlotDefinition {
 export const MIMI_CANON_FILMS: Record<'atelierFilm' | 'manifestoReel', CanonReferencePlate> = {
   atelierFilm: {
     id: 'film_taste_is_infrastructure',
-    label: 'Taste Is Infrastructure — Studio Press Film',
+    label: 'Mimi::you — Press & Doll Film (The Biofragment Merge)',
     caption:
-      'Spiral-bound Mimi::you monograph opening on black glass, industrial loom weavers, F29 archival sticky tag, porcelain BJD, and offset press.',
-    assetUrl: '/assets/aistudio/mimi-you-taste-is-infrastructure-extended-cut-02_87d21b0b.mp4',
+      'Pastoral toile opening into atelier drawers, ivory-to-obsidian mannequin under optical lens, The Biofragment Merge salon, Supermodel Cult plates, and the Corps / Ghost / Swan membership curtain.',
+    assetUrl: '/assets/aistudio/mimi-one-film-under50_82c03800.MP4',
     kind: 'video',
     aspectHint: 'landscape',
-    motifCue: 'Tactile spiral zine · Offset printing press · Porcelain BJD atelier',
+    motifCue: 'Toile-to-atelier · Obsidian BJD · Biofragment Merge · Corps / Ghost / Swan',
   },
   manifestoReel: {
     id: 'film_headlines_poster_reel',

@@ -153,6 +153,10 @@ export const SourceRegistryModal: React.FC<SourceRegistryModalProps> = ({
       label: `Zines (${availableObjects.filter((o) => o.provenance.sourceEcosystemKind === 'zine').length})`,
     },
     {
+      id: 'touchpoint',
+      label: `Touchpoints (${availableObjects.filter((o) => o.provenance.sourceEcosystemKind === 'touchpoint').length})`,
+    },
+    {
       id: 'external',
       label: `External (${availableObjects.filter((o) => o.provenance.sourceEcosystemKind === 'external').length})`,
     },

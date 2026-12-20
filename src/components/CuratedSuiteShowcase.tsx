@@ -337,9 +337,8 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     src={activeFilm.assetUrl}
                     controls
                     playsInline
-                    muted
                     loop
-                    preload="none"
+                    preload="metadata"
                     className="w-full h-full object-contain bg-black"
                   />
                 </div>

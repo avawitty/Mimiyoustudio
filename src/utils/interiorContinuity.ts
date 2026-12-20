@@ -73,6 +73,7 @@ const SOURCE_ORIGIN_LABELS: Record<string, string> = {
   ascension_pile: 'Ascension Pile',
   cover_material: 'Cover Materials',
   zine: 'Saved Zines',
+  touchpoint: 'Touchpoint Slip',
   scry: 'Scry Engine',
   dossier: 'Aesthetic Dossier',
   darkroom: 'The Darkroom',

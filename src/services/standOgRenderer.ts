@@ -113,12 +113,36 @@ function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
+const MAX_DATA_URL_IMAGE_BYTES = 2 * 1024 * 1024;
+const RASTER_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/i;
+
+export function decodeSafeRasterDataUrl(raw: string): Buffer | null {
+  const match = RASTER_DATA_URL_RE.exec(String(raw || '').trim());
+  if (!match) return null;
+  const b64 = match[2].replace(/\s+/g, '');
+  if (!b64) return null;
+  const estimatedBytes = Math.floor((b64.length * 3) / 4);
+  if (estimatedBytes <= 0 || estimatedBytes > MAX_DATA_URL_IMAGE_BYTES) return null;
+  try {
+    const buf = Buffer.from(b64, 'base64');
+    if (buf.byteLength === 0 || buf.byteLength > MAX_DATA_URL_IMAGE_BYTES) return null;
+    return buf;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchSafeCoverBuffer(
   rawUrl: string,
   publicDir: string
 ): Promise<Buffer | null> {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) return null;
+
+  // Uploaded raster image data URL (strictly PNG/JPEG/WebP, never SVG)
+  if (trimmed.toLowerCase().startsWith('data:')) {
+    return decodeSafeRasterDataUrl(trimmed);
+  }
 
   // Local public asset path (strict path confinement)
   if (trimmed.startsWith('/')) {
@@ -263,6 +287,8 @@ export async function renderStandPrintHouseOgCard(params: {
       editions[0]?.coverImageUrl ||
       '';
 
+  const isCustomFullBleed = Boolean(isCustomOg && stand.ogConfig.customImageUrl);
+
   const cacheKey = crypto
     .createHash('sha1')
     .update(
@@ -279,6 +305,7 @@ export async function renderStandPrintHouseOgCard(params: {
         headline,
         description,
         coverCandidate,
+        isCustomFullBleed,
         editionCount: editions.length,
         issueNum: issue?.issueNumber || '',
       })
@@ -299,6 +326,43 @@ export async function renderStandPrintHouseOgCard(params: {
   const coverRaw = coverCandidate
     ? await fetchSafeCoverBuffer(coverCandidate, publicDir)
     : null;
+
+  // When a user selects Custom OG Mode with an uploaded/custom image, serve a crisp full-bleed 1200x630 PNG
+  if (isCustomFullBleed && coverRaw) {
+    try {
+      const fullBleedBuffer = await sharp(coverRaw)
+        .rotate()
+        .resize(1200, 630, { fit: 'cover', position: 'centre' })
+        .png({ compressionLevel: 8 })
+        .toBuffer();
+
+      const etag = `"stand-og-${cacheKey.slice(0, 16)}"`;
+      const entry: Omit<RenderedStandOgCard, 'cacheHit' | 'renderMs'> = {
+        buffer: fullBleedBuffer,
+        contentType: 'image/png',
+        width: 1200,
+        height: 630,
+        etag,
+      };
+      ogCache.set(cacheKey, entry);
+      ogCacheBytes += fullBleedBuffer.byteLength;
+      while (ogCache.size > MAX_CACHE_ENTRIES || ogCacheBytes > MAX_CACHE_BYTES) {
+        const oldestKey = ogCache.keys().next().value;
+        if (!oldestKey) break;
+        const old = ogCache.get(oldestKey);
+        if (old) ogCacheBytes -= old.buffer.byteLength;
+        ogCache.delete(oldestKey);
+      }
+      return {
+        ...entry,
+        renderMs: Date.now() - startedAt,
+        cacheHit: false,
+      };
+    } catch {
+      // Fall back to standard Print-House SVG card if custom image fails to decode
+    }
+  }
+
   let coverPng: Buffer | null = null;
   if (coverRaw) {
     try {

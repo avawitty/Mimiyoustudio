@@ -528,6 +528,30 @@ export interface GenerationFailureState {
 
 export type EditorialTitleStyle = 'masthead' | 'broadsheet' | 'avant-garde' | 'poster';
 
+export interface ZineLinkedEditCard {
+  id: string;
+  sourceEditId?: string;
+  sourceEditTitle?: string;
+  cardKind: 'commerce' | 'touchpoint';
+  title: string;
+  brandOrMaker: string;
+  category: string;
+  summary?: string;
+  materials?: string;
+  imageUrl?: string;
+  starTag?: string;
+  merchantName?: string;
+  merchantUrl?: string;
+  price?: number;
+  currency?: string;
+  affiliateDisclosure?: string;
+  wearCount?: number;
+  costPerWear?: number;
+  slipColor?: 'yellow' | 'pink' | 'white';
+  verificationStatus?: 'unverified' | 'partially_verified' | 'verified';
+  linkedAt: string;
+}
+
 export interface ZineContent {
   editorialBaton?: import('./utils/editorialBaton').EditorialBatonPacket;
   usedContextReceipt?: import('./utils/editorialBaton').UsedContextReceipt;
@@ -637,6 +661,8 @@ export interface ZineContent {
   editorialValidation?: EditorialValidationReport;
   /** Optional embedded collectible objects (e.g. Darkroom recipes, packs, Edit items) */
   embeddedCollectibleObjects?: EmbeddedCollectibleObject[];
+  /** Touchpoint & commerce cards compiled in The Edit and linked directly into this edition */
+  linkedEditCards?: ZineLinkedEditCard[];
   /** Optional contextual craft or conceptual lexicon accompanying the edition */
   craftVocabulary?: CraftVocabularyEntry[];
   /** Optional serialized episode or folio code (e.g. "EPISODE 001 · MIMI-IGIN") */

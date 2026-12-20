@@ -14914,6 +14914,28 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
       }
     });
+    app.get("/", async (req, res) => {
+      try {
+        const html = resolveTemplateHtml();
+        const enriched = await tryInjectStandHtmlResponse({
+          ctx: standServerCtx,
+          req,
+          html,
+        });
+        res.setHeader(
+          "Cache-Control",
+          enriched.matched
+            ? "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+            : "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
+        );
+        res
+          .status(200)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(enriched.matched ? enriched.html : html);
+      } catch {
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+      }
+    });
   }
 
   return httpServer;
