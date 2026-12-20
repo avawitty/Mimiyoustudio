@@ -34,7 +34,7 @@ import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
 import { UsageInsightsDashboard } from './UsageInsightsDashboard';
 import { AccountAccessPanel, AccountAuthMode } from './AccountAccessPanel';
-import { checkUsernameAvailability, db, generateApiKey } from '../services/firebase';
+import { checkUsernameAvailability, db, generateApiKey, uploadProfilePortrait } from '../services/firebase';
 import {
   getAccountDefaultTreatmentId,
   getLocalPocket,
@@ -119,6 +119,7 @@ import {
   buildAuthenticatedAiHeaders,
   fetchAdminStripeDiagnostics,
   formatOperationalStateMeta,
+  getAuthenticatedBearerHeaders,
   issueAuthenticatedServerMimiKey,
   openAuthenticatedBillingPortal,
   revokeAuthenticatedServerMimiKey,
@@ -1008,7 +1009,6 @@ export const UserProfileView: React.FC = () => {
               { profile: updatedProfile }
             );
             if (reconciled.updated > 0 || reconciled.slugs.length > 0) {
-              const { getAuthenticatedBearerHeaders } = await import('../services/commerceClient');
               const headers = await getAuthenticatedBearerHeaders();
               if (headers) {
                 await fetch('/api/publications/cache-invalidate', {
@@ -1096,7 +1096,6 @@ export const UserProfileView: React.FC = () => {
     setIsUploadingPhoto(true);
     setFeedbackMessage(null);
     try {
-      const { uploadProfilePortrait } = await import('../services/firebase');
       const url = await uploadProfilePortrait(uid, file);
       await updateProfile({ photoURL: url });
       setPortraitLoadFailed(false);

@@ -162,6 +162,31 @@ export function resolveConfiguredStripeWebhookSecret(
   return (env.STRIPE_WEBHOOK_SECRET || env.MIMIYOU_STRIPE_WEBHOOK_SECRET || '').trim();
 }
 
+export function detectStripePublishableKeyModeMismatch(
+  secretMode: StripeEnvironmentMode,
+  env: Record<string, string | undefined>
+): { mismatch: boolean; publishableKeyMode: 'live' | 'test' | null } {
+  if (secretMode === 'unconfigured') {
+    return { mismatch: false, publishableKeyMode: null };
+  }
+  const candidates = [
+    env.STRIPE_PUBLISHABLE_KEY,
+    env.VITE_STRIPE_PUBLISHABLE_KEY,
+    env.NEXT_PUBLIC_MIMIYOU_STRIPE_PUBLISHABLE_KEY,
+  ];
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('pk_live_')) {
+      return { mismatch: secretMode !== 'live', publishableKeyMode: 'live' };
+    }
+    if (trimmed.startsWith('pk_test_')) {
+      return { mismatch: secretMode !== 'test', publishableKeyMode: 'test' };
+    }
+  }
+  return { mismatch: false, publishableKeyMode: null };
+}
+
 /**
  * Resolves a strictly allowlisted application origin for Stripe redirect URLs (`success_url`,
  * `cancel_url`, and Billing Portal `return_url`), blocking open-redirect header spoofing.
@@ -557,15 +582,17 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     );
     const mappedOfferCount = mappingEval.mappings.filter((m) => Boolean(m.configuredPriceId)).length;
 
+    const publishableMismatch = detectStripePublishableKeyModeMismatch(mode, env);
     const checkoutReady =
       storeHealthy &&
+      !publishableMismatch.mismatch &&
       (mode === 'live'
         ? apiKeyConfigured && mappingEval.complete && webhookSecretConfigured
         : mode === 'test'
         ? apiKeyConfigured && (mappingEval.complete || allowDevInlinePrices)
         : false);
 
-    const portalReady = storeHealthy && apiKeyConfigured;
+    const portalReady = storeHealthy && apiKeyConfigured && !publishableMismatch.mismatch;
     const webhookReady = storeHealthy && apiKeyConfigured && webhookSecretConfigured;
 
     const customerStatusLabel = checkoutReady
@@ -583,6 +610,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     if (!storeHealthy) {
       readinessSummary =
         'Authoritative distributed commerce store is unconfigured; checkout and webhook mutations fail closed.';
+    } else if (publishableMismatch.mismatch) {
+      readinessSummary = `Stripe credential mode mismatch: secret key is ${mode} while publishable key is ${publishableMismatch.publishableKeyMode}.`;
     } else if (mode === 'live') {
       if (checkoutReady) {
         readinessSummary = 'Live commerce verified (catalog Price IDs & webhook secret configured).';
@@ -777,7 +806,14 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
         ? preloaded.existingEntitlement
         : await tx.get<EntitlementRecordV2>(COMMERCE_V2_COLLECTIONS.entitlements, uid);
 
-    const sortedSubs = [...userSubs].sort((a, b) => b.stripeCreatedUnix - a.stripeCreatedUnix);
+    const activeMode = getStripeMode();
+    const modeFilteredSubs =
+      activeMode === 'unconfigured'
+        ? userSubs
+        : userSubs.filter((s) => Boolean(s.livemode) === (activeMode === 'live'));
+    const sortedSubs = [...modeFilteredSubs].sort(
+      (a, b) => b.stripeCreatedUnix - a.stripeCreatedUnix
+    );
 
     const activeSubs = sortedSubs.filter((s) => {
       if (s.status !== 'active' && s.status !== 'trialing') return false;
@@ -1235,11 +1271,20 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
 
     const stripeClient = getStripeClient();
-    if (!stripeClient) {
+    const activeMode = getStripeMode();
+    if (!stripeClient || activeMode === 'unconfigured') {
       throw new CommerceHttpError(
         503,
         'STRIPE_NOT_CONFIGURED',
         'Customer billing management is currently offline in this environment.'
+      );
+    }
+
+    if (Boolean(profile.livemode) !== (activeMode === 'live')) {
+      throw new CommerceHttpError(
+        404,
+        'BILLING_PROFILE_MODE_MISMATCH',
+        'No Stripe billing profile is registered for this account in the current billing environment yet. Complete a live checkout first.'
       );
     }
 
@@ -1270,17 +1315,23 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
   }
 
   function inferOfferFromSubscriptionObject(sub: Stripe.Subscription): CatalogOfferDefinition | null {
-    const metaOfferId = sub.metadata?.offerId;
-    if (isValidCommercialOfferId(metaOfferId)) {
-      return COMMERCIAL_CATALOG[metaOfferId];
-    }
+    // Always prioritize the authoritative live subscription line item (price ID, lookup key,
+    // product ID, and recurring interval) over stale `sub.metadata.offerId` so Billing Portal
+    // upgrades, downgrades, and monthly <-> annual switches update entitlements accurately.
     const firstItem = sub.items?.data?.[0];
     const priceId = firstItem?.price?.id;
+    const interval = firstItem?.price?.recurring?.interval;
+    const billingInterval: 'month' | 'year' | null =
+      interval === 'month' ? 'month' : interval === 'year' ? 'year' : null;
+    const subMode: StripeEnvironmentMode =
+      typeof sub.livemode === 'boolean' ? (sub.livemode ? 'live' : 'test') : getStripeMode();
+
     const byPrice = findOfferByStripePriceId(
       priceId,
       env,
       dynamicPriceLookupCache,
-      dynamicProductPriceCache
+      dynamicProductPriceCache,
+      { mode: subMode, interval: billingInterval }
     );
     if (byPrice) return byPrice;
 
@@ -1290,9 +1341,6 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       if (byLookup) return byLookup;
     }
 
-    const interval = firstItem?.price?.recurring?.interval;
-    const billingInterval: 'month' | 'year' | null =
-      interval === 'month' ? 'month' : interval === 'year' ? 'year' : null;
     const rawProduct = firstItem?.price?.product;
     const productId = typeof rawProduct === 'string' ? rawProduct : rawProduct?.id;
     const byProduct = findOfferByStripeProductAndInterval(productId, billingInterval);
@@ -1323,6 +1371,11 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
     if (unitAmount === 500 && interval === 'month') return COMMERCIAL_CATALOG.corps_monthly;
     if (unitAmount === 4700 && interval === 'year') return COMMERCIAL_CATALOG.corps_annual;
+
+    const metaOfferId = sub.metadata?.offerId;
+    if (isValidCommercialOfferId(metaOfferId)) {
+      return COMMERCIAL_CATALOG[metaOfferId];
+    }
 
     return null;
   }
@@ -1918,6 +1971,29 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       };
     }
 
+    // Strictly isolate live production vs sandbox/test webhook deliveries
+    const activeStripeMode = getStripeMode();
+    if (activeStripeMode !== 'unconfigured') {
+      const expectedLivemode = activeStripeMode === 'live';
+      if (Boolean(event.livemode) !== expectedLivemode) {
+        logEvent({
+          level: 'warn',
+          action: 'webhook_livemode_mismatch_rejected',
+          eventId: event.id,
+          eventType: event.type,
+          eventLivemode: Boolean(event.livemode),
+          expectedLivemode,
+        });
+        return {
+          httpStatus: 400,
+          body: {
+            error: 'Stripe webhook livemode does not match this server environment.',
+            code: 'LIVEMODE_MISMATCH',
+          },
+        };
+      }
+    }
+
     const nowMs = nowFn();
     const nowIso = new Date(nowMs).toISOString();
     const eventCreatedUnix = event.created || Math.floor(nowMs / 1000);
@@ -2011,7 +2087,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       let prefetchedSubscription: Stripe.Subscription | null = null;
       if (
         event.type === 'checkout.session.completed' ||
-        event.type === 'checkout.session.async_payment_succeeded'
+        event.type === 'checkout.session.async_payment_succeeded' ||
+        event.type === 'checkout.session.async_payment_failed'
       ) {
         const session = event.data.object as Stripe.Checkout.Session;
         if (session.mode === 'subscription') {
@@ -2037,7 +2114,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
         );
       } else if (
         event.type === 'invoice.payment_succeeded' ||
-        event.type === 'invoice.payment_failed'
+        event.type === 'invoice.payment_failed' ||
+        event.type === 'invoice.upcoming'
       ) {
         const invoice = event.data.object as Stripe.Invoice;
         const subId = resolveSubscriptionIdFromInvoice(invoice);
@@ -2081,19 +2159,28 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
               });
             }
 
+            const sessionPaymentSettled =
+              session.payment_status === 'paid' ||
+              session.payment_status === 'no_payment_required';
+
             if (session.mode === 'subscription' && prefetchedSubscription) {
+              // Verify payment status before granting paid subscription access: if an async
+              // checkout session is still `unpaid`, clamp status to `incomplete` until settlement.
+              const effectiveSub: Stripe.Subscription =
+                !sessionPaymentSettled && prefetchedSubscription.status === 'active'
+                  ? ({ ...prefetchedSubscription, status: 'incomplete' } as Stripe.Subscription)
+                  : prefetchedSubscription;
               const res = await applySubscriptionReconciliationInTx(tx, {
-                liveSub: prefetchedSubscription,
+                liveSub: effectiveSub,
                 uidHint: uid,
+                latestInvoiceStatusOverride: sessionPaymentSettled ? 'paid' : 'open',
                 eventMeta,
               });
               outOfOrderIgnored = res.staleIgnored;
             } else if (session.mode === 'payment') {
               await fulfillOneTimePurchaseAndPlacementInTx(tx, {
                 session,
-                paymentSucceeded:
-                  session.payment_status === 'paid' ||
-                  session.payment_status === 'no_payment_required',
+                paymentSucceeded: sessionPaymentSettled,
                 eventMeta,
               });
             }
@@ -2102,6 +2189,21 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
 
           case 'checkout.session.async_payment_succeeded': {
             const session = event.data.object as Stripe.Checkout.Session;
+            const uid =
+              session.metadata?.uid || session.metadata?.userId || session.client_reference_id || null;
+            const customerId =
+              typeof session.customer === 'string' ? session.customer : session.customer?.id || null;
+
+            if (uid && customerId && VALID_ID_REGEX.test(uid)) {
+              await bindStripeCustomerInTx(tx, {
+                uid,
+                stripeCustomerId: customerId,
+                email: session.customer_details?.email || null,
+                livemode: Boolean(session.livemode),
+                nowIso: finishIso,
+              });
+            }
+
             if (session.mode === 'payment') {
               await fulfillOneTimePurchaseAndPlacementInTx(tx, {
                 session,
@@ -2111,7 +2213,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
             } else if (session.mode === 'subscription' && prefetchedSubscription) {
               const res = await applySubscriptionReconciliationInTx(tx, {
                 liveSub: prefetchedSubscription,
-                uidHint: session.client_reference_id,
+                uidHint: uid,
+                latestInvoiceStatusOverride: 'paid',
                 eventMeta,
               });
               outOfOrderIgnored = res.staleIgnored;
@@ -2123,6 +2226,31 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
             const session = event.data.object as Stripe.Checkout.Session;
             const uid =
               session.metadata?.uid || session.metadata?.userId || session.client_reference_id || null;
+            if (session.mode === 'subscription' && prefetchedSubscription) {
+              const failedSub: Stripe.Subscription =
+                prefetchedSubscription.status === 'active'
+                  ? ({ ...prefetchedSubscription, status: 'incomplete' } as Stripe.Subscription)
+                  : prefetchedSubscription;
+              const res = await applySubscriptionReconciliationInTx(tx, {
+                liveSub: failedSub,
+                uidHint: uid,
+                latestInvoiceStatusOverride: 'open',
+                eventMeta,
+              });
+              outOfOrderIgnored = res.staleIgnored;
+              if (res.record && !res.staleIgnored) {
+                const ent = await ensureEntitlementInTx(tx, res.record.uid, finishIso);
+                await tx.set(COMMERCE_V2_COLLECTIONS.entitlements, res.record.uid, {
+                  ...ent,
+                  billingActionRequired: true,
+                  billingActionReason:
+                    'Asynchronous subscription payment failed to clear. Update your payment method in the Stripe Billing Portal.',
+                  updatedAt: finishIso,
+                });
+              }
+              break;
+            }
+
             const purchaseId = `pur_${session.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
             const existingPur = await tx.get<PurchaseRecordV2>(
               COMMERCE_V2_COLLECTIONS.purchases,
@@ -2168,12 +2296,52 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
                 eventMeta,
               });
               outOfOrderIgnored = res.staleIgnored;
+              if (event.type === 'customer.subscription.trial_will_end' && res.record && !res.staleIgnored) {
+                logEvent({
+                  level: 'info',
+                  action: 'subscription_trial_will_end',
+                  uid: res.record.uid,
+                  subscriptionId: res.record.subscriptionId,
+                  trialEndsAt: res.record.trialEndsAt,
+                });
+              }
             }
             break;
           }
 
+          case 'invoice.upcoming': {
+            const invoice = event.data.object as Stripe.Invoice;
+            const custId =
+              typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id || null;
+            const uid =
+              prefetchedSubscription?.metadata?.uid ||
+              prefetchedSubscription?.metadata?.userId ||
+              (await findUidByStripeCustomerIdInTx(tx, custId));
+            logEvent({
+              level: 'info',
+              action: 'invoice_upcoming_renewal_notice',
+              eventId: event.id,
+              uid: uid || null,
+              subscriptionId: resolveSubscriptionIdFromInvoice(invoice),
+              amountDueCents: invoice.amount_due ?? null,
+              currency: invoice.currency || 'usd',
+              nextPaymentAttemptIso: invoice.next_payment_attempt
+                ? new Date(invoice.next_payment_attempt * 1000).toISOString()
+                : null,
+            });
+            break;
+          }
+
           case 'invoice.payment_succeeded': {
-            if (prefetchedSubscription) {
+            const invoice = event.data.object as Stripe.Invoice;
+            const invoicePaidConfirmed =
+              invoice.status === 'paid' ||
+              (invoice as any).paid === true ||
+              (invoice.status !== 'open' &&
+                invoice.status !== 'draft' &&
+                invoice.status !== 'uncollectible' &&
+                invoice.status !== 'void');
+            if (prefetchedSubscription && invoicePaidConfirmed) {
               const res = await applySubscriptionReconciliationInTx(tx, {
                 liveSub: prefetchedSubscription,
                 latestInvoiceStatusOverride: 'paid',
@@ -2463,7 +2631,15 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       );
     }
 
+    const activeMode = getStripeMode();
     const session = await stripeClient.checkout.sessions.retrieve(cleanSessionId);
+    if (activeMode !== 'unconfigured' && Boolean(session.livemode) !== (activeMode === 'live')) {
+      throw new CommerceHttpError(
+        400,
+        'LIVEMODE_MISMATCH',
+        'Stripe Checkout session mode does not match this environment.'
+      );
+    }
     const sessionUid =
       session.metadata?.uid || session.metadata?.userId || session.client_reference_id || null;
     if (sessionUid && sessionUid !== caller.uid) {
@@ -2485,17 +2661,24 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       }
     }
 
+    const sessionPaymentSettled =
+      session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
+
     const snapshot = await runCommerceTx(async (tx) => {
       if (session.mode === 'subscription' && prefetchedSub) {
+        const effectiveSub: Stripe.Subscription =
+          !sessionPaymentSettled && prefetchedSub.status === 'active'
+            ? ({ ...prefetchedSub, status: 'incomplete' } as Stripe.Subscription)
+            : prefetchedSub;
         await applySubscriptionReconciliationInTx(tx, {
-          liveSub: prefetchedSub,
+          liveSub: effectiveSub,
           uidHint: caller.uid,
+          latestInvoiceStatusOverride: sessionPaymentSettled ? 'paid' : 'open',
         });
       } else if (session.mode === 'payment') {
         await fulfillOneTimePurchaseAndPlacementInTx(tx, {
           session,
-          paymentSucceeded:
-            session.payment_status === 'paid' || session.payment_status === 'no_payment_required',
+          paymentSucceeded: sessionPaymentSettled,
         });
       }
       return buildUserCommerceSnapshotInTx(tx, caller.uid, {

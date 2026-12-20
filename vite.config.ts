@@ -59,6 +59,16 @@ export default defineConfig(() => {
     build: {
       chunkSizeWarningLimit: 900,
       rollupOptions: {
+        onwarn(warning, defaultHandler) {
+          if (
+            warning.code === 'INEFFECTIVE_DYNAMIC_IMPORT' &&
+            typeof warning.message === 'string' &&
+            /(src\/services\/(?:firebase|commerceClient|geminiService)\.ts)/.test(warning.message)
+          ) {
+            return;
+          }
+          defaultHandler(warning);
+        },
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return;

@@ -20,7 +20,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import type { ZineMetadata } from '../types';
+import type { CinematicFrameSnapshot, ZineMetadata } from '../types';
 import type { StandaloneReferenceItem } from '../utils/standaloneImageCompiler';
 import {
   TRAILER_DIRECTOR_PRESETS,
@@ -40,6 +40,7 @@ import {
   type SalonStoryboardShot,
 } from '../services/salonStoryboardStore';
 import type { InitialTrailerStoryboardSeed } from './ZineTrailerModal';
+import { SalonCinematicPreviewPlayer } from './SalonCinematicPreviewPlayer';
 
 export interface SalonTrailerStoryboardSuiteProps {
   uid: string;
@@ -56,6 +57,8 @@ export interface SalonTrailerStoryboardSuiteProps {
     storyboardId?: string
   ) => void;
   onToggleLivingCover: (zine: ZineMetadata, enabled: boolean) => Promise<void>;
+  onSaveCinematicSnapshot?: (zine: ZineMetadata, snapshot: CinematicFrameSnapshot) => Promise<void>;
+  onDeleteCinematicSnapshot?: (zine: ZineMetadata, snapshotId: string) => Promise<void>;
   onSwitchMode: (nextMode: 'trailers' | 'storyboards') => void;
   onCritiqueInDialogue: (promptText: string) => void;
   onExportToStudio: (brief: string) => void;
@@ -163,6 +166,8 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
   onDeleteStoryboard,
   onOpenTrailerDirector,
   onToggleLivingCover,
+  onSaveCinematicSnapshot,
+  onDeleteCinematicSnapshot,
   onSwitchMode,
   onCritiqueInDialogue,
   onExportToStudio,
@@ -275,6 +280,8 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
   const [savedBoardOk, setSavedBoardOk] = useState(false);
   const [showArchivePicker, setShowArchivePicker] = useState(false);
   const [treatmentOverride, setTreatmentOverride] = useState(false);
+  const [activePreviewShotIdx, setActivePreviewShotIdx] = useState<number>(0);
+  const [seekToShotSignal, setSeekToShotSignal] = useState<{ shotIndex: number; nonce: number } | null>(null);
   const uploadShotInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sync draft when storyboards hydrate for the first time and user hasn't started editing
@@ -312,6 +319,8 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
     setTreatmentOverride(Boolean(board.treatmentBrief));
     setHasUnsavedBoard(false);
     setSavedBoardOk(false);
+    setActivePreviewShotIdx(0);
+    setSeekToShotSignal(null);
   };
 
   const handleCreateBlankBoard = () => {
@@ -528,6 +537,25 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
     const linkedStoryboards = activeScreenedZine
       ? storyboards.filter((b) => b.zineId === activeScreenedZine.id)
       : [];
+    const primaryLinkedBoard = linkedStoryboards[0] || null;
+    const screenedStoryboardShots: SalonStoryboardShot[] =
+      primaryLinkedBoard && primaryLinkedBoard.shots.length > 0
+        ? primaryLinkedBoard.shots
+        : activeScreenedZine
+        ? extractZineTrailerFrames(activeScreenedZine).map((frame, idx) => ({
+            id: `plate_preview_${activeScreenedZine.id}_${idx}`,
+            label: frame.label || `Plate ${String(idx + 1).padStart(2, '0')}`,
+            url: frame.url,
+            sceneBeat:
+              frame.caption ||
+              activeScreenedZine.subtitle ||
+              activeScreenedZine.content?.oracular_mirror ||
+              'Archival editorial plate',
+            cameraNote: idx === 0 ? 'Slow opening push-in' : 'Measured 35mm archival drift',
+            durationSec: 3,
+            sourceKind: 'zine_plate' as const,
+          }))
+        : [];
 
     return (
       <div
@@ -560,175 +588,135 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
           </div>
         </div>
 
-        {/* Featured Cinema Screening Theater */}
+        {/* Featured Cinema Screening Theater & Storyboard Preview Wrapper */}
         {activeScreenedZine ? (
-          <div className="rounded-2xl border border-nous-border/80 bg-[#111110] text-white overflow-hidden">
-            <div
-              className={`relative w-full mx-auto bg-black flex items-center justify-center overflow-hidden ${
-                activeHasTrailer && screenedRatio === '9:16'
-                  ? 'max-w-[320px] aspect-[9/16]'
-                  : 'aspect-video'
-              }`}
-            >
-              {activeHasTrailer && resolvedVideoUrl ? (
-                <video
-                  key={resolvedVideoUrl}
-                  src={resolvedVideoUrl}
-                  controls
-                  playsInline
-                  loop
-                  muted
-                  poster={screenedCover || undefined}
-                  data-testid="salon-trailer-screening-video"
-                  className="w-full h-full object-contain bg-black"
-                />
-              ) : isResolvingVideo ? (
-                <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-white/80">
-                  <Loader2 size={22} className="animate-spin text-emerald-400" />
-                  <span className="font-mono text-xs uppercase tracking-wider">
-                    Loading screening reel…
-                  </span>
-                </div>
-              ) : (
-                <div className="relative w-full h-full flex flex-col justify-between p-4 sm:p-6">
-                  {screenedCover ? (
-                    <img
-                      src={screenedCover}
-                      alt={screenedTitle}
-                      referrerPolicy="no-referrer"
-                      className="absolute inset-0 w-full h-full object-cover opacity-40"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 bg-gradient-to-br from-[#23201D] via-[#141413] to-[#0B0B0A]" />
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/35" />
-
-                  <div className="relative z-10 flex items-center justify-between gap-2 text-[11px] font-mono text-white/75">
-                    <span>{activeHasTrailer ? 'Screening Reel' : 'Ready to Direct'}</span>
-                    <span className="tabular-nums">
-                      {extractZineTrailerFrames(activeScreenedZine).length} plates
+          <SalonCinematicPreviewPlayer
+            key={activeScreenedZine.id}
+            title={screenedTitle}
+            subtitle={
+              activeScreenedZine.subtitle ||
+              activeScreenedZine.content?.oracular_mirror ||
+              'Direct a cinema trailer grounded in this edition’s plates and storyboard.'
+            }
+            aspectRatio={screenedRatio}
+            videoUrl={activeHasTrailer ? resolvedVideoUrl : null}
+            posterUrl={screenedCover}
+            isLoadingVideo={isResolvingVideo}
+            videoError={videoResolveError}
+            storyboardShots={screenedStoryboardShots}
+            storyboardLabel={
+              primaryLinkedBoard?.title
+                ? `Storyboard · ${primaryLinkedBoard.title}`
+                : 'Edition Storyboard Preview'
+            }
+            defaultSource={activeHasTrailer && !videoResolveError ? 'video' : 'storyboard'}
+            storyboardId={primaryLinkedBoard?.id}
+            savedSnapshots={activeScreenedZine.mediaBindings?.cinematicBookmarks || []}
+            onSaveSnapshot={
+              onSaveCinematicSnapshot
+                ? (snapshot) => onSaveCinematicSnapshot(activeScreenedZine, snapshot)
+                : undefined
+            }
+            onDeleteSnapshot={
+              onDeleteCinematicSnapshot
+                ? (snapshotId) => onDeleteCinematicSnapshot(activeScreenedZine, snapshotId)
+                : undefined
+            }
+            primaryAction={{
+              label: activeHasTrailer ? 'Direct New Cut' : 'Direct Edition Trailer',
+              onClick: () => onOpenTrailerDirector(activeScreenedZine),
+            }}
+            secondaryAction={{
+              label: linkedStoryboards.length > 0 ? 'Open Storyboard' : 'Build Storyboard',
+              onClick: () => handleSeedStoryboardFromZine(activeScreenedZine, true),
+            }}
+            footerSlot={
+              <div className="px-4 sm:px-5 py-3.5 border-t border-white/10 bg-[#171615] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="font-serif text-base sm:text-lg text-white truncate">
+                    {screenedTitle}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-white/65 tabular-nums">
+                    <span>
+                      {activeHasTrailer
+                        ? `Trailer Attached · ${screenedRatio}`
+                        : screenedStoryboardShots.length > 0
+                        ? `Storyboard Animatic · ${screenedStoryboardShots.length} shots`
+                        : 'No Trailer Cut Yet'}
                     </span>
+                    {activeHasTrailer && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{livingCoverOn ? 'Living Cover On' : 'Static Cover'}</span>
+                      </>
+                    )}
+                    {linkedStoryboards.length > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{linkedStoryboards.length} linked storyboard</span>
+                      </>
+                    )}
                   </div>
-
-                  <div className="relative z-10 space-y-3 max-w-xl">
-                    <div className="space-y-1">
-                      <h4 className="font-serif text-xl sm:text-3xl text-white leading-tight text-balance">
-                        {screenedTitle}
-                      </h4>
-                      {videoResolveError ? (
-                        <p className="text-xs text-amber-300/90 leading-relaxed">
-                          {videoResolveError}
-                        </p>
-                      ) : (
-                        <p className="text-xs sm:text-sm text-white/75 line-clamp-2 leading-relaxed">
-                          {activeScreenedZine.subtitle ||
-                            activeScreenedZine.content?.oracular_mirror ||
-                            'Direct a cinema trailer grounded in this edition’s plates and storyboard.'}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        data-testid="salon-screen-direct-trailer-btn"
-                        onClick={() => onOpenTrailerDirector(activeScreenedZine)}
-                        className="min-h-[44px] px-4 py-2 rounded-xl bg-[#FAF8F5] hover:bg-white text-[#141413] text-xs font-semibold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                      >
-                        <Play size={13} className="fill-current" />
-                        <span>{activeHasTrailer ? 'Direct New Cut' : 'Direct Edition Trailer'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSeedStoryboardFromZine(activeScreenedZine, true)}
-                        className="min-h-[44px] px-4 py-2 rounded-xl border border-white/25 hover:border-white/55 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                      >
-                        <Clapperboard size={13} />
-                        <span>
-                          {linkedStoryboards.length > 0 ? 'Open Storyboard' : 'Build Storyboard'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Theater Control Bar */}
-            <div className="px-4 sm:px-5 py-3.5 border-t border-white/10 bg-[#171615] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <div className="font-serif text-base sm:text-lg text-white truncate">
-                  {screenedTitle}
-                </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-white/65 tabular-nums">
-                  <span>{activeHasTrailer ? `Trailer Attached · ${screenedRatio}` : 'No Trailer Cut Yet'}</span>
-                  {activeHasTrailer && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{livingCoverOn ? 'Living Cover On' : 'Static Cover'}</span>
-                    </>
-                  )}
-                  {linkedStoryboards.length > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{linkedStoryboards.length} linked storyboard</span>
-                    </>
+                  {videoResolveError && (
+                    <p className="text-[11px] text-amber-300/90 pt-0.5">{videoResolveError}</p>
                   )}
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onOpenTrailerDirector(activeScreenedZine)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Film size={13} />
-                  <span>{activeHasTrailer ? 'Direct / Cut' : 'Direct Trailer'}</span>
-                </button>
-                {activeHasTrailer && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={togglingCoverId === activeScreenedZine.id}
-                    onClick={async () => {
-                      setTogglingCoverId(activeScreenedZine.id);
-                      try {
-                        await onToggleLivingCover(activeScreenedZine, !livingCoverOn);
-                      } finally {
-                        setTogglingCoverId(null);
-                      }
-                    }}
-                    className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/90 text-xs font-medium cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    data-testid="salon-screen-direct-trailer-btn"
+                    onClick={() => onOpenTrailerDirector(activeScreenedZine)}
+                    className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
-                    {livingCoverOn ? 'Living Cover: On' : 'Living Cover: Off'}
+                    <Film size={13} />
+                    <span>{activeHasTrailer ? 'Direct / Cut' : 'Direct Trailer'}</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleSeedStoryboardFromZine(activeScreenedZine, true)}
-                  className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/90 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Clapperboard size={13} />
-                  <span>Storyboard</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onCritiqueInDialogue(
-                      `Critique the pacing, opening shot, and visual rhythm for the trailer of "${screenedTitle}". Premise: ${
-                        activeScreenedZine.subtitle ||
-                        activeScreenedZine.content?.oracular_mirror ||
-                        'Archival editorial edition.'
-                      }`
-                    )
-                  }
-                  className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/80 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <MessageSquare size={13} />
-                  <span>Critique</span>
-                </button>
+                  {activeHasTrailer && (
+                    <button
+                      type="button"
+                      disabled={togglingCoverId === activeScreenedZine.id}
+                      onClick={async () => {
+                        setTogglingCoverId(activeScreenedZine.id);
+                        try {
+                          await onToggleLivingCover(activeScreenedZine, !livingCoverOn);
+                        } finally {
+                          setTogglingCoverId(null);
+                        }
+                      }}
+                      className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/90 text-xs font-medium cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    >
+                      {livingCoverOn ? 'Living Cover: On' : 'Living Cover: Off'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleSeedStoryboardFromZine(activeScreenedZine, true)}
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/90 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Clapperboard size={13} />
+                    <span>Storyboard</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCritiqueInDialogue(
+                        `Critique the pacing, opening shot, and visual rhythm for the trailer of "${screenedTitle}". Premise: ${
+                          activeScreenedZine.subtitle ||
+                          activeScreenedZine.content?.oracular_mirror ||
+                          'Archival editorial edition.'
+                        }`
+                      )
+                    }
+                    className="min-h-[44px] px-3 py-2 rounded-xl border border-white/20 hover:border-white/45 text-white/80 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <MessageSquare size={13} />
+                    <span>Critique</span>
+                  </button>
+                </div>
               </div>
-            </div>
-          </div>
+            }
+          />
         ) : (
           <div className="rounded-2xl border border-nous-border/75 bg-nous-base p-6 text-center space-y-3">
             <Film size={24} className="mx-auto text-nous-subtle" />
@@ -1004,6 +992,51 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
         </div>
       )}
 
+      {/* Live Cinematic Storyboard Playback Preview */}
+      <SalonCinematicPreviewPlayer
+        key={`board_preview_${draftBoard.id}`}
+        title={draftBoard.title || 'Untitled Storyboard'}
+        subtitle={draftBoard.logline || undefined}
+        aspectRatio={draftBoard.aspectRatio}
+        videoUrl={
+          draftBoard.trailerUrl &&
+          isMotionVideoUrl(draftBoard.trailerUrl) &&
+          !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(draftBoard.trailerUrl)
+            ? draftBoard.trailerUrl
+            : null
+        }
+        posterUrl={draftBoard.shots[0]?.url || (linkedZineObj ? getZineCoverThumb(linkedZineObj) : null)}
+        storyboardShots={draftBoard.shots}
+        storyboardLabel={draftBoard.title || 'Storyboard Animatic'}
+        defaultSource="storyboard"
+        seekToShotSignal={seekToShotSignal}
+        onActiveShotChange={setActivePreviewShotIdx}
+        storyboardId={draftBoard.id}
+        savedSnapshots={
+          (linkedZineObj || activeScreenedZine || zines[0])?.mediaBindings?.cinematicBookmarks || []
+        }
+        onSaveSnapshot={
+          onSaveCinematicSnapshot && (linkedZineObj || activeScreenedZine || zines[0])
+            ? (snapshot) =>
+                onSaveCinematicSnapshot(
+                  (linkedZineObj || activeScreenedZine || zines[0])!,
+                  snapshot
+                )
+            : undefined
+        }
+        onDeleteSnapshot={
+          onDeleteCinematicSnapshot && (linkedZineObj || activeScreenedZine || zines[0])
+            ? (snapshotId) =>
+                onDeleteCinematicSnapshot(
+                  (linkedZineObj || activeScreenedZine || zines[0])!,
+                  snapshotId
+                )
+            : undefined
+        }
+        emptyHeadline="Cinematic Storyboard Preview"
+        emptyDescription="Add frames from your archive, pull linked zine plates, or upload stills below to preview your sequence with timed camera motion."
+      />
+
       {/* Storyboard Metadata Form */}
       <div className="rounded-2xl border border-nous-border/80 bg-nous-base/60 p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1214,10 +1247,25 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
               <div
                 key={shot.id}
                 data-testid={`salon-storyboard-shot-${idx}`}
-                className="rounded-2xl border border-nous-border/80 bg-nous-base p-3.5 space-y-3 min-w-0"
+                className={`rounded-2xl border p-3.5 space-y-3 min-w-0 transition-colors ${
+                  activePreviewShotIdx === idx
+                    ? 'border-[#0D7A53] bg-[#0D7A53]/5'
+                    : 'border-nous-border/80 bg-nous-base'
+                }`}
               >
                 <div className="flex items-start gap-3">
-                  <div className="relative w-24 h-20 rounded-xl overflow-hidden bg-stone-900 border border-nous-border/60 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSeekToShotSignal((prev) => ({
+                        shotIndex: idx,
+                        nonce: (prev?.nonce || 0) + 1,
+                      }))
+                    }
+                    title={`Preview Shot ${String(idx + 1).padStart(2, '0')} in cinema player`}
+                    aria-label={`Preview shot ${idx + 1} in cinema player`}
+                    className="group relative w-24 h-20 rounded-xl overflow-hidden bg-stone-900 border border-nous-border/60 shrink-0 cursor-pointer"
+                  >
                     <img
                       src={shot.url}
                       alt={shot.label}
@@ -1227,7 +1275,10 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
                     <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-mono text-white tabular-nums">
                       {String(idx + 1).padStart(2, '0')}
                     </span>
-                  </div>
+                    <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 flex items-center justify-center transition-colors">
+                      <Play size={14} className="text-white opacity-0 group-hover:opacity-100 fill-current transition-opacity" />
+                    </span>
+                  </button>
 
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <input

@@ -1130,6 +1130,7 @@ export interface ZineMetadata {
     audioEmbedUrl?: string;
     posterAspectRatio?: string;
     livingCoverEnabled?: boolean;
+    cinematicBookmarks?: CinematicFrameSnapshot[];
   };
   editorialPresentation?: EditorialPresentation;
   allowComments?: boolean;
@@ -1139,6 +1140,25 @@ export interface ZineMetadata {
   validatedInquiryId?: string;
   /** Snapshot manifest of attached Specimen Cabinet & Semantic Marker (*star-tag) references with visibility flags */
   referenceManifest?: ZineReferenceSnapshot[];
+}
+
+export interface CinematicFrameSnapshot {
+  id: string;
+  capturedAt: number;
+  aspectRatio: '16:9' | '9:16' | '1:1';
+  sourceMode: 'video' | 'storyboard';
+  timecodeSec: number;
+  timecodeLabel: string;
+  cropToFill: boolean;
+  cinemaMatte: boolean;
+  showCaptions: boolean;
+  showFramingGuides: boolean;
+  shotIndex?: number;
+  shotLabel?: string;
+  sceneBeat?: string;
+  cameraNote?: string;
+  frameImageUrl?: string;
+  storyboardId?: string;
 }
 
 export interface Echo {

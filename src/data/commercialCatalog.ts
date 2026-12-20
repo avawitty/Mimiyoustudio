@@ -16,6 +16,8 @@ export const MIMI_PRODUCTION_ORIGIN = 'https://mimi.you';
 export const MIMI_PRODUCTION_WEBHOOK_URL = 'https://mimi.you/api/stripe-webhook';
 export const MIMI_LEGACY_PRESERVED_WEBHOOK_URL = 'https://mimizine.app/api/stripe-webhook';
 
+export const MIMI_LIVE_STRIPE_PRICING_TABLE_ID = 'prctbl_1UoVSt9AUz0q2nVCVPQTEoLg';
+
 export const REQUIRED_STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
@@ -24,11 +26,60 @@ export const REQUIRED_STRIPE_WEBHOOK_EVENTS = [
   'customer.subscription.updated',
   'customer.subscription.deleted',
   'customer.subscription.trial_will_end',
+  'invoice.upcoming',
   'invoice.payment_succeeded',
   'invoice.payment_failed',
   'charge.refunded',
   'charge.dispute.created',
 ] as const;
+
+/**
+ * Verified live Stripe Price IDs mapped to their canonical Stripe Product ID and
+ * Mimi membership plan group (used strictly in `live` mode). Recurring Monthly vs
+ * Annual intervals are resolved from the authoritative Stripe Price object
+ * (`recurring.interval`) or explicit `STRIPE_LIVE_PRICE_*` environment variables so
+ * cadence swaps can never occur.
+ */
+export const KNOWN_LIVE_STRIPE_PRICE_GROUPS: Readonly<
+  Record<
+    string,
+    {
+      planGroupId: PatronagePlanGroupId;
+      stripeProductId: string;
+      fixedOfferId?: CommercialOfferId;
+    }
+  >
+> = {
+  price_1UfF1E9AUz0q2nVCwijLz0t7: {
+    planGroupId: 'spotlight',
+    stripeProductId: 'prod_VgY5fxYQIMKYR2',
+    fixedOfferId: 'spotlight_single_issue',
+  },
+  price_1UfF1A9AUz0q2nVCeVRVg8i8: {
+    planGroupId: 'patron',
+    stripeProductId: 'prod_VgY3XajY9AoYZ2',
+  },
+  price_1UfF1A9AUz0q2nVCgUMYvlv1: {
+    planGroupId: 'patron',
+    stripeProductId: 'prod_VgY3XajY9AoYZ2',
+  },
+  price_1UfF189AUz0q2nVCjcroo9mN: {
+    planGroupId: 'atelier',
+    stripeProductId: 'prod_VgXyu2mXj0AuIq',
+  },
+  price_1UfF189AUz0q2nVCUPMqDeM2: {
+    planGroupId: 'atelier',
+    stripeProductId: 'prod_VgXyu2mXj0AuIq',
+  },
+  price_1UfF119AUz0q2nVCRLfFIZbk: {
+    planGroupId: 'corps',
+    stripeProductId: 'prod_VgXtezoQrBPxRv',
+  },
+  price_1UfF119AUz0q2nVCaWoN00MA: {
+    planGroupId: 'corps',
+    stripeProductId: 'prod_VgXtezoQrBPxRv',
+  },
+};
 
 export const FEATURE_POLICIES: Record<EntitlementTierId, FeaturePolicyDefinition> = {
   free_reader: {
@@ -479,15 +530,30 @@ export function findOfferByStripePriceId(
   stripePriceId: string | null | undefined,
   env: Record<string, string | undefined>,
   dynamicLookupCache?: ReadonlyMap<string, string>,
-  dynamicProductCache?: ReadonlyMap<CommercialOfferId, string>
+  dynamicProductCache?: ReadonlyMap<CommercialOfferId, string>,
+  options?: {
+    mode?: StripeEnvironmentMode;
+    interval?: 'month' | 'year' | null;
+  }
 ): CatalogOfferDefinition | null {
   if (!stripePriceId) return null;
   const trimmed = stripePriceId.trim();
+  const mode = options?.mode;
+
   for (const offer of ORDERED_COMMERCIAL_OFFERS) {
+    const modeScopedEnvCandidates: Array<string | undefined> =
+      mode === 'live'
+        ? [env[offer.livePriceEnvVar]?.trim(), env[offer.fallbackPriceEnvVar]?.trim()]
+        : mode === 'test'
+        ? [env[offer.testPriceEnvVar]?.trim(), env[offer.fallbackPriceEnvVar]?.trim()]
+        : [
+            env[offer.livePriceEnvVar]?.trim(),
+            env[offer.testPriceEnvVar]?.trim(),
+            env[offer.fallbackPriceEnvVar]?.trim(),
+          ];
+
     const candidates = [
-      env[offer.livePriceEnvVar]?.trim(),
-      env[offer.testPriceEnvVar]?.trim(),
-      env[offer.fallbackPriceEnvVar]?.trim(),
+      ...modeScopedEnvCandidates,
       dynamicLookupCache?.get(offer.stripeLookupKey),
       dynamicProductCache?.get(offer.offerId),
     ].filter(Boolean);
@@ -495,6 +561,19 @@ export function findOfferByStripePriceId(
       return offer;
     }
   }
+
+  // Strictly live-mode fallback for verified production Price IDs (e.g. Stripe Pricing Table
+  // or cold webhook invocations before Stripe API price discovery populates caches)
+  if (mode !== 'test') {
+    const knownLive = KNOWN_LIVE_STRIPE_PRICE_GROUPS[trimmed];
+    if (knownLive) {
+      if (knownLive.fixedOfferId) {
+        return COMMERCIAL_CATALOG[knownLive.fixedOfferId];
+      }
+      return findOfferByStripeProductAndInterval(knownLive.stripeProductId, options?.interval);
+    }
+  }
+
   return null;
 }
 

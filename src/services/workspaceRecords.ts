@@ -20,7 +20,7 @@ import {
   saveLocalDollWithResult,
   saveLocalDolls,
 } from './localArchive';
-import { saveZineWithControlledOverflow, readZinesWithOverflow } from './controlledOverflow';
+import { saveZineWithControlledOverflow, readZinesWithOverflow, readZineRevisionsWithOverflow } from './controlledOverflow';
 import { normalizeDollRecordForPassport } from '../utils/dollPassport';
 import type {
   DollRecord,
@@ -312,7 +312,6 @@ export async function deleteCompleteFolder(uid: string, folderId: string) {
 }
 
 export async function fetchCompleteRevisions(uid: string, issueId: string) {
-  const { readZineRevisionsWithOverflow } = await import('./controlledOverflow');
   const legacy = await readZineRevisionsWithOverflow(issueId, uid);
   return (await workspaceRecords.list<import('../types').ZineRevision>(uid, 'revisions', legacy)).filter(revision => revision.projectId === issueId).sort((a, b) => b.revisionNumber - a.revisionNumber);
 }

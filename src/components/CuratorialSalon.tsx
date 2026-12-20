@@ -10,7 +10,7 @@ import {
 } from './ZineTrailerModal';
 import { useArchiveReferenceCatalog } from '../hooks/useArchiveReferenceCatalog';
 import type { StandaloneReferenceItem } from '../utils/standaloneImageCompiler';
-import type { ChatMessage, ZineMetadata } from '../types';
+import type { ChatMessage, CinematicFrameSnapshot, ZineMetadata } from '../types';
 import {
   sendSalonChatMessage,
   generateEditorialVideo,
@@ -34,6 +34,10 @@ import { useUser } from '../contexts/UserContext';
 import { buildSalonPocketItem } from '../utils/salonArtifact';
 import { describeSalonSessionBoundary } from '../utils/interiorContinuity';
 import { isMotionVideoUrl } from './LivingMotionCover';
+import {
+  appendCinematicSnapshot,
+  removeCinematicSnapshot,
+} from '../utils/salonStoryboardPlayback';
 import {
   Send,
   Loader2,
@@ -253,6 +257,50 @@ export const CuratorialSalon: React.FC = () => {
         ? `Enabled Living Motion Cover for “${updatedZine.title || 'Edition'}”.`
         : `Paused Living Motion Cover for “${updatedZine.title || 'Edition'}”.`
     );
+  };
+
+  const handleSaveCinematicSnapshot = async (
+    zine: ZineMetadata,
+    snapshot: CinematicFrameSnapshot
+  ) => {
+    const nextBookmarks = appendCinematicSnapshot(
+      zine.mediaBindings?.cinematicBookmarks,
+      snapshot
+    );
+    const updatedZine: ZineMetadata = {
+      ...zine,
+      userId: zine.userId || uid,
+      mediaBindings: {
+        ...zine.mediaBindings,
+        posterAspectRatio: snapshot.aspectRatio,
+        cinematicBookmarks: nextBookmarks,
+      },
+    };
+    saveZineLocally(updatedZine, uid);
+    setSalonZines((prev) => prev.map((z) => (z.id === updatedZine.id ? updatedZine : z)));
+    await saveCompleteIssue(updatedZine).catch(() => undefined);
+    showNotice(
+      `Saved ${snapshot.aspectRatio} frame snapshot (${snapshot.timecodeLabel}) to “${updatedZine.title || 'Edition'}”.`
+    );
+  };
+
+  const handleDeleteCinematicSnapshot = async (zine: ZineMetadata, snapshotId: string) => {
+    const nextBookmarks = removeCinematicSnapshot(
+      zine.mediaBindings?.cinematicBookmarks,
+      snapshotId
+    );
+    const updatedZine: ZineMetadata = {
+      ...zine,
+      userId: zine.userId || uid,
+      mediaBindings: {
+        ...zine.mediaBindings,
+        cinematicBookmarks: nextBookmarks,
+      },
+    };
+    saveZineLocally(updatedZine, uid);
+    setSalonZines((prev) => prev.map((z) => (z.id === updatedZine.id ? updatedZine : z)));
+    await saveCompleteIssue(updatedZine).catch(() => undefined);
+    showNotice('Removed frame bookmark from edition session.');
   };
 
   const handleSaveDirectedTrailer = async (
@@ -796,6 +844,8 @@ export const CuratorialSalon: React.FC = () => {
                   setActiveTrailerDirector({ zine, seed, storyboardId })
                 }
                 onToggleLivingCover={handleToggleZineLivingCover}
+                onSaveCinematicSnapshot={handleSaveCinematicSnapshot}
+                onDeleteCinematicSnapshot={handleDeleteCinematicSnapshot}
                 onSwitchMode={(next) =>
                   setSalonWorkspaceMode(next === 'trailers' ? 'trailers_suite' : 'storyboards')
                 }

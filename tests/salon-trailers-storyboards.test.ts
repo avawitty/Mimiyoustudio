@@ -181,3 +181,123 @@ test('saveSalonStoryboard, fetchCompleteSalonStoryboards, and deleteSalonStorybo
     (globalThis as any).sessionStorage = prevSessionStorage;
   }
 });
+
+test('cinematic storyboard playback timeline resolves shots, progress, timecodes, and camera motion vectors', async () => {
+  const {
+    buildStoryboardPlaybackTimeline,
+    computeCameraMotionVector,
+    formatCinemaTimecode,
+    resolveStoryboardShotAtTime,
+  } = await import('../src/utils/salonStoryboardPlayback.ts');
+
+  const board = buildStoryboardFromZine(SAMPLE_ZINE, 'curator_test');
+  const timeline = buildStoryboardPlaybackTimeline(board.shots);
+
+  assert.equal(timeline.segments.length, 3);
+  assert.equal(timeline.totalDurationSec, 7);
+  assert.equal(timeline.segments[0].startSec, 0);
+  assert.equal(timeline.segments[0].endSec, 3);
+  assert.equal(timeline.segments[1].startSec, 3);
+  assert.equal(timeline.segments[1].endSec, 5);
+  assert.equal(timeline.segments[2].endSec, 7);
+
+  const midSecondShot = resolveStoryboardShotAtTime(timeline, 4.0);
+  assert.equal(midSecondShot.shotIndex, 1);
+  assert.equal(midSecondShot.shot?.label, 'Plate 01');
+  assert.equal(midSecondShot.shotElapsedSec, 1);
+  assert.equal(midSecondShot.shotProgress, 0.5);
+
+  const clampedEnd = resolveStoryboardShotAtTime(timeline, 999);
+  assert.equal(clampedEnd.shotIndex, 2);
+  assert.equal(clampedEnd.clampedTimeSec, 7);
+  assert.equal(clampedEnd.shotProgress, 1);
+
+  assert.equal(formatCinemaTimecode(0), '00:00');
+  assert.equal(formatCinemaTimecode(65.8), '01:05');
+
+  const pushIn = computeCameraMotionVector('Slow dolly push-in across travertine', 0);
+  assert.ok(pushIn.endScale > pushIn.startScale);
+
+  const pullBack = computeCameraMotionVector('Wide reveal pull back', 1);
+  assert.ok(pullBack.endScale < pullBack.startScale);
+
+  const locked = computeCameraMotionVector('Locked static tripod frame', 2);
+  assert.equal(locked.startScale, 1);
+  assert.equal(locked.endScale, 1);
+
+  const {
+    PREVIEW_ASPECT_RATIO_OPTIONS,
+    getPreviewAspectFrameSpec,
+    computePreviewFrameDimensions,
+  } = await import('../src/utils/salonStoryboardPlayback.ts');
+  assert.deepEqual(
+    PREVIEW_ASPECT_RATIO_OPTIONS.map((o) => o.id),
+    ['16:9', '9:16', '1:1']
+  );
+  assert.equal(getPreviewAspectFrameSpec('16:9').label, '16:9 Cinematic');
+  assert.ok(getPreviewAspectFrameSpec('16:9').frameClassName.includes('aspect-video'));
+  assert.equal(getPreviewAspectFrameSpec('9:16').label, '9:16 Vertical');
+  assert.ok(getPreviewAspectFrameSpec('9:16').frameClassName.includes('aspect-[9/16]'));
+  assert.equal(getPreviewAspectFrameSpec('1:1').label, '1:1 Square');
+  assert.ok(getPreviewAspectFrameSpec('1:1').frameClassName.includes('aspect-square'));
+
+  assert.equal(computePreviewFrameDimensions('16:9', 0), null);
+  assert.deepEqual(computePreviewFrameDimensions('16:9', 800), { width: 800, height: 450 });
+  assert.deepEqual(computePreviewFrameDimensions('9:16', 800), { width: 330, height: 587 });
+  assert.deepEqual(computePreviewFrameDimensions('1:1', 800), { width: 460, height: 460 });
+  assert.deepEqual(computePreviewFrameDimensions('9:16', 320), { width: 280, height: 498 });
+  assert.deepEqual(computePreviewFrameDimensions('1:1', 320), { width: 296, height: 296 });
+
+  const { appendCinematicSnapshot, removeCinematicSnapshot } = await import(
+    '../src/utils/salonStoryboardPlayback.ts'
+  );
+  type TestSnapshot = import('../src/types.ts').CinematicFrameSnapshot;
+  const snapA: TestSnapshot = {
+    id: 'snap_a',
+    capturedAt: 1000,
+    aspectRatio: '16:9',
+    sourceMode: 'storyboard',
+    timecodeSec: 2.5,
+    timecodeLabel: '00:02',
+    cropToFill: true,
+    cinemaMatte: true,
+    showCaptions: true,
+    showFramingGuides: false,
+    shotIndex: 0,
+    shotLabel: 'Cover Plate',
+  };
+  const snapB: TestSnapshot = {
+    ...snapA,
+    id: 'snap_b',
+    capturedAt: 2000,
+    aspectRatio: '9:16',
+    cinemaMatte: false,
+    timecodeSec: 4.0,
+    timecodeLabel: '00:04',
+  };
+  const snapC: TestSnapshot = {
+    ...snapA,
+    id: 'snap_c',
+    capturedAt: 3000,
+    aspectRatio: '1:1',
+    cinemaMatte: false,
+  };
+
+  const appended = appendCinematicSnapshot(
+    appendCinematicSnapshot([snapA], snapB, 2),
+    snapC,
+    2
+  );
+  assert.deepEqual(
+    appended.map((s) => s.id),
+    ['snap_c', 'snap_b'],
+    'prepends newest snapshot and caps list to maxSnapshots'
+  );
+
+  const afterRemove = removeCinematicSnapshot(appended, 'snap_b');
+  assert.deepEqual(
+    afterRemove.map((s) => s.id),
+    ['snap_c']
+  );
+});
+
