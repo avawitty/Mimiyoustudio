@@ -4851,7 +4851,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           </div>
         </div>
       )}
-      <fieldset disabled={!isSessionHydrated} className="contents">
       <div className={`${isQuietView ? 'max-w-3xl' : 'max-w-7xl'} mx-auto space-y-4 sm:space-y-6 lg:space-y-7`}>
         {/* Calm Progressive-Disclosure Top Ribbon: Fortune Slip Ritual + Quiet / Full Atelier Switch */}
         {!isFocusMode && (
@@ -10672,7 +10671,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         }}
         className="hidden"
       />
-      </fieldset>
     </ChamberInterior>
   );
 };

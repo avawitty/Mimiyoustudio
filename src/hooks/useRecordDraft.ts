@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { workspaceRecords, saveWorkspaceRecord } from '../services/workspaceRecords';
 import { fingerprintRecordData, type RecordFamily } from '../services/durableRecords';
 
-/** Restore once before enabling editing; debounce durable local saves so typing stays instantaneous. */
+/** Restore once in the background without locking inputs; debounce durable local saves so typing stays instantaneous. */
 export function useRecordDraft<T extends { id: string }>(
   uid: string,
   family: RecordFamily,
@@ -10,7 +10,8 @@ export function useRecordDraft<T extends { id: string }>(
   hydrate: (data: T) => void,
   enabled = true,
   beforeCommit?: (data: T) => Promise<void>,
-  debounceMs = 120
+  debounceMs = 120,
+  hydrationTimeoutMs = 3500
 ) {
   const key = `${uid}:${family}:${data.id}`;
   const [readyKey, setReadyKey] = useState<string | null>(null);
@@ -33,16 +34,32 @@ export function useRecordDraft<T extends { id: string }>(
   useEffect(() => {
     if (!enabled) return;
     let active = true;
+    let settled = false;
     setError('');
     lastCommittedKeyRef.current = '';
     lastCommittedFingerprintRef.current = null;
+    let initialFingerprint: string | null = null;
+    try {
+      initialFingerprint = fingerprintRecordData(latest.current);
+    } catch {
+      initialFingerprint = null;
+    }
+
+    const timeoutHandle = setTimeout(() => {
+      if (!active || settled) return;
+      settled = true;
+      setError('Draft restore timed out — you can keep editing while cloud sync retries.');
+    }, Math.max(50, hydrationTimeoutMs));
+
     workspaceRecords
       .list<T>(uid, family)
       .then(async (records) => {
         const metadata = (await workspaceRecords.records(uid, family, false)).find(
           (record) => record.id === data.id
         );
-        if (!active) return;
+        if (!active || settled) return;
+        settled = true;
+        clearTimeout(timeoutHandle);
         const saved =
           metadata && !metadata.deleted
             ? (metadata.data as T)
@@ -50,23 +67,37 @@ export function useRecordDraft<T extends { id: string }>(
         observed.current.set(key, metadata?.changeId || null);
         setRestoredFound(Boolean(saved));
         if (saved) {
-          apply.current(saved);
-          try {
-            lastCommittedKeyRef.current = key;
-            lastCommittedFingerprintRef.current = fingerprintRecordData(saved);
-          } catch {
-            // Non-fatal
+          let userEditedDuringHydration = false;
+          if (initialFingerprint !== null) {
+            try {
+              userEditedDuringHydration = fingerprintRecordData(latest.current) !== initialFingerprint;
+            } catch {
+              userEditedDuringHydration = false;
+            }
+          }
+          if (!userEditedDuringHydration) {
+            apply.current(saved);
+            try {
+              lastCommittedKeyRef.current = key;
+              lastCommittedFingerprintRef.current = fingerprintRecordData(saved);
+            } catch {
+              // Non-fatal
+            }
           }
         }
         setReadyKey(key);
       })
       .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to restore draft.');
+        if (!active || settled) return;
+        settled = true;
+        clearTimeout(timeoutHandle);
+        setError(err instanceof Error ? err.message : 'Unable to restore draft.');
       });
     return () => {
       active = false;
+      clearTimeout(timeoutHandle);
     };
-  }, [uid, family, data.id, enabled, retryNonce]);
+  }, [uid, family, data.id, enabled, retryNonce, hydrationTimeoutMs]);
 
   const saveNow = (input: T | (() => T) = () => latest.current): Promise<T> => {
     if (!ready || !enabled)

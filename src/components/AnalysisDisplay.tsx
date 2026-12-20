@@ -3208,8 +3208,6 @@ export const AnalysisDisplay: React.FC<{
       style={activeCustomFont ? { fontFamily: `"${activeCustomFont}", var(--font-serif), serif` } : undefined}
     >
       {issuePersistence.error && <p role="alert">{issuePersistence.error}</p>}
-      {!issuePersistence.ready && <p role="status">Restoring saved issue…</p>}
-      <fieldset disabled={!issuePersistence.ready} className="contents">
       {generationError && generationError.source === 'regenerate' && (
         <div
           role="alert"
@@ -7602,7 +7600,6 @@ export const AnalysisDisplay: React.FC<{
           }
         }}
       />
-      </fieldset>
     </div>
   );
 };

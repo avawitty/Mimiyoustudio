@@ -17,15 +17,38 @@ export const recordCloudStore: RecordCloudStore = {
     const MAX_RECORD_PAGES = 10;
     let cursor: any = null;
     let pageCount = 0;
+    const CLOUD_READ_TIMEOUT_MS = 6000;
     try {
       do {
-        const page = await getDocs(query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100)));
+        const pagePromise = getDocs(
+          query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100))
+        );
+        const page = await new Promise<Awaited<typeof pagePromise>>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            reject(new Error('Cloud archive read timed out. Your local copy has been retained.'));
+          }, CLOUD_READ_TIMEOUT_MS);
+          pagePromise
+            .then((snap) => {
+              clearTimeout(timer);
+              resolve(snap);
+            })
+            .catch((err) => {
+              clearTimeout(timer);
+              reject(err);
+            });
+        });
         for (const snapshot of page.docs) {
           const data = snapshot.data();
           const payload = await decodeRecordPayload(data.payload, async url => {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
-            return new Uint8Array(await response.arrayBuffer());
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), CLOUD_READ_TIMEOUT_MS);
+            try {
+              const response = await fetch(url, { signal: controller.signal });
+              if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
+              return new Uint8Array(await response.arrayBuffer());
+            } finally {
+              clearTimeout(timer);
+            }
           });
           records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
             data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,

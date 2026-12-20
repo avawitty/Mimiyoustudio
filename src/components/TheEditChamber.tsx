@@ -807,13 +807,13 @@ ${activeObjects
       >
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="inline-block w-2 h-2 rounded-full bg-[#109E6C] shrink-0" aria-hidden="true" />
-          {!isWorkspaceReady ? (
-            <p role="status" className="font-mono text-[11px] text-nous-subtle">
-              Restoring your Edit workspace…
-            </p>
-          ) : activePersistenceError ? (
+          {activePersistenceError ? (
             <p role="alert" className="font-mono text-[11px] text-amber-700 dark:text-amber-300">
               {activePersistenceError}
+            </p>
+          ) : !isWorkspaceReady ? (
+            <p role="status" className="font-mono text-[11px] text-nous-subtle">
+              Restoring your Edit workspace…
             </p>
           ) : (
             <span className="font-mono text-[11px] text-nous-subtle">
@@ -865,7 +865,6 @@ ${activeObjects
         </div>
       </div>
 
-      <fieldset className="contents" disabled={!isWorkspaceReady}>
       {/* Toast Feedback */}
       {toastMessage && (
         <div
@@ -2742,7 +2741,6 @@ ${activeObjects
           }
         }}
       />
-      </fieldset>
     </ChamberInterior>
   );
 };

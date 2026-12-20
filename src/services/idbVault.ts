@@ -256,6 +256,8 @@ export interface VaultEnvironmentOptions {
   includeCredentials?: boolean;
   includeNonMimiKeys?: boolean;
   maxMediaBlobExportBytes?: number;
+  /** Maximum milliseconds to wait for indexedDB.open before failing gracefully. Defaults to 2500ms. */
+  timeoutMs?: number;
   /** Deterministic fault-injection hook used only by unit tests */
   onBeforeCommitTestHook?: () => void;
 }
@@ -682,14 +684,31 @@ export function openVaultDatabase(
     });
   }
 
+  const timeoutMs = Math.max(50, opts?.timeoutMs ?? 2500);
+
   return new Promise((resolve) => {
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const finish = (res: VaultOperationResult<IDBDatabase>) => {
       if (!settled) {
         settled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
         resolve(res);
       }
     };
+
+    timer = setTimeout(() => {
+      finish({
+        ok: false,
+        error: {
+          reason: 'idb_blocked',
+          message: 'IndexedDB vault open timed out.',
+        },
+      });
+    }, timeoutMs);
 
     try {
       const req = idb.open(IDB_VAULT_DB_NAME, IDB_VAULT_SCHEMA_VERSION);

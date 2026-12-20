@@ -260,7 +260,21 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       try {
         const previousGuest = profileRef.current?.uid.startsWith('ghost_') ? profileRef.current : null;
-        const cloud = await getUserProfile(fbUser.uid);
+        const PROFILE_READ_TIMEOUT_MS = 3500;
+        const cloud = await new Promise<UserProfile | null>((resolve, reject) => {
+          const timer = window.setTimeout(() => {
+            reject(new Error('Profile hydration timed out.'));
+          }, PROFILE_READ_TIMEOUT_MS);
+          getUserProfile(fbUser.uid)
+            .then((result) => {
+              window.clearTimeout(timer);
+              resolve(result);
+            })
+            .catch((err) => {
+              window.clearTimeout(timer);
+              reject(err);
+            });
+        });
         if (!current()) return;
         let next: UserProfile;
         if (cloud) {
@@ -290,6 +304,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const normalized = presentProfile(next);
         setUser(nextAuthUser);
         saveProfileLocally(normalized);
+        // Unblock interactive UI immediately once local profile is ready; never wait on background sync writes
+        if (current()) setLoading(false);
         // Defer full 18-collection cross-device archive hydration until after initial render settles
         const guestUidToMigrate = previousGuest?.uid || null;
         deferredSyncTimer = window.setTimeout(() => {
@@ -310,13 +326,18 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }, 2000);
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
         if (!cloud || next.syncStatus === 'local' || next.syncStatus === 'failed' || !cloud.cloudRevision) {
-          const revision = await saveUserProfile(normalized);
-          if (current() && profileRef.current === normalized) {
-            const saved = { ...normalized, cloudRevision: revision ?? normalized.cloudRevision, syncStatus: revision === null ? 'local' as const : 'synced' as const };
-            presentProfile(saved);
-            saveProfileLocally(saved);
-            setSyncStatus(saved.syncStatus);
-          }
+          void saveUserProfile(normalized)
+            .then((revision) => {
+              if (current() && profileRef.current === normalized) {
+                const saved = { ...normalized, cloudRevision: revision ?? normalized.cloudRevision, syncStatus: revision === null ? 'local' as const : 'synced' as const };
+                presentProfile(saved);
+                saveProfileLocally(saved);
+                setSyncStatus(saved.syncStatus);
+              }
+            })
+            .catch(() => {
+              if (current()) setSyncStatus('local');
+            });
         }
       } catch (error) {
         if (current()) {

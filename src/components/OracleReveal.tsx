@@ -502,15 +502,25 @@ export const OracleManifestingVeil: React.FC<OracleManifestingVeilProps> = ({
           className="oracle-emulsion-sheen pointer-events-none absolute inset-0 opacity-75"
         />
       )}
-      <div className="relative z-10 flex flex-col items-center gap-2">
+      <div className="relative z-10 flex flex-col items-center gap-2.5">
         <div
-          className={`w-9 h-9 rounded-full border flex items-center justify-center ${
+          aria-hidden="true"
+          className={`relative w-8 h-10 rounded-full border flex items-center justify-center overflow-hidden ${
             overlay
-              ? 'border-[#FAF7F2]/25 bg-[#9E2A2B]/25 text-[#F6B8B8]'
-              : 'border-[#9E2A2B]/25 bg-[#9E2A2B]/8 text-[#9E2A2B] dark:text-[#E89494]'
+              ? 'border-[#FAF7F2]/25 bg-white/[0.06]'
+              : 'border-nous-border bg-white/80 dark:bg-white/[0.04]'
           }`}
         >
-          <FortuneFishSeal size={18} curling={!constrainedMobile} />
+          <span
+            className={`w-[1.5px] h-5 rounded-full ${
+              overlay ? 'bg-[#FAF7F2]/25' : 'bg-current/20'
+            }`}
+          />
+          <span
+            className={`absolute w-1.5 h-2.5 rounded-full ${
+              overlay ? 'bg-[#FAF7F2]' : 'bg-[#171413] dark:bg-[#F5F2EC]'
+            } ${constrainedMobile ? '' : 'animate-bounce'}`}
+          />
         </div>
         <span className="font-mono text-[10px] uppercase tracking-[0.22em] font-semibold">
           {label}

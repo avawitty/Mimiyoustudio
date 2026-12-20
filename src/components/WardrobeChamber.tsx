@@ -1161,12 +1161,13 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               Retry saving
             </button>
           )}
-          {(!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready) && (
+          {(!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready) &&
+            !storageFailureNotice &&
+            !lookPersistence.error && (
             <p role="status">Restoring your Wardrobe…</p>
           )}
         </div>
       )}
-      <fieldset className="contents" disabled={!itemPersistence.ready || !capsulePersistence.ready || !lookPersistence.ready}>
       {/* Top Header Section — Co-aligned with The Edit */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-nous-border/70">
         <div>
@@ -3893,7 +3894,6 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
           }
         }}
       />
-      </fieldset>
     </ChamberInterior>
   );
 };
