@@ -5,8 +5,10 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Download,
   Eye,
   EyeOff,
+  Loader2,
   SlidersHorizontal,
   UserCheck,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ import {
 } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { FortuneFishSeal, OracleSelfWritingText } from './OracleReveal';
+import { exportFortuneSlipCardPng } from '../utils/fortuneSlipCardRenderer';
 
 interface CelestialCalibrationPlateProps {
   plate: CelestialPlateType;
@@ -98,6 +101,8 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(defaultExpanded);
   const [showWhyThisReading, setShowWhyThisReading] = useState(false);
+  const [isExportingCard, setIsExportingCard] = useState(false);
+  const [exportedCardDone, setExportedCardDone] = useState(false);
 
   const synthesis = useMemo(() => {
     const transitMs =
@@ -292,69 +297,124 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
             )}
           </div>
 
-          {!isReadingMode && (
-            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
-              {onSavePlate && (
+          <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="export-celestial-fortune-card-btn"
+              disabled={isExportingCard}
+              onClick={async () => {
+                if (isExportingCard) return;
+                setIsExportingCard(true);
+                try {
+                  const triadLine = [
+                    plate.sunSign ? `${plate.sunSign} Sun` : null,
+                    plate.moonSign ? `${plate.moonSign} Moon` : null,
+                    plate.risingSign ? `${plate.risingSign} Rising` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const ok = await exportFortuneSlipCardPng(
+                    {
+                      slipNumber: plate.sunSign
+                        ? `☉ ${plate.sunSign.toUpperCase()}`
+                        : 'ORACLE READING',
+                      postureLabel: triadLine || sourceLabel,
+                      posture: 'both_curl',
+                      temperament: synthesis.headline,
+                      omen: synthesis.situationalReading || synthesis.interplay,
+                      editorialSeed: synthesis.ritualPrompt || synthesis.editorialResonance,
+                      editionTitle: zineTitle,
+                      materialNote: materials.slice(0, 2).join(' · '),
+                      swatches: swatches.slice(0, 4).map((s) => s.hex),
+                      shareUrl:
+                        typeof window !== 'undefined' ? window.location.href : 'https://mimi.you',
+                    },
+                    '9:16'
+                  );
+                  if (ok) {
+                    setExportedCardDone(true);
+                    window.setTimeout(() => setExportedCardDone(false), 2000);
+                  }
+                } finally {
+                  setIsExportingCard(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#9E2A2B]/30 bg-[#FCF9F5] dark:bg-[#231B1C] text-[#8B1E24] dark:text-[#E89494] hover:border-[#9E2A2B] font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isExportingCard ? (
+                <Loader2 size={12} className="animate-spin" />
+              ) : exportedCardDone ? (
+                <Check size={12} />
+              ) : (
+                <Download size={12} />
+              )}
+              <span>{exportedCardDone ? 'Card Saved' : 'Fortune Card PNG'}</span>
+            </button>
+
+            {!isReadingMode && (
+              <>
+                {onSavePlate && (
+                  <button
+                    type="button"
+                    data-testid="save-celestial-plate-btn"
+                    onClick={onSavePlate}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                      isPlateSaved
+                        ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                        : 'border-[#6D3FA6]/25 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]'
+                    }`}
+                  >
+                    {isPlateSaved ? <Check size={12} /> : <Bookmark size={12} />}
+                    <span>{isPlateSaved ? 'Saved' : 'Save Plate'}</span>
+                  </button>
+                )}
+
+                {onToggleInclude && (
+                  <button
+                    type="button"
+                    data-testid="celestial-share-toggle"
+                    onClick={() => onToggleInclude(!includedOnShare)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                      includedOnShare
+                        ? 'border-[#6D3FA6]/35 bg-[#F4EEFB] text-[#5B2D90] dark:border-[#A78BFA]/40 dark:bg-[#6D3FA6]/25 dark:text-[#DDD6FE]'
+                        : 'border-[#6D3FA6]/20 bg-white dark:bg-white/5 text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90]'
+                    }`}
+                  >
+                    {includedOnShare ? <Eye size={12} /> : <EyeOff size={12} />}
+                    <span>{includedOnShare ? 'In Edition' : 'Hidden'}</span>
+                  </button>
+                )}
+
+                {onUpdatePlate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCollapsed) setIsCollapsed(false);
+                      setIsCustomizing((prev) => !prev);
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
+                      isCustomizing
+                        ? 'border-[#5B2D90] bg-[#5B2D90] text-white dark:border-[#A78BFA] dark:bg-[#A78BFA] dark:text-[#14101C]'
+                        : 'border-[#6D3FA6]/22 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]/55 hover:text-[#5B2D90]'
+                    }`}
+                  >
+                    <SlidersHorizontal size={12} />
+                    <span>{isCustomizing ? 'Done' : 'Calibrate'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  data-testid="save-celestial-plate-btn"
-                  onClick={onSavePlate}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
-                    isPlateSaved
-                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
-                      : 'border-[#6D3FA6]/25 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]'
-                  }`}
+                  onClick={() => setIsCollapsed((prev) => !prev)}
+                  aria-label={isCollapsed ? 'Expand Fortune Reading' : 'Collapse Fortune Reading'}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/20 bg-white dark:bg-white/5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90] dark:hover:text-[#DDD6FE] transition-colors cursor-pointer"
                 >
-                  {isPlateSaved ? <Check size={12} /> : <Bookmark size={12} />}
-                  <span>{isPlateSaved ? 'Saved' : 'Save Plate'}</span>
+                  {isCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+                  <span>{isCollapsed ? 'Show' : 'Hide'}</span>
                 </button>
-              )}
-
-              {onToggleInclude && (
-                <button
-                  type="button"
-                  data-testid="celestial-share-toggle"
-                  onClick={() => onToggleInclude(!includedOnShare)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
-                    includedOnShare
-                      ? 'border-[#6D3FA6]/35 bg-[#F4EEFB] text-[#5B2D90] dark:border-[#A78BFA]/40 dark:bg-[#6D3FA6]/25 dark:text-[#DDD6FE]'
-                      : 'border-[#6D3FA6]/20 bg-white dark:bg-white/5 text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90]'
-                  }`}
-                >
-                  {includedOnShare ? <Eye size={12} /> : <EyeOff size={12} />}
-                  <span>{includedOnShare ? 'In Edition' : 'Hidden'}</span>
-                </button>
-              )}
-
-              {onUpdatePlate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isCollapsed) setIsCollapsed(false);
-                    setIsCustomizing((prev) => !prev);
-                  }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer ${
-                    isCustomizing
-                      ? 'border-[#5B2D90] bg-[#5B2D90] text-white dark:border-[#A78BFA] dark:bg-[#A78BFA] dark:text-[#14101C]'
-                      : 'border-[#6D3FA6]/22 bg-white dark:bg-white/5 text-[#171413] dark:text-[#F5F3F8] hover:border-[#6D3FA6]/55 hover:text-[#5B2D90]'
-                  }`}
-                >
-                  <SlidersHorizontal size={12} />
-                  <span>{isCustomizing ? 'Done' : 'Calibrate'}</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setIsCollapsed((prev) => !prev)}
-                aria-label={isCollapsed ? 'Expand Fortune Reading' : 'Collapse Fortune Reading'}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/20 bg-white dark:bg-white/5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90] dark:hover:text-[#DDD6FE] transition-colors cursor-pointer"
-              >
-                {isCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
-                <span>{isCollapsed ? 'Show' : 'Hide'}</span>
-              </button>
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </div>
 
         {/* Collapsible Body */}

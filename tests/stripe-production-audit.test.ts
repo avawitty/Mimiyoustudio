@@ -16,6 +16,8 @@ import {
   createStripeCommerceService,
   detectStripePublishableKeyModeMismatch,
   isWebhookSigningSecretConfigured,
+  resolveConfiguredStripeSecretKey,
+  resolveConfiguredStripeWebhookSecret,
 } from '../src/services/stripeCommerceService';
 
 const FAKE_LIVE_WEBHOOK_SECRET = 'whsec_test_fixture_live_signing_secret_000001';
@@ -410,5 +412,155 @@ test('Production webhook enforces livemode isolation, payment status gating, Bil
     assert.equal(upRes2.body.duplicate, true);
   } finally {
     tmp.cleanup();
+  }
+});
+
+test('Live checkout cutover: live keys override leftover test keys, live checkout requires webhook secret, and known live prices auto-resolve', async () => {
+  const FAKE_TEST_KEY = 'sk_test_fixture_sandbox_key_000001';
+  const FAKE_LIVE_KEY = 'sk_live_fixture_production_key_000001';
+
+  // 1. When both a test key and a live key exist in env, live key always wins
+  assert.equal(
+    resolveConfiguredStripeSecretKey({
+      STRIPE_SECRET_KEY: FAKE_TEST_KEY,
+      MIMIYOU_STRIPE_SECRET_KEY: FAKE_LIVE_KEY,
+    }),
+    FAKE_LIVE_KEY
+  );
+  assert.equal(
+    resolveConfiguredStripeSecretKey({
+      STRIPE_LIVE_SECRET_KEY: FAKE_LIVE_KEY,
+      STRIPE_SECRET_KEY: FAKE_TEST_KEY,
+    }),
+    FAKE_LIVE_KEY
+  );
+  assert.equal(
+    resolveConfiguredStripeWebhookSecret(
+      {
+        STRIPE_WEBHOOK_SECRET: 'whsec_test_sandbox_webhook_secret_000001',
+        STRIPE_LIVE_WEBHOOK_SECRET: FAKE_LIVE_WEBHOOK_SECRET,
+      },
+      'live'
+    ),
+    FAKE_LIVE_WEBHOOK_SECRET
+  );
+
+  // 2. A matching pk_live_ key satisfies live mode even if a stale pk_test_ var remains
+  assert.equal(
+    detectStripePublishableKeyModeMismatch('live', {
+      STRIPE_PUBLISHABLE_KEY: 'pk_test_stale_sandbox_0001',
+      NEXT_PUBLIC_MIMIYOU_STRIPE_PUBLISHABLE_KEY: 'pk_live_real_prod_0001',
+    }).mismatch,
+    false
+  );
+
+  // 3. Live checkout fails closed if live webhook secret is missing
+  const tmpMissingHook = createTempStorePath('live-missing-webhook');
+  const { mockStripe } = createMockStripeForAudit();
+  const mockTokenVerifier = async () => ({
+    ok: true as const,
+    caller: {
+      uid: 'live_checkout_user_01',
+      email: 'patron@mimi.you',
+      emailVerified: true,
+      isAdmin: false,
+      authMode: 'server_id_token_verified' as const,
+      issuer: 'https://securetoken.google.com/mimiyou',
+      audience: 'mimiyou',
+      issuedAtSec: 1700000000,
+      expiresAtSec: 1900000000,
+      authTimeSec: 1700000000,
+      rawToken: 'mock_jwt',
+      customClaims: { admin: false, role: null },
+    },
+  });
+
+  try {
+    const unreadyService = createStripeCommerceService({
+      storePath: tmpMissingHook.storePath,
+      stripeClientOverride: mockStripe,
+      logger: () => {},
+      env: {
+        NODE_ENV: 'production',
+        APP_ORIGIN: 'https://mimi.you',
+        STRIPE_SECRET_KEY: FAKE_LIVE_KEY,
+      },
+      tokenVerifier: mockTokenVerifier,
+    });
+    await assert.rejects(
+      () =>
+        unreadyService.createAuthenticatedCheckoutSession({
+          authorizationHeader: 'Bearer tok',
+          body: { planId: 'corps', billingInterval: 'month' },
+          requestOriginHeader: 'https://mimi.you',
+        }),
+      (err: any) => err?.code === 'STRIPE_WEBHOOK_NOT_CONFIGURED' && err?.httpStatus === 503
+    );
+  } finally {
+    tmpMissingHook.cleanup();
+  }
+
+  // 4. Full live checkout auto-resolves known live Price IDs via prices.retrieve when prices.list is empty
+  const tmpLiveReady = createTempStorePath('live-ready');
+  const knownPriceMap: Record<string, any> = {
+    price_1UfF119AUz0q2nVCRLfFIZbk: { id: 'price_1UfF119AUz0q2nVCRLfFIZbk', active: true, unit_amount: 500, recurring: { interval: 'month' } },
+    price_1UfF119AUz0q2nVCaWoN00MA: { id: 'price_1UfF119AUz0q2nVCaWoN00MA', active: true, unit_amount: 4700, recurring: { interval: 'year' } },
+    price_1UfF189AUz0q2nVCjcroo9mN: { id: 'price_1UfF189AUz0q2nVCjcroo9mN', active: true, unit_amount: 1400, recurring: { interval: 'month' } },
+    price_1UfF189AUz0q2nVCUPMqDeM2: { id: 'price_1UfF189AUz0q2nVCUPMqDeM2', active: true, unit_amount: 13300, recurring: { interval: 'year' } },
+    price_1UfF1A9AUz0q2nVCeVRVg8i8: { id: 'price_1UfF1A9AUz0q2nVCeVRVg8i8', active: true, unit_amount: 3800, recurring: { interval: 'month' } },
+    price_1UfF1A9AUz0q2nVCgUMYvlv1: { id: 'price_1UfF1A9AUz0q2nVCgUMYvlv1', active: true, unit_amount: 36000, recurring: { interval: 'year' } },
+  };
+  let lastCreatedLineItems: any[] = [];
+  const liveStripe = {
+    prices: {
+      list: async () => ({ data: [] }),
+      retrieve: async (id: string) => knownPriceMap[id] || null,
+    },
+    customers: {
+      create: async () => ({ id: 'cus_live_auto_01' }),
+    },
+    checkout: {
+      sessions: {
+        create: async (params: any) => {
+          lastCreatedLineItems = params.line_items;
+          return {
+            id: 'cs_live_real_01',
+            url: 'https://checkout.stripe.com/c/pay/cs_live_real_01',
+            livemode: true,
+          };
+        },
+      },
+    },
+  } as unknown as Stripe;
+
+  try {
+    const liveService = createStripeCommerceService({
+      storePath: tmpLiveReady.storePath,
+      stripeClientOverride: liveStripe,
+      logger: () => {},
+      env: {
+        NODE_ENV: 'production',
+        APP_ORIGIN: 'https://mimi.you',
+        STRIPE_SECRET_KEY: FAKE_TEST_KEY,
+        STRIPE_LIVE_SECRET_KEY: FAKE_LIVE_KEY,
+        STRIPE_LIVE_WEBHOOK_SECRET: FAKE_LIVE_WEBHOOK_SECRET,
+      },
+      tokenVerifier: mockTokenVerifier,
+    });
+
+    const readiness = await liveService.inspectOperationalReadiness();
+    assert.equal(readiness.mode, 'live');
+    assert.equal(readiness.checkoutReady, true);
+    assert.equal(readiness.customerStatusLabel, 'Live Checkout Open');
+
+    const session = await liveService.createAuthenticatedCheckoutSession({
+      authorizationHeader: 'Bearer tok',
+      body: { planId: 'atelier', billingInterval: 'month' },
+      requestOriginHeader: 'https://mimi.you',
+    });
+    assert.equal(session.sessionId, 'cs_live_real_01');
+    assert.equal(lastCreatedLineItems[0]?.price, 'price_1UfF189AUz0q2nVCjcroo9mN');
+  } finally {
+    tmpLiveReady.cleanup();
   }
 });

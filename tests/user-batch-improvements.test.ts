@@ -42,10 +42,21 @@ test('Foundry plate injection updates all stand-in slots while preserving user-u
   const draft: ZineContent = {
     title: 'Brutalist Porcelain Monograph',
     oracular_mirror: 'Quiet geometry in raw stone and wet cedar.',
+    tombstone: {
+      title: 'Brutalist Porcelain Monograph',
+      temporal_range: '2026',
+      materials: 'Porcelain, cedar, archival ink',
+      source: 'Studio Test Fixture',
+      accession_note: 'Test accession',
+    },
+    expanded_reflection: 'An architectural study in raw stone and quiet proportion.',
+    voiceoverScript: 'Quiet geometry in raw stone and wet cedar.',
+    ambientDirection: 'Low room tone with distant stone resonance.',
     coverMediaUrl: uploadedCover,
     pages: [
       {
         pageNumber: 1,
+        layoutType: 'editorial-spread',
         headline: 'Opening Study',
         bodyCopy: 'First spread text.',
         imagePrompt: 'Stone courtyard',
@@ -53,6 +64,7 @@ test('Foundry plate injection updates all stand-in slots while preserving user-u
       },
       {
         pageNumber: 2,
+        layoutType: 'editorial-spread',
         headline: 'User Uploaded Spread',
         bodyCopy: 'Second spread text.',
         imagePrompt: 'Archival coat',
@@ -161,6 +173,9 @@ test('Regenerate invocation uses the attached/opened zine instead of an unrelate
 
   const openedOlderZine: ZineMetadata = {
     id: 'zine_target_042',
+    userId: 'u_test',
+    userHandle: 'curator_test',
+    likes: 0,
     title: 'Kyoto Moss & Raw Linen Tea Pavilion',
     timestamp: Date.now() - 86_400_000,
     tone: 'Monastic',
@@ -168,10 +183,21 @@ test('Regenerate invocation uses the attached/opened zine instead of an unrelate
     content: {
       title: 'Kyoto Moss & Raw Linen Tea Pavilion',
       oracular_mirror: 'Cedar steam rising over slate flagstones.',
+      tombstone: {
+        title: 'Kyoto Moss & Raw Linen Tea Pavilion',
+        temporal_range: '2026',
+        materials: 'Moss, raw linen, slate',
+        source: 'Studio Test Fixture',
+        accession_note: 'Test accession',
+      },
+      expanded_reflection: 'A quiet study of damp stone and steamed cedar.',
+      voiceoverScript: 'Cedar steam rising over slate flagstones.',
+      ambientDirection: 'Soft kettle steam and distant rain on slate.',
       seedPrompt: 'Quiet moss tea pavilion in Kyoto with raw undyed linen curtains',
       pages: [
         {
           pageNumber: 1,
+          layoutType: 'editorial-spread',
           headline: 'Threshold',
           bodyCopy: 'Cedar beam and damp stone.',
           imagePrompt: 'Cedar doorway',

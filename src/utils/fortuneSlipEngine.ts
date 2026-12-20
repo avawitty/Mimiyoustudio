@@ -107,6 +107,13 @@ export const FORTUNE_SLIP_CATALOG: readonly FortuneSlipReading[] = [
 ];
 
 const PENDING_FORTUNE_SEED_KEY = 'mimi_pending_fortune_seed_v1';
+const FORTUNE_LEDGER_KEY_PREFIX = 'mimi_fortune_ledger_v1_';
+
+export interface SavedFortuneSlipEntry extends FortuneSlipReading {
+  entryId: string;
+  drawnAt: number;
+  savedToPocket?: boolean;
+}
 
 export interface PendingFortuneSeed {
   prompt: string;
@@ -136,6 +143,87 @@ export function drawFortuneSlipReading(options?: {
       : Math.floor(Math.random() * pool.length);
 
   return pool[raw % pool.length];
+}
+
+export function getFortuneLedgerStorageKey(uid?: string | null): string {
+  const safeUid = (uid || 'guest').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'guest';
+  return `${FORTUNE_LEDGER_KEY_PREFIX}${safeUid}`;
+}
+
+export function loadFortuneLedger(uid?: string | null): SavedFortuneSlipEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(getFortuneLedgerStorageKey(uid));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is SavedFortuneSlipEntry =>
+        Boolean(
+          item &&
+            typeof item === 'object' &&
+            typeof item.entryId === 'string' &&
+            typeof item.id === 'string' &&
+            typeof item.omen === 'string' &&
+            typeof item.editorialSeed === 'string'
+        )
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveFortuneToLedger(
+  reading: FortuneSlipReading,
+  uid?: string | null,
+  options?: { maxEntries?: number; savedToPocket?: boolean; nowMs?: number }
+): SavedFortuneSlipEntry[] {
+  const maxEntries = Math.max(1, options?.maxEntries ?? 24);
+  const now = options?.nowMs ?? Date.now();
+  const current = loadFortuneLedger(uid);
+
+  // If the most recent slip is the exact same reading drawn moments ago, update it in place
+  const latest = current[0];
+  let next: SavedFortuneSlipEntry[];
+  if (latest && latest.id === reading.id && now - latest.drawnAt < 15_000) {
+    const updatedLatest: SavedFortuneSlipEntry = {
+      ...latest,
+      savedToPocket: Boolean(latest.savedToPocket || options?.savedToPocket),
+    };
+    next = [updatedLatest, ...current.slice(1)];
+  } else {
+    const entry: SavedFortuneSlipEntry = {
+      ...reading,
+      entryId: `fl_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      drawnAt: now,
+      savedToPocket: Boolean(options?.savedToPocket),
+    };
+    next = [entry, ...current].slice(0, maxEntries);
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(getFortuneLedgerStorageKey(uid), JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
+}
+
+export function removeFortuneFromLedger(
+  entryId: string,
+  uid?: string | null
+): SavedFortuneSlipEntry[] {
+  const next = loadFortuneLedger(uid).filter((entry) => entry.entryId !== entryId);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(getFortuneLedgerStorageKey(uid), JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return next;
 }
 
 /**

@@ -3234,6 +3234,12 @@ export const UserProfileView: React.FC = () => {
                         </p>
                       )}
 
+                      {adminDiagnostics.mode === 'test' && (
+                        <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] font-sans text-amber-800 dark:text-amber-200">
+                          Sandbox mode is active on the server. Update your deployment’s live billing credentials and webhook signing secret, then redeploy to switch checkout to Live Mode.
+                        </div>
+                      )}
+
                       {adminDiagnostics.missingPriceEnvVars.length > 0 && (
                         <p className="font-mono text-[11px] text-amber-700 dark:text-amber-300 break-words">
                           Missing price bindings: {adminDiagnostics.missingPriceEnvVars.join(', ')}

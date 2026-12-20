@@ -294,9 +294,9 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
 
   const readinessLabel = stripeReadiness
     ? stripeReadiness.checkoutReady
-      ? stripeReadiness.mode === 'test'
-        ? 'Test Checkout Open'
-        : 'Online Checkout Open'
+      ? stripeReadiness.mode === 'live'
+        ? 'Live Checkout Open'
+        : 'Test Checkout (Sandbox)'
       : 'Checkout Offline'
     : null;
 
@@ -1044,7 +1044,9 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
             <ShieldCheck size={14} className="text-[#109E6C] shrink-0" />
             <span>
               {stripeReadiness?.checkoutReady
-                ? 'Secure Stripe Checkout · Cancel or manage billing anytime'
+                ? stripeReadiness.mode === 'live'
+                  ? 'Live Stripe Checkout · Real billing · Cancel or manage anytime'
+                  : 'Stripe Test Mode · Sandbox cards only · Switch server keys to live to accept real payments'
                 : 'Reader & Local Atelier remains open · Online checkout currently offline'}
             </span>
           </div>

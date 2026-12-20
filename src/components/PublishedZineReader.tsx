@@ -4927,6 +4927,92 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mobile One-Hand Thumb-Zone Reading Bar (< 768px, 54px + safe-area) */}
+      <nav
+        aria-label="Mobile reading controls"
+        data-testid="reader-mobile-thumb-bar"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#D8D3CA] bg-[#FAF8F4]/95 backdrop-blur-md px-2 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-[0_-4px_20px_rgba(20,20,19,0.06)]"
+      >
+        <div className="max-w-md mx-auto flex items-center justify-between gap-1">
+          {viewStyle === 'spread' || viewStyle === 'lightbox' ? (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label="Previous plate"
+                disabled={activePlateIdx <= 0}
+                onClick={() => {
+                  setSpreadDirection(-1);
+                  setActivePlateIdx((idx) => Math.max(0, idx - 1));
+                }}
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#141413] disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <span className="font-mono text-[10px] tabular-nums tracking-wider text-[#57534E] px-1">
+                {String(activePlateIdx + 1).padStart(2, '0')}/{String(Math.max(1, manifest.plates.length)).padStart(2, '0')}
+              </span>
+              <button
+                type="button"
+                aria-label="Next plate"
+                disabled={activePlateIdx >= manifest.plates.length - 1}
+                onClick={() => {
+                  setSpreadDirection(1);
+                  setActivePlateIdx((idx) => Math.min(manifest.plates.length - 1, idx + 1));
+                }}
+                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#141413] disabled:opacity-30 cursor-pointer"
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsExecutiveSummaryOpen((prev) => !prev)}
+              className="min-h-[44px] px-2.5 rounded-xl inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#141413] cursor-pointer"
+            >
+              <FileText size={14} />
+              <span>Brief</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsReadAloudOpen((prev) => !prev)}
+            className="min-h-[44px] px-2.5 rounded-xl inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#141413] cursor-pointer"
+          >
+            <BookAudio size={14} />
+            <span>Listen</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyReaderLink()}
+            className="min-h-[44px] px-2.5 rounded-xl inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#141413] cursor-pointer"
+          >
+            {copiedUrl ? <Check size={14} className="text-[#0D7A53]" /> : <Share2 size={14} />}
+            <span>{copiedUrl ? 'Copied' : 'Share'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="reader-mobile-thumb-fortune-btn"
+            onClick={() => {
+              if (viewStyle !== 'monograph') {
+                setViewStyle('monograph');
+              }
+              window.setTimeout(() => {
+                const el = document.querySelector('[data-testid="reader-compose-own-edition-bridge"]');
+                el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, viewStyle !== 'monograph' ? 120 : 0);
+            }}
+            className="min-h-[44px] px-3 rounded-xl bg-[#9E2A2B] text-white inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <FortuneFishSeal size={13} className="text-white" />
+            <span>Fortune</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 };

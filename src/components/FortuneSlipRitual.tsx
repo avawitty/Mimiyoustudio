@@ -1,12 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Check, Copy, RotateCcw } from 'lucide-react';
+import {
+  ArrowRight,
+  Bookmark,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Download,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import {
   drawFortuneSlipReading,
   FortuneCurlPosture,
   FortuneSlipReading,
+  loadFortuneLedger,
+  removeFortuneFromLedger,
+  SavedFortuneSlipEntry,
+  saveFortuneToLedger,
 } from '../utils/fortuneSlipEngine';
+import {
+  exportFortuneSlipCardPng,
+  FortuneCardAspect,
+} from '../utils/fortuneSlipCardRenderer';
 import { triggerEditorialHaptic } from '../utils/editorialHaptics';
 import { OracleSelfWritingText } from './OracleReveal';
+import { useUser } from '../contexts/UserContext';
+import { addToPocket } from '../services/firebase';
 
 interface FortuneSlipRitualProps {
   /** Called when the user chooses to seed Studio with the drawn fortune prompt */
@@ -76,15 +97,27 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
   variant = 'studio',
   className = '',
 }) => {
+  const { user } = useUser();
+  const uid = user?.uid || 'guest';
+
   const [reading, setReading] = useState<FortuneSlipReading | null>(null);
+  const [ledger, setLedger] = useState<SavedFortuneSlipEntry[]>(() => loadFortuneLedger(uid));
+  const [isLedgerOpen, setIsLedgerOpen] = useState(false);
   const [isWarming, setIsWarming] = useState(false);
   const [warmProgress, setWarmProgress] = useState(0);
   const [copiedSlip, setCopiedSlip] = useState(false);
   const [seededSuccess, setSeededSuccess] = useState(false);
+  const [savedPocketId, setSavedPocketId] = useState<string | null>(null);
+  const [exportingAspect, setExportingAspect] = useState<FortuneCardAspect | null>(null);
+  const [exportedAspect, setExportedAspect] = useState<FortuneCardAspect | null>(null);
 
   const holdFrameRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
   const completedHoldRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    setLedger(loadFortuneLedger(uid));
+  }, [uid]);
 
   const stopWarmingTimer = () => {
     if (holdFrameRef.current !== null) {
@@ -102,8 +135,13 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
     setIsWarming(false);
     setWarmProgress(1);
     setSeededSuccess(false);
+    setSavedPocketId(null);
     triggerEditorialHaptic('ui_detent', { enabled: true });
-    setReading((prev) => drawFortuneSlipReading({ previousId: prev?.id }));
+    setReading((prev) => {
+      const next = drawFortuneSlipReading({ previousId: prev?.id });
+      setLedger(saveFortuneToLedger(next, uid));
+      return next;
+    });
   };
 
   const handlePointerDown = () => {
@@ -131,7 +169,6 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
   const handlePointerUpOrCancel = () => {
     if (!isWarming) return;
     stopWarmingTimer();
-    // Single tap/click also draws cleanly so desktop & mobile users never get stuck
     if (!completedHoldRef.current) {
       revealNewSlip();
     }
@@ -155,6 +192,56 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
     } catch {
       // Ignore clipboard failure
     }
+  };
+
+  const handleExportCard = async (
+    targetReading: FortuneSlipReading,
+    aspect: FortuneCardAspect
+  ) => {
+    if (exportingAspect) return;
+    setExportingAspect(aspect);
+    triggerEditorialHaptic('ui_detent', { enabled: true });
+    try {
+      const ok = await exportFortuneSlipCardPng(
+        {
+          slipNumber: targetReading.slipNumber,
+          postureLabel: targetReading.postureLabel,
+          posture: targetReading.posture,
+          temperament: targetReading.temperament,
+          omen: targetReading.omen,
+          editorialSeed: targetReading.editorialSeed,
+          materialNote: targetReading.materialNote,
+          shareUrl: typeof window !== 'undefined' ? window.location.origin : 'https://mimi.you',
+        },
+        aspect
+      );
+      if (ok) {
+        setExportedAspect(aspect);
+        window.setTimeout(() => setExportedAspect(null), 2000);
+      }
+    } finally {
+      setExportingAspect(null);
+    }
+  };
+
+  const handleSaveToPocket = async () => {
+    if (!reading) return;
+    triggerEditorialHaptic('ui_detent', { enabled: true });
+    const updatedLedger = saveFortuneToLedger(reading, uid, { savedToPocket: true });
+    setLedger(updatedLedger);
+    try {
+      if (user?.uid) {
+        await addToPocket(user.uid, 'omen', {
+          textExcerpt: `${reading.slipNumber} · ${reading.postureLabel} (${reading.temperament}) — “${reading.omen}”`,
+          prompt: reading.editorialSeed,
+          zineTitle: reading.coverSubtitleHint,
+        });
+      }
+    } catch {
+      // Local Fortune Ledger entry still persists cleanly even offline
+    }
+    setSavedPocketId(reading.id);
+    window.setTimeout(() => setSavedPocketId(null), 2200);
   };
 
   const isSharedReader = variant === 'shared_reader';
@@ -270,7 +357,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
           </div>
         </div>
 
-        {/* Right: Drawn Oracle Provenance Slip & 1-Click Seed Action */}
+        {/* Right: Drawn Oracle Provenance Slip & 1-Click Seed + Keepsake Actions */}
         <div className="md:col-span-7 space-y-3.5 min-w-0">
           {reading ? (
             <>
@@ -330,7 +417,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <button
                   type="button"
                   data-testid="fortune-slip-seed-studio-btn"
@@ -345,6 +432,50 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
                       ? 'Compose This Edition in 60s'
                       : 'Seed Studio Prompt'}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="fortune-export-story-png-btn"
+                  disabled={exportingAspect !== null}
+                  onClick={() => void handleExportCard(reading, '9:16')}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border border-[#9E2A2B]/30 hover:border-[#9E2A2B] text-[#8B1E24] dark:text-[#E89494] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {exportingAspect === '9:16' ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : exportedAspect === '9:16' ? (
+                    <Check size={12} />
+                  ) : (
+                    <Download size={12} />
+                  )}
+                  <span>{exportedAspect === '9:16' ? 'Saved 9:16' : '9:16 Card'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="fortune-export-feed-png-btn"
+                  disabled={exportingAspect !== null}
+                  onClick={() => void handleExportCard(reading, '4:5')}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border border-current/20 hover:border-current/45 font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {exportingAspect === '4:5' ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : exportedAspect === '4:5' ? (
+                    <Check size={12} />
+                  ) : (
+                    <Download size={12} />
+                  )}
+                  <span>{exportedAspect === '4:5' ? 'Saved 4:5' : '4:5 Card'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="fortune-save-pocket-btn"
+                  onClick={() => void handleSaveToPocket()}
+                  className="min-h-[44px] px-3 py-2 rounded-xl border border-current/20 hover:border-current/45 font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {savedPocketId === reading.id ? <Check size={12} /> : <Bookmark size={12} />}
+                  <span>{savedPocketId === reading.id ? 'Kept' : 'Keep'}</span>
                 </button>
               </div>
             </>
@@ -361,12 +492,88 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
                   isSharedReader ? 'text-[#57534E]' : 'text-nous-subtle'
                 }`}
               >
-                Press and hold the cellophane fish on the left to warm a fortune slip. Its curl reveals a poetic reading and a ready-to-compose zine prompt you can launch in under a minute.
+                Press and hold the cellophane fish on the left to warm a fortune slip. Its curl reveals a poetic reading, a shareable archival PNG card, and a ready-to-compose zine prompt.
               </p>
             </div>
           )}
         </div>
       </div>
+
+      {/* Personal Fortune Ledger (Return Ritual Archive) */}
+      {ledger.length > 0 && (
+        <div className="border-t border-current/10 px-5 sm:px-6 py-2.5">
+          <button
+            type="button"
+            data-testid="fortune-ledger-toggle-btn"
+            aria-expanded={isLedgerOpen}
+            onClick={() => setIsLedgerOpen((prev) => !prev)}
+            className="w-full min-h-[40px] flex items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em] opacity-75 hover:opacity-100 transition-opacity cursor-pointer"
+          >
+            <span>Fortune Ledger · {ledger.length} Saved {ledger.length === 1 ? 'Slip' : 'Slips'}</span>
+            {isLedgerOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
+
+          {isLedgerOpen && (
+            <div
+              data-testid="fortune-ledger-panel"
+              className="mt-2.5 pb-2 space-y-2 max-h-56 overflow-y-auto"
+            >
+              {ledger.map((entry) => {
+                const dateLabel = new Date(entry.drawnAt).toLocaleDateString('en-US', {
+                  month: 'short',
+                  day: 'numeric',
+                });
+                return (
+                  <div
+                    key={entry.entryId}
+                    className={`rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3 ${
+                      isSharedReader
+                        ? 'border-[#E5E0D8] bg-white'
+                        : 'border-nous-border/60 bg-white/60 dark:bg-white/[0.025]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReading(entry);
+                        setWarmProgress(1);
+                      }}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <div className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#8B1E24] dark:text-[#E89494] truncate">
+                        {entry.slipNumber} · {entry.postureLabel} · {dateLabel}
+                        {entry.savedToPocket ? ' · Kept' : ''}
+                      </div>
+                      <p className="font-serif italic text-sm leading-snug truncate opacity-90">
+                        “{entry.omen}”
+                      </p>
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        aria-label={`Download 9:16 PNG card for ${entry.slipNumber}`}
+                        onClick={() => void handleExportCard(entry, '9:16')}
+                        className="min-h-[36px] min-w-[36px] rounded-lg border border-current/15 flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer"
+                      >
+                        <Download size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${entry.slipNumber} from Fortune Ledger`}
+                        onClick={() => setLedger(removeFortuneFromLedger(entry.entryId, uid))}
+                        className="min-h-[36px] min-w-[36px] rounded-lg border border-current/15 flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 };

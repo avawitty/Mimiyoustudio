@@ -29,6 +29,7 @@ import {
   findOfferByStripeProductAndInterval,
   isValidCommercialOfferId,
   isValidStripePriceId,
+  KNOWN_LIVE_STRIPE_PRICE_GROUPS,
   MIMI_LEGACY_PRESERVED_WEBHOOK_URL,
   MIMI_PRODUCTION_ORIGIN,
   MIMI_PRODUCTION_WEBHOOK_URL,
@@ -139,27 +140,61 @@ export function isWebhookSigningSecretConfigured(secret?: string | null): boolea
 export function resolveConfiguredStripeSecretKey(
   env: Record<string, string | undefined>
 ): string {
-  const candidates = [env.STRIPE_SECRET_KEY, env.MIMIYOU_STRIPE_SECRET_KEY];
+  const candidates = [
+    env.STRIPE_LIVE_SECRET_KEY,
+    env.STRIPE_SECRET_KEY,
+    env.MIMIYOU_STRIPE_SECRET_KEY,
+  ];
+  // Pass 1: Always prefer a valid LIVE Stripe key over any leftover sandbox/test key
+  for (const raw of candidates) {
+    const trimmed = (raw || '').trim();
+    if (trimmed && isLiveOrTestStripeSecretConfigured(trimmed).mode === 'live') {
+      return trimmed;
+    }
+  }
+  // Pass 2: Fall back to a configured test key only when no live key is present
   for (const raw of candidates) {
     const trimmed = (raw || '').trim();
     if (trimmed && isLiveOrTestStripeSecretConfigured(trimmed).configured) {
       return trimmed;
     }
   }
-  return (env.STRIPE_SECRET_KEY || env.MIMIYOU_STRIPE_SECRET_KEY || '').trim();
+  return (
+    env.STRIPE_LIVE_SECRET_KEY ||
+    env.STRIPE_SECRET_KEY ||
+    env.MIMIYOU_STRIPE_SECRET_KEY ||
+    ''
+  ).trim();
 }
 
 export function resolveConfiguredStripeWebhookSecret(
-  env: Record<string, string | undefined>
+  env: Record<string, string | undefined>,
+  mode?: StripeEnvironmentMode
 ): string {
-  const candidates = [env.STRIPE_WEBHOOK_SECRET, env.MIMIYOU_STRIPE_WEBHOOK_SECRET];
+  const candidates =
+    mode === 'live'
+      ? [
+          env.STRIPE_LIVE_WEBHOOK_SECRET,
+          env.STRIPE_WEBHOOK_SECRET,
+          env.MIMIYOU_STRIPE_WEBHOOK_SECRET,
+        ]
+      : [
+          env.STRIPE_WEBHOOK_SECRET,
+          env.MIMIYOU_STRIPE_WEBHOOK_SECRET,
+          env.STRIPE_LIVE_WEBHOOK_SECRET,
+        ];
   for (const raw of candidates) {
     const trimmed = (raw || '').trim();
     if (trimmed && isWebhookSigningSecretConfigured(trimmed)) {
       return trimmed;
     }
   }
-  return (env.STRIPE_WEBHOOK_SECRET || env.MIMIYOU_STRIPE_WEBHOOK_SECRET || '').trim();
+  return (
+    env.STRIPE_LIVE_WEBHOOK_SECRET ||
+    env.STRIPE_WEBHOOK_SECRET ||
+    env.MIMIYOU_STRIPE_WEBHOOK_SECRET ||
+    ''
+  ).trim();
 }
 
 export function detectStripePublishableKeyModeMismatch(
@@ -170,19 +205,29 @@ export function detectStripePublishableKeyModeMismatch(
     return { mismatch: false, publishableKeyMode: null };
   }
   const candidates = [
+    env.STRIPE_LIVE_PUBLISHABLE_KEY,
     env.STRIPE_PUBLISHABLE_KEY,
     env.VITE_STRIPE_PUBLISHABLE_KEY,
     env.NEXT_PUBLIC_MIMIYOU_STRIPE_PUBLISHABLE_KEY,
   ];
+  let firstDetectedMode: 'live' | 'test' | null = null;
   for (const raw of candidates) {
     const trimmed = (raw || '').trim();
     if (!trimmed) continue;
-    if (trimmed.startsWith('pk_live_')) {
-      return { mismatch: secretMode !== 'live', publishableKeyMode: 'live' };
+    const keyMode: 'live' | 'test' | null = trimmed.startsWith('pk_live_')
+      ? 'live'
+      : trimmed.startsWith('pk_test_')
+      ? 'test'
+      : null;
+    if (!keyMode) continue;
+    if (!firstDetectedMode) firstDetectedMode = keyMode;
+    // If any configured publishable key matches the active secret mode, allow checkout
+    if (keyMode === secretMode) {
+      return { mismatch: false, publishableKeyMode: keyMode };
     }
-    if (trimmed.startsWith('pk_test_')) {
-      return { mismatch: secretMode !== 'test', publishableKeyMode: 'test' };
-    }
+  }
+  if (firstDetectedMode) {
+    return { mismatch: firstDetectedMode !== secretMode, publishableKeyMode: firstDetectedMode };
   }
   return { mismatch: false, publishableKeyMode: null };
 }
@@ -549,6 +594,56 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
         }
       }
 
+      // Live-mode safety fallback: if any catalog offer is still unmapped after prices.list
+      // (e.g. restricted key scoping or cold discovery), bind verified live Price IDs by
+      // inspecting authoritative recurring.interval / unit_amount directly from Stripe.
+      if (mode === 'live') {
+        const stillUnmappedEval = evaluateCatalogPriceMappings(
+          mode,
+          env,
+          dynamicPriceLookupCache,
+          dynamicProductPriceCache
+        );
+        const stillUnmappedIds = new Set(
+          stillUnmappedEval.mappings
+            .filter((m) => !m.configuredPriceId)
+            .map((m) => m.offerId)
+        );
+        if (stillUnmappedIds.size > 0) {
+          for (const [knownPriceId, meta] of Object.entries(KNOWN_LIVE_STRIPE_PRICE_GROUPS)) {
+            if (meta.fixedOfferId && stillUnmappedIds.has(meta.fixedOfferId)) {
+              dynamicProductPriceCache.set(meta.fixedOfferId, knownPriceId);
+              stillUnmappedIds.delete(meta.fixedOfferId);
+            }
+          }
+          if (stillUnmappedIds.size > 0 && typeof stripeClient.prices?.retrieve === 'function') {
+            for (const [knownPriceId, meta] of Object.entries(KNOWN_LIVE_STRIPE_PRICE_GROUPS)) {
+              if (meta.fixedOfferId) continue;
+              try {
+                const livePrice = await stripeClient.prices.retrieve(knownPriceId);
+                if (!livePrice || livePrice.active === false) continue;
+                const interval = livePrice.recurring?.interval;
+                const matchedOffer = ORDERED_COMMERCIAL_OFFERS.find(
+                  (o) =>
+                    stillUnmappedIds.has(o.offerId) &&
+                    o.planGroupId === meta.planGroupId &&
+                    o.mode === 'subscription' &&
+                    o.billingInterval === interval &&
+                    (typeof livePrice.unit_amount !== 'number' ||
+                      livePrice.unit_amount === o.amountCents)
+                );
+                if (matchedOffer) {
+                  dynamicProductPriceCache.set(matchedOffer.offerId, knownPriceId);
+                  stillUnmappedIds.delete(matchedOffer.offerId);
+                }
+              } catch {
+                // Skip individual price lookup failure and leave unmapped
+              }
+            }
+          }
+        }
+      }
+
       lastPriceLookupSyncMs = now;
     } catch (err: any) {
       logEvent({
@@ -565,7 +660,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const storeHealthy = backend.backendKind !== 'unconfigured_fail_closed';
     const apiKeyConfigured = Boolean(stripeClient) && mode !== 'unconfigured';
     const webhookSecretConfigured = isWebhookSigningSecretConfigured(
-      resolveConfiguredStripeWebhookSecret(env)
+      resolveConfiguredStripeWebhookSecret(env, mode)
     );
     const allowDevInlinePrices =
       mode === 'test' && String(env.STRIPE_ALLOW_DEV_INLINE_PRICES || '').toLowerCase() === 'true';
@@ -598,11 +693,13 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const customerStatusLabel = checkoutReady
       ? mode === 'test'
         ? 'Available (Test Mode)'
-        : 'Available for Purchase'
+        : 'Live Checkout Open'
       : 'Checkout Offline';
 
     const customerStatusDetail = checkoutReady
-      ? 'Online patronage memberships and Single-Issue Spotlights are open.'
+      ? mode === 'live'
+        ? 'Live Stripe patronage memberships and Single-Issue Spotlights are open.'
+        : 'Online patronage memberships and Single-Issue Spotlights are open in Stripe Test Mode.'
       : 'Local Studio and Atelier archives remain open. Online checkout is currently offline in this environment.';
 
     let readinessSummary =
@@ -618,15 +715,17 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       } else if (!webhookSecretConfigured && !mappingEval.complete) {
         readinessSummary = `Live key detected · ${mappingEval.missingEnvVars.length} live Price IDs and webhook secret still required.`;
       } else if (!webhookSecretConfigured) {
-        readinessSummary = 'Live key detected · webhook signing secret still required.';
+        readinessSummary = 'Live key detected · live webhook signing secret (whsec_...) still required.';
       } else {
         readinessSummary = `Live key & webhook secret configured · ${mappingEval.missingEnvVars.length} live Price IDs still required.`;
       }
     } else if (mode === 'test') {
       if (checkoutReady && webhookReady) {
-        readinessSummary = 'Test commerce verified (catalog Price IDs & webhook secret configured).';
+        readinessSummary =
+          'Test checkout active (sk_test_/rk_test_ key configured). Replace STRIPE_SECRET_KEY (or set STRIPE_LIVE_SECRET_KEY) with sk_live_/rk_live_ and update STRIPE_WEBHOOK_SECRET to your live whsec_ secret to enable real checkout.';
       } else if (checkoutReady) {
-        readinessSummary = 'Test checkout ready · webhook signing secret not yet configured.';
+        readinessSummary =
+          'Test checkout ready · webhook signing secret not yet configured. Switch to sk_live_/rk_live_ and a live whsec_ secret to enable real checkout.';
       } else {
         readinessSummary = `Test key detected · ${mappingEval.missingEnvVars.length} test Price IDs unmapped.`;
       }
@@ -1115,6 +1214,38 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
         503,
         'STRIPE_NOT_CONFIGURED',
         'Online checkout is currently offline in this environment. Your local Studio and Atelier archives remain fully available.'
+      );
+    }
+
+    const publishableMismatch = detectStripePublishableKeyModeMismatch(mode, env);
+    if (publishableMismatch.mismatch) {
+      logEvent({
+        level: 'warn',
+        action: 'checkout_unavailable_publishable_key_mismatch',
+        offerId: offer.offerId,
+        mode,
+        publishableKeyMode: publishableMismatch.publishableKeyMode,
+      });
+      throw new CommerceHttpError(
+        503,
+        'STRIPE_PUBLISHABLE_KEY_MISMATCH',
+        'Online checkout is temporarily paused while Stripe live credentials finish syncing.'
+      );
+    }
+
+    if (
+      mode === 'live' &&
+      !isWebhookSigningSecretConfigured(resolveConfiguredStripeWebhookSecret(env, mode))
+    ) {
+      logEvent({
+        level: 'warn',
+        action: 'checkout_unavailable_live_webhook_secret_missing',
+        offerId: offer.offerId,
+      });
+      throw new CommerceHttpError(
+        503,
+        'STRIPE_WEBHOOK_NOT_CONFIGURED',
+        'Live checkout is awaiting webhook verification setup before accepting real payments.'
       );
     }
 
@@ -1921,7 +2052,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     httpStatus: number;
     body: Record<string, unknown>;
   }> {
-    const webhookSecret = resolveConfiguredStripeWebhookSecret(env);
+    const activeStripeMode = getStripeMode();
+    const webhookSecret = resolveConfiguredStripeWebhookSecret(env, activeStripeMode);
     const stripeClient = getStripeClient();
 
     if (!stripeClient || !isWebhookSigningSecretConfigured(webhookSecret)) {
@@ -1972,7 +2104,6 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
 
     // Strictly isolate live production vs sandbox/test webhook deliveries
-    const activeStripeMode = getStripeMode();
     if (activeStripeMode !== 'unconfigured') {
       const expectedLivemode = activeStripeMode === 'live';
       if (Boolean(event.livemode) !== expectedLivemode) {

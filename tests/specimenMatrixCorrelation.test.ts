@@ -31,7 +31,6 @@ const ISO_NOW = '2026-12-09T00:00:00.000Z';
 
 const DOLL_PORCELAIN: DollRecord = {
   id: 'doll_porcelain_01',
-  userId: 'u_test',
   name: 'Mimi Porcelain',
   starTag: '*mimi-porcelain',
   appearanceTraits: ['column silhouette', 'matte porcelain skin', 'sleek bob', 'ivory drape'],
@@ -44,8 +43,9 @@ const DOLL_PORCELAIN: DollRecord = {
     userId: 'u_test',
     displayName: 'Mimi Porcelain',
     handle: 'mimi-porcelain',
+    baseImageUrl: SAMPLE_PNG_DATA_URI,
+    codeImageUrl: SAMPLE_PNG_DATA_URI,
     profileImageUrl: SAMPLE_PNG_DATA_URI,
-    referenceAssetIds: [],
     style: {
       finish: 'porcelain',
       clothingTone: 'ivory',
@@ -58,8 +58,10 @@ const DOLL_PORCELAIN: DollRecord = {
       allowPublication: true,
       friendAccessMode: 'private_only',
     },
+    tier: 'swan',
+    characterVersion: 1,
+    promptVersion: 'v1',
     createdAt: ISO_NOW,
-    updatedAt: ISO_NOW,
   },
   manifestations: [
     {
@@ -87,12 +89,14 @@ const DOLL_PORCELAIN: DollRecord = {
       stampedAt: ISO_NOW,
     },
   ],
+  passport: {
+    rightsStatus: 'owned',
+  },
   createdAt: 1000,
 };
 
 const DOLL_RESIN: DollRecord = {
   id: 'doll_resin_02',
-  userId: 'u_test',
   name: 'Vesper Obsidian',
   starTag: '*vesper-obsidian',
   appearanceTraits: ['boxy tailored shoulders', 'glossy resin shell', 'midnight lacquer'],
@@ -102,7 +106,9 @@ const DOLL_RESIN: DollRecord = {
     userId: 'u_test',
     displayName: 'Vesper Obsidian',
     handle: 'vesper-obsidian',
-    referenceAssetIds: [],
+    baseImageUrl: SAMPLE_PNG_DATA_URI,
+    codeImageUrl: SAMPLE_PNG_DATA_URI,
+    profileImageUrl: SAMPLE_PNG_DATA_URI,
     style: {
       finish: 'resin',
       clothingTone: 'taupe',
@@ -114,8 +120,13 @@ const DOLL_RESIN: DollRecord = {
       allowPublication: true,
       friendAccessMode: 'private_only',
     },
+    tier: 'swan',
+    characterVersion: 1,
+    promptVersion: 'v1',
     createdAt: ISO_NOW,
-    updatedAt: ISO_NOW,
+  },
+  passport: {
+    rightsStatus: 'owned',
   },
   createdAt: 1100,
 };

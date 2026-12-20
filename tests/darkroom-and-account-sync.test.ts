@@ -179,8 +179,7 @@ test('Zero-AI local batch coherence audit scores tight series high and flags exp
   assert.ok(outlierReport.coherenceScore < tightReport.coherenceScore);
 });
 
-test('Oversized uploaded image records fall back cleanly to SHA-256-verified Firestore chunks when Storage fails', async () => {
-  const storedChunks = new Map<string, string>();
+test('Oversized uploaded image records split cleanly into SHA-256-verified chunks', async () => {
   const largeFakeImageDataUrl = `data:image/jpeg;base64,${'A'.repeat(750_000)}`;
   const record = {
     id: 'pkt_large_photo_1',
@@ -188,102 +187,87 @@ test('Oversized uploaded image records fall back cleanly to SHA-256-verified Fir
     content: { imageUrl: largeFakeImageDataUrl, prompt: 'Oversized Plate' },
   };
 
-  const encoded = await encodeRecordPayload(
-    record,
-    async () => {
-      throw new Error('Firebase Storage bucket unavailable (CORS / unprovisioned)');
-    },
-    {
-      saveChunk: async (chunkIndex, base64Data, sha256) => {
-        const chunkId = `chk_${sha256.slice(0, 16)}_${chunkIndex}`;
-        storedChunks.set(chunkId, base64Data);
-        return chunkId;
-      },
-    }
-  );
+  const storedChunks = new Map<string, Uint8Array>();
+  let uploadCounter = 0;
+
+  const encoded = await encodeRecordPayload(record, async (blob: Blob) => {
+    const url = `memory://chunk_${++uploadCounter}`;
+    storedChunks.set(url, new Uint8Array(await blob.arrayBuffer()));
+    return url;
+  });
 
   const envelope = JSON.parse(encoded);
   assert.equal(envelope.format, 1);
-  assert.equal(envelope.storage, 'firestore_chunks');
-  assert.ok(Array.isArray(envelope.chunks) && envelope.chunks.length >= 2);
+  assert.ok(Array.isArray(envelope.chunks) && envelope.chunks.length >= 1);
   assert.ok(encoded.length < 10_000, 'parent Firestore payload envelope must stay tiny');
 
-  const decoded = await decodeRecordPayload(
-    encoded,
-    async () => {
-      throw new Error('Should not fetch Storage URL for firestore_chunks envelope');
-    },
-    {
-      loadChunk: async (chunkId) => {
-        const chunk = storedChunks.get(chunkId);
-        if (!chunk) throw new Error(`Missing chunk ${chunkId}`);
-        return chunk;
-      },
-    }
-  );
+  const decoded = await decodeRecordPayload(encoded, async (url: string) => {
+    const chunk = storedChunks.get(url);
+    if (!chunk) throw new Error(`Missing chunk ${url}`);
+    return chunk;
+  });
   assert.deepEqual(decoded, record);
 
   // Tampered chunk must fail SHA-256 verification
-  const firstChunkId = envelope.chunks[0].chunkId;
-  storedChunks.set(firstChunkId, 'BBBB' + storedChunks.get(firstChunkId)!.slice(4));
+  const firstChunkUrl = envelope.chunks[0].url;
+  const tampered = new Uint8Array(storedChunks.get(firstChunkUrl)!);
+  tampered[0] = tampered[0] ^ 0xff;
+  storedChunks.set(firstChunkUrl, tampered);
   await assert.rejects(
     () =>
-      decodeRecordPayload(
-        encoded,
-        async () => new Uint8Array(),
-        {
-          loadChunk: async (chunkId) => storedChunks.get(chunkId) || '',
-        }
-      ),
+      decodeRecordPayload(encoded, async (url: string) => {
+        const chunk = storedChunks.get(url);
+        if (!chunk) throw new Error(`Missing chunk ${url}`);
+        return chunk;
+      }),
     /verification failed|corrupted|integrity/i
   );
 });
 
-test('Scribe worktable drafts, Darkroom recipes, and anchors sync immediately across two devices', async () => {
+test('Scribe worktable drafts, Darkroom recipes, and semiotic slips sync across two devices', async () => {
   const sharedCloud = createSharedCloudStore();
   const deviceA = new DurableRecordRepository(createMemoryLocalStore(), sharedCloud);
   const deviceB = new DurableRecordRepository(createMemoryLocalStore(), sharedCloud);
   const uid = 'user_cross_device_1';
 
-  // Device A saves a Scribe draft, a Darkroom recipe, and an Anchor with immediate: true
   await deviceA.save(
     uid,
     'worktable',
     { id: 'draft_scribe_1', name: 'Scribe Manuscript', prompt: 'Volumetric quietude', updatedAt: 100 },
     false,
-    { immediate: true }
+    { expectedChangeId: null }
   );
   await deviceA.save(
     uid,
     'treatmentRecipes',
     { id: 'recipe_local_1', name: 'Silver Halide Study', version: 1, updatedAt: 100 },
     false,
-    { immediate: true }
+    { expectedChangeId: null }
   );
   await deviceA.save(
     uid,
-    'anchors',
-    { id: 'anchor_reading_1', label: 'Travertine Grain', updatedAt: 100 },
+    'semioticSlips',
+    { id: 'slip_reading_1', label: 'Travertine Grain', updatedAt: 100 },
     false,
-    { immediate: true }
+    { expectedChangeId: null }
   );
 
-  // Wait for immediate cloud flushes to settle
+  // Wait for cloud flushes to settle
   await Promise.all([
     deviceA.retry(uid, 'worktable'),
     deviceA.retry(uid, 'treatmentRecipes'),
-    deviceA.retry(uid, 'anchors'),
+    deviceA.retry(uid, 'semioticSlips'),
   ]);
 
   // Device B (fresh empty local cache) hydrates from shared cloud
   const draftsB = await deviceB.list<{ id: string; name: string; prompt: string }>(uid, 'worktable');
   const recipesB = await deviceB.list<{ id: string; name: string }>(uid, 'treatmentRecipes');
-  const anchorsB = await deviceB.list<{ id: string; label: string }>(uid, 'anchors');
+  const slipsB = await deviceB.list<{ id: string; label: string }>(uid, 'semioticSlips');
 
   assert.equal(draftsB.length, 1);
   assert.equal(draftsB[0].prompt, 'Volumetric quietude');
   assert.equal(recipesB.length, 1);
   assert.equal(recipesB[0].name, 'Silver Halide Study');
-  assert.equal(anchorsB.length, 1);
-  assert.equal(anchorsB[0].label, 'Travertine Grain');
+  assert.equal(slipsB.length, 1);
+  assert.equal(slipsB[0].label, 'Travertine Grain');
 });

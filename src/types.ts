@@ -1138,6 +1138,8 @@ export interface ZineMetadata {
   shareSourceNotes?: boolean;
   /** Optional Phase P2 lineage binding back to the Validated Inquiry that seeded this edition */
   validatedInquiryId?: string;
+  /** Optional canonical published URL once circulated */
+  publishedUrl?: string;
   /** Snapshot manifest of attached Specimen Cabinet & Semantic Marker (*star-tag) references with visibility flags */
   referenceManifest?: ZineReferenceSnapshot[];
 }
