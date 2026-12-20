@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, Compass, Sun } from 'lucide-react';
+import { ChevronDown, Sun } from 'lucide-react';
 import type { CelestialProfile } from '../types';
 import {
   hasConfiguredCelestialProfile,
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
 import { computeSolarSeasonNote } from '../data/astrologyReadingReference';
+import { FortuneFishSeal, OracleSelfWritingText } from './OracleReveal';
 
 interface DossierCelestialCardProps {
   celestialProfile?: CelestialProfile | null;
@@ -86,9 +87,9 @@ export const DossierCelestialCard: React.FC<DossierCelestialCardProps> = ({
       {/* Hairline Header */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Compass size={13} className="text-[#0D7A53] dark:text-emerald-300 shrink-0" />
+          <FortuneFishSeal size={13} className="text-[#8B1E24] dark:text-[#E89494]" />
           <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-semibold">
-            01.2 · CELESTIAL ORIENTATION
+            01.2 · ORACLE PROVENANCE · FORTUNE READING
           </span>
           {bigThreeLine && (
             <>
@@ -115,12 +116,15 @@ export const DossierCelestialCard: React.FC<DossierCelestialCardProps> = ({
       {hasBigThree && synthesis ? (
         <div className="space-y-3.5">
           {synthesis.situationalReading && (
-            <p
+            <OracleSelfWritingText
+              as="p"
               data-testid="dossier-celestial-situational-reading"
+              revealKey={`dossier-fortune-${bigThreeLine}`}
+              text={synthesis.situationalReading}
+              baseWordDelayMs={30}
+              maxDurationMs={2100}
               className="font-serif text-[15.5px] sm:text-base leading-[1.7] text-nous-text max-w-[74ch]"
-            >
-              {synthesis.situationalReading}
-            </p>
+            />
           )}
 
           {synthesis.reflectionQuestion && (

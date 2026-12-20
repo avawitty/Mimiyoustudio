@@ -26,6 +26,10 @@ interface InlineFootnoteProseProps {
   fallbackStarCatalog?: StarTagCatalogItem[];
   isAuthorView?: boolean;
   onInspectReference?: (snapshot: ZineReferenceSnapshot) => void;
+  /** Subtle self-writing ink reveal when plate prose enters view (default true) */
+  oracleReveal?: boolean;
+  /** Key that resets the gentle ink reveal on spread turns */
+  revealKey?: string | number;
 }
 
 export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
@@ -44,11 +48,47 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
   fallbackStarCatalog,
   isAuthorView = false,
   onInspectReference,
+  oracleReveal = true,
+  revealKey,
 }) => {
   const [activeFootnote, setActiveFootnote] = useState<EditorialFootnote | null>(null);
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
   const [savedScryIds, setSavedScryIds] = useState<Record<string, boolean>>({});
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const [hasEnteredView, setHasEnteredView] = useState<boolean>(() => !oracleReveal);
+
+  const proseRevealIdentity = `${String(revealKey ?? plateIndex)}::${paragraphs[0]?.slice(0, 28) || ''}`;
+
+  useEffect(() => {
+    if (!oracleReveal) {
+      setHasEnteredView(true);
+      return;
+    }
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof IntersectionObserver === 'undefined') {
+      setHasEnteredView(true);
+      return;
+    }
+    setHasEnteredView(false);
+    const node = wrapperRef.current;
+    if (!node) {
+      setHasEnteredView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEnteredView(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [oracleReveal, proseRevealIdentity]);
 
   // Close open margin note on Escape or outside click
   useEffect(() => {
@@ -133,11 +173,23 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
     <div ref={wrapperRef} className="space-y-4 w-full" style={containerStyle}>
       {annotatedParagraphs.map((segments, pIdx) => {
         const isLastParagraph = pIdx === annotatedParagraphs.length - 1;
+        const writeDelayMs = Math.min(pIdx * 180, 720);
         return (
           <p
-            key={pIdx}
-            style={bodyStyle}
-            className={`${bodyClassName} ${pIdx === 0 ? dropCapClassName : ''}`}
+            key={`${proseRevealIdentity}-${pIdx}`}
+            style={{
+              ...bodyStyle,
+              ...(oracleReveal && hasEnteredView
+                ? { animationDelay: `${writeDelayMs}ms` }
+                : undefined),
+            }}
+            className={`${bodyClassName} ${pIdx === 0 ? dropCapClassName : ''} ${
+              oracleReveal
+                ? hasEnteredView
+                  ? 'oracle-prose-writing'
+                  : 'opacity-0'
+                : ''
+            }`}
           >
             {segments.map((seg, sIdx) => {
               if (seg.type === 'text' || !seg.footnote) {

@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  Compass,
   Eye,
   EyeOff,
   SlidersHorizontal,
@@ -21,6 +20,7 @@ import {
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
+import { FortuneFishSeal, OracleSelfWritingText } from './OracleReveal';
 
 interface CelestialCalibrationPlateProps {
   plate: CelestialPlateType;
@@ -267,9 +267,9 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
         <div className="px-6 sm:px-9 pt-7 pb-6 border-b border-[#6D3FA6]/15 dark:border-[#A78BFA]/15 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="space-y-2 min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B5565] dark:text-[#B8B0C8]">
-              <span className="inline-flex items-center gap-1.5 text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                <Compass size={12} className="text-[#6D3FA6] dark:text-[#A78BFA]" />
-                Celestial Calibration
+              <span className="inline-flex items-center gap-1.5 text-[#8B1E24] dark:text-[#E89494] font-semibold">
+                <FortuneFishSeal size={13} />
+                Oracle Provenance · Fortune Reading
               </span>
               <span aria-hidden="true" className="opacity-45">·</span>
               <span className="truncate">{sourceLabel}</span>
@@ -347,7 +347,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
               <button
                 type="button"
                 onClick={() => setIsCollapsed((prev) => !prev)}
-                aria-label={isCollapsed ? 'Expand Celestial Calibration' : 'Collapse Celestial Calibration'}
+                aria-label={isCollapsed ? 'Expand Fortune Reading' : 'Collapse Fortune Reading'}
                 className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#6D3FA6]/20 bg-white dark:bg-white/5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#5B5565] dark:text-[#B8B0C8] hover:border-[#6D3FA6]/45 hover:text-[#5B2D90] dark:hover:text-[#DDD6FE] transition-colors cursor-pointer"
               >
                 {isCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
@@ -366,7 +366,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#6D3FA6]/15">
                   <div className="space-y-0.5">
                     <p className="font-mono text-[10px] uppercase tracking-[0.18em] font-semibold text-[#5B2D90] dark:text-[#C4B5FD]">
-                      Customize Chart for This Issue
+                      Tune Fortune Reading Coordinates for This Issue
                     </p>
                     <p className="font-sans text-[11px] text-[#5B5565] dark:text-[#B8B0C8]">
                       Personal birth details are always stripped before sharing or exporting.
@@ -473,7 +473,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
               <div className="lg:col-span-7 rounded-xl border border-[#6D3FA6]/18 dark:border-[#A78BFA]/18 bg-[#FAF8FD] dark:bg-[#1E1B27] p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#6D3FA6]/12 dark:border-[#A78BFA]/15 pb-3">
                   <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                    Edition Reading &amp; Chart Synthesis
+                    Oracle Reading &amp; Fortune Synthesis
                   </span>
                   <span className="font-mono text-[10px] uppercase tracking-wider text-[#5B5565] dark:text-[#B8B0C8]">
                     {synthesis.elementalSummary}
@@ -483,9 +483,14 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                 {/* Situational Big Three Reading (2–4 sentences + closing question) */}
                 {synthesis.situationalReading ? (
                   <div className="space-y-3">
-                    <p className="font-serif text-lg sm:text-[19px] text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
-                      {synthesis.situationalReading}
-                    </p>
+                    <OracleSelfWritingText
+                      as="p"
+                      revealKey={`fortune-${plate.sunSign}-${plate.moonSign || ''}-${plate.risingSign || ''}-${zineTitle || ''}`}
+                      text={synthesis.situationalReading}
+                      baseWordDelayMs={30}
+                      maxDurationMs={2200}
+                      className="font-serif text-lg sm:text-[19px] text-[#171413] dark:text-[#F5F3F8] leading-relaxed"
+                    />
                     {synthesis.reflectionQuestion && (
                       <p className="font-serif italic text-[15.5px] text-[#5B2D90] dark:text-[#DDD6FE] leading-relaxed pt-2 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
                         {synthesis.reflectionQuestion}
@@ -493,9 +498,14 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
                     )}
                   </div>
                 ) : (
-                  <p className="font-serif italic text-lg sm:text-xl text-[#171413] dark:text-[#F5F3F8] leading-relaxed">
-                    {synthesis.interplay}
-                  </p>
+                  <OracleSelfWritingText
+                    as="p"
+                    revealKey={`fortune-interplay-${plate.sunSign}-${plate.moonSign || ''}-${plate.risingSign || ''}`}
+                    text={synthesis.interplay}
+                    baseWordDelayMs={30}
+                    maxDurationMs={2000}
+                    className="font-serif italic text-lg sm:text-xl text-[#171413] dark:text-[#F5F3F8] leading-relaxed"
+                  />
                 )}
 
                 {/* Traceable "Why this reading?" disclosure */}
@@ -623,7 +633,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
 
                 <div className="space-y-1.5 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
                   <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                    Creative Direction
+                    Fortune Counsel · Direction
                   </span>
                   <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
                     {synthesis.creativeDirective}
@@ -693,7 +703,7 @@ export const CelestialCalibrationPlate: React.FC<CelestialCalibrationPlateProps>
 
                   <div className="space-y-1 pt-3 border-t border-[#6D3FA6]/12 dark:border-[#A78BFA]/15">
                     <span className="block font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#5B2D90] dark:text-[#C4B5FD] font-semibold">
-                      Watchpoint
+                      Curling Edge · Watchpoint
                     </span>
                     <p className="font-serif text-sm text-[#35303A] dark:text-[#D9D4E3] leading-relaxed">
                       {synthesis.shadowTension}

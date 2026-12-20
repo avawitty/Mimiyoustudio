@@ -205,6 +205,7 @@ import { MaterialIndexPanel } from './MaterialIndexPanel';
 import { InlineStickyNoteComposer } from './InlineStickyNoteComposer';
 import { FloatingSelectionPin } from './FloatingSelectionPin';
 import { InlineFootnoteProse } from './InlineFootnoteProse';
+import { FortuneFishSeal, OracleSelfWritingText } from './OracleReveal';
 import { buildEditionFootnotes, EditorialFootnote } from '../utils/editorialFootnotes';
 import {
   saveHighlightToScry,
@@ -591,6 +592,7 @@ const ActSpread: React.FC<{
               paragraphs={normalizeEditorialSentenceCase(cleanBodyCopy).split(/\n\n+/)}
               footnotes={footnotes}
               plateIndex={index}
+              revealKey={`${zineId || 'studio'}-${index}`}
               bodyStyle={bodyFontStyle}
               bodyClassName={`${tokens.fonts.bodyClass} text-nous-text`}
               dropCapClassName={
@@ -4013,7 +4015,7 @@ export const AnalysisDisplay: React.FC<{
                         : readerTab === 'mirror'
                         ? 'Mirror'
                         : readerTab === 'celestial'
-                        ? 'Celestial'
+                        ? 'Fortune Reading'
                         : readerTab === 'conclusion'
                         ? 'Conclusion'
                         : 'Sections'}
@@ -4101,7 +4103,7 @@ export const AnalysisDisplay: React.FC<{
                             readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
                           }`}
                         >
-                          Celestial
+                          Fortune Reading
                         </button>
                       )}
                       <button
@@ -5795,8 +5797,9 @@ export const AnalysisDisplay: React.FC<{
                 <div className="lg:col-span-7 space-y-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-2">
-                      <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.26em] text-[#8B1E24] dark:text-red-400">
-                        The Refraction · Opening Note
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8B1E24] dark:text-red-400">
+                        <FortuneFishSeal size={13} />
+                        <span>The Refraction · Oracle Provenance</span>
                       </span>
                       <div className="w-16 h-0.5 bg-nous-text" />
                     </div>
@@ -5826,15 +5829,20 @@ export const AnalysisDisplay: React.FC<{
                     </button>
                   </div>
 
-                  <p
+                  <OracleSelfWritingText
+                    as="p"
+                    revealKey={`refraction-${metadata.id}`}
+                    text={normalizeEditorialSentenceCase(
+                      sanitizeEditorialCopy(metadata.content.expanded_reflection)
+                    )}
+                    baseWordDelayMs={32}
+                    maxDurationMs={2200}
                     className={`font-serif italic text-nous-text leading-[1.6] ${
                       fontSizeScale === 'large'
                         ? 'text-2xl md:text-4xl'
                         : 'text-xl md:text-3xl'
                     }`}
-                  >
-                    {normalizeEditorialSentenceCase(sanitizeEditorialCopy(metadata.content.expanded_reflection))}
-                  </p>
+                  />
 
                   {!isReadingMode &&
                     annotations.some(

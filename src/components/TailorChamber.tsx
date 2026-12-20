@@ -4012,10 +4012,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 <Compass size={16} className="text-[#109E6C]" />
                 <div>
                   <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-nous-subtle">
-                    CHAMBER 03 · COSMIC COORDINATES
+                    CHAMBER 03 · ORACLE PROVENANCE
                   </span>
                   <h3 className="font-serif italic text-2xl text-nous-text">
-                    Rising · Moon · Sun Calibration
+                    Rising · Moon · Sun Fortune Reading
                   </h3>
                 </div>
               </div>

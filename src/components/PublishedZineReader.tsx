@@ -109,6 +109,11 @@ import { isMotionVideoUrl } from './LivingMotionCover';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
+import {
+  FortuneFishSeal,
+  OracleManifestImage,
+  OracleSelfWritingText,
+} from './OracleReveal';
 import { TreatmentDossierDrawer } from './TreatmentEmblemSystem';
 import { BrandSpaceColophonSection } from './BrandSpaceColophon';
 import { MonographEnclosurePanel } from './MonographEnclosurePanel';
@@ -3199,10 +3204,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       {activePlate.imageUrl ? (
                         <figure className="space-y-2.5 my-auto">
                           <div className="overflow-hidden border border-neutral-200 bg-neutral-950">
-                            <img
+                            <OracleManifestImage
                               src={activePlate.imageUrl}
                               alt={activePlate.headline}
-                              referrerPolicy="no-referrer"
+                              manifestKey={`reader-spread-${zine.id}-${boundedPlateIdx}`}
                               className="w-full max-h-[460px] object-cover block"
                             />
                           </div>
@@ -3245,6 +3250,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           ).split(/\n\n+/)}
                           footnotes={editionFootnotes}
                           plateIndex={boundedPlateIdx}
+                          revealKey={`reader-spread-${zine.id}-${boundedPlateIdx}`}
                           surfaceTone="paper"
                           bodyStyle={editionPresentationTokens.optical.bodyStyle}
                           bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
@@ -3550,22 +3556,39 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 </div>
 
                 {(manifest.abstract || zine.abstract) && (
-                  <p
+                  <OracleSelfWritingText
+                    as="p"
+                    revealKey={`reader-abstract-${zine.id}`}
+                    text={sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
+                    baseWordDelayMs={30}
+                    maxDurationMs={2000}
                     style={{ fontFamily: editionPresentationTokens.fonts.body }}
                     className={`${editionPresentationTokens.fonts.bodyClass} text-[15.5px] sm:text-lg text-neutral-800 ${editionPresentationTokens.spacing.proseLeadingClass} ${editionPresentationTokens.proseMeasureClass}`}
-                  >
-                    {sanitizeEditorialCopy(manifest.abstract || zine.abstract)}
-                  </p>
+                  />
                 )}
 
                 {zine.content.oracular_mirror && (
-                  <blockquote
-                    data-testid="reader-threshold-quote"
-                    style={{ fontFamily: editionPresentationTokens.fonts.heading }}
-                    className={`${editionPresentationTokens.fonts.headingClass} text-lg sm:text-2xl md:text-[26px] text-[#0A0A0A] leading-relaxed border-y border-neutral-200 py-5 sm:py-6 max-w-2xl`}
-                  >
-                    “{normalizeEditorialSentenceCase(sanitizeEditorialCopy(zine.content.oracular_mirror))}”
-                  </blockquote>
+                  <div className="border-y border-neutral-200 py-5 sm:py-6 max-w-2xl space-y-2">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#8B1E24]">
+                      <FortuneFishSeal size={12} />
+                      <span>Oracle Provenance · Fortune Slip</span>
+                    </span>
+                    <OracleSelfWritingText
+                      as="blockquote"
+                      data-testid="reader-threshold-quote"
+                      revealKey={`reader-oracle-${zine.id}`}
+                      prefix="“"
+                      suffix="”"
+                      text={normalizeEditorialSentenceCase(
+                        sanitizeEditorialCopy(zine.content.oracular_mirror)
+                      )}
+                      baseWordDelayMs={36}
+                      maxDurationMs={2100}
+                      initialDelayMs={160}
+                      style={{ fontFamily: editionPresentationTokens.fonts.heading }}
+                      className={`${editionPresentationTokens.fonts.headingClass} text-lg sm:text-2xl md:text-[26px] text-[#0A0A0A] leading-relaxed`}
+                    />
+                  </div>
                 )}
 
                 <SonicColophonBar
@@ -3656,10 +3679,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 )}
                 {screenwritePlate.imageUrl && (
                   <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
-                    <img
+                    <OracleManifestImage
                       src={screenwritePlate.imageUrl}
                       alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
-                      referrerPolicy="no-referrer"
+                      manifestKey={`reader-screenwrite-${zine.id}`}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -3785,10 +3808,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                               plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
                             }`}
                           >
-                            <img
+                            <OracleManifestImage
                               src={plate.imageUrl}
                               alt={plate.headline}
-                              referrerPolicy="no-referrer"
+                              manifestKey={`reader-scroll-split-${zine.id}-${plateIdx}`}
                               className="w-full h-full object-cover object-top"
                             />
                           </div>
@@ -3823,6 +3846,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             ).split(/\n\n+/)}
                             footnotes={editionFootnotes}
                             plateIndex={plateIdx}
+                            revealKey={`reader-scroll-split-${zine.id}-${plateIdx}`}
                             surfaceTone="paper"
                             bodyStyle={editionPresentationTokens.optical.bodyStyle}
                             bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}
@@ -3857,10 +3881,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                 plateIdx === 0 ? 'max-w-xl mx-auto aspect-[3/4]' : 'aspect-[16/10]'
                               }`}
                             >
-                              <img
+                              <OracleManifestImage
                                 src={plate.imageUrl}
                                 alt={plate.headline}
-                                referrerPolicy="no-referrer"
+                                manifestKey={`reader-scroll-stack-${zine.id}-${plateIdx}`}
                                 className="w-full h-full object-cover object-top"
                               />
                             </div>
@@ -3880,6 +3904,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           ).split(/\n\n+/)}
                           footnotes={editionFootnotes}
                           plateIndex={plateIdx}
+                          revealKey={`reader-scroll-stack-${zine.id}-${plateIdx}`}
                           surfaceTone="paper"
                           bodyStyle={editionPresentationTokens.optical.bodyStyle}
                           bodyClassName={`${editionPresentationTokens.fonts.bodyClass} text-[#262523]`}

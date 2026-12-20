@@ -67,6 +67,7 @@ import {
   sanitizePngFilename,
 } from '../utils/pngExportEngine';
 import { DestinationControls } from './DestinationControls';
+import { OracleManifestImage, OracleManifestingVeil } from './OracleReveal';
 
 interface VisualizerProps {
   prompt: string;
@@ -838,16 +839,21 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           )}
 
           {isLoading || isBatchGenerating || isUploadingPlate ? (
-            <div className="flex flex-col items-center gap-3 pt-2">
-              <Loader2 size={22} className="animate-spin text-zinc-500" />
-              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-zinc-500 dark:text-zinc-400">
-                {isUploadingPlate
-                  ? 'Placing uploaded image...'
+            <OracleManifestingVeil
+              className="max-w-xs"
+              label={
+                isUploadingPlate
+                  ? 'Placing uploaded plate…'
                   : isBatchGenerating
-                  ? 'Generating image...'
-                  : 'Developing plate...'}
-              </span>
-            </div>
+                  ? 'Manifesting plate…'
+                  : 'Resurrecting image…'
+              }
+              sublabel={
+                isUploadingPlate
+                  ? 'Settling archival print'
+                  : 'Drawing image from emulsion'
+              }
+            />
           ) : (
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -918,14 +924,14 @@ export const Visualizer: React.FC<VisualizerProps> = ({
                 }`}
               />
             ) : imageSrc ? (
-              <img
-                ref={plateImgRef}
+              <OracleManifestImage
+                imgRef={plateImgRef}
                 src={imageSrc}
                 alt={prompt}
-                referrerPolicy="no-referrer"
-                style={
+                manifestKey={`${zineId || 'plate'}-${plateTestKey}`}
+                treatmentCssFilter={
                   showCssOverlay && treatmentPresentation.cssFilter
-                    ? { filter: treatmentPresentation.cssFilter }
+                    ? treatmentPresentation.cssFilter
                     : undefined
                 }
                 className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.01] ${
@@ -1035,16 +1041,21 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             )}
 
             {(isLoading || isVideoLoading || isBatchGenerating) && (
-              <div className="no-print absolute inset-0 bg-black/65 backdrop-blur-xs flex flex-col items-center justify-center gap-3 text-white z-20">
-                <Loader2 size={24} className="animate-spin" />
-                <span className="font-mono text-[10px] uppercase tracking-[0.22em]">
-                  {isVideoLoading
-                    ? 'Animating cinema loop...'
+              <OracleManifestingVeil
+                overlay
+                label={
+                  isVideoLoading
+                    ? 'Animating cinema loop…'
                     : isBatchGenerating
-                    ? 'Generating image...'
-                    : 'Developing plate...'}
-                </span>
-              </div>
+                    ? 'Manifesting plate…'
+                    : 'Resurrecting image…'
+                }
+                sublabel={
+                  isVideoLoading
+                    ? 'Binding motion frames'
+                    : 'Drawing image from emulsion'
+                }
+              />
             )}
 
             {/* Floating Glass Pill Controls Inside Bottom of Plate (collapsed in Reader Mode) */}

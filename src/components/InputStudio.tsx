@@ -7882,7 +7882,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       data-testid="studio-celestial-auto-note"
                       className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle/75"
                     >
-                      Celestial · Auto
+                      Fortune Reading · Auto
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">

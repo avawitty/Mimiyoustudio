@@ -4,6 +4,7 @@ import { ArrowUpRight, Check, Copy, X } from 'lucide-react';
 import type { ZineMetadata } from '../types';
 import { buildZineExecutiveSummary } from '../utils/zineExecutiveSummary';
 import { BridgedVersionBadge } from './BridgedVersionBadge';
+import { FortuneFishSeal, OracleSelfWritingText } from './OracleReveal';
 
 interface ZineExecutiveSummaryDrawerProps {
   zine: ZineMetadata;
@@ -122,8 +123,9 @@ export const ZineExecutiveSummaryDrawer: React.FC<ZineExecutiveSummaryDrawerProp
               }`}
             >
               <div className="flex flex-wrap items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.2em]">
-                <span className={isReader ? 'text-[#0D7A53] font-semibold' : 'text-[#0D7A53] dark:text-emerald-300 font-semibold'}>
-                  Executive Summary
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${isReader ? 'text-[#8B1E24]' : 'text-[#8B1E24] dark:text-[#E89494]'}`}>
+                  <FortuneFishSeal size={12} />
+                  <span>Oracle Provenance · Edition Reading</span>
                 </span>
                 <span aria-hidden="true" className="opacity-35">
                   ·
@@ -191,14 +193,19 @@ export const ZineExecutiveSummaryDrawer: React.FC<ZineExecutiveSummaryDrawerProp
                       {summary.registerLine}
                     </span>
                   </div>
-                  <p
+                  <OracleSelfWritingText
+                    as="p"
                     data-testid="zine-executive-summary-thesis"
+                    revealKey={`summary-${zine.id}-${isOpen ? 'open' : 'closed'}`}
+                    immediate
+                    text={summary.coreThesis}
+                    baseWordDelayMs={26}
+                    maxDurationMs={1600}
+                    initialDelayMs={110}
                     className={`font-serif text-[15px] sm:text-[15.5px] leading-[1.68] ${
                       isReader ? 'text-neutral-800' : 'text-nous-text/90'
                     }`}
-                  >
-                    {summary.coreThesis}
-                  </p>
+                  />
                 </div>
 
                 {summary.keyTakeaways.length > 0 && (
@@ -283,7 +290,7 @@ export const ZineExecutiveSummaryDrawer: React.FC<ZineExecutiveSummaryDrawerProp
                   >
                     {[
                       summary.metrics.hasSemioticPlate ? 'Semiotics' : null,
-                      summary.metrics.hasCelestialPlate ? 'Celestial' : null,
+                      summary.metrics.hasCelestialPlate ? 'Fortune Reading' : null,
                       summary.metrics.hasAudioScore ? 'Audio' : null,
                       summary.metrics.referenceCount > 0
                         ? `${summary.metrics.referenceCount} refs`
