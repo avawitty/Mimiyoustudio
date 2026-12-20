@@ -30,6 +30,20 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
 
 // Gently hydrate local media blob vault and sweep stale regenerable caches/history after boot
 if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const lastReload = Number(window.sessionStorage.getItem('mimi_chunk_reload_ts') || '0');
+      const now = Date.now();
+      if (now - lastReload > 30_000) {
+        event.preventDefault();
+        window.sessionStorage.setItem('mimi_chunk_reload_ts', String(now));
+        window.location.reload();
+      }
+    } catch {
+      // Ignore storage errors in restricted private browsing contexts
+    }
+  });
+
   const hygieneDelayMs = isConstrainedMobileBrowser() ? 6000 : 4500;
   window.setTimeout(() => {
     void runBootStorageHygiene().catch(() => {});

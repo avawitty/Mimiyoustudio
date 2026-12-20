@@ -7,6 +7,7 @@ import {
 import type { ZineReferenceSnapshot } from '../types';
 import type { StarTagCatalogItem } from '../utils/starTagLedger';
 import { InlineStarTagText } from './InlineStarTagText';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 interface InlineFootnoteProseProps {
   paragraphs: string[];
@@ -51,16 +52,27 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
   oracleReveal = true,
   revealKey,
 }) => {
+  const safeParagraphs = useMemo(
+    () => (Array.isArray(paragraphs) ? paragraphs.filter((p): p is string => typeof p === 'string') : []),
+    [paragraphs]
+  );
+  const safeFootnotes = useMemo(
+    () => (Array.isArray(footnotes) ? footnotes : []),
+    [footnotes]
+  );
+  const constrainedMobile = useMemo(() => isConstrainedMobileBrowser(), []);
+  const effectiveOracleReveal = oracleReveal && !constrainedMobile && safeParagraphs.length <= 8;
+
   const [activeFootnote, setActiveFootnote] = useState<EditorialFootnote | null>(null);
   const [savedIds, setSavedIds] = useState<Record<string, boolean>>({});
   const [savedScryIds, setSavedScryIds] = useState<Record<string, boolean>>({});
   const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const [hasEnteredView, setHasEnteredView] = useState<boolean>(() => !oracleReveal);
+  const [hasEnteredView, setHasEnteredView] = useState<boolean>(() => !effectiveOracleReveal);
 
-  const proseRevealIdentity = `${String(revealKey ?? plateIndex)}::${paragraphs[0]?.slice(0, 28) || ''}`;
+  const proseRevealIdentity = `${String(revealKey ?? plateIndex)}::${safeParagraphs[0]?.slice(0, 28) || ''}`;
 
   useEffect(() => {
-    if (!oracleReveal) {
+    if (!effectiveOracleReveal) {
       setHasEnteredView(true);
       return;
     }
@@ -77,9 +89,11 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
       setHasEnteredView(true);
       return;
     }
+    let settled = false;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
+          settled = true;
           setHasEnteredView(true);
           observer.disconnect();
         }
@@ -87,8 +101,17 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
       { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
     );
     observer.observe(node);
-    return () => observer.disconnect();
-  }, [oracleReveal, proseRevealIdentity]);
+    const safetyTimer = window.setTimeout(() => {
+      if (!settled) {
+        setHasEnteredView(true);
+        observer.disconnect();
+      }
+    }, 900);
+    return () => {
+      window.clearTimeout(safetyTimer);
+      observer.disconnect();
+    };
+  }, [effectiveOracleReveal, proseRevealIdentity]);
 
   // Close open margin note on Escape or outside click
   useEffect(() => {
@@ -112,19 +135,19 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
   // Compute annotated paragraphs + assign 1–2 contextual unlinked footnotes cleanly to the plate
   const { annotatedParagraphs, plateMarginFootnotes } = useMemo(() => {
     const linked = new Set<string>();
-    const parsed = paragraphs.map((para) => {
-      const res = annotateParagraphWithFootnotes(para, footnotes, linked, 2);
+    const parsed = safeParagraphs.map((para) => {
+      const res = annotateParagraphWithFootnotes(para, safeFootnotes, linked, 2);
       res.linkedIds.forEach((id) => linked.add(id));
       return res.segments;
     });
 
     // Distribute up to 2 footnotes per plate so every spread has discoverable margin notes
     // even if exact lexical matches didn't occur verbatim in the prose.
-    const linkedFootnotes = footnotes.filter((fn) => linked.has(fn.id));
-    const unlinkedFootnotes = footnotes.filter((fn) => !linked.has(fn.id));
+    const linkedFootnotes = safeFootnotes.filter((fn) => linked.has(fn.id));
+    const unlinkedFootnotes = safeFootnotes.filter((fn) => !linked.has(fn.id));
 
     const assignedTrailing: EditorialFootnote[] = [];
-    if (footnotes.length > 0 && linkedFootnotes.length < 2 && unlinkedFootnotes.length > 0) {
+    if (safeFootnotes.length > 0 && linkedFootnotes.length < 2 && unlinkedFootnotes.length > 0) {
       const startOffset = (plateIndex * 2) % unlinkedFootnotes.length;
       const needed = Math.min(2 - linkedFootnotes.length, unlinkedFootnotes.length);
       for (let i = 0; i < needed; i += 1) {
@@ -139,7 +162,7 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
       annotatedParagraphs: parsed,
       plateMarginFootnotes: [...linkedFootnotes, ...assignedTrailing],
     };
-  }, [paragraphs, footnotes, plateIndex]);
+  }, [safeParagraphs, safeFootnotes, plateIndex]);
 
   const handleToggleFootnote = (fn: EditorialFootnote) => {
     setActiveFootnote((prev) => (prev?.id === fn.id ? null : fn));
@@ -179,12 +202,12 @@ export const InlineFootnoteProse: React.FC<InlineFootnoteProseProps> = ({
             key={`${proseRevealIdentity}-${pIdx}`}
             style={{
               ...bodyStyle,
-              ...(oracleReveal && hasEnteredView
+              ...(effectiveOracleReveal && hasEnteredView
                 ? { animationDelay: `${writeDelayMs}ms` }
                 : undefined),
             }}
             className={`${bodyClassName} ${pIdx === 0 ? dropCapClassName : ''} ${
-              oracleReveal
+              effectiveOracleReveal
                 ? hasEnteredView
                   ? 'oracle-prose-writing'
                   : 'opacity-0'

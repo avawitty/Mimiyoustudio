@@ -114,6 +114,20 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
   const holdFrameRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
   const completedHoldRef = useRef<boolean>(false);
+  const readingRef = useRef<FortuneSlipReading | null>(null);
+  const timersRef = useRef<number[]>([]);
+
+  const scheduleTimer = (fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      timersRef.current = timersRef.current.filter((t) => t !== id);
+      fn();
+    }, ms);
+    timersRef.current.push(id);
+  };
+
+  useEffect(() => {
+    readingRef.current = reading;
+  }, [reading]);
 
   useEffect(() => {
     setLedger(loadFortuneLedger(uid));
@@ -127,7 +141,11 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
   };
 
   useEffect(() => {
-    return () => stopWarmingTimer();
+    return () => {
+      stopWarmingTimer();
+      timersRef.current.forEach((id) => window.clearTimeout(id));
+      timersRef.current = [];
+    };
   }, []);
 
   const revealNewSlip = () => {
@@ -137,11 +155,10 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
     setSeededSuccess(false);
     setSavedPocketId(null);
     triggerEditorialHaptic('ui_detent', { enabled: true });
-    setReading((prev) => {
-      const next = drawFortuneSlipReading({ previousId: prev?.id });
-      setLedger(saveFortuneToLedger(next, uid));
-      return next;
-    });
+    const next = drawFortuneSlipReading({ previousId: readingRef.current?.id });
+    readingRef.current = next;
+    setReading(next);
+    setLedger(saveFortuneToLedger(next, uid));
   };
 
   const handlePointerDown = () => {
@@ -179,7 +196,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
     triggerEditorialHaptic('ui_detent', { enabled: true });
     onSeedPrompt(reading);
     setSeededSuccess(true);
-    window.setTimeout(() => setSeededSuccess(false), 2200);
+    scheduleTimer(() => setSeededSuccess(false), 2200);
   };
 
   const handleCopyFortune = async () => {
@@ -188,7 +205,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedSlip(true);
-      window.setTimeout(() => setCopiedSlip(false), 1800);
+      scheduleTimer(() => setCopiedSlip(false), 1800);
     } catch {
       // Ignore clipboard failure
     }
@@ -217,7 +234,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
       );
       if (ok) {
         setExportedAspect(aspect);
-        window.setTimeout(() => setExportedAspect(null), 2000);
+        scheduleTimer(() => setExportedAspect(null), 2000);
       }
     } finally {
       setExportingAspect(null);
@@ -241,7 +258,7 @@ export const FortuneSlipRitual: React.FC<FortuneSlipRitualProps> = ({
       // Local Fortune Ledger entry still persists cleanly even offline
     }
     setSavedPocketId(reading.id);
-    window.setTimeout(() => setSavedPocketId(null), 2200);
+    scheduleTimer(() => setSavedPocketId(null), 2200);
   };
 
   const isSharedReader = variant === 'shared_reader';

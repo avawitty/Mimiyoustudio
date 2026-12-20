@@ -83,111 +83,127 @@ import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
 import { FocusPomodoroTimer } from './components/FocusPomodoroTimer';
 import { StorageHygieneBanner } from './components/StorageHygieneBanner';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 
-const InputStudio = lazy(() =>
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(() =>
+    loader().catch(async (firstError) => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      try {
+        return await loader();
+      } catch {
+        throw firstError;
+      }
+    })
+  );
+}
+
+const InputStudio = lazyWithRetry(() =>
   import('./components/InputStudio').then((m) => ({ default: m.InputStudio }))
 );
-const AnalysisDisplay = lazy(() =>
+const AnalysisDisplay = lazyWithRetry(() =>
   import('./components/AnalysisDisplay').then((m) => ({ default: m.AnalysisDisplay }))
 );
-const PublishedZineReader = lazy(() =>
+const PublishedZineReader = lazyWithRetry(() =>
   import('./components/PublishedZineReader').then((m) => ({ default: m.PublishedZineReader }))
 );
-const StandaloneEmbedView = lazy(() =>
+const StandaloneEmbedView = lazyWithRetry(() =>
   import('./components/StandaloneEmbedView').then((m) => ({ default: m.StandaloneEmbedView }))
 );
-const UserStandView = lazy(() =>
+const UserStandView = lazyWithRetry(() =>
   import('./components/UserStandView').then((m) => ({ default: m.UserStandView }))
 );
-const StandEmbedWidget = lazy(() =>
+const StandEmbedWidget = lazyWithRetry(() =>
   import('./components/StandEmbedWidget').then((m) => ({ default: m.StandEmbedWidget }))
 );
-const ProsceniumView = lazy(() =>
+const ProsceniumView = lazyWithRetry(() =>
   import('./components/ProsceniumView').then((m) => ({ default: m.ProsceniumView }))
 );
-const ArchiveView = lazy(() =>
+const ArchiveView = lazyWithRetry(() =>
   import('./components/ArchiveView').then((m) => ({ default: m.ArchiveView }))
 );
-const UserProfileView = lazy(() =>
+const UserProfileView = lazyWithRetry(() =>
   import('./components/UserProfileView').then((m) => ({ default: m.UserProfileView }))
 );
-const ObsidianMirror = lazy(() =>
+const ObsidianMirror = lazyWithRetry(() =>
   import('./components/ObsidianMirror').then((m) => ({ default: m.ObsidianMirror }))
 );
-const CuratorialSalon = lazy(() =>
+const CuratorialSalon = lazyWithRetry(() =>
   import('./components/CuratorialSalon').then((m) => ({ default: m.CuratorialSalon }))
 );
-const DarkroomView = lazy(() =>
+const DarkroomView = lazyWithRetry(() =>
   import('./components/DarkroomView').then((m) => ({ default: m.DarkroomView }))
 );
-const TailorChamber = lazy(() =>
+const TailorChamber = lazyWithRetry(() =>
   import('./components/TailorChamber').then((m) => ({ default: m.TailorChamber }))
 );
-const ScryChamber = lazy(() =>
+const ScryChamber = lazyWithRetry(() =>
   import('./components/ScryChamber').then((m) => ({ default: m.ScryChamber }))
 );
-const AestheticDossier = lazy(() =>
+const AestheticDossier = lazyWithRetry(() =>
   import('./components/AestheticDossier').then((m) => ({ default: m.AestheticDossier }))
 );
-const TheEditChamber = lazy(() =>
+const TheEditChamber = lazyWithRetry(() =>
   import('./components/TheEditChamber').then((m) => ({ default: m.TheEditChamber }))
 );
-const WardrobeChamber = lazy(() =>
+const WardrobeChamber = lazyWithRetry(() =>
   import('./components/WardrobeChamber').then((m) => ({ default: m.WardrobeChamber }))
 );
-const ShadowMemoryView = lazy(() =>
+const ShadowMemoryView = lazyWithRetry(() =>
   import('./components/ShadowMemoryView').then((m) => ({ default: m.ShadowMemoryView }))
 );
-const ColophonChamber = lazy(() =>
+const ColophonChamber = lazyWithRetry(() =>
   import('./components/ColophonChamber').then((m) => ({ default: m.ColophonChamber }))
 );
-const TheLoomChamber = lazy(() =>
+const TheLoomChamber = lazyWithRetry(() =>
   import('./components/TheLoomChamber').then((m) => ({ default: m.TheLoomChamber }))
 );
-const FoundryChamber = lazy(() =>
+const FoundryChamber = lazyWithRetry(() =>
   import('./components/FoundryChamber').then((m) => ({ default: m.FoundryChamber }))
 );
-const OnboardingModal = lazy(() =>
+const OnboardingModal = lazyWithRetry(() =>
   import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
 );
-const CuratorNote = lazy(() =>
+const CuratorNote = lazyWithRetry(() =>
   import('./components/CuratorNote').then((m) => ({ default: m.CuratorNote }))
 );
-const SovereignEscapeModal = lazy(() =>
+const SovereignEscapeModal = lazyWithRetry(() =>
   import('./components/SovereignEscapeModal').then((m) => ({ default: m.SovereignEscapeModal }))
 );
-const IdentityShareModal = lazy(() =>
+const IdentityShareModal = lazyWithRetry(() =>
   import('./components/IdentityShareModal').then((m) => ({ default: m.IdentityShareModal }))
 );
-const SystemManualModal = lazy(() =>
+const SystemManualModal = lazyWithRetry(() =>
   import('./components/SystemManualModal').then((m) => ({ default: m.SystemManualModal }))
 );
-const AddToHomeScreenModal = lazy(() =>
+const AddToHomeScreenModal = lazyWithRetry(() =>
   import('./components/AddToHomeScreenModal').then((m) => ({ default: m.AddToHomeScreenModal }))
 );
-const FirstVisitInvitationModal = lazy(() =>
+const FirstVisitInvitationModal = lazyWithRetry(() =>
   import('./components/FirstVisitInvitationModal').then((m) => ({
     default: m.FirstVisitInvitationModal,
   }))
 );
-const MimiQueryModal = lazy(() =>
+const MimiQueryModal = lazyWithRetry(() =>
   import('./components/MimiQueryModal').then((m) => ({ default: m.MimiQueryModal }))
 );
-const MembershipUpgradeModal = lazy(() =>
+const MembershipUpgradeModal = lazyWithRetry(() =>
   import('./components/MembershipUpgradeModal').then((m) => ({
     default: m.MembershipUpgradeModal,
   }))
 );
-const ArchivistOracleModal = lazy(() =>
+const ArchivistOracleModal = lazyWithRetry(() =>
   import('./components/ArchivistOracleModal').then((m) => ({ default: m.ArchivistOracleModal }))
 );
-const LiveTranslationModal = lazy(() =>
+const LiveTranslationModal = lazyWithRetry(() =>
   import('./components/LiveTranslationModal').then((m) => ({ default: m.LiveTranslationModal }))
 );
-const PngExportSheet = lazy(() =>
+const PngExportSheet = lazyWithRetry(() =>
   import('./components/PngExportSheet').then((m) => ({ default: m.PngExportSheet }))
 );
-const PdfExportSheet = lazy(() =>
+const PdfExportSheet = lazyWithRetry(() =>
   import('./components/PdfExportSheet').then((m) => ({ default: m.PdfExportSheet }))
 );
 import { GoogleDriveSaveModal } from './components/GoogleDriveSaveModal';
@@ -1476,6 +1492,7 @@ const MainApp: React.FC<MainAppProps> = ({
         {isFocusMode && !isZenMode && (
           <FocusPomodoroTimer onStatusChange={handleFocusTimerStatusChange} />
         )}
+        <AppErrorBoundary key={`${viewMode}:${appState}`} scopeLabel={`Chamber · ${viewMode}`}>
         {appState === AppState.REVEALED && zineMetadata ? (
           <div className="w-full">
             {initialSharedZine && onSwitchSharedToMonograph && (
@@ -1916,6 +1933,7 @@ const MainApp: React.FC<MainAppProps> = ({
             </div>
           </Suspense>
         )}
+        </AppErrorBoundary>
         </div>
       </main>
 

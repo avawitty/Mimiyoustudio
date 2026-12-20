@@ -632,4 +632,14 @@ summary,
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+
+  .oracle-emulsion-sheen::after,
+  .oracle-prose-writing,
+  .oracle-fish-curl,
+  .oracle-ink-nib {
+    animation: none !important;
+    clip-path: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
 }

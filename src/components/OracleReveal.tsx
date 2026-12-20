@@ -4,6 +4,7 @@ import {
   computeOracleWordSchedule,
   countRevealedOracleTokens,
 } from '../utils/oracleRevealHelpers';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState<boolean>(() => {
@@ -20,6 +21,24 @@ function usePrefersReducedMotion(): boolean {
   }, []);
 
   return reduced;
+}
+
+/**
+ * Compact O(1) fingerprint for image `src` values so multi-megabyte base64 data URIs
+ * are never duplicated or retained inside React refs or Set keys.
+ */
+function fingerprintMediaSrc(src: unknown): string {
+  if (typeof src !== 'string' || src.length === 0) return 'empty';
+  if (src.length <= 96) return src;
+  return `${src.length}:${src.slice(0, 48)}:${src.slice(-24)}`;
+}
+
+function addBoundedKey(set: Set<string>, key: string, maxSize = 100): void {
+  if (set.size >= maxSize) {
+    const oldest = set.values().next().value;
+    if (oldest !== undefined) set.delete(oldest);
+  }
+  set.add(key);
 }
 
 interface FortuneFishSealProps {
@@ -69,7 +88,7 @@ export const FortuneFishSeal: React.FC<FortuneFishSealProps> = ({
 );
 
 interface OracleSelfWritingTextProps {
-  text: string;
+  text?: string | null;
   /** Change this key (e.g. zine id or spread index) to trigger a fresh inscription */
   revealKey?: string | number;
   as?: 'p' | 'blockquote' | 'span' | 'div' | 'h3';
@@ -86,10 +105,14 @@ interface OracleSelfWritingTextProps {
   'data-testid'?: string;
 }
 
+const MAX_WORD_ANIMATION_CHARS = 360;
+
 /**
  * Self-writing oracle prose renderer.
  * Pre-renders exact word geometry so layout never shifts while ink words glide
  * smoothly into presence with a hairline vermilion nib trace at the writing edge.
+ * Automatically degrades to a single lightweight fade on constrained mobile
+ * browsers or very long passages to prevent GPU compositor exhaustion.
  * Clicking while inscribing completes the passage immediately.
  */
 export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
@@ -106,22 +129,32 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
   immediate = false,
   'data-testid': testId,
 }) => {
+  const safeText = typeof text === 'string' ? text : '';
   const prefersReducedMotion = usePrefersReducedMotion();
+  const constrainedMobile = useMemo(() => isConstrainedMobileBrowser(), []);
+  const skipWordSplitting =
+    prefersReducedMotion ||
+    constrainedMobile ||
+    safeText.length === 0 ||
+    safeText.length > MAX_WORD_ANIMATION_CHARS;
+
   const containerRef = useRef<HTMLElement | null>(null);
   const completedKeysRef = useRef<Set<string>>(new Set());
 
-  const schedule = useMemo(
-    () =>
-      computeOracleWordSchedule(text, {
-        baseWordDelayMs,
-        maxDurationMs,
-        initialDelayMs,
-      }),
-    [text, baseWordDelayMs, maxDurationMs, initialDelayMs]
-  );
+  const schedule = useMemo(() => {
+    if (skipWordSplitting) {
+      return { tokens: [], totalDurationMs: 0 };
+    }
+    return computeOracleWordSchedule(safeText, {
+      baseWordDelayMs,
+      maxDurationMs,
+      initialDelayMs,
+    });
+  }, [skipWordSplitting, safeText, baseWordDelayMs, maxDurationMs, initialDelayMs]);
 
-  const effectiveKey = `${String(revealKey ?? 'default')}::${text.slice(0, 48)}::${text.length}`;
-  const alreadyCompleted = prefersReducedMotion || completedKeysRef.current.has(effectiveKey);
+  const effectiveKey = `${String(revealKey ?? 'default')}::${safeText.slice(0, 48)}::${safeText.length}`;
+  const alreadyCompleted =
+    skipWordSplitting || completedKeysRef.current.has(effectiveKey);
 
   const [hasEntered, setHasEntered] = useState<boolean>(immediate || alreadyCompleted);
   const [revealedCount, setRevealedCount] = useState<number>(() =>
@@ -130,7 +163,7 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
   const [isDone, setIsDone] = useState<boolean>(alreadyCompleted);
 
   useEffect(() => {
-    if (prefersReducedMotion || completedKeysRef.current.has(effectiveKey)) {
+    if (skipWordSplitting || completedKeysRef.current.has(effectiveKey)) {
       setRevealedCount(schedule.tokens.length);
       setIsDone(true);
       setHasEntered(true);
@@ -140,19 +173,21 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
     setRevealedCount(0);
     setIsDone(false);
     setHasEntered(immediate);
-  }, [effectiveKey, immediate, prefersReducedMotion, schedule.tokens.length]);
+  }, [effectiveKey, immediate, skipWordSplitting, schedule.tokens.length]);
 
   useEffect(() => {
-    if (hasEntered || prefersReducedMotion) return;
+    if (hasEntered || skipWordSplitting) return;
     const node = containerRef.current;
     if (!node || typeof IntersectionObserver === 'undefined') {
       setHasEntered(true);
       return;
     }
 
+    let settled = false;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
+          settled = true;
           setHasEntered(true);
           observer.disconnect();
         }
@@ -160,23 +195,39 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
       { threshold: 0.12, rootMargin: '0px 0px -32px 0px' }
     );
     observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasEntered, prefersReducedMotion, effectiveKey]);
+
+    // Safety fallback so prose never stays invisible inside nested scroll containers
+    const safetyTimer = window.setTimeout(() => {
+      if (!settled) {
+        setHasEntered(true);
+        observer.disconnect();
+      }
+    }, 1200);
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      observer.disconnect();
+    };
+  }, [hasEntered, skipWordSplitting, effectiveKey]);
 
   useEffect(() => {
-    if (!hasEntered || isDone || prefersReducedMotion || schedule.tokens.length === 0) {
+    if (!hasEntered || isDone || skipWordSplitting || schedule.tokens.length === 0) {
       return;
     }
 
     let frameId = 0;
+    let lastCount = -1;
     const startTs = performance.now();
 
     const step = (now: number) => {
       const elapsed = now - startTs;
       const nextCount = countRevealedOracleTokens(schedule.tokens, elapsed);
-      setRevealedCount(nextCount);
+      if (nextCount !== lastCount) {
+        lastCount = nextCount;
+        setRevealedCount(nextCount);
+      }
       if (nextCount >= schedule.tokens.length && elapsed >= schedule.totalDurationMs - 80) {
-        completedKeysRef.current.add(effectiveKey);
+        addBoundedKey(completedKeysRef.current, effectiveKey);
         setIsDone(true);
         return;
       }
@@ -185,22 +236,22 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
 
     frameId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(frameId);
-  }, [hasEntered, isDone, prefersReducedMotion, schedule, effectiveKey]);
+  }, [hasEntered, isDone, skipWordSplitting, schedule, effectiveKey]);
 
   const handleCompleteNow = () => {
     if (isDone) return;
-    completedKeysRef.current.add(effectiveKey);
+    addBoundedKey(completedKeysRef.current, effectiveKey);
     setRevealedCount(schedule.tokens.length);
     setIsDone(true);
   };
 
-  const Tag = as as any;
+  const Tag = as as React.ElementType;
 
-  if (prefersReducedMotion || isDone) {
+  if (skipWordSplitting || isDone) {
     return (
       <Tag ref={containerRef} data-testid={testId} style={style} className={className}>
         {prefix}
-        {text}
+        {safeText}
         {suffix}
       </Tag>
     );
@@ -218,7 +269,7 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
     >
       <span className="sr-only">
         {prefix}
-        {text}
+        {safeText}
         {suffix}
       </span>
       <span aria-hidden="true">
@@ -237,10 +288,8 @@ export const OracleSelfWritingText: React.FC<OracleSelfWritingTextProps> = ({
           return (
             <React.Fragment key={tok.index}>
               <span
-                className={`inline-block transition-[opacity,transform,filter] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  isVisible
-                    ? 'opacity-100 translate-y-0 blur-0'
-                    : 'opacity-0 translate-y-[3px] blur-[2px]'
+                className={`inline-block transition-[opacity,transform] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-[2px]'
                 }`}
               >
                 {tok.text}
@@ -286,8 +335,9 @@ interface OracleManifestImageProps
 /**
  * Self-resurrecting / manifesting zine image renderer.
  * When an image loads or enters the reading spread, it rises out of an archival
- * silver-halide emulsion veil with a quiet cellophane sheen sweep before settling
- * into crisp editorial focus.
+ * silver-halide emulsion veil before settling into crisp editorial focus.
+ * Automatically disables heavy GPU blur transitions and sheen overlays on
+ * constrained mobile browsers to stay safely beneath iOS/Android GPU memory limits.
  */
 export const OracleManifestImage: React.FC<OracleManifestImageProps> = ({
   src,
@@ -299,15 +349,19 @@ export const OracleManifestImage: React.FC<OracleManifestImageProps> = ({
   className = '',
   style,
   onLoad,
+  decoding,
   ...rest
 }) => {
   const prefersReducedMotion = usePrefersReducedMotion();
+  const constrainedMobile = useMemo(() => isConstrainedMobileBrowser(), []);
+  const lightweightMode = prefersReducedMotion || constrainedMobile;
+
   const internalImgRef = useRef<HTMLImageElement | null>(null);
   const resolvedRef = imgRef || internalImgRef;
   const manifestedKeysRef = useRef<Set<string>>(new Set());
 
-  const fullKey = `${String(manifestKey ?? '')}::${src}`;
-  const isAlreadyManifested = prefersReducedMotion || manifestedKeysRef.current.has(fullKey);
+  const fullKey = `${String(manifestKey ?? '')}::${fingerprintMediaSrc(src)}`;
+  const isAlreadyManifested = lightweightMode || manifestedKeysRef.current.has(fullKey);
 
   const [phase, setPhase] = useState<'latent' | 'manifesting' | 'settled'>(() =>
     isAlreadyManifested ? 'settled' : 'latent'
@@ -320,22 +374,22 @@ export const OracleManifestImage: React.FC<OracleManifestImageProps> = ({
   };
 
   const beginManifestation = () => {
-    if (prefersReducedMotion || manifestedKeysRef.current.has(fullKey)) {
+    if (lightweightMode || manifestedKeysRef.current.has(fullKey)) {
       setPhase('settled');
       return;
     }
     clearTimers();
     setPhase('manifesting');
     const settleTimer = window.setTimeout(() => {
-      manifestedKeysRef.current.add(fullKey);
+      addBoundedKey(manifestedKeysRef.current, fullKey, 120);
       setPhase('settled');
-    }, 980);
+    }, 780);
     timersRef.current.push(settleTimer);
   };
 
   useEffect(() => {
     clearTimers();
-    if (prefersReducedMotion || manifestedKeysRef.current.has(fullKey)) {
+    if (lightweightMode || manifestedKeysRef.current.has(fullKey)) {
       setPhase('settled');
       return;
     }
@@ -353,41 +407,43 @@ export const OracleManifestImage: React.FC<OracleManifestImageProps> = ({
 
     // Fallback safety so an image never stays stuck in latent state
     const safetyTimer = window.setTimeout(() => {
-      manifestedKeysRef.current.add(fullKey);
+      addBoundedKey(manifestedKeysRef.current, fullKey, 120);
       setPhase('settled');
-    }, 2400);
+    }, 1800);
     timersRef.current.push(safetyTimer);
 
     return () => clearTimers();
-  }, [fullKey, prefersReducedMotion]);
+  }, [fullKey, lightweightMode]);
 
-  const composedFilter = composeManifestImageFilter(phase, treatmentCssFilter);
+  // Avoid heavy blur filters on constrained mobile browsers; on desktop transition cleanly to settled
+  const composedFilter = lightweightMode
+    ? treatmentCssFilter?.trim() || undefined
+    : composeManifestImageFilter(phase, treatmentCssFilter);
 
   const phaseStyle: React.CSSProperties = {
     ...style,
     filter: composedFilter,
-    opacity: phase === 'latent' ? 0.14 : 1,
-    transform:
-      phase === 'latent'
-        ? 'scale(1.035)'
-        : phase === 'manifesting'
-        ? 'scale(1.006)'
-        : undefined,
-    transition: prefersReducedMotion
+    opacity: lightweightMode ? 1 : phase === 'latent' ? 0.24 : 1,
+    transform: lightweightMode
       ? undefined
-      : 'opacity 950ms cubic-bezier(0.22, 1, 0.36, 1), filter 1150ms cubic-bezier(0.22, 1, 0.36, 1), transform 1150ms cubic-bezier(0.22, 1, 0.36, 1)',
+      : phase === 'latent'
+      ? 'scale(1.02)'
+      : phase === 'manifesting'
+      ? 'scale(1.004)'
+      : undefined,
+    transition: lightweightMode
+      ? undefined
+      : 'opacity 720ms cubic-bezier(0.22, 1, 0.36, 1), filter 860ms cubic-bezier(0.22, 1, 0.36, 1), transform 860ms cubic-bezier(0.22, 1, 0.36, 1)',
   };
 
   return (
-    <div
-      data-oracle-manifest-phase={phase}
-      className={containerClassName}
-    >
+    <div data-oracle-manifest-phase={phase} className={containerClassName}>
       <img
         {...rest}
         ref={resolvedRef as React.RefObject<HTMLImageElement>}
         src={src}
         alt={alt}
+        decoding={decoding || 'async'}
         referrerPolicy={rest.referrerPolicy || 'no-referrer'}
         style={phaseStyle}
         className={className}
@@ -397,15 +453,15 @@ export const OracleManifestImage: React.FC<OracleManifestImageProps> = ({
         }}
       />
 
-      {/* Archival emulsion resurrection veil & warm vermilion-parchment shimmer sweep */}
-      {!prefersReducedMotion && phase !== 'settled' && (
+      {/* Archival emulsion resurrection veil & shimmer sweep (desktop non-reduced-motion only) */}
+      {!lightweightMode && phase !== 'settled' && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-1000 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             phase === 'manifesting' ? 'opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(250,247,242,0.16)_0%,rgba(20,17,15,0.44)_100%)]" />
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(250,247,242,0.14)_0%,rgba(20,17,15,0.38)_100%)]" />
           <div className="oracle-emulsion-sheen absolute inset-0" />
         </div>
       )}
@@ -429,38 +485,46 @@ export const OracleManifestingVeil: React.FC<OracleManifestingVeilProps> = ({
   sublabel = 'Drawing image from emulsion',
   overlay = false,
   className = '',
-}) => (
-  <div
-    data-testid="oracle-manifesting-veil"
-    className={`relative overflow-hidden flex flex-col items-center justify-center gap-3 text-center ${
-      overlay
-        ? 'no-print absolute inset-0 z-20 bg-[#141210]/76 text-[#FAF7F2] px-6'
-        : 'w-full py-5 px-4 rounded-xl border border-[#9E2A2B]/18 dark:border-[#E07A7A]/20 bg-[#FAF7F2]/85 dark:bg-white/[0.03] text-[#171413] dark:text-[#F5F2EC]'
-    } ${className}`}
-  >
-    <div aria-hidden="true" className="oracle-emulsion-sheen pointer-events-none absolute inset-0 opacity-75" />
-    <div className="relative z-10 flex flex-col items-center gap-2">
-      <div
-        className={`w-9 h-9 rounded-full border flex items-center justify-center ${
-          overlay
-            ? 'border-[#FAF7F2]/25 bg-[#9E2A2B]/25 text-[#F6B8B8]'
-            : 'border-[#9E2A2B]/25 bg-[#9E2A2B]/8 text-[#9E2A2B] dark:text-[#E89494]'
-        }`}
-      >
-        <FortuneFishSeal size={18} curling />
-      </div>
-      <span className="font-mono text-[10px] uppercase tracking-[0.22em] font-semibold">
-        {label}
-      </span>
-      {sublabel ? (
-        <span
-          className={`font-serif italic text-[13px] ${
-            overlay ? 'text-[#FAF7F2]/75' : 'text-nous-subtle'
+}) => {
+  const constrainedMobile = useMemo(() => isConstrainedMobileBrowser(), []);
+  return (
+    <div
+      data-testid="oracle-manifesting-veil"
+      className={`relative overflow-hidden flex flex-col items-center justify-center gap-3 text-center ${
+        overlay
+          ? 'no-print absolute inset-0 z-20 bg-[#141210]/76 text-[#FAF7F2] px-6'
+          : 'w-full py-5 px-4 rounded-xl border border-[#9E2A2B]/18 dark:border-[#E07A7A]/20 bg-[#FAF7F2]/85 dark:bg-white/[0.03] text-[#171413] dark:text-[#F5F2EC]'
+      } ${className}`}
+    >
+      {!constrainedMobile && (
+        <div
+          aria-hidden="true"
+          className="oracle-emulsion-sheen pointer-events-none absolute inset-0 opacity-75"
+        />
+      )}
+      <div className="relative z-10 flex flex-col items-center gap-2">
+        <div
+          className={`w-9 h-9 rounded-full border flex items-center justify-center ${
+            overlay
+              ? 'border-[#FAF7F2]/25 bg-[#9E2A2B]/25 text-[#F6B8B8]'
+              : 'border-[#9E2A2B]/25 bg-[#9E2A2B]/8 text-[#9E2A2B] dark:text-[#E89494]'
           }`}
         >
-          {sublabel}
+          <FortuneFishSeal size={18} curling={!constrainedMobile} />
+        </div>
+        <span className="font-mono text-[10px] uppercase tracking-[0.22em] font-semibold">
+          {label}
         </span>
-      ) : null}
+        {sublabel ? (
+          <span
+            className={`font-serif italic text-[13px] ${
+              overlay ? 'text-[#FAF7F2]/75' : 'text-nous-subtle'
+            }`}
+          >
+            {sublabel}
+          </span>
+        ) : null}
+      </div>
     </div>
-  </div>
-);
+  );
+};
