@@ -1,14 +1,16 @@
 import { CHAMBER_ARCHITECTURE, INTERIOR_TYPOLOGIES, type InteriorChamberId } from '../data/chamberArchitecture';
 import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, ArrowUpRight, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, Copy, Search, X } from 'lucide-react';
 import type { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
+import { McpSetupAssistant } from './McpSetupAssistant';
 import {
   COLOPHON_CHAMBERS,
   COLOPHON_ESSAY,
   COLOPHON_GENERATION_ACCESS_TIERS,
   COLOPHON_GRAMMAR_AND_VOCABULARY,
+  COLOPHON_MCP_GUIDE,
   COLOPHON_PATRONAGE_AND_KEY_GUIDE,
   COLOPHON_PHASES,
   COLOPHON_POSTSCRIPT,
@@ -29,6 +31,41 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
 }) => {
   const [selectedPhase, setSelectedPhase] = useState<ColophonPhaseId>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [copiedMcpSnippet, setCopiedMcpSnippet] = useState(false);
+
+  const mcpEndpointUrl = useMemo(() => {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      return `${window.location.origin}/mcp`;
+    }
+    return 'https://mimi.you/mcp';
+  }, []);
+
+  const mcpConfigSnippet = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          mcpServers: {
+            mimi: {
+              url: mcpEndpointUrl,
+              headers: {
+                Authorization: 'Bearer YOUR_MIMI_KEY',
+              },
+            },
+          },
+        },
+        null,
+        2
+      ),
+    [mcpEndpointUrl]
+  );
+
+  const handleCopyMcpSnippet = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(mcpConfigSnippet).catch(() => {});
+    }
+    setCopiedMcpSnippet(true);
+    window.setTimeout(() => setCopiedMcpSnippet(false), 2200);
+  };
 
   const filteredChambers = useMemo(
     () => filterColophonChambers(COLOPHON_CHAMBERS, selectedPhase, searchQuery),
@@ -103,6 +140,14 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
               className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
             >
               Guest Previews &amp; Models
+            </button>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-mcp')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              MCP &amp; Account Linking
             </button>
           </div>
         </div>
@@ -832,7 +877,195 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         </div>
       </section>
 
-      {/* SECTION 06: CLOSING COLOPHON POSTSCRIPT & ORIGIN ARCHIVE */}
+      {/* SECTION 06: MODEL CONTEXT PROTOCOL (MCP) & ACCOUNT LINKING TOKENS */}
+      <section
+        id="colophon-mcp"
+        data-testid="colophon-mcp-section"
+        aria-labelledby="colophon-mcp-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-10 space-y-8"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-nous-border/60 pb-6">
+          <div className="max-w-2xl space-y-2">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+              {COLOPHON_MCP_GUIDE.kicker}
+            </p>
+            <h2
+              id="colophon-mcp-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic text-3xl sm:text-4xl text-nous-text leading-tight"
+            >
+              {COLOPHON_MCP_GUIDE.heading}
+            </h2>
+            <p className="font-sans text-sm text-nous-subtle leading-relaxed">
+              {COLOPHON_MCP_GUIDE.intro}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              data-testid="colophon-mcp-copy-btn"
+              onClick={handleCopyMcpSnippet}
+              className="px-4 py-2.5 rounded-xl border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              {copiedMcpSnippet ? (
+                <Check size={13} className="text-[#0D7A53] dark:text-emerald-400" />
+              ) : (
+                <Copy size={13} />
+              )}
+              <span>{copiedMcpSnippet ? 'Copied Config' : 'Copy MCP Config'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectView('profile')}
+              className="px-4 py-2.5 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-medium inline-flex items-center gap-2 transition-opacity cursor-pointer whitespace-nowrap"
+            >
+              <span>Open Key Vault</span>
+              <ArrowRight size={14} />
+            </button>
+          </div>
+        </div>
+
+        {/* Endpoint & Protocol Specification Ledger */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-5 space-y-3">
+            <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+              Connection Specifications
+            </h3>
+            <dl className="divide-y divide-nous-border/60 border-y border-nous-border/60 text-xs">
+              {COLOPHON_MCP_GUIDE.specs.map((spec) => (
+                <div key={spec.label} className="py-2.5 flex items-baseline justify-between gap-4">
+                  <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle shrink-0">
+                    {spec.label}
+                  </dt>
+                  <dd className="font-mono text-[11px] text-nous-text text-right break-all">
+                    {spec.label === 'MCP Endpoint' ? mcpEndpointUrl : spec.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+                Client Configuration Snippet (JSON)
+              </h3>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                Claude Desktop · Cursor · Windsurf
+              </span>
+            </div>
+            <pre
+              data-testid="colophon-mcp-snippet"
+              className="rounded-2xl border border-nous-border/80 bg-[#141413] text-[#FAF8F5] p-4 sm:p-5 overflow-x-auto font-mono text-[11.5px] leading-relaxed"
+            >
+              <code>{mcpConfigSnippet}</code>
+            </pre>
+            <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+              Replace <code className="font-mono text-[11px] text-nous-text">YOUR_MIMI_KEY</code>{' '}
+              with a key issued in Account Vault. If using Cloudflare WebMCP, enable{' '}
+              <span className="text-nous-text font-medium">Site MCP server</span> and leave the
+              endpoint field blank to resolve directly to{' '}
+              <code className="font-mono text-[11px] text-nous-text">/mcp</code>.
+            </p>
+          </div>
+        </div>
+
+        {/* Interactive Step-by-Step MCP Setup Assistant */}
+        <McpSetupAssistant
+          defaultEndpoint={mcpEndpointUrl}
+          onOpenKeyVault={() => onSelectView('profile')}
+        />
+
+        {/* Four-Step Configuration Sequence */}
+        <div className="pt-6 border-t border-nous-border/60 space-y-4">
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+            Configuration Sequence
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {COLOPHON_MCP_GUIDE.steps.map((step) => (
+              <article
+                key={step.code}
+                className="rounded-2xl border border-nous-border/70 bg-nous-base/40 p-5 space-y-2"
+              >
+                <div className="font-mono text-[10.5px] tabular-nums uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                  Step {step.code}
+                </div>
+                <h4 className="font-serif italic text-xl text-nous-text leading-snug">
+                  {step.title}
+                </h4>
+                <p className="font-sans text-xs sm:text-sm text-nous-text/85 leading-relaxed">
+                  {step.summary}
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        {/* Scoped Permissions Ledger Table */}
+        <div className="pt-6 border-t border-nous-border/60 space-y-4">
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+            Account-Linking Scope Reference
+          </h3>
+          <div className="overflow-x-auto border border-nous-border/70 rounded-2xl">
+            <table className="w-full text-left border-collapse min-w-[620px]">
+              <thead>
+                <tr className="border-b border-nous-border/70 bg-nous-base/60 font-mono text-[10px] uppercase tracking-[0.15em] text-nous-subtle">
+                  <th className="py-2.5 px-4 font-medium">Scope</th>
+                  <th className="py-2.5 px-4 font-medium">Tools Unlocked</th>
+                  <th className="py-2.5 px-4 font-medium">Mode</th>
+                  <th className="py-2.5 px-4 font-medium">Purpose</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-nous-border/50 text-xs">
+                {COLOPHON_MCP_GUIDE.scopes.map((entry) => (
+                  <tr key={entry.scope} className="align-top">
+                    <td className="py-3 px-4 font-mono text-[11px] text-nous-text whitespace-nowrap">
+                      {entry.scope}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[10.5px] text-nous-subtle whitespace-nowrap">
+                      {entry.tools}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span
+                        className={`font-mono text-[10px] uppercase tracking-wider font-medium ${
+                          entry.accessMode === 'Draft-Only'
+                            ? 'text-[#0D7A53] dark:text-emerald-400'
+                            : 'text-nous-subtle'
+                        }`}
+                      >
+                        {entry.accessMode}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 font-sans text-xs text-nous-text/85 leading-relaxed">
+                      {entry.description}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Institutional Safeguards & Platform Distribution Notes */}
+        <div className="pt-6 border-t border-nous-border/60 space-y-3">
+          <h3 className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
+            Safeguards &amp; Distribution Notes
+          </h3>
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 font-sans text-xs text-nous-subtle leading-relaxed">
+            {COLOPHON_MCP_GUIDE.safeguards.map((item, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="font-mono text-[10px] tabular-nums text-nous-text font-medium mt-0.5 shrink-0">
+                  {String(idx + 1).padStart(2, '0')}.
+                </span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* SECTION 07: CLOSING COLOPHON POSTSCRIPT & ORIGIN ARCHIVE */}
       <footer
         id="colophon-postscript"
         data-testid="colophon-postscript-section"

@@ -6,6 +6,7 @@ import {
 import type { BillingInterval, PatronagePlanId } from '../data/patronageData';
 import type {
   CommerceOperationalUiState,
+  MimiKeyScope,
   PublishingPlacementRecordV2,
   ServerMimiKeyRecord,
   StripeAdminDiagnostics,
@@ -293,7 +294,10 @@ export async function verifyAuthenticatedCheckoutReturn(sessionId: string): Prom
   }
 }
 
-export async function issueAuthenticatedServerMimiKey(label?: string): Promise<{
+export async function issueAuthenticatedServerMimiKey(
+  label?: string,
+  scopes?: MimiKeyScope[]
+): Promise<{
   rawKey: string;
   record: Omit<ServerMimiKeyRecord, 'keyHash'>;
 } | null> {
@@ -306,7 +310,10 @@ export async function issueAuthenticatedServerMimiKey(label?: string): Promise<{
         'Content-Type': 'application/json',
         ...authHeaders,
       },
-      body: JSON.stringify({ label }),
+      body: JSON.stringify({
+        label,
+        ...(Array.isArray(scopes) && scopes.length > 0 ? { scopes } : {}),
+      }),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -334,6 +341,69 @@ export async function revokeAuthenticatedServerMimiKey(keyId: string): Promise<b
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export interface McpRemoteScribeDraft {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  source: 'mcp' | 'app';
+  status: 'draft';
+  createdAt: string;
+  keyPrefix?: string | null;
+}
+
+export interface McpSyncedAccountState {
+  updatedAt: string | null;
+  zineCount: number;
+  hasTailorProfile: boolean;
+  hasBrandDossier: boolean;
+  scribeDrafts: McpRemoteScribeDraft[];
+}
+
+export async function syncMcpAccountContext(payload: {
+  profile: {
+    handle?: string;
+    displayName?: string;
+    currentSeason?: string;
+    bio?: string;
+  };
+  tailorProfile?: Record<string, unknown> | null;
+  brandDossier?: Record<string, unknown> | null;
+  zines: Array<Record<string, unknown>>;
+}): Promise<McpSyncedAccountState | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) return null;
+  try {
+    const res = await fetch('/api/mcp/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as McpSyncedAccountState;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMcpAccountState(): Promise<McpSyncedAccountState | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) return null;
+  try {
+    const res = await fetch('/api/mcp/state', {
+      method: 'GET',
+      headers: { ...authHeaders },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as McpSyncedAccountState;
+  } catch {
+    return null;
   }
 }
 

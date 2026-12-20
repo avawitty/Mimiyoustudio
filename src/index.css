@@ -643,3 +643,62 @@ summary,
     opacity: 1 !important;
   }
 }
+
+/* Broadsheet Print-Ready PDF Fidelity */
+@media print {
+  @page {
+    margin: 14mm 12mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #141413 !important;
+    font-size: 11pt !important;
+    line-height: 1.5 !important;
+    overflow: visible !important;
+  }
+
+  .no-print,
+  header,
+  nav,
+  [data-testid="corps-corner-widget"],
+  [data-testid="offline-draft-banner"],
+  [data-testid="exit-focus-mode-btn"],
+  [data-testid="zine-unified-plates-bar"] {
+    display: none !important;
+  }
+
+  .paper-container::before,
+  .paper-card::before,
+  .porcelain-card::before,
+  .mimi-card::before,
+  .scanline::after {
+    display: none !important;
+  }
+
+  section,
+  article,
+  table,
+  tr,
+  figure,
+  blockquote {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  [class*="shadow-"] {
+    box-shadow: none !important;
+  }
+
+  #market-research-brief {
+    border: 1px solid #D6D3D1 !important;
+    background: #FFFFFF !important;
+    color: #141413 !important;
+  }
+
+  #market-research-brief a[href^="http"]::after {
+    content: "";
+  }
+}
+

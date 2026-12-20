@@ -5947,6 +5947,61 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               }`}
             />
 
+            {/* Instant Clickable Starter Sparks when composer is blank */}
+            {!input.trim() && !inlineDictation.isListening && (
+              <div
+                data-testid="studio-starter-sparks"
+                className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1"
+              >
+                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle/80 mr-1">
+                  Try a spark:
+                </span>
+                {[
+                  {
+                    label: 'Architecture of quiet rooms',
+                    prompt:
+                      'Why travertine lobbies, cold espresso, and acoustic silence feel like luxury today — and what replaces them next.',
+                    marketBrief: false,
+                  },
+                  {
+                    label: 'Market brief: Rimowa vs Away',
+                    prompt:
+                      'Compare Rimowa, Away, and Tumi on brand positioning, pricing tiers, recent moves, and luxury travel resilience.',
+                    marketBrief: true,
+                  },
+                  {
+                    label: 'A question I keep avoiding',
+                    prompt:
+                      'What is a creative decision I keep postponing because polishing the plan feels safer than publishing?',
+                    marketBrief: false,
+                  },
+                  {
+                    label: 'Digital minimalism 2026',
+                    prompt:
+                      'The return of paper zines, slow magazines, and finite objects in an infinite-scroll culture.',
+                    marketBrief: false,
+                  },
+                ].map((spark) => (
+                  <button
+                    key={spark.label}
+                    type="button"
+                    data-testid={`studio-spark-${spark.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                    onClick={() => {
+                      latestInputRef.current = spark.prompt;
+                      setInput(spark.prompt);
+                      if (spark.marketBrief) {
+                        setEnableMarketResearch(true);
+                        setMarketResearchFocus(spark.label.replace(/^Market brief:\s*/i, ''));
+                      }
+                    }}
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-nous-border/75 bg-[#FAF8F5] dark:bg-stone-900/70 hover:border-[#0D7A53] dark:hover:border-emerald-500 font-sans text-xs text-nous-text/85 hover:text-[#0D7A53] dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {spark.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Inline Live Dictation Strip — Appears immediately on mic click, no modal */}
             <AnimatePresence initial={false}>
               {(inlineDictation.isListening || inlineDictation.isTranscribing || inlineDictation.error) && (

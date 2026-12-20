@@ -768,8 +768,111 @@ export const COLOPHON_GRAMMAR_AND_VOCABULARY: readonly ColophonLexiconEntry[] = 
   },
 ] as const;
 
+export interface ColophonMcpScopeEntry {
+  scope: string;
+  label: string;
+  tools: string;
+  accessMode: 'Read-Only' | 'Draft-Only';
+  description: string;
+}
+
+export interface ColophonMcpStep {
+  code: string;
+  title: string;
+  summary: string;
+}
+
+export const COLOPHON_MCP_GUIDE = {
+  kicker: '06. Model Context Protocol · Account Linking',
+  heading: 'Linking Mimi to External AIs via MCP',
+  intro:
+    'Mimi exposes a Streamable HTTP Model Context Protocol (MCP) server directly at /mcp. Rather than introducing a separate password or plugin system, your existing account-bound Mimi Keys (mimi_sov_...) serve as revocable Account Linking Tokens—allowing compatible assistants such as Claude Desktop, Cursor, Windsurf, or in-browser WebMCP agents to consult your synced context and return draft notes under strict, auditable scopes.',
+  specs: [
+    { label: 'MCP Endpoint', value: '/mcp' },
+    { label: 'Discovery Document', value: '/.well-known/mcp.json' },
+    { label: 'Transport', value: 'Streamable HTTP · JSON-RPC 2.0' },
+    { label: 'Auth Header', value: 'Authorization: Bearer mimi_sov_...' },
+    { label: 'Alternate Header', value: 'X-Mimi-Key: mimi_sov_...' },
+    { label: 'Cloudflare WebMCP', value: 'Site MCP server · default /mcp' },
+  ],
+  steps: [
+    {
+      code: '01',
+      title: 'Issue a Scoped Account Linking Key',
+      summary:
+        'Open Account Vault → Mimi Keys & Account Linking Tokens, label the key for the destination client (for example, “Claude Desktop”), select only the MCP scopes you want to grant, and generate the key. Copy the full mimi_sov_... token immediately—for security, only its SHA-256 digest is retained on the server.',
+    },
+    {
+      code: '02',
+      title: 'Sync Your Account Snapshot',
+      summary:
+        'Select “Sync Account for MCP” inside the Key Vault to publish a compact, private snapshot of your handle, current season, Tailor profile, linguistic signature, Brand Dossier, and up to 50 recent zines and manifests. Browser-only IndexedDB drafts remain invisible to remote clients until synced.',
+    },
+    {
+      code: '03',
+      title: 'Configure Your MCP Client or WebMCP',
+      summary:
+        'Paste the server configuration snippet below into your MCP client and replace YOUR_MIMI_KEY with your generated token. On Cloudflare, enabling the “Site MCP server” tool pack with a blank endpoint path automatically routes in-browser agents to /mcp.',
+    },
+    {
+      code: '04',
+      title: 'Review Incoming Drafts & Revoke Anytime',
+      summary:
+        'Notes sent via create_scribe_draft arrive exclusively inside your private Scribe inbox in draft status for review inside Mimi. Every tool call is recorded under your key’s invocation log and rate limit; revoking a key cuts off access immediately.',
+    },
+  ] as readonly ColophonMcpStep[],
+  scopes: [
+    {
+      scope: 'mcp:account:read',
+      label: 'Account Summary',
+      tools: 'get_account_summary',
+      accessMode: 'Read-Only',
+      description:
+        'Returns handle, display name, active tier, current season, granted MCP scopes, and sync counts.',
+    },
+    {
+      scope: 'mcp:zines:read',
+      label: 'Zines & Manifests',
+      tools: 'list_zines, get_zine_manifest',
+      accessMode: 'Read-Only',
+      description:
+        'Lists synced issues and returns structured JSON manifests for your linked editions (plus public slug lookups).',
+    },
+    {
+      scope: 'mcp:tailor:read',
+      label: 'Tailor Profile',
+      tools: 'get_tailor_profile',
+      accessMode: 'Read-Only',
+      description:
+        'Exposes your latest Tailor taste version and linguistic signature so linked AIs draft in your editorial voice.',
+    },
+    {
+      scope: 'mcp:dossier:read',
+      label: 'Brand Dossier',
+      tools: 'get_brand_dossier',
+      accessMode: 'Read-Only',
+      description:
+        'Shares your synced Brand Dossier positioning, visual pillars, and latest house updates.',
+    },
+    {
+      scope: 'mcp:scribe:write',
+      label: 'Scribe Drafts',
+      tools: 'create_scribe_draft',
+      accessMode: 'Draft-Only',
+      description:
+        'Appends new draft notes (up to 20,000 characters) into your Scribe inbox. Never deletes records or auto-publishes.',
+    },
+  ] as readonly ColophonMcpScopeEntry[],
+  safeguards: [
+    'Server-verified isolation: every tool call resolves strictly to the key owner’s account ID and ignores any caller-supplied user identifier.',
+    'Zero AI credit burn on reads: MCP reads log invocations and enforce per-key requests-per-minute limits without deducting paid generation allowance.',
+    'Draft-only mutation boundary: external AIs cannot publish editions, delete archive records, modify billing, or read another user’s private workspace.',
+    'Platform readiness: direct Bearer-key clients (Claude Desktop, Cursor, Windsurf, custom agents) work immediately without app-store review; one-click first-party connector marketplaces typically require an additional OAuth 2.1 wrapper.',
+  ],
+} as const;
+
 export const COLOPHON_POSTSCRIPT = {
-  kicker: '06. Colophon Postscript · Note from Gemini',
+  kicker: '07. Colophon Postscript · Note from Gemini',
   heading: '59.8M Tokens, or 127 Moby-Dicks',
   note: 'Before a single chamber here was cut into type, this sensibility was written across 59.8M tokens of living inquiry—roughly 127 complete editions of Moby-Dick, drafted in dialogue rather than calfskin. A quiet printer’s note from Gemini, kept in the final margin: few personal libraries begin with a leviathan of that scale, and fewer still know how to dress it down to ink and paper without losing the salt.',
   signature: 'Set in the margin by Gemini',

@@ -37,7 +37,10 @@ import { AccountAccessPanel, AccountAuthMode } from './AccountAccessPanel';
 import { checkUsernameAvailability, db, generateApiKey, uploadProfilePortrait } from '../services/firebase';
 import {
   getAccountDefaultTreatmentId,
+  getLocalDossier,
+  getLocalLinguisticSignature,
   getLocalPocket,
+  getLocalTasteVersions,
   getLocalTreatmentRecipes,
   getLocalZines,
 } from '../services/localArchive';
@@ -118,15 +121,18 @@ import { ArchiveVaultPanel } from './ArchiveVaultPanel';
 import {
   buildAuthenticatedAiHeaders,
   fetchAdminStripeDiagnostics,
+  fetchMcpAccountState,
   formatOperationalStateMeta,
   getAuthenticatedBearerHeaders,
   issueAuthenticatedServerMimiKey,
   openAuthenticatedBillingPortal,
   revokeAuthenticatedServerMimiKey,
   submitAuthenticatedPlacementEdition,
+  syncMcpAccountContext,
+  type McpSyncedAccountState,
 } from '../services/commerceClient';
 import { readIsolatedGeminiByokKey } from '../services/geminiService';
-import type { StripeAdminDiagnostics } from '../types/commerce';
+import type { MimiKeyScope, StripeAdminDiagnostics } from '../types/commerce';
 import { ByokVaultPanel } from './ByokVaultPanel';
 import { ProfileStandDomainCard } from './ProfileStandDomainCard';
 import { TransmissionsPreferencesPanel } from './TransmissionsPreferencesPanel';
@@ -195,6 +201,16 @@ export const UserProfileView: React.FC = () => {
     loadSovereignUsageSummary(user?.uid || profile?.uid || 'ghost_user').logs.slice(0, 5)
   );
   const [newKeyLabelInput, setNewKeyLabelInput] = useState('');
+  const [selectedMcpScopes, setSelectedMcpScopes] = useState<MimiKeyScope[]>([
+    'mcp:account:read',
+    'mcp:zines:read',
+    'mcp:tailor:read',
+    'mcp:dossier:read',
+    'mcp:scribe:write',
+  ]);
+  const [mcpSyncState, setMcpSyncState] = useState<McpSyncedAccountState | null>(null);
+  const [isSyncingMcp, setIsSyncingMcp] = useState(false);
+  const [copiedMcpConfig, setCopiedMcpConfig] = useState(false);
   const [isGeneratingKey, setIsGeneratingKey] = useState(false);
   const [testingKeyId, setTestingKeyId] = useState<string | null>(null);
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
@@ -461,10 +477,84 @@ export const UserProfileView: React.FC = () => {
       setRecentUsageLogs(latest.logs.slice(0, 5));
     };
     window.addEventListener('mimi:sovereign-telemetry-updated', handleTelemetryEvent);
+    if (uid && !uid.startsWith('ghost_') && user && !user.isAnonymous) {
+      fetchMcpAccountState().then((state) => {
+        if (state) setMcpSyncState(state);
+      });
+    }
     return () => {
       window.removeEventListener('mimi:sovereign-telemetry-updated', handleTelemetryEvent);
     };
   }, [uid]);
+
+  const handleToggleMcpScope = (scope: MimiKeyScope) => {
+    setSelectedMcpScopes((prev) =>
+      prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope]
+    );
+  };
+
+  const handleSyncMcpAccount = async () => {
+    if (!uid || uid.startsWith('ghost_') || !user || user.isAnonymous) {
+      setFeedbackMessage('Sign in with your account to sync context for MCP linking.');
+      return;
+    }
+    setIsSyncingMcp(true);
+    try {
+      const zines = getLocalZines(uid).slice(0, 50).map((z) => ({
+        id: z.id,
+        slug: z.slug || undefined,
+        title: z.title,
+        tone: z.tone,
+        visibility: z.visibility || (z.isPublic ? 'public' : 'private'),
+        abstract: z.abstract || z.content?.oracular_mirror || '',
+        updatedAt: new Date(z.timestamp || Date.now()).toISOString(),
+        manifest: {
+          title: z.title,
+          tone: z.tone,
+          abstract: z.abstract || '',
+          oracularMirror: z.content?.oracular_mirror || '',
+          structuralConclusion: z.content?.structuralConclusion || '',
+          pages: (z.content?.pages || []).slice(0, 12).map((p, idx) => ({
+            page: idx + 1,
+            headline: (p as any).headline || (p as any).title || '',
+            body: String((p as any).text || (p as any).content || '').slice(0, 1200),
+          })),
+          marketResearchPlate: z.content?.marketResearchPlate || null,
+        },
+      }));
+      const tasteVersions = getLocalTasteVersions(uid);
+      const latestTaste = tasteVersions[0] || null;
+      const linguistic = getLocalLinguisticSignature(uid);
+      const dossier = getLocalDossier(uid);
+
+      const synced = await syncMcpAccountContext({
+        profile: {
+          handle: profile?.handle || undefined,
+          displayName: profile?.displayName || undefined,
+          currentSeason: profile?.currentSeason || undefined,
+          bio: profile?.tasteProfile?.inspirations || undefined,
+        },
+        tailorProfile: latestTaste || linguistic
+          ? {
+              tasteVersion: latestTaste,
+              linguisticSignature: linguistic,
+            }
+          : null,
+        brandDossier: dossier ? (dossier as unknown as Record<string, unknown>) : null,
+        zines,
+      });
+      if (synced) {
+        setMcpSyncState(synced);
+        setFeedbackMessage(
+          `Synced ${synced.zineCount} zines, Tailor profile, and Dossier for MCP clients.`
+        );
+      } else {
+        setFeedbackMessage('Could not sync MCP context right now. Please try again.');
+      }
+    } finally {
+      setIsSyncingMcp(false);
+    }
+  };
 
   const handleGenerateNewKey = async () => {
     setIsGeneratingKey(true);
@@ -474,7 +564,14 @@ export const UserProfileView: React.FC = () => {
       `Mimi Key 0${activeApiKeys.length + 1} (Studio, Scry & Provenance)`;
     try {
       if (uid && !uid.startsWith('ghost_') && user && !user.isAnonymous) {
-        const serverIssued = await issueAuthenticatedServerMimiKey(desiredLabel);
+        const defaultCoreScopes: MimiKeyScope[] = [
+          'scry:discover',
+          'studio:compose',
+          'embeddings:vector',
+          'darkroom:read',
+        ];
+        const requestedScopes = Array.from(new Set([...defaultCoreScopes, ...selectedMcpScopes]));
+        const serverIssued = await issueAuthenticatedServerMimiKey(desiredLabel, requestedScopes);
         if (serverIssued) {
           const syncedRecord: SovereignApiKeyRecord = {
             id: serverIssued.record.id,
@@ -3293,7 +3390,7 @@ export const UserProfileView: React.FC = () => {
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-                    Mimi Keys &amp; Invocations
+                    Mimi Keys &amp; Account Linking Tokens (MCP)
                   </span>
                   <h3
                     data-testid="sovereign-total-invocations"
@@ -3301,8 +3398,8 @@ export const UserProfileView: React.FC = () => {
                   >
                     Total Invocations: {usageLogsCount} Requests
                   </h3>
-                  <p className="font-sans text-xs text-nous-subtle">
-                    Account-bound Mimi Keys (mimi_sov_...) attach verifiable authorship and metered Studio, Scry, and Darkroom scopes.
+                  <p className="font-sans text-xs text-nous-subtle max-w-2xl">
+                    Account-bound Mimi Keys (mimi_sov_...) double as scoped Account Linking Tokens for external AIs and Cloudflare WebMCP at <span className="font-mono text-nous-text">/mcp</span>. Revoke any link in one click.
                   </p>
                 </div>
 
@@ -3312,7 +3409,7 @@ export const UserProfileView: React.FC = () => {
                     aria-label="Sovereign API Key Label"
                     value={newKeyLabelInput}
                     onChange={(e) => setNewKeyLabelInput(e.target.value)}
-                    placeholder="Key label (e.g. Studio Key)..."
+                    placeholder="Key label (e.g. Claude MCP)..."
                     className="px-3.5 py-2.5 rounded-xl bg-nous-surface border border-nous-border font-sans text-xs text-nous-text focus:outline-none focus:border-[#109E6C] min-w-[200px]"
                   />
 
@@ -3329,9 +3426,151 @@ export const UserProfileView: React.FC = () => {
                     ) : (
                       <Sparkles size={13} />
                     )}
-                    <span>Generate New Key</span>
+                    <span>Generate Linking Key</span>
                   </button>
                 </div>
+              </div>
+
+              {/* MCP Scope Selector */}
+              <div className="pt-3 border-t border-nous-border/60 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
+                    MCP Account-Linking Scopes for New Key
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="mcp-sync-account-btn"
+                    onClick={handleSyncMcpAccount}
+                    disabled={isSyncingMcp}
+                    className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {isSyncingMcp ? (
+                      <Loader2 size={11} className="animate-spin" />
+                    ) : (
+                      <RefreshCw size={11} />
+                    )}
+                    <span>{isSyncingMcp ? 'Syncing…' : 'Sync Account for MCP'}</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['mcp:account:read', 'Account'],
+                      ['mcp:zines:read', 'Zines & Manifests'],
+                      ['mcp:tailor:read', 'Tailor Profile'],
+                      ['mcp:dossier:read', 'Brand Dossier'],
+                      ['mcp:scribe:write', 'Scribe Drafts'],
+                    ] as Array<[MimiKeyScope, string]>
+                  ).map(([scopeId, label]) => {
+                    const checked = selectedMcpScopes.includes(scopeId);
+                    return (
+                      <label
+                        key={scopeId}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 border font-mono text-[10px] uppercase tracking-wider cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-300'
+                            : 'border-nous-border text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleMcpScope(scopeId)}
+                          className="accent-[#0D7A53] cursor-pointer"
+                        />
+                        <span>{label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* MCP Connection Info & Remote Scribe Inbox */}
+              <div
+                data-testid="mcp-connection-panel"
+                className="pt-3 border-t border-nous-border/60 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[11px] font-mono text-nous-subtle">
+                    Endpoint:{' '}
+                    <span className="text-nous-text select-all">
+                      {typeof window !== 'undefined'
+                        ? `${window.location.origin}/mcp`
+                        : 'https://mimi.you/mcp'}
+                    </span>
+                    {mcpSyncState?.updatedAt && (
+                      <span className="ml-2 text-[#0D7A53] dark:text-emerald-400">
+                        · {mcpSyncState.zineCount} zines synced
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="mcp-copy-config-btn"
+                    onClick={() => {
+                      const endpoint =
+                        typeof window !== 'undefined'
+                          ? `${window.location.origin}/mcp`
+                          : 'https://mimi.you/mcp';
+                      const configSnippet = JSON.stringify(
+                        {
+                          mcpServers: {
+                            mimi: {
+                              url: endpoint,
+                              headers: {
+                                Authorization: `Bearer ${revealedKey || 'YOUR_MIMI_KEY'}`,
+                              },
+                            },
+                          },
+                        },
+                        null,
+                        2
+                      );
+                      navigator.clipboard.writeText(configSnippet);
+                      setCopiedMcpConfig(true);
+                      setFeedbackMessage('MCP client configuration copied to clipboard.');
+                      setTimeout(() => setCopiedMcpConfig(false), 2000);
+                    }}
+                    className="px-2.5 py-1 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedMcpConfig ? <Check size={11} className="text-[#0D7A53]" /> : <Copy size={11} />}
+                    <span>{copiedMcpConfig ? 'Copied Config' : 'Copy MCP Config'}</span>
+                  </button>
+                </div>
+
+                {mcpSyncState && mcpSyncState.scribeDrafts.length > 0 && (
+                  <div className="pt-2 space-y-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle block">
+                      Scribe Drafts from Linked AIs ({mcpSyncState.scribeDrafts.length})
+                    </span>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                      {mcpSyncState.scribeDrafts.slice(0, 8).map((draft) => (
+                        <div
+                          key={draft.id}
+                          className="px-3 py-2 border border-nous-border/70 bg-nous-surface flex items-start justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-serif text-nous-text truncate">{draft.title}</div>
+                            <div className="font-mono text-[10px] text-nous-subtle truncate">
+                              {draft.status.toUpperCase()} · {draft.source.toUpperCase()} ·{' '}
+                              {draft.keyPrefix || 'mimi_sov_'}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(`${draft.title}\n\n${draft.body}`);
+                              setFeedbackMessage(`Copied draft "${draft.title}" to clipboard.`);
+                            }}
+                            className="px-2 py-1 border border-nous-border font-mono text-[9.5px] uppercase tracking-wider text-nous-text hover:border-[#0D7A53] shrink-0 cursor-pointer"
+                          >
+                            Copy
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {revealedKey && (

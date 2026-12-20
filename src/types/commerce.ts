@@ -38,7 +38,12 @@ export type MimiKeyScope =
   | 'embeddings:vector'
   | 'darkroom:read'
   | 'edit:embed'
-  | 'proscenium:stage';
+  | 'proscenium:stage'
+  | 'mcp:account:read'
+  | 'mcp:zines:read'
+  | 'mcp:tailor:read'
+  | 'mcp:dossier:read'
+  | 'mcp:scribe:write';
 
 /**
  * Six explicit user-facing commerce & fulfillment states required by Section 08.
@@ -273,6 +278,8 @@ export interface ServerMimiKeyRecord {
   createdAt: string;
   lastValidatedAt: string | null;
   revokedAt: string | null;
+  mcpInvocations?: number;
+  lastMcpToolAt?: string | null;
 }
 
 export interface WebhookEventLedgerRecord {

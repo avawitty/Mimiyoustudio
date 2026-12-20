@@ -3230,6 +3230,25 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     );
   }
 
+  async function recordMimiKeyMcpInvocation(keyId: string): Promise<void> {
+    const cleanId = (keyId || '').trim();
+    if (!cleanId) return;
+    await runCommerceTx(async (tx) => {
+      const existing = await tx.get<ServerMimiKeyRecord>(
+        COMMERCE_V2_COLLECTIONS.mimiKeys,
+        cleanId
+      );
+      if (!existing || existing.status !== 'active') return;
+      const updated: ServerMimiKeyRecord = {
+        ...existing,
+        mcpInvocations: (typeof existing.mcpInvocations === 'number' ? existing.mcpInvocations : 0) + 1,
+        lastMcpToolAt: new Date(nowFn()).toISOString(),
+        lastValidatedAt: new Date(nowFn()).toISOString(),
+      };
+      await tx.set(COMMERCE_V2_COLLECTIONS.mimiKeys, existing.id, updated);
+    });
+  }
+
   async function resolveAiCallerContext(params: {
     authorizationHeader?: string | null;
     rawMimiKey?: string | null;
@@ -3288,6 +3307,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     issueServerMimiKey,
     revokeServerMimiKey,
     validateRawMimiKeyCapability,
+    recordMimiKeyMcpInvocation,
     authenticateCaller,
     resolveAiCallerContext,
   };

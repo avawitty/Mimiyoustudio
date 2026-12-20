@@ -131,6 +131,11 @@ import {
   Film,
   Stamp,
   Upload,
+  Eye,
+  EyeOff,
+  Quote,
+  Globe,
+  Plus,
 } from 'lucide-react';
 import {
   countRestylableStandInPlates,
@@ -4354,10 +4359,203 @@ export const AnalysisDisplay: React.FC<{
         }
       />
 
+      {/* UNIFIED ADD OR TOGGLE PLATES BAR */}
+      <div className="no-print max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-5 sm:pt-7 bg-[#F9F8F6] dark:bg-transparent">
+        <nav
+          aria-label="Issue plates and quick actions"
+          data-testid="zine-unified-plates-bar"
+          className="flex items-center justify-between gap-3 border-y border-stone-200/80 dark:border-stone-800 py-2.5 overflow-x-auto no-scrollbar"
+        >
+          <div className="flex items-center gap-1.5 min-w-0 shrink-0">
+            <button
+              type="button"
+              onClick={() => setReaderTab('continuum')}
+              className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                readerTab === 'continuum'
+                  ? 'border-[#141413] bg-[#141413] text-[#FAF8F5] dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
+                  : 'border-transparent text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700 hover:text-stone-900 dark:hover:text-stone-100'
+              }`}
+            >
+              Full Issue
+            </button>
+
+            {(metadata.content.marketResearchPlate || !isReadingMode) && (
+              <div className="inline-flex items-center shrink-0">
+                <button
+                  type="button"
+                  data-testid="unified-plate-market-btn"
+                  onClick={() => setReaderTab('market')}
+                  className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                    readerTab === 'market'
+                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                      : metadata.content.marketResearchPlate?.includedInPublication === false
+                        ? 'border-dashed border-stone-300 dark:border-stone-700 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                        : 'border-transparent text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-700'
+                  }`}
+                >
+                  {metadata.content.marketResearchPlate ? (
+                    <Globe size={11} aria-hidden="true" />
+                  ) : (
+                    <Plus size={11} aria-hidden="true" />
+                  )}
+                  <span>Market Brief</span>
+                </button>
+                {!isReadingMode && metadata.content.marketResearchPlate && (
+                  <button
+                    type="button"
+                    data-testid="unified-plate-market-toggle"
+                    onClick={() =>
+                      handleToggleMarketResearchIncluded(
+                        metadata.content.marketResearchPlate?.includedInPublication === false
+                      )
+                    }
+                    title={
+                      metadata.content.marketResearchPlate.includedInPublication === false
+                        ? 'Include Market Brief in published issue'
+                        : 'Hide Market Brief from published issue'
+                    }
+                    aria-label={
+                      metadata.content.marketResearchPlate.includedInPublication === false
+                        ? 'Include Market Brief in publication'
+                        : 'Hide Market Brief from publication'
+                    }
+                    className="h-7 w-7 inline-flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 transition-colors cursor-pointer shrink-0"
+                  >
+                    {metadata.content.marketResearchPlate.includedInPublication === false ? (
+                      <EyeOff size={12} aria-hidden="true" />
+                    ) : (
+                      <Eye size={12} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(hasAuthorizedCelestial || !isReadingMode) && (
+              <div className="inline-flex items-center shrink-0">
+                <button
+                  type="button"
+                  data-testid="unified-plate-celestial-btn"
+                  onClick={() => {
+                    if (celestialCalibration.enabled === false && !isReadingMode) {
+                      handleToggleCelestialIncluded(true);
+                    }
+                    setReaderTab('celestial');
+                  }}
+                  className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                    readerTab === 'celestial'
+                      ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
+                      : !hasAuthorizedCelestial || celestialCalibration.includedInPublication === false
+                        ? 'border-dashed border-stone-300 dark:border-stone-700 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                        : 'border-transparent text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-700'
+                  }`}
+                >
+                  {celestialCalibration.enabled === false && <Plus size={11} aria-hidden="true" />}
+                  <span>Celestial</span>
+                </button>
+                {!isReadingMode && celestialCalibration.enabled !== false && (
+                  <button
+                    type="button"
+                    data-testid="unified-plate-celestial-toggle"
+                    onClick={() =>
+                      handleToggleCelestialIncluded(
+                        celestialCalibration.includedInPublication === false
+                      )
+                    }
+                    title={
+                      celestialCalibration.includedInPublication === false
+                        ? 'Include Celestial Calibration in published issue'
+                        : 'Hide Celestial Calibration from published issue'
+                    }
+                    aria-label={
+                      celestialCalibration.includedInPublication === false
+                        ? 'Include Celestial Calibration in publication'
+                        : 'Hide Celestial Calibration from publication'
+                    }
+                    className="h-7 w-7 inline-flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 transition-colors cursor-pointer shrink-0"
+                  >
+                    {celestialCalibration.includedInPublication === false ? (
+                      <EyeOff size={12} aria-hidden="true" />
+                    ) : (
+                      <Eye size={12} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {metadata.content.mirrorSpecimenPlate && (
+              <button
+                type="button"
+                data-testid="unified-plate-mirror-btn"
+                onClick={() => setReaderTab('mirror')}
+                className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                  readerTab === 'mirror'
+                    ? 'border-[#141413] bg-[#141413] text-[#FAF8F5] dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
+                    : 'border-transparent text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                Mirror
+              </button>
+            )}
+
+            {metadata.content.biosemioticsPlate && (
+              <button
+                type="button"
+                data-testid="unified-plate-bio-btn"
+                onClick={() => setReaderTab('biosemiotics')}
+                className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                  readerTab === 'biosemiotics'
+                    ? 'border-[#109E6C] bg-[#109E6C] text-white'
+                    : 'border-transparent text-stone-600 dark:text-stone-300 hover:border-stone-300 dark:hover:border-stone-700 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                Biosemiotics
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="unified-quote-card-btn"
+              onClick={() =>
+                setQuoteCardDraft(
+                  sanitizeEditorialCopy(
+                    metadata.content.oracular_mirror ||
+                      metadata.content.structuralConclusion ||
+                      metadata.title
+                  )
+                )
+              }
+              className="whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none font-mono text-[10px] uppercase tracking-[0.12em] border border-stone-300 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-stone-900 dark:hover:border-stone-100 transition-colors cursor-pointer"
+            >
+              <Quote size={11} aria-hidden="true" />
+              <span>Quote Card</span>
+            </button>
+            {!hasAtelierAccess && (
+              <button
+                type="button"
+                data-testid="unified-compare-plans-btn"
+                onClick={() =>
+                  window.dispatchEvent(
+                    new CustomEvent('mimi:open-patronage', { detail: { tab: 'plans' } })
+                  )
+                }
+                className="whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center leading-none font-mono text-[10px] uppercase tracking-[0.12em] border border-[#0D7A53]/40 text-[#0D7A53] dark:text-emerald-400 hover:bg-[#0D7A53] hover:text-white transition-colors cursor-pointer"
+              >
+                Free vs Pro
+              </button>
+            )}
+          </div>
+        </nav>
+      </div>
+
       <div
         ref={zineContainerRef}
-        className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-5 sm:pt-8 pb-28 space-y-14 sm:space-y-20 bg-[#F9F8F6] dark:bg-transparent"
+        className="max-w-5xl mx-auto px-4 sm:px-6 md:px-12 pt-6 sm:pt-8 pb-28 space-y-14 sm:space-y-20 bg-[#F9F8F6] dark:bg-transparent"
       >
+
         {/* WORKBENCH AUTHORING BAR (Revealed only in Workbench mode) */}
         {editionViewMode === 'workbench' && (
         <section

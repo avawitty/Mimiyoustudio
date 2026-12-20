@@ -92,11 +92,34 @@ export const MarketResearchPlateComponent: React.FC<MarketResearchPlateComponent
     }
   };
 
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleCopyBriefLink = async () => {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('plate', 'market');
+      url.hash = 'market-research-brief';
+      await navigator.clipboard.writeText(url.toString());
+    } catch {
+      const fallbackText = `${plate.title || plate.subject}\n${plate.executiveSummary}\n\nSources:\n${sources
+        .map((s, i) => `[${i + 1}] ${s.title} — ${s.url}`)
+        .join('\n')}`;
+      try {
+        await navigator.clipboard.writeText(fallbackText);
+      } catch {
+        // Ignore clipboard errors in restricted frames
+      }
+    }
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2200);
+  };
+
   return (
     <section
+      id="market-research-brief"
       data-testid="market-research-brief-plate"
       aria-label="Live Market and Competitor Research Brief"
-      className="w-full my-8 rounded-[15px] border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-stone-950 text-stone-900 dark:text-stone-100 p-6 sm:p-10 space-y-8"
+      className="w-full my-8 rounded-[15px] border border-stone-200 dark:border-stone-800 bg-[#FBF9F5] dark:bg-stone-950 text-stone-900 dark:text-stone-100 p-6 sm:p-10 space-y-8 scroll-mt-28 print:border-stone-300 print:bg-white print:text-black print:p-6"
     >
       {/* Editorial Broadsheet Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-stone-200 dark:border-stone-800">
@@ -134,7 +157,7 @@ export const MarketResearchPlateComponent: React.FC<MarketResearchPlateComponent
         </div>
 
         {/* Functional Action Controls */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
           {!isReadingMode && onUpdatePlate && (
             <button
               type="button"
@@ -163,6 +186,20 @@ export const MarketResearchPlateComponent: React.FC<MarketResearchPlateComponent
               <span>{isIncluded ? 'In Publication' : 'Hidden on Share'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            data-testid="market-brief-copy-link-btn"
+            onClick={() => void handleCopyBriefLink()}
+            className={`min-h-[40px] px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              copiedLink
+                ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-200 hover:border-[#0D7A53]'
+            }`}
+          >
+            {copiedLink ? <Check size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}
+            <span>{copiedLink ? 'Link Copied' : 'Share Brief'}</span>
+          </button>
 
           {onSaveToPocket && (
             <button

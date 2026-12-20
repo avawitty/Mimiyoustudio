@@ -4,7 +4,12 @@ export type SovereignKeyScope =
   | 'embeddings:vector'
   | 'darkroom:read'
   | 'edit:embed'
-  | 'proscenium:stage';
+  | 'proscenium:stage'
+  | 'mcp:account:read'
+  | 'mcp:zines:read'
+  | 'mcp:tailor:read'
+  | 'mcp:dossier:read'
+  | 'mcp:scribe:write';
 
 export interface SovereignApiKeyRecord {
   id: string;

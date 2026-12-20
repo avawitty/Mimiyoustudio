@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { resolvePlayableAudioUrl } from '../utils/audioAssetIntake';
 import {
@@ -897,6 +897,34 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [viewStyle, zine?.content?.pages?.length, editionPresentationTokens.hapticsEnabled]);
+
+  const hasAutoScrolledMarketRef = useRef(false);
+  useEffect(() => {
+    if (
+      hasAutoScrolledMarketRef.current ||
+      !zine?.content?.marketResearchPlate ||
+      isEmbedMode ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const wantsMarket =
+      params.get('plate') === 'market' || window.location.hash === '#market-research-brief';
+    if (!wantsMarket) return;
+    if (viewStyle !== 'monograph') {
+      setViewStyle('monograph');
+      return;
+    }
+    hasAutoScrolledMarketRef.current = true;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById('market-research-brief');
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [zine?.id, zine?.content?.marketResearchPlate, isEmbedMode, viewStyle]);
 
   if (!zine && isCheckingCloud) {
     return (

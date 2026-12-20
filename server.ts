@@ -1,6 +1,7 @@
 import { createGatewayEmbeddingClient, GATEWAY_EMBEDDING_ENDPOINTS } from './src/server/gatewayEmbeddings';
 import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
 import { generateMarketResearchBrief } from './src/server/marketResearchBrief';
+import { registerMcpRoutes } from './src/server/mcpServer';
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
@@ -13935,6 +13936,44 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     publicDir: path.resolve(process.cwd(), "public"),
   };
   registerStandApiAndFeedRoutes(app, standServerCtx);
+
+  registerMcpRoutes(app, {
+    backend: commerceService.backend,
+    validateMimiKey: (rawKey, requiredScope) =>
+      commerceService.validateRawMimiKeyCapability(rawKey, requiredScope),
+    recordInvocation: (keyId) => commerceService.recordMimiKeyMcpInvocation(keyId),
+    authenticateCaller: (authHeader) => commerceService.authenticateCaller(authHeader),
+    lookupPublicZineBySlug: async (slug) => {
+      const normalized = slug.toLowerCase();
+      const mem = publicZineStore.get(normalized);
+      if (mem?.zine) {
+        return {
+          id: mem.zine.id || normalized,
+          slug: mem.zine.slug || normalized,
+          title: mem.zine.title || normalized,
+          tone: mem.zine.tone || null,
+          visibility: 'public',
+          manifest: mem.manifest || mem.zine.content || null,
+        };
+      }
+      try {
+        const rest = await fetchPublicSharedPublicationViaFirestoreRest(normalized, false);
+        if (rest?.zine && rest?.publication?.visibility === 'public') {
+          return {
+            id: rest.zine.id || normalized,
+            slug: rest.publication.slug || rest.zine.slug || normalized,
+            title: rest.zine.title || normalized,
+            tone: rest.zine.tone || null,
+            visibility: 'public',
+            manifest: rest.manifest || rest.zine.content || null,
+          };
+        }
+      } catch {
+        // Public fallback lookup is best-effort
+      }
+      return null;
+    },
+  });
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API route not found." });
