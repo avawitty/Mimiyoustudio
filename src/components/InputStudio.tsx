@@ -115,6 +115,18 @@ import { readSavedState, type TailorDraft } from '../services/userStatePersisten
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import type { PulledLoomSpecPayload } from './StudioLoomSpecPicker';
+import { FortuneSlipRitual } from './FortuneSlipRitual';
+import { FortuneFishSeal } from './OracleReveal';
+import {
+  consumePendingFortuneSeed,
+  type FortuneSlipReading,
+} from '../utils/fortuneSlipEngine';
+import {
+  loadStudioWorkspaceDensity,
+  saveStudioWorkspaceDensity,
+  STUDIO_DENSITY_CHANGED_EVENT,
+  type StudioWorkspaceDensity,
+} from '../utils/studioModePreferences';
 const DocumentAnalysisPanel = lazy(() =>
   import('./DocumentAnalysisPanel').then((m) => ({ default: m.DocumentAnalysisPanel }))
 );
@@ -793,6 +805,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [customCoverSubtitle, setCustomCoverSubtitle] = useState('');
   const [customTitleStyle, setCustomTitleStyle] = useState<EditorialTitleStyle | ''>('');
   const [showCoverTitleExtras, setShowCoverTitleExtras] = useState(false);
+  const [workspaceDensity, setWorkspaceDensity] = useState<StudioWorkspaceDensity>(() =>
+    loadStudioWorkspaceDensity()
+  );
+  const [isFortuneRitualOpen, setIsFortuneRitualOpen] = useState(false);
+  const isQuietView = isFocusMode || workspaceDensity === 'quiet';
   const [isMobileDeskOpen, setIsMobileDeskOpen] = useState(false);
   const [isMobilePreviewOpen, setIsMobilePreviewOpen] = useState(false);
   const [mediaFiles, setMediaFiles] = useState<MediaFile[]>([]);
@@ -1448,6 +1465,54 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     };
     window.addEventListener(MIMI_QUERY_ROUTE_TO_STUDIO_EVENT, handleStudioRouteEvent);
     return () => window.removeEventListener(MIMI_QUERY_ROUTE_TO_STUDIO_EVENT, handleStudioRouteEvent);
+  }, [uid]);
+
+  useEffect(() => {
+    const onDensityChanged = (event: Event) => {
+      const next = (event as CustomEvent<StudioWorkspaceDensity>).detail;
+      if (next === 'quiet' || next === 'atelier') {
+        setWorkspaceDensity(next);
+      }
+    };
+    window.addEventListener(STUDIO_DENSITY_CHANGED_EVENT, onDensityChanged);
+    return () => window.removeEventListener(STUDIO_DENSITY_CHANGED_EVENT, onDensityChanged);
+  }, []);
+
+  const handleSetWorkspaceDensity = (next: StudioWorkspaceDensity) => {
+    setWorkspaceDensity(next);
+    saveStudioWorkspaceDensity(next);
+  };
+
+  const applyFortuneSeedToComposer = (seed: {
+    prompt: string;
+    suggestedTone?: string;
+    coverSubtitleHint?: string;
+  }) => {
+    setInput(seed.prompt);
+    latestInputRef.current = seed.prompt;
+    if (seed.coverSubtitleHint) {
+      setCustomCoverSubtitle(seed.coverSubtitleHint);
+    }
+    if (seed.suggestedTone && availableToneTags.includes(seed.suggestedTone)) {
+      setSelectedTone(seed.suggestedTone as ToneTag);
+    }
+    setIsPromptHighlighted(true);
+    window.setTimeout(() => setIsPromptHighlighted(false), 1800);
+  };
+
+  const handleSeedFromFortuneSlip = (reading: FortuneSlipReading) => {
+    applyFortuneSeedToComposer({
+      prompt: reading.editorialSeed,
+      suggestedTone: reading.suggestedTone,
+      coverSubtitleHint: reading.coverSubtitleHint,
+    });
+    setIsFortuneRitualOpen(false);
+  };
+
+  useEffect(() => {
+    const pendingSeed = consumePendingFortuneSeed();
+    if (!pendingSeed) return;
+    applyFortuneSeedToComposer(pendingSeed);
   }, [uid]);
 
   useEffect(() => {
@@ -4787,9 +4852,74 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         </div>
       )}
       <fieldset disabled={!isSessionHydrated} className="contents">
-      <div className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto space-y-4 sm:space-y-6 lg:space-y-7`}>
-        {/* Optional Daily Transmission (Compact single-line disclosure on mobile, clean strip on desktop) */}
+      <div className={`${isQuietView ? 'max-w-3xl' : 'max-w-7xl'} mx-auto space-y-4 sm:space-y-6 lg:space-y-7`}>
+        {/* Calm Progressive-Disclosure Top Ribbon: Fortune Slip Ritual + Quiet / Full Atelier Switch */}
         {!isFocusMode && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+              <button
+                type="button"
+                data-testid="studio-fortune-ritual-toggle"
+                aria-expanded={isFortuneRitualOpen}
+                onClick={() => setIsFortuneRitualOpen((prev) => !prev)}
+                className={`min-h-[40px] px-3.5 py-2 rounded-xl border font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  isFortuneRitualOpen
+                    ? 'border-[#9E2A2B]/45 bg-[#9E2A2B]/[0.08] text-[#8B1E24] dark:text-[#E89494]'
+                    : 'border-nous-border/80 bg-white dark:bg-[#121110] text-nous-text hover:border-[#9E2A2B]/45'
+                }`}
+              >
+                <FortuneFishSeal size={13} className="text-[#9E2A2B] dark:text-[#E89494]" />
+                <span>{isFortuneRitualOpen ? 'Hide Fortune Slip' : 'Warm a Fortune Slip'}</span>
+                <ChevronDown
+                  size={12}
+                  className={`transition-transform duration-150 ${isFortuneRitualOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              <div
+                role="group"
+                aria-label="Studio workspace density"
+                data-testid="studio-density-toggle"
+                className="inline-flex items-center rounded-xl border border-nous-border/80 bg-white dark:bg-[#121110] p-1 shrink-0"
+              >
+                {(
+                  [
+                    { id: 'quiet', label: 'Quiet Studio' },
+                    { id: 'atelier', label: 'Full Atelier' },
+                  ] as const
+                ).map((opt) => {
+                  const active = workspaceDensity === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`studio-density-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => handleSetWorkspaceDensity(opt.id)}
+                      className={`min-h-[34px] px-3 py-1 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#141413] text-white dark:bg-[#FAF8F5] dark:text-[#141413] font-semibold'
+                          : 'text-nous-subtle hover:text-nous-text'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {isFortuneRitualOpen && (
+              <FortuneSlipRitual
+                variant="studio"
+                onSeedPrompt={handleSeedFromFortuneSlip}
+              />
+            )}
+          </div>
+        )}
+
+        {/* Optional Daily Transmission (Visible in Full Atelier mode) */}
+        {!isQuietView && (
           <ChamberInstruments
             compact
             label="⟡ Daily Transmission"
@@ -4801,16 +4931,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           </ChamberInstruments>
         )}
 
-        {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN FOCUS MODE, OR 7/5 SPREAD */}
+        {/* 2. STUDIO EDITORIAL SPREAD: CENTERED SINGLE COLUMN IN QUIET/FOCUS MODE, OR 7/5 ATELIER SPREAD */}
         <div
           className={
-            isFocusMode
+            isQuietView
               ? 'max-w-3xl mx-auto'
               : 'grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 xl:gap-10 items-start'
           }
         >
           {/* LEFT COLUMN: CALM COMPOSER */}
-          <div className={`${isFocusMode ? 'w-full' : 'lg:col-span-7'} min-w-0 space-y-6`}>
+          <div className={`${isQuietView ? 'w-full' : 'lg:col-span-7'} min-w-0 space-y-6`}>
             {generationError && generationError.source === 'studio' && (() => {
               const isAuthRequiredError =
                 generationError.code === 'AUTH_REQUIRED' ||
@@ -8489,8 +8619,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           </div>
 
-          {/* UNIFIED MOBILE DESK STRIP (<1024px) — Studio Desk (♣) with direct Pocket (♡) archive access */}
-          {!isFocusMode && (
+          {/* UNIFIED MOBILE DESK STRIP (<1024px) — Visible in Full Atelier mode */}
+          {!isQuietView && (
             <div
               data-testid="studio-mobile-desk-summary"
               className="lg:hidden rounded-2xl bg-white dark:bg-[#121110] paper-card border border-nous-border/80 p-3.5 space-y-2.5"
@@ -8668,8 +8798,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           </MobileBottomSheet>
 
-          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD (Always visible on desktop 5/12; contextual toggle on mobile) */}
-          {!isFocusMode && (
+          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD (Visible in Full Atelier mode) */}
+          {!isQuietView && (
             <aside
               id="studio-material-desk-panel"
               className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-24 lg:overflow-visible min-w-0`}
@@ -9288,8 +9418,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           )}
         </div>
 
-        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Desktop only; mobile unified into Cover, Media & Brief above) */}
-        {!isFocusMode && (
+        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Visible in Full Atelier mode) */}
+        {!isQuietView && (
           <div
             data-testid="studio-bottom-references-tray"
             aria-label="Staged references and edition continuity bar"

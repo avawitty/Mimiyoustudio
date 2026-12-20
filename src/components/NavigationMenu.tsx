@@ -35,6 +35,12 @@ import { PalettePicker } from '../design-system/components/PalettePicker';
 import { MimiSocialLinks } from './MimiSocialLinks';
 import { MimiWordmark } from './MimiWordmark';
 import { soundscapeEngine } from '../utils/soundscapeEngine';
+import {
+  loadStudioWorkspaceDensity,
+  saveStudioWorkspaceDensity,
+  STUDIO_DENSITY_CHANGED_EVENT,
+  type StudioWorkspaceDensity,
+} from '../utils/studioModePreferences';
 
 export type ViewMode =
   | 'dossier'
@@ -123,18 +129,36 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
   }, []);
 
   const [chamberFilter, setChamberFilter] = useState('');
+  const [navDensity, setNavDensity] = useState<StudioWorkspaceDensity>(() =>
+    loadStudioWorkspaceDensity()
+  );
   const filterInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const syncDensity = (event: Event) => {
+      const next = (event as CustomEvent<StudioWorkspaceDensity>).detail;
+      if (next === 'quiet' || next === 'atelier') setNavDensity(next);
+    };
+    window.addEventListener(STUDIO_DENSITY_CHANGED_EVENT, syncDensity);
+    return () => window.removeEventListener(STUDIO_DENSITY_CHANGED_EVENT, syncDensity);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) {
       setChamberFilter('');
       return;
     }
+    setNavDensity(loadStudioWorkspaceDensity());
     if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
       const timer = window.setTimeout(() => filterInputRef.current?.focus(), 80);
       return () => window.clearTimeout(timer);
     }
   }, [isOpen]);
+
+  const handleToggleNavDensity = (next: StudioWorkspaceDensity) => {
+    setNavDensity(next);
+    saveStudioWorkspaceDensity(next);
+  };
 
   if (!isOpen) return null;
 
@@ -296,8 +320,20 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     },
   ];
 
+  const quietCoreIds: ViewMode[] = ['studio', 'archive', 'mirror', 'clique', 'profile'];
   const normalizedFilter = chamberFilter.trim().toLowerCase();
-  const filteredGroups = directoryGroups
+  const effectiveGroups =
+    !normalizedFilter && navDensity === 'quiet'
+      ? [
+          {
+            code: '00',
+            label: 'Quiet Core Spaces',
+            ids: quietCoreIds,
+          },
+        ]
+      : directoryGroups;
+
+  const filteredGroups = effectiveGroups
     .map((group) => {
       const items = group.ids
         .map((id) => menuDestinations.find((d) => d.id === id))
@@ -426,6 +462,41 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
                 <X size={13} />
               </button>
             )}
+          </div>
+
+          {/* Quiet Core vs Full Atelier Directory Switch */}
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Directory depth mode"
+              data-testid="nav-directory-density-toggle"
+              className="grid grid-cols-2 w-full rounded-xl border border-nous-border bg-nous-surface p-1"
+            >
+              <button
+                type="button"
+                aria-pressed={navDensity === 'quiet'}
+                onClick={() => handleToggleNavDensity('quiet')}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                  navDensity === 'quiet'
+                    ? 'bg-nous-text text-nous-base font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Quiet Core (5)
+              </button>
+              <button
+                type="button"
+                aria-pressed={navDensity === 'atelier'}
+                onClick={() => handleToggleNavDensity('atelier')}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                  navDensity === 'atelier'
+                    ? 'bg-nous-text text-nous-base font-semibold'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Full Atelier ({menuDestinations.length})
+              </button>
+            </div>
           </div>
 
           {/* Categorized Navigation Destinations */}

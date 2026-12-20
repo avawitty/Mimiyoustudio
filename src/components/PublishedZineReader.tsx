@@ -114,6 +114,8 @@ import {
   OracleManifestImage,
   OracleSelfWritingText,
 } from './OracleReveal';
+import { FortuneSlipRitual } from './FortuneSlipRitual';
+import { savePendingFortuneSeed } from '../utils/fortuneSlipEngine';
 import { TreatmentDossierDrawer } from './TreatmentEmblemSystem';
 import { BrandSpaceColophonSection } from './BrandSpaceColophon';
 import { MonographEnclosurePanel } from './MonographEnclosurePanel';
@@ -4610,6 +4612,63 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               </section>
             )
           )}
+
+          {/* Visitor-to-Creator 60-Second Fortune Slip Bridge */}
+          <section
+            data-testid="reader-compose-own-edition-bridge"
+            aria-label="Compose your own edition in Mimi Studio"
+            className="no-print pt-8 border-t border-[#D8D3CA] space-y-4"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div className="space-y-1">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-[#8B1E24] font-semibold">
+                  <FortuneFishSeal size={12} />
+                  <span>Your Turn · Create an Edition in 60s</span>
+                </span>
+                <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-tight text-balance">
+                  Draw a fortune slip &amp; compose your own monograph
+                </h3>
+              </div>
+              <button
+                type="button"
+                data-testid="reader-open-blank-studio-btn"
+                onClick={() => {
+                  if (onNavigateToChamber) {
+                    onNavigateToChamber('open_edit_plates');
+                  } else if (onExitReader) {
+                    onExitReader();
+                  } else if (typeof window !== 'undefined') {
+                    window.location.href = '/studio';
+                  }
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-[#141413] bg-white hover:bg-[#141413] hover:text-white text-[#141413] font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Open Blank Studio →
+              </button>
+            </div>
+
+            <FortuneSlipRitual
+              variant="shared_reader"
+              onSeedPrompt={(reading) => {
+                savePendingFortuneSeed({
+                  prompt: reading.editorialSeed,
+                  suggestedTone: reading.suggestedTone,
+                  coverSubtitleHint: reading.coverSubtitleHint,
+                  slipNumber: reading.slipNumber,
+                  postureLabel: reading.postureLabel,
+                  source: 'published_zine_cta',
+                  createdAt: Date.now(),
+                });
+                if (onNavigateToChamber) {
+                  onNavigateToChamber('open_edit_plates');
+                } else if (onExitReader) {
+                  onExitReader();
+                } else if (typeof window !== 'undefined') {
+                  window.location.href = '/studio';
+                }
+              }}
+            />
+          </section>
 
           {/* House Press / Brand Space Colophon + Minimalist Archival Colophon Drawer */}
           <footer className="pt-8 border-t border-[#D8D3CA] space-y-6">
