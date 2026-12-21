@@ -13,6 +13,10 @@ import {
   fetchUserZines,
   saveFoundationalOverrideToCloud,
   fetchFoundationalOverridesFromCloud,
+  promoteEditionToFieldGuideInCloud,
+  removeEditionFromFieldGuideInCloud,
+  fetchFieldGuidePromotionsFromCloud,
+  fetchPublicZineBySlugOrIdFromCloud,
 } from '../services/firebase';
 import {
   subscribeToPublicProsceniumEditions,
@@ -108,6 +112,7 @@ import {
   Code2,
   MessageSquare,
   Lock,
+  Award,
 } from 'lucide-react';
 import { EmbedDistributionModal } from './EmbedDistributionModal';
 import { DirectShareModal, type DirectShareTarget } from './DirectShareModal';
@@ -228,6 +233,18 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   });
   const [isSavingOverride, setIsSavingOverride] = useState(false);
   const [copiedSlugNotice, setCopiedSlugNotice] = useState<string | null>(null);
+  const [promotingTargetZine, setPromotingTargetZine] = useState<ZineMetadata | null>(null);
+  const [promotionForm, setPromotionForm] = useState<{
+    curatorialNote: string;
+    disciplinesText: string;
+    featured: boolean;
+  }>({
+    curatorialNote: '',
+    disciplinesText: '',
+    featured: false,
+  });
+  const [isSavingPromotion, setIsSavingPromotion] = useState(false);
+  const [promotionError, setPromotionError] = useState<string | null>(null);
   const [embedTargetZine, setEmbedTargetZine] = useState<ZineMetadata | null>(null);
   const [commentTargetZine, setCommentTargetZine] = useState<ZineMetadata | null>(null);
   const overrideCoverInputRef = useRef<HTMLInputElement | null>(null);
@@ -432,11 +449,16 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     [handle]
   );
 
-  // Hydrate Field Guide & listen for override updates
+  // Hydrate Field Guide & listen for override + promotion updates
   const fieldGuide = useMemo(() => {
     void fieldGuideRevision;
-    return getFieldGuideCollection();
-  }, [fieldGuideRevision]);
+    return getFieldGuideCollection(communityZines);
+  }, [fieldGuideRevision, communityZines]);
+
+  const promotedFieldGuideIdSet = useMemo(
+    () => new Set(fieldGuide.promotedIds || []),
+    [fieldGuide.promotedIds]
+  );
 
   const activeOverridesMap = useMemo(() => {
     void fieldGuideRevision;
@@ -444,13 +466,16 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   }, [fieldGuideRevision]);
 
   useEffect(() => {
-    const onOverridesChanged = () => setFieldGuideRevision((r) => r + 1);
-    window.addEventListener('mimi:foundational-overrides-changed', onOverridesChanged);
-    fetchFoundationalOverridesFromCloud()
-      .then(() => setFieldGuideRevision((r) => r + 1))
-      .catch(() => {});
+    const onFieldGuideChanged = () => setFieldGuideRevision((r) => r + 1);
+    window.addEventListener('mimi:foundational-overrides-changed', onFieldGuideChanged);
+    window.addEventListener('mimi:field-guide-promotions-changed', onFieldGuideChanged);
+    Promise.all([
+      fetchFoundationalOverridesFromCloud().catch(() => {}),
+      fetchFieldGuidePromotionsFromCloud().catch(() => {}),
+    ]).then(() => setFieldGuideRevision((r) => r + 1));
     return () => {
-      window.removeEventListener('mimi:foundational-overrides-changed', onOverridesChanged);
+      window.removeEventListener('mimi:foundational-overrides-changed', onFieldGuideChanged);
+      window.removeEventListener('mimi:field-guide-promotions-changed', onFieldGuideChanged);
     };
   }, []);
 
@@ -542,6 +567,78 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     resetFoundationalOverride(editionId);
     setFieldGuideRevision((r) => r + 1);
     setEditingEdition(null);
+  };
+
+  const openPromoteModal = (zine: ZineMetadata) => {
+    if (!canEditFoundational) return;
+    const existingPromo = fieldGuide.promotionsById?.[zine.id];
+    setPromotionError(null);
+    setPromotingTargetZine(zine);
+    setPromotionForm({
+      curatorialNote: existingPromo?.curatorialNote || zine.conceptualThesis || '',
+      disciplinesText: (
+        existingPromo?.disciplines ||
+        zine.disciplines ||
+        [zine.tone || 'Editorial Monograph']
+      ).join(', '),
+      featured: Boolean(existingPromo?.featured),
+    });
+  };
+
+  const handleConfirmPromoteToFieldGuide = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditFoundational || !promotingTargetZine) return;
+    setIsSavingPromotion(true);
+    setPromotionError(null);
+    try {
+      const disciplines = promotionForm.disciplinesText
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, 6);
+      await promoteEditionToFieldGuideInCloud(promotingTargetZine, {
+        curatorialNote: promotionForm.curatorialNote.trim(),
+        disciplines: disciplines.length > 0 ? disciplines : [promotingTargetZine.tone || 'Editorial Monograph'],
+        featured: promotionForm.featured,
+        curatorHandle: handle,
+      });
+      setFieldGuideRevision((r) => r + 1);
+      showNotice(`Promoted “${promotingTargetZine.title}” to the Field Guide.`);
+      setPromotingTargetZine(null);
+    } catch (err: any) {
+      setPromotionError(
+        err?.message || 'Unable to promote edition. Verify your admin role is active.'
+      );
+    } finally {
+      setIsSavingPromotion(false);
+    }
+  };
+
+  const handleRemoveFromFieldGuide = async (editionId: string, title?: string) => {
+    if (!canEditFoundational) return;
+    setIsSavingPromotion(true);
+    setPromotionError(null);
+    try {
+      await removeEditionFromFieldGuideInCloud(editionId);
+      setFieldGuideRevision((r) => r + 1);
+      showNotice(`Removed “${title || editionId}” from the Field Guide.`);
+      setPromotingTargetZine(null);
+    } catch (err: any) {
+      setPromotionError(
+        err?.message || 'Unable to remove promotion. Verify your admin role is active.'
+      );
+    } finally {
+      setIsSavingPromotion(false);
+    }
+  };
+
+  const handleInspectFieldGuideEdition = async (edition: ZineMetadata) => {
+    if (edition.content?.pages && edition.content.pages.length > 0) {
+      onSelectZine(edition);
+      return;
+    }
+    const hydrated = await fetchPublicZineBySlugOrIdFromCloud(edition.id).catch(() => null);
+    onSelectZine(hydrated || edition);
   };
 
   const handleOverrideCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1860,7 +1957,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => onSelectZine(edition)}
+                        onClick={() => void handleInspectFieldGuideEdition(edition)}
                         className="px-3.5 py-2 rounded-xl border border-nous-border/80 bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer"
                       >
                         Studio
@@ -1922,7 +2019,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         <span>Embed</span>
                       </button>
 
-                      {canEditFoundational && (
+                      {canEditFoundational && !promotedFieldGuideIdSet.has(edition.id) && (
                         <button
                           type="button"
                           data-testid="foundational-edit-btn"
@@ -1932,6 +2029,19 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         >
                           <Edit3 size={11} />
                           <span>{activeOverridesMap[edition.id] ? 'Revised' : 'Edit'}</span>
+                        </button>
+                      )}
+
+                      {canEditFoundational && promotedFieldGuideIdSet.has(edition.id) && (
+                        <button
+                          type="button"
+                          data-testid="field-guide-manage-promotion-btn"
+                          onClick={() => openPromoteModal(edition)}
+                          className="px-2.5 py-1.5 rounded-xl border border-[#109E6C]/50 bg-[#E6F7F0]/70 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                          title="Edit Field Guide curatorial note or remove promotion (Admin)"
+                        >
+                          <Award size={11} />
+                          <span>Manage</span>
                         </button>
                       )}
                     </div>
@@ -2580,6 +2690,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     isOwnZine={featuredZine.userId === uid}
                     isFeatured={true}
                     audience="proscenium"
+                    canPromoteToFieldGuide={canEditFoundational}
+                    isPromotedToFieldGuide={promotedFieldGuideIdSet.has(featuredZine.id)}
+                    onPromoteToFieldGuide={openPromoteModal}
                   />
                 </section>
               )}
@@ -2613,6 +2726,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         }
                         isOwnZine={zine.userId === uid}
                         audience="proscenium"
+                        canPromoteToFieldGuide={canEditFoundational}
+                        isPromotedToFieldGuide={promotedFieldGuideIdSet.has(zine.id)}
+                        onPromoteToFieldGuide={openPromoteModal}
                       />
                     ))}
                   </div>
@@ -3904,6 +4020,165 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
               variant="modal"
               onClose={() => setCommentTargetZine(null)}
             />
+          </div>
+        </div>
+      )}
+      {canEditFoundational && promotingTargetZine && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="field-guide-promote-title"
+          data-testid="field-guide-promote-modal"
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isSavingPromotion && setPromotingTargetZine(null)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-nous-surface paper-card border border-nous-border/80 text-nous-text p-6 sm:p-8 space-y-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-nous-border/80 pb-4">
+              <div>
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-emerald-300 flex items-center gap-1.5">
+                  <Award size={12} />
+                  <span>
+                    {promotedFieldGuideIdSet.has(promotingTargetZine.id)
+                      ? 'MANAGE FIELD GUIDE EDITION'
+                      : 'PROMOTE TO FIELD GUIDE'}
+                  </span>
+                </span>
+                <h3
+                  id="field-guide-promote-title"
+                  className="font-serif italic text-2xl sm:text-3xl mt-1"
+                >
+                  {promotingTargetZine.title}
+                </h3>
+                <p className="font-mono text-[10px] text-nous-subtle mt-1">
+                  @{promotingTargetZine.userHandle || 'curator'} · {promotingTargetZine.tone}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingPromotion}
+                onClick={() => setPromotingTargetZine(null)}
+                className="p-2 rounded-xl border border-nous-border/80 text-nous-subtle hover:text-nous-text cursor-pointer"
+                aria-label="Close Promotion Modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {promotionError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200"
+              >
+                {promotionError}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmPromoteToFieldGuide} className="space-y-4">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="fg-curatorial-note"
+                  className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle"
+                >
+                  Curatorial Note (Optional)
+                </label>
+                <textarea
+                  id="fg-curatorial-note"
+                  rows={3}
+                  maxLength={600}
+                  value={promotionForm.curatorialNote}
+                  onChange={(e) =>
+                    setPromotionForm((p) => ({ ...p, curatorialNote: e.target.value }))
+                  }
+                  placeholder="Why this monograph belongs in the permanent Field Guide..."
+                  className="w-full rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-serif italic text-sm text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="fg-disciplines"
+                  className="block font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle"
+                >
+                  Field Guide Disciplines (Comma-Separated, Max 6)
+                </label>
+                <input
+                  id="fg-disciplines"
+                  type="text"
+                  value={promotionForm.disciplinesText}
+                  onChange={(e) =>
+                    setPromotionForm((p) => ({ ...p, disciplinesText: e.target.value }))
+                  }
+                  placeholder="Editorial Monograph, Digital Semiotics, Visual Essay"
+                  className="w-full rounded-xl bg-nous-base border border-nous-border px-3 py-2 font-mono text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 text-xs font-mono text-nous-text cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={promotionForm.featured}
+                  onChange={(e) =>
+                    setPromotionForm((p) => ({ ...p, featured: e.target.checked }))
+                  }
+                  className="rounded border-nous-border accent-[#0D7A53]"
+                />
+                <span>Prioritize near top of Field Guide companion shelf</span>
+              </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-nous-border/70">
+                {promotedFieldGuideIdSet.has(promotingTargetZine.id) ? (
+                  <button
+                    type="button"
+                    data-testid="field-guide-remove-promotion-btn"
+                    disabled={isSavingPromotion}
+                    onClick={() =>
+                      void handleRemoveFromFieldGuide(
+                        promotingTargetZine.id,
+                        promotingTargetZine.title
+                      )
+                    }
+                    className="px-3.5 py-2 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-200 hover:bg-rose-500/20 font-mono text-[10px] uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                  >
+                    Remove from Field Guide
+                  </button>
+                ) : (
+                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                    Syncs live to all visitors
+                  </span>
+                )}
+
+                <div className="flex items-center gap-2 ml-auto">
+                  <button
+                    type="button"
+                    disabled={isSavingPromotion}
+                    onClick={() => setPromotingTargetZine(null)}
+                    className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    data-testid="field-guide-confirm-promote-btn"
+                    disabled={isSavingPromotion}
+                    className="px-4 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-widest hover:opacity-90 flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingPromotion ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Award size={12} />
+                    )}
+                    <span>
+                      {promotedFieldGuideIdSet.has(promotingTargetZine.id)
+                        ? 'Save Changes'
+                        : 'Promote to Field Guide'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </form>
           </div>
         </div>
       )}

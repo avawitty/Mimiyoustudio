@@ -207,3 +207,52 @@ test('Canonical path and URL builders produce clean /z/:slug routes and SEED_ZIN
   );
   assert.ok(SEED_ZINES.length <= 3, 'SEED_ZINES baseline template cap must remain <= 3');
 });
+
+test('Admin-promoted Field Guide editions merge cleanly, sort by featured/recency, and remove cleanly', async () => {
+  const {
+    LOCAL_FIELD_GUIDE_PROMOTIONS_KEY,
+    saveFieldGuidePromotionLocal,
+    removeFieldGuidePromotionLocal,
+  } = await import('../services/localArchive');
+
+  localStorage.removeItem(LOCAL_FOUNDATIONAL_OVERRIDES_KEY);
+  localStorage.removeItem(LOCAL_FIELD_GUIDE_PROMOTIONS_KEY);
+
+  const baselineCount = getFieldGuideCollection().editions.length;
+  assert.equal(baselineCount, 3);
+
+  saveFieldGuidePromotionLocal({
+    editionId: 'zine_community_01',
+    sourceZineId: 'zine_community_01',
+    sourceOwnerId: 'uid_creator_01',
+    title: 'Obsidian Glass Almanac',
+    subtitle: 'Community Study',
+    abstract: 'A sharp monograph on refractive architecture.',
+    userHandle: 'mimigawd',
+    slug: 'obsidian-glass-almanac-01',
+    tone: 'Chic',
+    disciplines: ['Architecture', 'Visual Essay'],
+    curatorialNote: 'Selected for Field Guide permanence.',
+    featured: true,
+    status: 'active',
+    promotedByUid: 'uid_admin_01',
+    promotedByHandle: 'mimigawd',
+    promotedAt: 1700000000000,
+    updatedAt: 1700000000000,
+  });
+
+  const withPromo = getFieldGuideCollection();
+  assert.equal(withPromo.editions.length, 4);
+  assert.deepEqual(withPromo.promotedIds, ['zine_community_01']);
+  const promoted = withPromo.editions.find((e) => e.id === 'zine_community_01');
+  assert.ok(promoted);
+  assert.equal(promoted.title, 'Obsidian Glass Almanac');
+  assert.equal(promoted.conceptualThesis, 'Selected for Field Guide permanence.');
+  assert.ok(promoted.content.tombstone?.accession_note?.includes('@mimigawd'));
+
+  removeFieldGuidePromotionLocal('zine_community_01');
+  const afterRemove = getFieldGuideCollection();
+  assert.equal(afterRemove.editions.length, 3);
+  assert.deepEqual(afterRemove.promotedIds, []);
+});
+

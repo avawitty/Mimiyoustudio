@@ -830,6 +830,160 @@
         "updatedAt"
       ]
     },
+    "FieldGuidePromotionRecord": {
+      "title": "FieldGuidePromotionRecord",
+      "description": "Server-verified administrator curator promotions elevating published Proscenium editions into the permanent Field Guide.",
+      "type": "object",
+      "properties": {
+        "editionId": {
+          "type": "string",
+          "description": "Promoted edition document identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceZineId": {
+          "type": "string",
+          "description": "Originating Zine identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceOwnerId": {
+          "type": "string",
+          "description": "Authoring curator Firebase Auth UID or system identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Promoted edition title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional promoted edition subtitle.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "abstract": {
+          "type": "string",
+          "description": "Editorial abstract displayed in the Field Guide.",
+          "minLength": 0,
+          "maxLength": 1200
+        },
+        "conceptualThesis": {
+          "type": "string",
+          "description": "Optional conceptual thesis quotation.",
+          "minLength": 0,
+          "maxLength": 1200
+        },
+        "authorCredit": {
+          "type": "string",
+          "description": "Author display credit line.",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "userHandle": {
+          "type": "string",
+          "description": "Author handle without leading @.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "slug": {
+          "type": "string",
+          "description": "Canonical /z/:slug route segment.",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "tone": {
+          "type": "string",
+          "description": "Editorial tone classification.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "oracularMirror": {
+          "type": "string",
+          "description": "Oracular mirror epigram.",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "coverImageUrl": {
+          "type": "string",
+          "description": "Hosted HTTPS or /assets/ cover image URL (no inline data URIs).",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "disciplines": {
+          "type": "array",
+          "description": "Up to 6 Field Guide discipline tags."
+        },
+        "curatorialNote": {
+          "type": "string",
+          "description": "Optional administrator curator note explaining why this edition entered the Field Guide.",
+          "minLength": 0,
+          "maxLength": 600
+        },
+        "featured": {
+          "type": "boolean",
+          "description": "Whether the promoted edition is highlighted in the Field Guide."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "removed"],
+          "description": "Promotion lifecycle state."
+        },
+        "promotedByUid": {
+          "type": "string",
+          "description": "Promoting administrator Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "promotedByHandle": {
+          "type": "string",
+          "description": "Promoting administrator handle.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "promotedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp of initial Field Guide promotion."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest promotion update."
+        }
+      },
+      "required": [
+        "editionId",
+        "sourceZineId",
+        "sourceOwnerId",
+        "title",
+        "subtitle",
+        "abstract",
+        "conceptualThesis",
+        "authorCredit",
+        "userHandle",
+        "slug",
+        "tone",
+        "oracularMirror",
+        "coverImageUrl",
+        "disciplines",
+        "curatorialNote",
+        "featured",
+        "status",
+        "promotedByUid",
+        "promotedByHandle",
+        "promotedAt",
+        "updatedAt"
+      ]
+    },
     "ApiKeyRecord": {
       "title": "ApiKeyRecord",
       "description": "Owner-scoped Sovereign API key metadata ledger.",
@@ -3582,6 +3736,10 @@
     "/foundational_overrides/{editionId}": {
       "schema": { "$ref": "#/entities/FoundationalOverrideRecord" },
       "description": "Stores curator revisions merged on top of bundled Field Guide editions (V1)."
+    },
+    "/field_guide_promotions/{editionId}": {
+      "schema": { "$ref": "#/entities/FieldGuidePromotionRecord" },
+      "description": "Stores administrator-promoted community editions elevated into the Proscenium Field Guide."
     },
     "/apiKeys/{keyId}": {
       "schema": { "$ref": "#/entities/ApiKeyRecord" },

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch, Award } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
@@ -22,6 +22,9 @@ interface PublicationCardProps {
   isOwnZine?: boolean;
   isFeatured?: boolean;
   audience?: 'private' | 'clique' | 'maison' | 'proscenium';
+  canPromoteToFieldGuide?: boolean;
+  isPromotedToFieldGuide?: boolean;
+  onPromoteToFieldGuide?: (zine: ZineMetadata) => void;
 }
 
 export const PublicationCard: React.FC<PublicationCardProps> = ({
@@ -37,6 +40,9 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   isOwnZine = false,
   isFeatured = false,
   audience = 'proscenium',
+  canPromoteToFieldGuide = false,
+  isPromotedToFieldGuide = false,
+  onPromoteToFieldGuide,
 }) => {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
@@ -52,6 +58,13 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
       zine.edition !== 'foundational' &&
       zine.userId &&
       zine.userId !== 'system'
+  );
+
+  const showPromoteToFieldGuide = Boolean(
+    canPromoteToFieldGuide &&
+      onPromoteToFieldGuide &&
+      audience === 'proscenium' &&
+      zine.edition !== 'foundational'
   );
 
   const handleConfirmMakePrivate = async (e: React.MouseEvent) => {
@@ -321,6 +334,30 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   </button>
                 )}
 
+                {showPromoteToFieldGuide && (
+                  <button
+                    type="button"
+                    data-testid="proscenium-featured-promote-fg-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onPromoteToFieldGuide?.(zine);
+                    }}
+                    className={`px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      isPromotedToFieldGuide
+                        ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-amber-400/45 bg-amber-500/10 text-amber-200 hover:border-amber-300 hover:bg-amber-500/20'
+                    }`}
+                    title={
+                      isPromotedToFieldGuide
+                        ? 'Manage Field Guide promotion (Admin)'
+                        : 'Promote edition to Field Guide (Admin)'
+                    }
+                  >
+                    <Award size={13} />
+                    <span>{isPromotedToFieldGuide ? 'In Field Guide' : 'Promote to Field Guide'}</span>
+                  </button>
+                )}
+
                 {canMakePrivate && (
                   confirmingPrivate ? (
                     <div
@@ -534,6 +571,33 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-emerald-400/60 hover:text-emerald-300 transition-colors cursor-pointer"
             >
               <Code2 size={13} />
+            </button>
+          )}
+          {showPromoteToFieldGuide && (
+            <button
+              type="button"
+              data-testid="proscenium-card-promote-fg-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPromoteToFieldGuide?.(zine);
+              }}
+              aria-label={
+                isPromotedToFieldGuide
+                  ? 'Manage Field Guide promotion'
+                  : 'Promote to Field Guide'
+              }
+              title={
+                isPromotedToFieldGuide
+                  ? 'In Field Guide · Click to edit note or remove (Admin)'
+                  : 'Promote to Field Guide (Admin)'
+              }
+              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                isPromotedToFieldGuide
+                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'border-amber-400/45 bg-amber-500/10 text-amber-200 hover:border-amber-300 hover:bg-amber-500/20'
+              }`}
+            >
+              <Award size={13} />
             </button>
           )}
           {canMakePrivate && (

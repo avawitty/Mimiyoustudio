@@ -120,16 +120,8 @@ service cloud.firestore {
     }
 
     function hasVerifiedAdminClaim() {
-      return (
-        ('admin' in request.auth.token && request.auth.token.admin == true) ||
-        (
-          'role' in request.auth.token && (
-            request.auth.token.role == 'super_admin' ||
-            request.auth.token.role == 'admin' ||
-            request.auth.token.role == 'curator_admin'
-          )
-        )
-      );
+      return request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') in ['super_admin', 'admin', 'curator_admin'];
     }
 
     function evaluateIsAdmin(rawAdminRes, uid) {
@@ -311,24 +303,21 @@ service cloud.firestore {
     }
 
     function isValidUserProfile(data, userId) {
-      return data.keys().hasAll([
+      let keys = [
         'uid', 'handle', 'photoURL', 'processingMode', 'currentSeason',
         'coreNeed', 'performanceMode', 'inspirations', 'keywords',
         'paletteName', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'uid', 'handle', 'photoURL', 'processingMode', 'currentSeason',
-        'coreNeed', 'performanceMode', 'inspirations', 'keywords',
-        'paletteName', 'createdAt', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.uid is string && data.uid == userId && data.uid == request.auth.uid && isValidId(data.uid)
       && isValidHandle(data.handle)
-      && data.photoURL is string && data.photoURL.size() >= 0 && data.photoURL.size() <= 2000
-      && data.processingMode is string && (data.processingMode == 'movie' || data.processingMode == 'list' || data.processingMode == 'fever-dream')
-      && data.currentSeason is string && (data.currentSeason == 'rotting' || data.currentSeason == 'blooming' || data.currentSeason == 'frozen' || data.currentSeason == 'burning')
-      && data.coreNeed is string && (data.coreNeed == 'truth' || data.coreNeed == 'comfort' || data.coreNeed == 'chaos' || data.coreNeed == 'silence')
-      && data.performanceMode is string && (data.performanceMode == 'white-swan' || data.performanceMode == 'black-swan' || data.performanceMode == 'the-corps')
-      && data.inspirations is string && data.inspirations.size() >= 0 && data.inspirations.size() <= 500
-      && data.keywords is string && data.keywords.size() >= 0 && data.keywords.size() <= 500
+      && data.photoURL is string && data.photoURL.size() <= 2000
+      && data.processingMode is string && data.processingMode in ['movie', 'list', 'fever-dream']
+      && data.currentSeason is string && data.currentSeason in ['rotting', 'blooming', 'frozen', 'burning']
+      && data.coreNeed is string && data.coreNeed in ['truth', 'comfort', 'chaos', 'silence']
+      && data.performanceMode is string && data.performanceMode in ['white-swan', 'black-swan', 'the-corps']
+      && data.inspirations is string && data.inspirations.size() <= 500
+      && data.keywords is string && data.keywords.size() <= 500
       && data.paletteName is string && data.paletteName.size() >= 1 && data.paletteName.size() <= 40
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -349,7 +338,7 @@ service cloud.firestore {
       && data.id is string && data.id == zineId && isValidId(data.id)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
       && data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 60
-      && data.userAvatar is string && data.userAvatar.size() >= 0 && data.userAvatar.size() <= 2000
+      && data.userAvatar is string && data.userAvatar.size() <= 2000
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
       && isValidTone(data.tone)
       && data.oracularMirror is string && data.oracularMirror.size() >= 1 && data.oracularMirror.size() <= 600
@@ -369,50 +358,39 @@ service cloud.firestore {
     }
 
     function isValidEchoRecord(data, zineId, echoId) {
-      return data.keys().hasAll([
-        'id', 'zineId', 'userId', 'userHandle', 'userAvatar', 'text', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'id', 'zineId', 'userId', 'userHandle', 'userAvatar', 'text', 'createdAt'
-      ])
+      let keys = ['id', 'zineId', 'userId', 'userHandle', 'userAvatar', 'text', 'createdAt'];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.id is string && data.id == echoId && isValidId(data.id)
       && data.zineId is string && data.zineId == zineId && isValidId(data.zineId)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
       && data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 60
-      && data.userAvatar is string && data.userAvatar.size() >= 0 && data.userAvatar.size() <= 2000
+      && data.userAvatar is string && data.userAvatar.size() <= 2000
       && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
       && data.createdAt is timestamp;
     }
 
     function isValidPocketRecord(data, itemId) {
-      return data.keys().hasAll([
-        'id', 'userId', 'type', 'title', 'body', 'meta', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'id', 'userId', 'type', 'title', 'body', 'meta', 'createdAt'
-      ])
+      let keys = ['id', 'userId', 'type', 'title', 'body', 'meta', 'createdAt'];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.id is string && data.id == itemId && isValidId(data.id)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
-      && data.type is string && (
-        data.type == 'image' || data.type == 'video' || data.type == 'audio' || data.type == 'file' ||
-        data.type == 'saved_plate' || data.type == 'zine_card' ||
-        data.type == 'mirror_reading' || data.type == 'omen' || data.type == 'refraction_report' ||
-        data.type == 'script' || data.type == 'echo' || data.type == 'palette'
-      )
+      && data.type is string && data.type in [
+        'image', 'video', 'audio', 'file', 'saved_plate', 'zine_card',
+        'mirror_reading', 'omen', 'refraction_report', 'script', 'echo', 'palette'
+      ]
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
-      && data.body is string && data.body.size() >= 0 && data.body.size() <= 2000
-      && data.meta is string && data.meta.size() >= 0 && data.meta.size() <= 2000
+      && data.body is string && data.body.size() <= 2000
+      && data.meta is string && data.meta.size() <= 2000
       && data.createdAt is timestamp;
     }
 
     function isValidDossierRecord(data, dossierId) {
-      return data.keys().hasAll([
+      let keys = [
         'id', 'ownerId', 'version', 'versionLabel', 'statement',
         'dimensionsJson', 'dialecticsJson', 'boundariesJson',
         'provenanceLinksJson', 'portraitUrl', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'version', 'versionLabel', 'statement',
-        'dimensionsJson', 'dialecticsJson', 'boundariesJson',
-        'provenanceLinksJson', 'portraitUrl', 'createdAt', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.id is string && data.id == dossierId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.version is int && data.version >= 1
@@ -422,26 +400,24 @@ service cloud.firestore {
       && data.dialecticsJson is string && data.dialecticsJson.size() >= 2 && data.dialecticsJson.size() <= 10000
       && data.boundariesJson is string && data.boundariesJson.size() >= 2 && data.boundariesJson.size() <= 10000
       && data.provenanceLinksJson is string && data.provenanceLinksJson.size() >= 2 && data.provenanceLinksJson.size() <= 10000
-      && data.portraitUrl is string && data.portraitUrl.size() >= 0 && data.portraitUrl.size() <= 2000
+      && data.portraitUrl is string && data.portraitUrl.size() <= 2000
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
 
     function isValidTasteVersion(data, versionId) {
-      return data.keys().hasAll([
+      let keys = [
         'id', 'ownerId', 'label', 'versionNumber',
         'calibrationJson', 'styleDnaJson', 'manifestationImageUrl', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'label', 'versionNumber',
-        'calibrationJson', 'styleDnaJson', 'manifestationImageUrl', 'createdAt'
-      ])
+      ];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.id is string && data.id == versionId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
       && data.versionNumber is int && data.versionNumber >= 1
       && data.calibrationJson is string && data.calibrationJson.size() >= 2 && data.calibrationJson.size() <= 10000
       && data.styleDnaJson is string && data.styleDnaJson.size() >= 2 && data.styleDnaJson.size() <= 10000
-      && data.manifestationImageUrl is string && data.manifestationImageUrl.size() >= 0 && data.manifestationImageUrl.size() <= 2000
+      && data.manifestationImageUrl is string && data.manifestationImageUrl.size() <= 2000
       && data.createdAt is timestamp;
     }
 
@@ -492,55 +468,57 @@ service cloud.firestore {
     }
 
     function isValidFoundationalOverride(data, editionId) {
-      return data.keys().hasAll([
+      let keys = [
         'editionId', 'curatorUid', 'title', 'subtitle', 'abstract',
         'conceptualThesis', 'authorCredit', 'oracularMirror', 'expandedReflection',
         'coverImageUrl', 'featured', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'editionId', 'curatorUid', 'title', 'subtitle', 'abstract',
-        'conceptualThesis', 'authorCredit', 'oracularMirror', 'expandedReflection',
-        'coverImageUrl', 'featured', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.editionId is string && data.editionId == editionId && isValidId(data.editionId)
       && data.curatorUid is string && isValidId(data.curatorUid) && (data.curatorUid == request.auth.uid || isAdmin())
-      && data.title is string && data.title.size() >= 0 && data.title.size() <= 200
-      && data.subtitle is string && data.subtitle.size() >= 0 && data.subtitle.size() <= 240
-      && data.abstract is string && data.abstract.size() >= 0 && data.abstract.size() <= 1200
-      && data.conceptualThesis is string && data.conceptualThesis.size() >= 0 && data.conceptualThesis.size() <= 1200
-      && data.authorCredit is string && data.authorCredit.size() >= 0 && data.authorCredit.size() <= 120
-      && data.oracularMirror is string && data.oracularMirror.size() >= 0 && data.oracularMirror.size() <= 600
-      && data.expandedReflection is string && data.expandedReflection.size() >= 0 && data.expandedReflection.size() <= 2500
-      && data.coverImageUrl is string && data.coverImageUrl.size() >= 0 && data.coverImageUrl.size() <= 2000
+      && data.title is string && data.title.size() <= 200
+      && data.subtitle is string && data.subtitle.size() <= 240
+      && data.abstract is string && data.abstract.size() <= 1200
+      && data.conceptualThesis is string && data.conceptualThesis.size() <= 1200
+      && data.authorCredit is string && data.authorCredit.size() <= 120
+      && data.oracularMirror is string && data.oracularMirror.size() <= 600
+      && data.expandedReflection is string && data.expandedReflection.size() <= 2500
+      && data.coverImageUrl is string && data.coverImageUrl.size() <= 2000
       && data.featured is bool
       && data.updatedAt is timestamp;
     }
 
-    function isValidApiKeyRecord(data) {
-      return data.keys().hasAll([
-        'userId', 'keyHash', 'keyPrefix', 'isValid',
-        'usageCount', 'rateLimitPerMinute', 'expiresAt', 'createdAt'
-      ]) && data.keys().hasOnly([
-        'userId', 'keyHash', 'keyPrefix', 'isValid',
-        'usageCount', 'rateLimitPerMinute', 'expiresAt', 'createdAt'
-      ])
-      && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
-      && data.keyHash is string && data.keyHash.size() >= 16 && data.keyHash.size() <= 128
-      && data.keyPrefix is string && data.keyPrefix.size() >= 4 && data.keyPrefix.size() <= 32
-      && data.isValid is bool
-      && data.usageCount is int && data.usageCount >= 0
-      && data.rateLimitPerMinute is int && data.rateLimitPerMinute >= 1 && data.rateLimitPerMinute <= 10000
-      && (data.expiresAt is timestamp || data.expiresAt is int)
-      && (data.createdAt is timestamp || data.createdAt is int);
-    }
-
-    function isValidUsageLogRecord(data) {
-      return data.keys().hasAll(['userId', 'endpoint', 'status', 'latencyMs', 'timestamp'])
-      && data.keys().hasOnly(['userId', 'endpoint', 'status', 'latencyMs', 'timestamp'])
-      && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
-      && data.endpoint is string && data.endpoint.size() >= 1 && data.endpoint.size() <= 120
-      && data.status is int && data.status >= 100 && data.status <= 599
-      && data.latencyMs is int && data.latencyMs >= 0 && data.latencyMs <= 600000
-      && (data.timestamp is timestamp || data.timestamp is int);
+    function isValidFieldGuidePromotion(data, editionId) {
+      let keys = [
+        'editionId', 'sourceZineId', 'sourceOwnerId', 'title', 'subtitle',
+        'abstract', 'conceptualThesis', 'authorCredit', 'userHandle', 'slug',
+        'tone', 'oracularMirror', 'coverImageUrl', 'disciplines',
+        'curatorialNote', 'featured', 'status', 'promotedByUid',
+        'promotedByHandle', 'promotedAt', 'updatedAt'
+      ];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
+      && data.editionId is string && data.editionId == editionId && isValidId(data.editionId)
+      && data.sourceZineId is string && isValidId(data.sourceZineId)
+      && data.sourceOwnerId is string && isValidId(data.sourceOwnerId)
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+      && data.subtitle is string && data.subtitle.size() <= 240
+      && data.abstract is string && data.abstract.size() <= 1200
+      && data.conceptualThesis is string && data.conceptualThesis.size() <= 1200
+      && data.authorCredit is string && data.authorCredit.size() <= 120
+      && data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 60
+      && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9\\-]+$')
+      && data.tone is string && data.tone.size() >= 1 && data.tone.size() <= 40
+      && data.oracularMirror is string && data.oracularMirror.size() <= 600
+      && data.coverImageUrl is string && data.coverImageUrl.size() <= 2000 && !data.coverImageUrl.matches('^data:.*')
+      && data.disciplines is list && data.disciplines.size() <= 6
+      && (data.disciplines.size() == 0 || (data.disciplines[0] is string && data.disciplines[0].size() >= 1 && data.disciplines[0].size() <= 60))
+      && data.curatorialNote is string && data.curatorialNote.size() <= 600
+      && data.featured is bool
+      && data.status is string && data.status in ['active', 'removed']
+      && data.promotedByUid is string && isValidId(data.promotedByUid)
+      && data.promotedByHandle is string && data.promotedByHandle.size() >= 1 && data.promotedByHandle.size() <= 60
+      && data.promotedAt is timestamp
+      && data.updatedAt is timestamp;
     }
 
     // ============================================================================
@@ -1608,6 +1586,38 @@ service cloud.firestore {
           'coverImageUrl', 'featured', 'updatedAt'
         ]);
       allow delete: if (isFounderCurator() || isAdmin()) && isValidId(editionId);
+    }
+
+    match /field_guide_promotions/{editionId} {
+      allow get: if isValidId(editionId) && (existing().status == 'active' || isAdmin());
+      allow list: if resource.data.status == 'active' || isAdmin();
+      allow create, update: if isValidId(editionId)
+        && isValidFieldGuidePromotion(incoming(), editionId)
+        && isAdmin()
+        && incoming().updatedAt == request.time
+        && (
+          (
+            resource == null &&
+            incoming().promotedByUid == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().promotedAt == request.time
+          ) ||
+          (
+            resource != null &&
+            incoming().editionId == existing().editionId &&
+            incoming().sourceZineId == existing().sourceZineId &&
+            incoming().sourceOwnerId == existing().sourceOwnerId &&
+            incoming().promotedByUid == existing().promotedByUid &&
+            incoming().promotedAt == existing().promotedAt &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subtitle', 'abstract', 'conceptualThesis', 'authorCredit',
+              'userHandle', 'slug', 'tone', 'oracularMirror', 'coverImageUrl',
+              'disciplines', 'curatorialNote', 'featured', 'status',
+              'promotedByHandle', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(editionId) && isAdmin();
     }
 
     // Legacy client-writable API keys collection is retired in favor of server-only /mimi_keys_v2.

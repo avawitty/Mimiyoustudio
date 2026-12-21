@@ -29,6 +29,7 @@ import {
   changeAccountPassword,
   resendVerificationEmail,
   signOutAccount,
+  checkIsServerAdminUser,
 } from '../services/firebase';
 import { reconcileProfile, serializeProfile, writeSavedState } from '../services/userStatePersistence';
 import { migrateTailorIdentity } from '../services/tailorPersistence';
@@ -818,9 +819,32 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshCommerceSnapshot,
   ]);
 
-  const isAdminCurator = Boolean(isSignedInCloudAccount && commerceSnapshot?.isAdmin);
+  const [isFirestoreAdminVerified, setIsFirestoreAdminVerified] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!isSignedInCloudAccount || !user?.uid) {
+      setIsFirestoreAdminVerified(false);
+      return;
+    }
+    checkIsServerAdminUser(user.uid)
+      .then((verified) => {
+        if (active) setIsFirestoreAdminVerified(verified);
+      })
+      .catch(() => {
+        if (active) setIsFirestoreAdminVerified(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedInCloudAccount, user?.uid, user?.emailVerified]);
+
+  const isAdminCurator = Boolean(
+    isSignedInCloudAccount && (commerceSnapshot?.isAdmin || isFirestoreAdminVerified)
+  );
   const isPrivilegedCurator = Boolean(
-    isSignedInCloudAccount && isPrivilegedCuratorSnapshot(commerceSnapshot)
+    isSignedInCloudAccount &&
+      (isPrivilegedCuratorSnapshot(commerceSnapshot) || isFirestoreAdminVerified)
   );
   const activeTier: EntitlementTierId = isSignedInCloudAccount
     ? resolveEffectivePlanTier(commerceSnapshot?.entitlement.activeTier || 'free_reader', {

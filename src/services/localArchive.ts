@@ -50,9 +50,11 @@ import {
   ReferenceMediaItem,
   LinguisticSignatureRecord,
   FoundationalOverrideRecord,
+  FieldGuidePromotionRecord,
   CollectionDefinition,
   PublicationStatus,
   StudioProtocolPreset,
+  ToneTag,
 } from '../types';
 import { BUILTIN_PROTOCOL_PRESETS } from '../utils/studioInstrumentRegistry';
 import foundationalZinesRaw from '../data/foundationalZines.json';
@@ -1972,6 +1974,7 @@ const LOCAL_MANIFESTS_KEY = 'mimi_local_manifests_v2';
 const LOCAL_LEDGER_KEY = 'mimi_local_ledger_v1';
 const LOCAL_PUBLICATIONS_KEY = 'mimi_local_publications_v1';
 export const LOCAL_FOUNDATIONAL_OVERRIDES_KEY = 'mimi_foundational_overrides_v1';
+export const LOCAL_FIELD_GUIDE_PROMOTIONS_KEY = 'mimi_field_guide_promotions_v1';
 
 export const FIELD_GUIDE_COLLECTION: CollectionDefinition = {
   id: 'field-guide',
@@ -2173,18 +2176,186 @@ export const getFoundationalZines = (): ZineMetadata[] => {
   return seeds.map((seed) => hydrateFoundationalZine(seed, overrides[seed.id]));
 };
 
-export const getFieldGuideCollection = (): {
+export const getFieldGuidePromotions = (): Record<string, FieldGuidePromotionRecord> => {
+  try {
+    const raw = localStorage.getItem(LOCAL_FIELD_GUIDE_PROMOTIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+export const saveFieldGuidePromotionLocal = (
+  record: FieldGuidePromotionRecord
+): Record<string, FieldGuidePromotionRecord> => {
+  const existing = getFieldGuidePromotions();
+  const updated = {
+    ...existing,
+    [record.editionId]: record,
+  };
+  safeStorageSet(LOCAL_FIELD_GUIDE_PROMOTIONS_KEY, JSON.stringify(updated));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('mimi:field-guide-promotions-changed', {
+        detail: { editionId: record.editionId, action: 'promote' },
+      })
+    );
+  }
+  return updated;
+};
+
+export const removeFieldGuidePromotionLocal = (
+  editionId: string
+): Record<string, FieldGuidePromotionRecord> => {
+  const existing = getFieldGuidePromotions();
+  const updated = { ...existing };
+  delete updated[editionId];
+  safeStorageSet(LOCAL_FIELD_GUIDE_PROMOTIONS_KEY, JSON.stringify(updated));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('mimi:field-guide-promotions-changed', {
+        detail: { editionId, action: 'remove' },
+      })
+    );
+  }
+  return updated;
+};
+
+export const replaceFieldGuidePromotionsCache = (
+  records: FieldGuidePromotionRecord[]
+): Record<string, FieldGuidePromotionRecord> => {
+  const nextMap: Record<string, FieldGuidePromotionRecord> = {};
+  for (const record of records) {
+    if (record && record.editionId && record.status === 'active') {
+      nextMap[record.editionId] = record;
+    }
+  }
+  safeStorageSet(LOCAL_FIELD_GUIDE_PROMOTIONS_KEY, JSON.stringify(nextMap));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('mimi:field-guide-promotions-changed', {
+        detail: { count: Object.keys(nextMap).length, action: 'sync' },
+      })
+    );
+  }
+  return nextMap;
+};
+
+export const buildZineFromFieldGuidePromotion = (
+  promo: FieldGuidePromotionRecord,
+  knownZines: ZineMetadata[] = []
+): ZineMetadata => {
+  const matched =
+    knownZines.find((z) => z.id === promo.sourceZineId || z.id === promo.editionId) ||
+    getLocalZines().find((z) => z.id === promo.sourceZineId || z.id === promo.editionId) ||
+    SEED_ZINES.find((z) => z.id === promo.sourceZineId || z.id === promo.editionId) ||
+    null;
+
+  const baseTone = (promo.tone || matched?.tone || 'Chic') as ToneTag;
+  const accessionNote = `FIELD GUIDE · PROMOTED BY @${promo.promotedByHandle.replace(/^@+/, '')}`;
+  const coverUrl = promo.coverImageUrl || matched?.coverImageUrl || matched?.content?.coverMediaUrl;
+
+  if (matched) {
+    return {
+      ...matched,
+      title: promo.title || matched.title,
+      subtitle: promo.subtitle ?? matched.subtitle,
+      abstract: promo.abstract || matched.abstract || matched.content?.oracular_mirror || '',
+      conceptualThesis:
+        promo.curatorialNote || promo.conceptualThesis || matched.conceptualThesis,
+      authorCredit: promo.authorCredit || matched.authorCredit || `@${promo.userHandle}`,
+      coverImageUrl: coverUrl,
+      slug: promo.slug || matched.slug,
+      disciplines:
+        promo.disciplines && promo.disciplines.length > 0
+          ? promo.disciplines
+          : matched.disciplines || [baseTone],
+      featured: promo.featured,
+      visibility: 'public',
+      isPublic: true,
+      publicationStatus: PublicationStatus.PROSCENIUM,
+      collections: Array.from(new Set([...(matched.collections || []), 'field-guide'])),
+      content: {
+        ...matched.content,
+        tombstone: {
+          ...matched.content.tombstone,
+          accession_note: accessionNote,
+        },
+      },
+    };
+  }
+
+  return {
+    id: promo.sourceZineId || promo.editionId,
+    userId: promo.sourceOwnerId || 'system',
+    userHandle: promo.userHandle.replace(/^@+/, '') || 'curator',
+    title: promo.title,
+    subtitle: promo.subtitle || undefined,
+    abstract: promo.abstract || promo.oracularMirror || 'Curator-promoted Field Guide monograph.',
+    conceptualThesis: promo.curatorialNote || promo.conceptualThesis || undefined,
+    authorCredit: promo.authorCredit || `@${promo.userHandle.replace(/^@+/, '')}`,
+    slug: promo.slug,
+    tone: baseTone,
+    visualAnchor: promo.disciplines?.[0] || 'Field Guide Selection',
+    coverImageUrl: coverUrl,
+    disciplines: promo.disciplines?.length ? promo.disciplines : [baseTone],
+    featured: promo.featured,
+    visibility: 'public',
+    isPublic: true,
+    publicationStatus: PublicationStatus.PROSCENIUM,
+    collections: ['field-guide'],
+    likes: 0,
+    timestamp: promo.promotedAt || Date.now(),
+    content: {
+      title: promo.title,
+      coverMediaUrl: coverUrl,
+      oracular_mirror: promo.oracularMirror || promo.abstract || promo.title,
+      expanded_reflection: promo.curatorialNote || promo.abstract || '',
+      tombstone: {
+        provenance_code: `FG-${(promo.editionId || '001').slice(-6).toUpperCase()}`,
+        accession_note: accessionNote,
+        curator_handle: `@${promo.userHandle.replace(/^@+/, '')}`,
+      },
+      pages: [],
+    } as unknown as ZineContent,
+  };
+};
+
+export const getFieldGuideCollection = (
+  knownZines: ZineMetadata[] = []
+): {
   collection: CollectionDefinition;
   editions: ZineMetadata[];
   stapleReference: ZineMetadata;
+  promotedIds: string[];
+  promotionsById: Record<string, FieldGuidePromotionRecord>;
 } => {
-  const editions = getFoundationalZines();
+  const foundational = getFoundationalZines();
+  const foundationalIdSet = new Set(foundational.map((z) => z.id));
+  const promotionsById = getFieldGuidePromotions();
+  const activePromotions = Object.values(promotionsById)
+    .filter((p) => p && p.status === 'active' && !foundationalIdSet.has(p.editionId))
+    .sort((a, b) => {
+      if (Boolean(b.featured) !== Boolean(a.featured)) return b.featured ? 1 : -1;
+      return (b.promotedAt || 0) - (a.promotedAt || 0);
+    });
+  const promotedEditions = activePromotions.map((promo) =>
+    buildZineFromFieldGuidePromotion(promo, knownZines)
+  );
+  const editions = [...foundational, ...promotedEditions];
   const stapleReference =
     SEED_ZINES.find((z) => z.id === 'zine_seed_velvet_gag_01') || SEED_ZINES[0];
   return {
-    collection: FIELD_GUIDE_COLLECTION,
+    collection: {
+      ...FIELD_GUIDE_COLLECTION,
+      editionIds: editions.map((e) => e.id),
+    },
     editions,
     stapleReference,
+    promotedIds: activePromotions.map((p) => p.editionId),
+    promotionsById,
   };
 };
 

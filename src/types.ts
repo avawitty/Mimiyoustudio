@@ -5512,6 +5512,30 @@ export interface FoundationalOverrideRecord {
   updatedAt: number;
 }
 
+export interface FieldGuidePromotionRecord {
+  editionId: string;
+  sourceZineId: string;
+  sourceOwnerId: string;
+  title: string;
+  subtitle?: string;
+  abstract: string;
+  conceptualThesis?: string;
+  authorCredit?: string;
+  userHandle: string;
+  slug: string;
+  tone: string;
+  oracularMirror?: string;
+  coverImageUrl?: string;
+  disciplines: string[];
+  curatorialNote?: string;
+  featured: boolean;
+  status: 'active' | 'removed';
+  promotedByUid: string;
+  promotedByHandle: string;
+  promotedAt: number;
+  updatedAt: number;
+}
+
 export interface CollectionDefinition {
   id: string;
   slug: string;

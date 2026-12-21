@@ -67,6 +67,7 @@ import {
 import {
   AestheticDossierRecord,
   Echo,
+  FieldGuidePromotionRecord,
   FoundationalOverrideRecord,
   PersistedSemanticEmbedding,
   PocketItem,
@@ -86,6 +87,7 @@ import {
   buildZineSlug,
   deletePocketItemLocally,
   getFoundationalOverrides,
+  getFieldGuidePromotions,
   getLocalEchoes,
   getLocalPocket,
   getLocalTasteEvents,
@@ -95,7 +97,10 @@ import {
   linkZineToLocalValidatedInquiry,
   recordLocalTasteEvent,
   registerCloudTastePersistenceSinks,
+  removeFieldGuidePromotionLocal,
+  replaceFieldGuidePromotionsCache,
   saveEchoLocally,
+  saveFieldGuidePromotionLocal,
   saveFoundationalOverride,
   saveLocalTasteEvents,
   saveLocalValidatedInquiries,
@@ -151,25 +156,44 @@ import {
  */
 export async function checkIsServerAdminUser(uid?: string | null): Promise<boolean> {
   const targetUid = uid || auth.currentUser?.uid || null;
-  if (!targetUid || !isCloudUser(targetUid) || !auth.currentUser) {
+  if (!targetUid || !isCloudUser(targetUid) || !auth.currentUser || auth.currentUser.isAnonymous) {
     return false;
   }
   try {
     const tokenResult = await auth.currentUser.getIdTokenResult();
     const claims = tokenResult?.claims || {};
+    const emailVerified =
+      auth.currentUser.emailVerified === true || claims.email_verified === true;
+    if (!emailVerified) {
+      return false;
+    }
+    const claimRole = typeof claims.role === 'string' ? claims.role : '';
     const claimAdmin =
       claims.admin === true ||
-      claims.role === 'admin' ||
-      claims.role === 'super_admin' ||
+      claimRole === 'admin' ||
+      claimRole === 'super_admin' ||
+      claimRole === 'curator_admin' ||
       claims.mimiRole === 'founder_curator';
     try {
       const adminSnap = await getDoc(doc(db, 'admins', sanitizeId(targetUid)));
       if (adminSnap.exists()) {
         const data = adminSnap.data();
-        if (data?.revoked === true || data?.active === false) {
+        if (
+          data?.revoked === true ||
+          data?.active === false ||
+          data?.status === 'revoked'
+        ) {
           return false;
         }
-        return true;
+        const role = typeof data?.role === 'string' ? data.role : '';
+        if (
+          data?.active === true &&
+          data?.status === 'active' &&
+          (role === 'super_admin' || role === 'admin' || role === 'curator_admin')
+        ) {
+          return true;
+        }
+        return claimAdmin;
       }
     } catch {
       // Non-admin accounts cannot read absent admin docs if restricted; fall back to verified claims
@@ -1476,6 +1500,225 @@ export const fetchFoundationalOverridesFromCloud = async (): Promise<
     return getFoundationalOverrides();
   } catch {
     return local;
+  }
+};
+
+export const promoteEditionToFieldGuideInCloud = async (
+  zine: ZineMetadata,
+  options?: {
+    curatorialNote?: string;
+    disciplines?: string[];
+    featured?: boolean;
+    curatorHandle?: string;
+  }
+): Promise<FieldGuidePromotionRecord> => {
+  const isAuthorizedAdmin = await checkIsServerAdminUser(auth.currentUser?.uid);
+  if (!isAuthorizedAdmin || !auth.currentUser?.uid) {
+    throw new Error(
+      'Only a server-verified administrator curator can promote editions to the Field Guide.'
+    );
+  }
+
+  const cleanId = sanitizeId(zine.id);
+  const cleanOwnerId = sanitizeId(zine.userId || auth.currentUser.uid);
+  const cleanAdminUid = sanitizeId(auth.currentUser.uid);
+  const cleanSlug = (buildZineSlug(zine.title || 'edition', zine.id, zine.slug) || 'edition')
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+    .slice(0, 120) || 'edition';
+
+  const rawCover = (zine.coverImageUrl || zine.content?.coverMediaUrl || '').trim();
+  const safeCover =
+    rawCover && !rawCover.startsWith('data:') ? truncateText(rawCover, 2000) : '';
+
+  const normalizedDisciplines = (
+    options?.disciplines && options.disciplines.length > 0
+      ? options.disciplines
+      : zine.disciplines && zine.disciplines.length > 0
+      ? zine.disciplines
+      : [zine.tone || 'Editorial Monograph']
+  )
+    .map((d) => truncateText(String(d || '').trim(), 60))
+    .filter(Boolean)
+    .slice(0, 6);
+
+  const authorHandle = truncateText(
+    (zine.userHandle || 'curator').replace(/^@+/, '').trim() || 'curator',
+    60
+  );
+  const curatorHandle = truncateText(
+    (options?.curatorHandle || 'curator').replace(/^@+/, '').trim() || 'curator',
+    60
+  );
+
+  const nowMs = Date.now();
+  const existingLocal = getFieldGuidePromotions()[cleanId];
+  const localRecord: FieldGuidePromotionRecord = {
+    editionId: cleanId,
+    sourceZineId: cleanId,
+    sourceOwnerId: cleanOwnerId,
+    title: truncateText((zine.title || 'Untitled Edition').trim() || 'Untitled Edition', MAX_TITLE_LENGTH),
+    subtitle: truncateText((zine.subtitle || '').trim(), 240),
+    abstract: truncateText(
+      (zine.abstract || zine.content?.oracular_mirror || '').trim(),
+      1200
+    ),
+    conceptualThesis: truncateText((zine.conceptualThesis || '').trim(), 1200),
+    authorCredit: truncateText((zine.authorCredit || `@${authorHandle}`).trim(), 120),
+    userHandle: authorHandle,
+    slug: cleanSlug,
+    tone: truncateText((zine.tone || 'Chic').trim() || 'Chic', 40),
+    oracularMirror: truncateText((zine.content?.oracular_mirror || '').trim(), 600),
+    coverImageUrl: safeCover,
+    disciplines: normalizedDisciplines,
+    curatorialNote: truncateText((options?.curatorialNote || '').trim(), 600),
+    featured: Boolean(options?.featured),
+    status: 'active',
+    promotedByUid: existingLocal?.promotedByUid || cleanAdminUid,
+    promotedByHandle: curatorHandle,
+    promotedAt: existingLocal?.promotedAt || nowMs,
+    updatedAt: nowMs,
+  };
+
+  const path = `field_guide_promotions/${cleanId}`;
+  const docRef = doc(db, 'field_guide_promotions', cleanId);
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        title: localRecord.title,
+        subtitle: localRecord.subtitle || '',
+        abstract: localRecord.abstract,
+        conceptualThesis: localRecord.conceptualThesis || '',
+        authorCredit: localRecord.authorCredit || '',
+        userHandle: localRecord.userHandle,
+        slug: localRecord.slug,
+        tone: localRecord.tone,
+        oracularMirror: localRecord.oracularMirror || '',
+        coverImageUrl: localRecord.coverImageUrl || '',
+        disciplines: localRecord.disciplines,
+        curatorialNote: localRecord.curatorialNote || '',
+        featured: localRecord.featured,
+        status: 'active',
+        promotedByHandle: localRecord.promotedByHandle,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        editionId: cleanId,
+        sourceZineId: cleanId,
+        sourceOwnerId: cleanOwnerId,
+        title: localRecord.title,
+        subtitle: localRecord.subtitle || '',
+        abstract: localRecord.abstract,
+        conceptualThesis: localRecord.conceptualThesis || '',
+        authorCredit: localRecord.authorCredit || '',
+        userHandle: localRecord.userHandle,
+        slug: localRecord.slug,
+        tone: localRecord.tone,
+        oracularMirror: localRecord.oracularMirror || '',
+        coverImageUrl: localRecord.coverImageUrl || '',
+        disciplines: localRecord.disciplines,
+        curatorialNote: localRecord.curatorialNote || '',
+        featured: localRecord.featured,
+        status: 'active',
+        promotedByUid: cleanAdminUid,
+        promotedByHandle: localRecord.promotedByHandle,
+        promotedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    saveFieldGuidePromotionLocal(localRecord);
+    return localRecord;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+};
+
+export const removeEditionFromFieldGuideInCloud = async (
+  editionId: string
+): Promise<void> => {
+  const isAuthorizedAdmin = await checkIsServerAdminUser(auth.currentUser?.uid);
+  if (!isAuthorizedAdmin || !auth.currentUser?.uid) {
+    throw new Error(
+      'Only a server-verified administrator curator can remove promoted Field Guide editions.'
+    );
+  }
+  const cleanId = sanitizeId(editionId);
+  const path = `field_guide_promotions/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'field_guide_promotions', cleanId));
+    removeFieldGuidePromotionLocal(cleanId);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    throw error;
+  }
+};
+
+export const fetchFieldGuidePromotionsFromCloud = async (): Promise<
+  FieldGuidePromotionRecord[]
+> => {
+  const fallback = Object.values(getFieldGuidePromotions()).filter(
+    (item) => item?.status === 'active'
+  );
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'field_guide_promotions'),
+        where('status', '==', 'active'),
+        limit(24)
+      )
+    );
+    const records: FieldGuidePromotionRecord[] = [];
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      if (!data?.editionId || data.status !== 'active') return;
+      records.push({
+        editionId: String(data.editionId),
+        sourceZineId: String(data.sourceZineId || data.editionId),
+        sourceOwnerId: String(data.sourceOwnerId || 'system'),
+        title: String(data.title || 'Untitled Edition'),
+        subtitle: typeof data.subtitle === 'string' && data.subtitle ? data.subtitle : undefined,
+        abstract: String(data.abstract || ''),
+        conceptualThesis:
+          typeof data.conceptualThesis === 'string' && data.conceptualThesis
+            ? data.conceptualThesis
+            : undefined,
+        authorCredit:
+          typeof data.authorCredit === 'string' && data.authorCredit
+            ? data.authorCredit
+            : undefined,
+        userHandle: String(data.userHandle || 'curator'),
+        slug: String(data.slug || buildZineSlug(String(data.title || 'edition'), String(data.editionId))),
+        tone: String(data.tone || 'Chic'),
+        oracularMirror:
+          typeof data.oracularMirror === 'string' && data.oracularMirror
+            ? data.oracularMirror
+            : undefined,
+        coverImageUrl:
+          typeof data.coverImageUrl === 'string' && data.coverImageUrl
+            ? data.coverImageUrl
+            : undefined,
+        disciplines: Array.isArray(data.disciplines)
+          ? data.disciplines.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 6)
+          : [],
+        curatorialNote:
+          typeof data.curatorialNote === 'string' && data.curatorialNote
+            ? data.curatorialNote
+            : undefined,
+        featured: Boolean(data.featured),
+        status: 'active',
+        promotedByUid: String(data.promotedByUid || ''),
+        promotedByHandle: String(data.promotedByHandle || 'curator'),
+        promotedAt: data.promotedAt?.toMillis?.() || Date.now(),
+        updatedAt: data.updatedAt?.toMillis?.() || Date.now(),
+      });
+    });
+    replaceFieldGuidePromotionsCache(records);
+    return records;
+  } catch {
+    return fallback;
   }
 };
 
