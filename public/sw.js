@@ -1,6 +1,5 @@
-const CACHE_NAME = 'mimi-pocket-shell-v4';
+const CACHE_NAME = 'mimi-pocket-shell-v5';
 const APP_SHELL_ASSETS = [
-  '/',
   '/manifest.json',
   '/favicon.ico',
   '/favicon-16x16.png',
@@ -47,16 +46,11 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (request.mode === 'navigate') {
+    // Always fetch fresh HTML so deployments never leave clients stuck on stale hashed chunk URLs.
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          if (url.pathname === '/' && response.ok && !/no-store/i.test(response.headers.get('Cache-Control') || '')) {
-            caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => caches.match('/') || caches.match('/index.html'))
+      fetch(new Request(request, { cache: 'no-store' })).catch(() =>
+        caches.match('/') || caches.match('/index.html')
+      )
     );
     return;
   }

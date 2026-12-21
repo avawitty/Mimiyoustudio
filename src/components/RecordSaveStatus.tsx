@@ -97,16 +97,9 @@ export function RecordSaveStatus() {
       retryWorkspaceSync(uid).catch(() => {});
     };
     window.addEventListener('online', retry);
-    retry();
-    import('../services/collectionPersistence')
-      .then(service =>
-        Promise.all([
-          service.fetchWardrobeSnapshot(uid),
-          service.fetchAuthoredCollection(uid, 'editReports'),
-        ])
-      )
-      .catch(() => {});
+    const bootRetryTimer = window.setTimeout(retry, 4000);
     return () => {
+      window.clearTimeout(bootRetryTimer);
       window.removeEventListener('online', retry);
     };
   }, [uid]);

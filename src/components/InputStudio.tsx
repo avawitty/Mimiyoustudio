@@ -1370,39 +1370,63 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     'sonic' | 'layout' | 'brand' | null
   >(null);
 
-  const refreshWardrobeAndEditsFromStore = async (targetUid: string) => {
+  const wardrobeRefreshInFlightRef = useRef<Set<string>>(new Set());
+
+  const refreshWardrobeAndEditsFromStore = async (
+    targetUid: string,
+    options?: { localOnly?: boolean }
+  ) => {
+    if (wardrobeRefreshInFlightRef.current.has(targetUid)) return;
+    wardrobeRefreshInFlightRef.current.add(targetUid);
     try {
-      const [authoredWardrobe, rawRecords, authoredEdits] = await Promise.all([
-        fetchAuthoredCollection<WardrobeItem>(targetUid, 'wardrobe'),
-        workspaceRecords.records(targetUid, 'wardrobe'),
-        fetchAuthoredCollection<EditReport>(targetUid, 'editReports'),
+      const localOnly = Boolean(options?.localOnly);
+      const [rawRecords, rawEditRecords, authoredWardrobe, authoredEdits] = await Promise.all([
+        workspaceRecords.records(targetUid, 'wardrobe', false),
+        workspaceRecords.records(targetUid, 'editReports', false),
+        localOnly
+          ? Promise.resolve([] as WardrobeItem[])
+          : fetchAuthoredCollection<WardrobeItem>(targetUid, 'wardrobe', { emitEvent: false }),
+        localOnly
+          ? Promise.resolve([] as EditReport[])
+          : fetchAuthoredCollection<EditReport>(targetUid, 'editReports', { emitEvent: false }),
       ]);
       const baseWardrobe = rawRecords.length
         ? rawRecords.filter((r) => !r.deleted).map((r) => r.data as WardrobeItem)
         : authoredWardrobe.length
         ? authoredWardrobe
+        : localOnly
+        ? getLocalWardrobeItems(targetUid)
         : buildDefaultWardrobeItems();
       const observed = new Map<string, string | null>();
       rawRecords.forEach((r) => observed.set(r.id, r.changeId));
-      const { items: migratedWardrobe } = await runWardrobeCuratorialSeedMigration(
-        targetUid,
-        baseWardrobe,
-        buildDefaultWardrobeItems(),
-        observed
-      );
-      setWardrobeLibrary(migratedWardrobe);
-      if (authoredEdits.length > 0) {
-        setSavedEditLibrary(authoredEdits);
+      const finalWardrobe = localOnly
+        ? baseWardrobe
+        : (
+            await runWardrobeCuratorialSeedMigration(
+              targetUid,
+              baseWardrobe,
+              buildDefaultWardrobeItems(),
+              observed
+            )
+          ).items;
+      setWardrobeLibrary(finalWardrobe);
+      const nextEdits = rawEditRecords.length
+        ? rawEditRecords.filter((r) => !r.deleted).map((r) => r.data as EditReport)
+        : authoredEdits;
+      if (nextEdits.length > 0) {
+        setSavedEditLibrary(nextEdits);
       } else {
         setSavedEditLibrary(getLocalSavedEdits(targetUid));
       }
-      refreshStarTagCatalog(migratedWardrobe);
+      refreshStarTagCatalog(finalWardrobe);
       setConcordanceRefreshTick((t) => t + 1);
     } catch {
       const fallback = getLocalWardrobeItems(targetUid);
       setWardrobeLibrary(fallback);
       setSavedEditLibrary(getLocalSavedEdits(targetUid));
       refreshStarTagCatalog(fallback);
+    } finally {
+      wardrobeRefreshInFlightRef.current.delete(targetUid);
     }
   };
 
@@ -2324,12 +2348,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     const scheduleWardrobeRefresh = () => {
       if (syncRefreshTimer) clearTimeout(syncRefreshTimer);
       syncRefreshTimer = setTimeout(() => {
-        void refreshWardrobeAndEditsFromStore(uid);
-      }, 150);
+        void refreshWardrobeAndEditsFromStore(uid, { localOnly: true });
+      }, 300);
     };
     const handleCollectionHydrated = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      if (detail?.uid === uid && ['wardrobe', 'capsules', 'editReports'].includes(detail.family)) {
+      if (detail?.uid === uid && ['all', 'wardrobe', 'capsules', 'editReports'].includes(detail.family)) {
         scheduleWardrobeRefresh();
       }
     };

@@ -1488,7 +1488,16 @@ export const saveLocalTreatmentRecipes = (
 ) => {
   const key = scopedKey(LOCAL_RECIPES_KEY, uid);
   const fullJson = JSON.stringify(recipes);
+  let existingRaw: string | null = null;
+  try {
+    existingRaw = localStorage.getItem(key);
+  } catch {
+    existingRaw = null;
+  }
   if (fullJson.length <= 450_000) {
+    if (existingRaw === fullJson) {
+      return;
+    }
     try {
       localStorage.setItem(key, fullJson);
       emitTreatmentsChanged(uid, recipes);
@@ -1498,7 +1507,11 @@ export const saveLocalTreatmentRecipes = (
     }
   }
   const compacted = recipes.map(compactTreatmentForLocalCache);
-  safeStorageSet(key, JSON.stringify(compacted));
+  const compactedJson = JSON.stringify(compacted);
+  if (existingRaw === compactedJson) {
+    return;
+  }
+  safeStorageSet(key, compactedJson);
   emitTreatmentsChanged(uid, recipes);
 };
 
@@ -1840,8 +1853,39 @@ export const saveProfileLocally = (profile: UserProfile) => {
 export const getLocalProfile = (uid?: string): UserProfile | null => {
   try {
     const raw = (uid && localStorage.getItem(scopedKey(LOCAL_PROFILE_KEY, uid))) || localStorage.getItem(LOCAL_PROFILE_KEY);
-    const profile = raw ? JSON.parse(raw) : null;
-    return uid && profile?.uid !== uid ? null : profile;
+    if (raw) {
+      const profile = JSON.parse(raw);
+      if (profile && typeof profile === 'object' && typeof profile.uid === 'string') {
+        if (!uid || profile.uid === uid) return profile;
+      }
+    }
+    if (!uid) {
+      // Recover an existing local guest profile rather than minting a brand-new ghost UID
+      // that would orphan previously saved local work when the active pointer is missing/corrupt.
+      const prefix = `${LOCAL_PROFILE_KEY}_`;
+      const candidates: { profile: UserProfile; hasZines: boolean; score: number }[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(prefix)) continue;
+        const candidateUid = key.slice(prefix.length);
+        if (!candidateUid.startsWith('ghost_')) continue;
+        try {
+          const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+          if (!parsed || typeof parsed.uid !== 'string') continue;
+          const zinesRaw = localStorage.getItem(scopedKey(LOCAL_ZINES_KEY, parsed.uid));
+          const hasZines = Boolean(zinesRaw && zinesRaw.length > 4);
+          const score = Number(parsed.updatedAt || parsed.createdAt || 0);
+          candidates.push({ profile: parsed, hasZines, score });
+        } catch {
+          // Skip malformed candidate entry
+        }
+      }
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => Number(b.hasZines) - Number(a.hasZines) || b.score - a.score);
+        return candidates[0].profile;
+      }
+    }
+    return null;
   } catch {
     return null;
   }

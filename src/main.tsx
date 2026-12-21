@@ -32,11 +32,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const lastReload = Number(window.sessionStorage.getItem('mimi_chunk_reload_ts') || '0');
+      const reloadCount = Number(window.sessionStorage.getItem('mimi_chunk_reload_count') || '0');
       const now = Date.now();
-      if (now - lastReload > 30_000) {
+      if (reloadCount < 2 && now - lastReload > 120_000) {
         event.preventDefault();
         window.sessionStorage.setItem('mimi_chunk_reload_ts', String(now));
+        window.sessionStorage.setItem('mimi_chunk_reload_count', String(reloadCount + 1));
         window.location.reload();
       }
     } catch {

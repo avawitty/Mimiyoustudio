@@ -465,8 +465,8 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
         });
       }
 
-      const available = await fetchAuthoredCollection<EditCompilation>(uid, 'editCompilations');
-      await fetchAuthoredCollection<EditReport>(uid, 'editReports');
+      const available = await fetchAuthoredCollection<EditCompilation>(uid, 'editCompilations', { emitEvent: false });
+      await fetchAuthoredCollection<EditReport>(uid, 'editReports', { emitEvent: false });
       if (active) {
         setSavedCompilations(available.filter(value => value.id !== 'current_edit'));
         setCanImportBrowserEdit(['editObjects', 'editCompilations', 'editReports', 'editObservations'].some(family => legacyAvailable(uid, family as any)));
@@ -474,11 +474,22 @@ export const TheEditChamber: React.FC<TheEditChamberProps> = ({ onSendEditToStud
     } catch (error) { if (active) setSaveError(error instanceof Error ? error.message : 'Could not load saved sources.'); }
     };
     let refreshTimer: ReturnType<typeof setTimeout>;
+    let loadInFlight = false;
+    const runLoad = () => {
+      if (loadInFlight) return;
+      loadInFlight = true;
+      void load()
+        .catch(error => { if (active) setSaveError(error.message); })
+        .finally(() => { loadInFlight = false; });
+    };
     const refresh = (event: Event) => {
       const status = (event as CustomEvent).detail;
-      if (status?.uid === uid && status.id && status.id !== 'collection' && ['wardrobe', 'capsules'].includes(status.family) && ['local', 'synced'].includes(status.state)) { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => load().catch(() => {}), 250); }
+      if (status?.uid === uid && status.id && status.id !== 'collection' && ['wardrobe', 'capsules'].includes(status.family) && ['local', 'synced'].includes(status.state)) {
+        clearTimeout(refreshTimer);
+        refreshTimer = setTimeout(runLoad, 500);
+      }
     };
-    load().catch(error => setSaveError(error.message));
+    runLoad();
     window.addEventListener('mimi:record-save-status', refresh);
     return () => { active = false; clearTimeout(refreshTimer); window.removeEventListener('mimi:record-save-status', refresh); };
   }, [uid, objectPersistence.ready]);

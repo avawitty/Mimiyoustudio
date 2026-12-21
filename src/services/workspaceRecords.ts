@@ -38,7 +38,18 @@ recordBroadcast?.addEventListener('message', event => {
   if (event.data && typeof event.data.uid === 'string') window.dispatchEvent(new CustomEvent('mimi:record-save-status', { detail: event.data }));
 });
 
-export const workspaceRecords = new DurableRecordRepository(recordLocalStore, recordCloudStore, status => {
+// Lazy adapters prevent TDZ ReferenceError when circular modules (e.g. localArchive -> foundryStore -> workspaceRecords) evaluate first.
+const lazyLocalStore: import('./durableRecords').RecordLocalStore = {
+  list: (uid, family) => recordLocalStore.list(uid, family),
+  update: (uid, family, id, change) => recordLocalStore.update(uid, family, id, change),
+};
+const lazyCloudStore: import('./durableRecords').RecordCloudStore = {
+  available: (uid) => recordCloudStore.available(uid),
+  list: (uid, family) => recordCloudStore.list(uid, family),
+  save: (record) => recordCloudStore.save(record),
+};
+
+export const workspaceRecords = new DurableRecordRepository(lazyLocalStore, lazyCloudStore, status => {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<RecordSaveStatus>('mimi:record-save-status', { detail: status }));
   recordBroadcast?.postMessage(status);
 }, preserveRecordMedia);
@@ -81,15 +92,42 @@ export async function saveCompleteIssue(issue: ZineMetadata): Promise<ZineMetada
   const saved = await saveWorkspaceRecord(issue.userId, 'issues', issue);
   return saved;
 }
+const inFlightIssueFetches = new Map<string, Promise<ZineMetadata[]>>();
+
 export async function fetchCompleteIssues(uid: string, legacyCloud: ZineMetadata[] = []): Promise<ZineMetadata[]> {
-  const local = await readZinesWithOverflow(uid);
-  const combined = new Map(legacyCloud.map(value => [value.id, { ...value, __mimiLegacySummary: true } as ZineMetadata]));
-  local.forEach(value => combined.set(value.id, value));
-  const issues = await workspaceRecords.list<ZineMetadata>(uid, 'issues', [...combined.values()]);
-  for (const issue of issues) {
-    await saveZineWithControlledOverflow(issue, uid);
+  if (legacyCloud.length === 0) {
+    const existing = inFlightIssueFetches.get(uid);
+    if (existing) return existing;
   }
-  return issues;
+  const run = (async (): Promise<ZineMetadata[]> => {
+    const local = await readZinesWithOverflow(uid);
+    const localById = new Map(local.map(value => [value.id, value]));
+    const combined = new Map(legacyCloud.map(value => [value.id, { ...value, __mimiLegacySummary: true } as ZineMetadata]));
+    local.forEach(value => combined.set(value.id, value));
+    const issues = await workspaceRecords.list<ZineMetadata>(uid, 'issues', [...combined.values()]);
+    for (const issue of issues) {
+      const prevLocal = localById.get(issue.id);
+      if (prevLocal) {
+        try {
+          if (JSON.stringify(prevLocal) === JSON.stringify(issue)) continue;
+        } catch {
+          // Fall through to safe overflow save if serialization comparison fails
+        }
+      }
+      await saveZineWithControlledOverflow(issue, uid);
+    }
+    return issues;
+  })();
+  if (legacyCloud.length === 0) {
+    inFlightIssueFetches.set(uid, run);
+  }
+  try {
+    return await run;
+  } finally {
+    if (inFlightIssueFetches.get(uid) === run) {
+      inFlightIssueFetches.delete(uid);
+    }
+  }
 }
 export async function saveCompletePocketItem(uid: string, item: PocketItem): Promise<PocketItem> {
   const saved = await saveWorkspaceRecord(uid, 'pocket', item);

@@ -64,30 +64,65 @@ export function compactCollectionForLocalCache<T>(family: string, values: T[]): 
   });
 }
 
-function cacheCollection(uid: string, family: string, values: unknown[]) {
+const inFlightCollectionFetches = new Map<string, Promise<unknown[]>>();
+const lastCollectionCacheJson = new Map<string, string>();
+
+function cacheCollection(
+  uid: string,
+  family: string,
+  values: unknown[],
+  options?: { emitEvent?: boolean }
+) {
   // Compatibility caches are never authoritative and never overwrite unscoped originals.
   const key = scopedCollectionKey(uid, family);
   const fullJson = JSON.stringify(values);
-  let writeResult =
-    fullJson.length <= MAX_INLINE_CACHE_CHARS
-      ? safeStorageSet(key, fullJson)
-      : { ok: false as const };
-  if (!writeResult.ok) {
-    const compacted = compactCollectionForLocalCache(family, values);
-    safeStorageSet(key, JSON.stringify(compacted));
+  const changed = lastCollectionCacheJson.get(key) !== fullJson;
+  let storedJson = fullJson;
+  if (changed) {
+    let writeResult =
+      fullJson.length <= MAX_INLINE_CACHE_CHARS
+        ? safeStorageSet(key, fullJson)
+        : { ok: false as const };
+    if (!writeResult.ok) {
+      const compacted = compactCollectionForLocalCache(family, values);
+      storedJson = JSON.stringify(compacted);
+      safeStorageSet(key, storedJson);
+    }
+    if (family === 'editReports') safeStorageSet(`mimi_saved_edits_v1_${uid}`, fullJson);
+    lastCollectionCacheJson.set(key, fullJson);
   }
-  if (family === 'editReports') safeStorageSet(`mimi_saved_edits_v1_${uid}`, JSON.stringify(values));
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mimi:collections-hydrated', { detail: { uid, family } }));
+  if (options?.emitEvent !== false && changed && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('mimi:collections-hydrated', { detail: { uid, family } }));
+  }
 }
 
-export async function fetchAuthoredCollection<T extends { id: string }>(uid: string, family: CollectionFamily): Promise<T[]> {
-  const legacy = localStorage.getItem(ownerKey(family)) === uid ? readLegacyCollection<T>(family) : [];
-  const scoped = readScoped<T>(uid, family);
-  const source = new Map(legacy.map(value => [value.id, value]));
-  scoped.forEach(value => source.set(value.id, value));
-  const values = await workspaceRecords.list<T>(uid, family, [...source.values()]);
-  cacheCollection(uid, family, values);
-  return values;
+export async function fetchAuthoredCollection<T extends { id: string }>(
+  uid: string,
+  family: CollectionFamily,
+  options?: { emitEvent?: boolean }
+): Promise<T[]> {
+  const inflightKey = `${uid}:${family}`;
+  const existing = inFlightCollectionFetches.get(inflightKey);
+  if (existing) {
+    return (await existing) as T[];
+  }
+  const run = (async (): Promise<T[]> => {
+    const legacy = localStorage.getItem(ownerKey(family)) === uid ? readLegacyCollection<T>(family) : [];
+    const scoped = readScoped<T>(uid, family);
+    const source = new Map(legacy.map(value => [value.id, value]));
+    scoped.forEach(value => source.set(value.id, value));
+    const values = await workspaceRecords.list<T>(uid, family, [...source.values()]);
+    cacheCollection(uid, family, values, options);
+    return values;
+  })();
+  inFlightCollectionFetches.set(inflightKey, run as Promise<unknown[]>);
+  try {
+    return await run;
+  } finally {
+    if (inFlightCollectionFetches.get(inflightKey) === run) {
+      inFlightCollectionFetches.delete(inflightKey);
+    }
+  }
 }
 
 /** Unscoped old records have no provable account owner; import is an explicit in-app action. */
