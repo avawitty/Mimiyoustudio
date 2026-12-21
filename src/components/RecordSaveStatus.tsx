@@ -3,6 +3,7 @@ import { useUser } from '../contexts/UserContext';
 import { retryWorkspaceSync, workspaceFamilies, workspaceRecords } from '../services/workspaceRecords';
 import type { RecordSaveStatus as SaveEvent } from '../services/durableRecords';
 import { updateSaveActivity, describeSaveActivity, confirmCollectionSync } from '../utils/workspaceSaveActivity';
+import { clearBrowserCachesAndServiceWorkers, isSafeBootMode } from '../utils/mobileRuntime';
 
 type CompactSavePhase = 'idle' | 'restoring' | 'saving' | 'saved' | 'failed';
 
@@ -30,10 +31,12 @@ export function RecordSaveStatus() {
   const [retryError, setRetryError] = useState<string | null>(null);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
-  const [visible, setVisible] = useState(false);
+  const [isResettingCache, setIsResettingCache] = useState(false);
+  const [visible, setVisible] = useState(() => isSafeBootMode());
   const [expanded, setExpanded] = useState(false);
   const [ghostDraftCount, setGhostDraftCount] = useState<number>(0);
   const [storageHealth, setStorageHealth] = useState<StorageHealthSummary>({ state: 'idle' });
+  const safeBoot = isSafeBootMode();
 
   // Track whether a real save or restore transition occurred so repeated
   // background local/synced hydration pings do not cause distracting flicker.
@@ -273,10 +276,52 @@ export function RecordSaveStatus() {
     }
   };
 
-  if (phase === 'idle' && !expanded) return null;
+  const handleResetLocalCache = async () => {
+    if (isResettingCache) return;
+    setIsResettingCache(true);
+    setRetryError(null);
+    setSyncMessage('Clearing browser caches & stale temp mirrors (your cloud data and saved zines stay safe)…');
+    try {
+      const [{ clearVerifiedOverflowMemoryCache }, { evictEphemeralLocalStorageCaches, revokeAllCachedBlobUrls }, { pruneLocalRecordHistory }] =
+        await Promise.all([
+          import('../services/controlledOverflow'),
+          import('../services/mediaBlobVault'),
+          import('../services/recordLocalStore'),
+        ]);
+      clearVerifiedOverflowMemoryCache();
+      revokeAllCachedBlobUrls();
+      evictEphemeralLocalStorageCaches();
+      await pruneLocalRecordHistory(0).catch(() => {});
+      await clearBrowserCachesAndServiceWorkers();
+      try {
+        const keys: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k) keys.push(k);
+        }
+        for (const k of keys) {
+          if (k.includes(':history:') || k.startsWith('mimi_collection_v1_')) {
+            localStorage.removeItem(k);
+          }
+        }
+        sessionStorage.removeItem('mimi_boot_crash_strikes');
+        sessionStorage.removeItem('mimi_boot_healthy');
+      } catch {
+        // Ignore storage restrictions
+      }
+      window.location.reload();
+    } catch {
+      setIsResettingCache(false);
+      setRetryError('Could not clear browser cache automatically. Try reloading this tab.');
+    }
+  };
+
+  if (phase === 'idle' && !expanded && !safeBoot) return null;
 
   const compactLabel =
-    phase === 'saving'
+    safeBoot && phase !== 'saving' && phase !== 'restoring'
+      ? 'Safe mode'
+      : phase === 'saving'
       ? 'Saving workspace'
       : phase === 'restoring'
       ? 'Syncing workspace'
@@ -287,9 +332,11 @@ export function RecordSaveStatus() {
   const compactGlyph =
     phase === 'saving' || phase === 'restoring' ? '◎' : phase === 'failed' ? '◌' : '◉';
 
-  const isShown = visible || expanded || phase === 'failed';
+  const isShown = visible || expanded || phase === 'failed' || safeBoot;
   const popoverHeadline =
-    phase === 'restoring'
+    safeBoot
+      ? 'Safe boot paused heavy background sync after rapid reloads. Your saved work is intact.'
+      : phase === 'restoring'
       ? 'Restoring your Studio session and workspace records…'
       : restoreError || description || 'Workspace saved and ready.';
 
@@ -413,6 +460,14 @@ export function RecordSaveStatus() {
                 Sign In to Sync
               </button>
             )}
+            <button
+              type="button"
+              disabled={isResettingCache}
+              onClick={() => void handleResetLocalCache()}
+              className="px-2.5 py-1.5 rounded-lg border border-nous-border hover:border-amber-500/60 disabled:opacity-60 text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.06em] cursor-pointer"
+            >
+              {isResettingCache ? 'Clearing…' : 'Clear Local Cache'}
+            </button>
             <button
               type="button"
               onClick={() => {

@@ -54,7 +54,7 @@ import type { ProsceniumTab } from './components/ProsceniumView';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
-import { isConstrainedMobileBrowser } from './utils/mobileRuntime';
+import { isConstrainedMobileBrowser, isSafeBootMode } from './utils/mobileRuntime';
 import {
   detectAuthoredZinesInStorage,
   markFirstVisitInvitationSeen,
@@ -597,12 +597,13 @@ const MainApp: React.FC<MainAppProps> = ({
     requestFocusStudioPrompt();
   }, []);
 
-  // Read-only startup hydration of recent verified IndexedDB overflow pointers (deferred on mobile until after initial paint)
+  // Read-only startup hydration of recent verified IndexedDB overflow pointers (skipped in Safe Boot, deferred on mobile)
   useEffect(() => {
+    if (isSafeBootMode()) return;
     if (isConstrainedMobileBrowser()) {
       const timer = window.setTimeout(() => {
         hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
-      }, 1200);
+      }, 3500);
       return () => window.clearTimeout(timer);
     }
     hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});

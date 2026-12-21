@@ -2,6 +2,7 @@ import {
   fetchCompleteIdiolect,
   fetchCompleteTreatmentRecipes,
   migrateWorkspaceIdentity,
+  retryWorkspaceSync,
 } from '../services/workspaceRecords';
 import { fetchCompleteSemioticSlips } from '../services/semioticSlips';
 import {
@@ -52,6 +53,7 @@ import {
   resolveEffectivePlanTier,
 } from '../utils/founderAndTierDiscernment';
 import { clearByokSessionKey, hydrateAccountByokVault } from '../utils/byokVault';
+import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
 
 export interface CheckoutStatusBanner {
   tone: 'success' | 'info' | 'warning' | 'error';
@@ -311,24 +313,27 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveProfileLocally(normalized);
         // Unblock interactive UI immediately once local profile is ready; never wait on background sync writes
         if (current()) setLoading(false);
-        // Defer full 18-collection cross-device archive hydration until after initial render settles
+        // Defer full 18-collection cross-device archive hydration:
+        // On mobile or Safe Boot Mode, chambers hydrate on demand so opening the app never triggers WebKit Jetsam OOM.
         const guestUidToMigrate = previousGuest?.uid || null;
-        deferredSyncTimer = window.setTimeout(() => {
-          if (!current()) return;
-          void syncFullAccountArchive(fbUser.uid, {
-            sourceGuestUid: guestUidToMigrate,
-          })
-            .then((report) => {
-              if (current()) setLastFullSyncReport(report);
+        if (!isSafeBootMode() && !isConstrainedMobileBrowser()) {
+          deferredSyncTimer = window.setTimeout(() => {
+            if (!current()) return;
+            void syncFullAccountArchive(fbUser.uid, {
+              sourceGuestUid: guestUidToMigrate,
             })
-            .catch(() => {
-              void Promise.allSettled([
-                fetchCompleteTreatmentRecipes(fbUser.uid),
-                fetchCompleteSemioticSlips(fbUser.uid),
-                fetchCompleteIdiolect(fbUser.uid),
-              ]);
-            });
-        }, 2000);
+              .then((report) => {
+                if (current()) setLastFullSyncReport(report);
+              })
+              .catch(() => {
+                void Promise.allSettled([
+                  fetchCompleteTreatmentRecipes(fbUser.uid),
+                  fetchCompleteSemioticSlips(fbUser.uid),
+                  fetchCompleteIdiolect(fbUser.uid),
+                ]);
+              });
+          }, 6000);
+        }
         setSyncStatus(next.syncStatus === 'local' || next.syncStatus === 'failed' ? 'local' : 'synced');
         if (!cloud || next.syncStatus === 'local' || next.syncStatus === 'failed' || !cloud.cloudRevision) {
           void saveUserProfile(normalized)
@@ -538,8 +543,16 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const stopAutoPush = startAccountArchiveAutoPush(uid);
 
     const triggerCrossDeviceRefresh = () => {
+      if (isSafeBootMode()) return;
       const now = Date.now();
-      if (now - lastArchiveFocusSyncMsRef.current < 45_000) return;
+      if (isConstrainedMobileBrowser()) {
+        // On mobile, avoid re-downloading all 18 collections on every app switch; only flush pending writes on reconnect.
+        if (now - lastArchiveFocusSyncMsRef.current < 120_000) return;
+        lastArchiveFocusSyncMsRef.current = now;
+        void retryWorkspaceSync(uid).catch(() => {});
+        return;
+      }
+      if (now - lastArchiveFocusSyncMsRef.current < 300_000) return;
       lastArchiveFocusSyncMsRef.current = now;
       void syncFullAccountArchive(uid)
         .then((report) => setLastFullSyncReport(report))
@@ -552,9 +565,13 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    window.addEventListener('focus', triggerCrossDeviceRefresh);
-    window.addEventListener('online', triggerCrossDeviceRefresh);
-    document.addEventListener('visibilitychange', handleVisibility);
+    if (isConstrainedMobileBrowser()) {
+      window.addEventListener('online', triggerCrossDeviceRefresh);
+    } else {
+      window.addEventListener('focus', triggerCrossDeviceRefresh);
+      window.addEventListener('online', triggerCrossDeviceRefresh);
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
 
     return () => {
       stopAutoPush();

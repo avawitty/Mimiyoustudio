@@ -21,11 +21,15 @@ export const scopedCollectionKey = (uid: string, family: string) => `mimi_collec
 export function readLegacyCollection<T extends { id: string }>(family: CollectionFamily): T[] {
   const byId = new Map<string, T>();
   for (const key of legacyCollectionKeys[family]) {
-    const raw = localStorage.getItem(key);
-    if (!raw) continue;
-    const parsed = JSON.parse(raw);
-    const values = Array.isArray(parsed) ? parsed : parsed?.id ? [parsed] : [];
-    for (const item of values as any[]) if (item && typeof item.id === 'string' && !byId.has(item.id)) byId.set(item.id, family === 'capsules' ? { ...item, theme: item.theme || item.stylingNotes || '', notes: item.notes || item.stylingNotes, updatedAt: item.updatedAt || item.createdAt } : item);
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      const values = Array.isArray(parsed) ? parsed : parsed?.id ? [parsed] : [];
+      for (const item of values as any[]) if (item && typeof item.id === 'string' && !byId.has(item.id)) byId.set(item.id, family === 'capsules' ? { ...item, theme: item.theme || item.stylingNotes || '', notes: item.notes || item.stylingNotes, updatedAt: item.updatedAt || item.createdAt } : item);
+    } catch {
+      // Skip corrupted legacy cache entries instead of crashing boot
+    }
   }
   return [...byId.values()];
 }
@@ -34,8 +38,13 @@ export function legacyAvailable(uid: string, family: CollectionFamily): boolean 
   return (!owner || owner === uid) && readLegacyCollection(family).length > 0;
 }
 function readScoped<T>(uid: string, family: string): T[] {
-  const raw = localStorage.getItem(scopedCollectionKey(uid, family));
-  return raw ? JSON.parse(raw) : [];
+  try {
+    const raw = localStorage.getItem(scopedCollectionKey(uid, family));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 const MAX_INLINE_CACHE_CHARS = 1_600_000;
 const MAX_INLINE_IMAGE_FOR_CACHE = 40_000;

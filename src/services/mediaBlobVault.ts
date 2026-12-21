@@ -1,5 +1,5 @@
 import { optimizeImageBlobForStorage } from '../utils/imageNormalization';
-import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
+import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
 import {
   isEphemeralCacheKey,
   evictEphemeralLocalStorageCaches,
@@ -495,7 +495,8 @@ export async function getMediaBlobVaultStats(
  * and reclaimable ephemeral cache size.
  */
 export function getLocalStorageUsageSummary(
-  storage?: Storage | null
+  storage?: Storage | null,
+  options?: { scanInlineMedia?: boolean }
 ): LocalStorageUsageSummary {
   const store =
     storage !== undefined
@@ -522,6 +523,7 @@ export function getLocalStorageUsageSummary(
   let ephemeralCacheBytes = 0;
   const ephemeralCacheKeys: string[] = [];
   const keyCount = store.length;
+  const scanInlineMedia = options?.scanInlineMedia !== false;
 
   try {
     for (let i = 0; i < store.length; i++) {
@@ -536,7 +538,7 @@ export function getLocalStorageUsageSummary(
         ephemeralCacheKeys.push(key);
       }
 
-      if (val.includes('data:image/')) {
+      if (scanInlineMedia && val.includes('data:image/')) {
         const matches = val.match(INLINE_DATA_IMAGE_REGEX);
         if (matches) {
           for (const m of matches) {
@@ -772,16 +774,22 @@ export async function runBootStorageHygiene(options?: {
       typeof options?.forceMobile === 'boolean'
         ? options.forceMobile
         : isConstrainedMobileBrowser();
-    await hydrateMediaBlobVault();
-    const summary = getLocalStorageUsageSummary(options?.storage);
-    if (summary.ephemeralCacheKeys.length > 0 || summary.usagePct >= 65) {
+    if (isSafeBootMode()) {
+      evictEphemeralLocalStorageCaches(options?.storage);
+      return null;
+    }
+    if (!mobile) {
+      await hydrateMediaBlobVault();
+    }
+    const summary = getLocalStorageUsageSummary(options?.storage, { scanInlineMedia: false });
+    if (summary.ephemeralCacheKeys.length > 0 || (!mobile && summary.usagePct >= 65)) {
       return await reclaimLocalStorageSpace({
         storage: options?.storage,
         compressInlineImages: !mobile && summary.usagePct >= 65,
       });
     }
     const { pruneLocalRecordHistory } = await import('./recordLocalStore');
-    await pruneLocalRecordHistory(2);
+    await pruneLocalRecordHistory(mobile ? 1 : 2);
     return null;
   } catch {
     return null;

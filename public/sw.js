@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mimi-pocket-shell-v5';
+const CACHE_NAME = 'mimi-pocket-shell-v6';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
@@ -34,14 +34,30 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'CLEAR_ALL_CACHES') {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .catch(() => undefined)
+    );
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/api/') || /^\/(z|s|embed)(\/|$)/.test(url.pathname) || url.pathname === '/live') {
-    // Hosted publications/embeds must never enter the offline shell cache or bypass revocation.
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname.startsWith('/api/') ||
+    /^\/(z|s|embed)(\/|$)/.test(url.pathname) ||
+    url.pathname === '/live'
+  ) {
+    // Never intercept or cache the service worker script, API routes, or hosted publications.
     return;
   }
 
@@ -49,27 +65,19 @@ self.addEventListener('fetch', (event) => {
     // Always fetch fresh HTML so deployments never leave clients stuck on stale hashed chunk URLs.
     event.respondWith(
       fetch(new Request(request, { cache: 'no-store' })).catch(() =>
-        caches.match('/') || caches.match('/index.html')
+        caches.match('/index.html')
       )
     );
     return;
   }
 
-  const MAX_RUNTIME_CACHE_BYTES = 1_500_000;
-  if (
-    APP_SHELL_ASSETS.includes(url.pathname) ||
-    /\.(?:png|svg|ico|woff2?)$/i.test(url.pathname)
-  ) {
+  if (APP_SHELL_ASSETS.includes(url.pathname)) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            const contentLength = Number(response.headers.get('content-length') || '0');
-            const withinSizeBudget =
-              APP_SHELL_ASSETS.includes(url.pathname) ||
-              (Number.isFinite(contentLength) && contentLength > 0 && contentLength <= MAX_RUNTIME_CACHE_BYTES);
-            if (response.ok && withinSizeBudget) {
+            if (response.ok) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
             }

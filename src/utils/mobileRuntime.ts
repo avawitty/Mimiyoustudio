@@ -169,15 +169,105 @@ export function ensureCryptoRandomUuidPolyfill(
   }
 }
 
+let safeBootActive = false;
+
+export function isSafeBootMode(): boolean {
+  if (safeBootActive) return true;
+  if (typeof window !== 'undefined' && (window as unknown as { __MIMI_SAFE_BOOT__?: boolean }).__MIMI_SAFE_BOOT__) {
+    return true;
+  }
+  return false;
+}
+
+export async function clearBrowserCachesAndServiceWorkers(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(
+        registrations.map((reg) => {
+          try {
+            reg.active?.postMessage({ type: 'CLEAR_ALL_CACHES' });
+          } catch {}
+          return reg.unregister().catch(() => false);
+        })
+      );
+    }
+  } catch {
+    // Ignore restricted SW access
+  }
+  try {
+    if ('caches' in window && typeof window.caches?.keys === 'function') {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((key) => window.caches.delete(key).catch(() => false)));
+    }
+  } catch {
+    // Ignore Cache Storage restrictions
+  }
+}
+
+/**
+ * Detects rapid consecutive reloads/crashes (e.g., iOS Safari WebKit Jetsam loops
+ * that display "A problem repeatedly occurred on mimi.you") and automatically switches
+ * the session into low-memory Safe Boot Mode while purging stale SW/Cache Storage.
+ */
+export function installCrashLoopGuard(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const url = new URL(window.location.href);
+    const forceSafe = url.searchParams.get('safe') === '1' || url.searchParams.get('reset-cache') === '1';
+
+    const now = Date.now();
+    const lastBootTs = Number(window.sessionStorage.getItem('mimi_last_boot_ts') || '0');
+    const wasHealthy = window.sessionStorage.getItem('mimi_boot_healthy') === '1';
+    let strikes = Number(window.sessionStorage.getItem('mimi_boot_crash_strikes') || '0');
+
+    if (lastBootTs > 0 && !wasHealthy && now - lastBootTs < 18_000) {
+      strikes += 1;
+    } else if (wasHealthy || now - lastBootTs >= 45_000) {
+      strikes = 0;
+    }
+
+    window.sessionStorage.setItem('mimi_last_boot_ts', String(now));
+    window.sessionStorage.setItem('mimi_boot_healthy', '0');
+    window.sessionStorage.setItem('mimi_boot_crash_strikes', String(strikes));
+
+    if (forceSafe || strikes >= 2) {
+      safeBootActive = true;
+      (window as unknown as { __MIMI_SAFE_BOOT__?: boolean }).__MIMI_SAFE_BOOT__ = true;
+      void clearBrowserCachesAndServiceWorkers();
+      if (url.searchParams.has('reset-cache')) {
+        url.searchParams.delete('reset-cache');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+
+    // Mark boot healthy once the app stays alive for 10 seconds
+    window.setTimeout(() => {
+      try {
+        window.sessionStorage.setItem('mimi_boot_healthy', '1');
+        window.sessionStorage.setItem('mimi_boot_crash_strikes', '0');
+      } catch {
+        // Ignore storage restrictions
+      }
+    }, 10_000);
+  } catch {
+    // Ignore restricted sessionStorage in private browsing
+  }
+  return safeBootActive;
+}
+
 /**
  * Installs idempotent mobile stability guards before React mounts:
  * 1. `crypto.randomUUID` polyfill for older iOS WebKit & HTTP LAN testing.
- * 2. `pagehide` / `visibilitychange` memory-relief hook on constrained mobile devices.
+ * 2. Crash-loop circuit breaker that enters Safe Boot Mode after repeated quick crashes.
+ * 3. `pagehide` / `visibilitychange` memory-relief hook on constrained mobile devices.
  */
 export function installMobileRuntimeGuards(options?: {
   onLowMemory?: () => void;
 }): void {
   ensureCryptoRandomUuidPolyfill();
+  installCrashLoopGuard();
 
   if (options?.onLowMemory) {
     registerLowMemoryCleanup(options.onLowMemory);

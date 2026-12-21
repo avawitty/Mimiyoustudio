@@ -21,29 +21,52 @@ function pruneHistoryKeysInStore(
 ): void {
   if (typeof IDBKeyRange === 'undefined') return;
   const range = IDBKeyRange.bound(historyPrefix, `${historyPrefix}\uffff`);
-  const entries: { key: IDBValidKey; createdAt: number }[] = [];
-  const cursorReq = store.openCursor(range);
+  const keys: IDBValidKey[] = [];
+  const cursorReq =
+    typeof store.openKeyCursor === 'function'
+      ? store.openKeyCursor(range)
+      : store.openCursor(range);
   cursorReq.onsuccess = () => {
     const cursor = cursorReq.result;
     if (cursor) {
-      const val = cursor.value as DurableRecord | undefined;
-      entries.push({ key: cursor.primaryKey, createdAt: val?.createdAt || 0 });
+      keys.push(cursor.primaryKey);
       cursor.continue();
       return;
     }
-    if (entries.length <= keepCount) return;
-    entries.sort((a, b) => b.createdAt - a.createdAt);
-    for (let i = keepCount; i < entries.length; i += 1) {
-      try {
-        store.delete(entries[i].key);
-      } catch {
-        // Best-effort cleanup
+    if (keys.length <= keepCount) return;
+    if (keepCount <= 0) {
+      for (const k of keys) {
+        try {
+          store.delete(k);
+        } catch {}
       }
+      return;
+    }
+    const entries: { key: IDBValidKey; createdAt: number }[] = [];
+    let pending = keys.length;
+    for (const key of keys) {
+      const getReq = store.get(key);
+      getReq.onsuccess = () => {
+        const val = getReq.result as DurableRecord | undefined;
+        entries.push({ key, createdAt: val?.createdAt || 0 });
+        pending -= 1;
+        if (pending === 0) {
+          entries.sort((a, b) => b.createdAt - a.createdAt);
+          for (let i = keepCount; i < entries.length; i += 1) {
+            try {
+              store.delete(entries[i].key);
+            } catch {}
+          }
+        }
+      };
+      getReq.onerror = () => {
+        pending -= 1;
+      };
     }
   };
 }
 
-/** Sweep accumulated :history: snapshots across SYNC_OUTBOX so IndexedDB cannot grow without bound. */
+/** Sweep accumulated :history: snapshots across SYNC_OUTBOX using key-only cursors so active records are never deserialized into RAM. */
 export async function pruneLocalRecordHistory(maxPerRecord = DEFAULT_MAX_HISTORY_PER_RECORD): Promise<number> {
   const opened = await openVaultDatabase();
   if (!opened.ok || !opened.data) return 0;
@@ -52,9 +75,12 @@ export async function pruneLocalRecordHistory(maxPerRecord = DEFAULT_MAX_HISTORY
     return await new Promise<number>((resolve) => {
       const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readwrite');
       const store = tx.objectStore(IDB_VAULT_STORES.SYNC_OUTBOX);
-      const grouped = new Map<string, { key: IDBValidKey; createdAt: number }[]>();
+      const groupedKeys = new Map<string, IDBValidKey[]>();
       let deletedCount = 0;
-      const req = store.openCursor();
+      const req =
+        typeof store.openKeyCursor === 'function'
+          ? store.openKeyCursor()
+          : store.openCursor();
       req.onsuccess = () => {
         const cursor = req.result;
         if (cursor) {
@@ -62,27 +88,48 @@ export async function pruneLocalRecordHistory(maxPerRecord = DEFAULT_MAX_HISTORY
           const idx = primaryKey.indexOf(':history:');
           if (idx > 0) {
             const baseKey = primaryKey.slice(0, idx);
-            const val = cursor.value as DurableRecord | undefined;
-            const list = grouped.get(baseKey) || [];
-            list.push({ key: cursor.primaryKey, createdAt: val?.createdAt || 0 });
-            grouped.set(baseKey, list);
+            const list = groupedKeys.get(baseKey) || [];
+            list.push(cursor.primaryKey);
+            groupedKeys.set(baseKey, list);
           }
           cursor.continue();
           return;
         }
-        grouped.forEach((items, baseKey) => {
+        groupedKeys.forEach((keys, baseKey) => {
           const limitForKey = baseKey.includes('_worktable_')
             ? Math.min(maxPerRecord, 1)
             : maxPerRecord;
-          if (items.length <= limitForKey) return;
-          items.sort((a, b) => b.createdAt - a.createdAt);
-          for (let i = limitForKey; i < items.length; i += 1) {
-            try {
-              store.delete(items[i].key);
-              deletedCount += 1;
-            } catch {
-              // Ignore individual delete failures
+          if (keys.length <= limitForKey) return;
+          if (limitForKey <= 0) {
+            for (const key of keys) {
+              try {
+                store.delete(key);
+                deletedCount += 1;
+              } catch {}
             }
+            return;
+          }
+          const entries: { key: IDBValidKey; createdAt: number }[] = [];
+          let remaining = keys.length;
+          for (const key of keys) {
+            const getReq = store.get(key);
+            getReq.onsuccess = () => {
+              const val = getReq.result as DurableRecord | undefined;
+              entries.push({ key, createdAt: val?.createdAt || 0 });
+              remaining -= 1;
+              if (remaining === 0) {
+                entries.sort((a, b) => b.createdAt - a.createdAt);
+                for (let i = limitForKey; i < entries.length; i += 1) {
+                  try {
+                    store.delete(entries[i].key);
+                    deletedCount += 1;
+                  } catch {}
+                }
+              }
+            };
+            getReq.onerror = () => {
+              remaining -= 1;
+            };
           }
         });
       };

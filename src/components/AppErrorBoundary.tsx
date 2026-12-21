@@ -6,6 +6,7 @@ import {
   evictEphemeralLocalStorageCaches,
   revokeAllCachedBlobUrls,
 } from '../services/mediaBlobVault';
+import { clearBrowserCachesAndServiceWorkers } from '../utils/mobileRuntime';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -62,22 +63,29 @@ export class AppErrorBoundary extends React.Component<
       // Best-effort memory and ephemeral cache release
     }
     try {
+      await clearBrowserCachesAndServiceWorkers();
+    } catch {
+      // Best-effort SW/Cache Storage reset
+    }
+    try {
       await pruneLocalRecordHistory(0);
     } catch {
       // Best-effort cleanup
     }
     try {
-      // Remove oversized volatile localStorage caches while preserving saved cloud identity & core archive
+      // Remove oversized volatile localStorage caches & non-authoritative mirrors while preserving saved cloud identity & core archive
       const keysToCheck: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
         if (k) keysToCheck.push(k);
       }
       for (const k of keysToCheck) {
-        if (k.includes(':history:')) {
+        if (k.includes(':history:') || k.startsWith('mimi_collection_v1_')) {
           localStorage.removeItem(k);
         }
       }
+      sessionStorage.removeItem('mimi_boot_crash_strikes');
+      sessionStorage.removeItem('mimi_boot_healthy');
     } catch {
       // Ignore storage access errors
     }

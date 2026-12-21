@@ -14730,8 +14730,9 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           if (rel.startsWith("assets/") || rel.startsWith("images/")) {
             res.setHeader("Cache-Control", IMMUTABLE_CDN_CACHE_CONTROL);
             res.setHeader("CDN-Cache-Control", "public, max-age=31536000, immutable");
-          } else if (rel.endsWith(".html")) {
-            res.setHeader("Cache-Control", "no-cache");
+          } else if (rel === "sw.js" || rel === "manifest.json" || rel.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            res.setHeader("CDN-Cache-Control", "no-store");
           } else {
             res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=86400");
           }
@@ -14840,6 +14841,8 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       } catch {
         // Fallback to standard SPA index
       }
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.setHeader("CDN-Cache-Control", "no-store");
       return res.sendFile(indexPath);
     });
   } else {
@@ -14938,18 +14941,26 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           req,
           html,
         });
-        res.setHeader(
-          "Cache-Control",
-          enriched.matched
-            ? "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
-            : "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
-        );
+        if (enriched.matched) {
+          res.setHeader(
+            "Cache-Control",
+            "public, max-age=60, s-maxage=120, stale-while-revalidate=300"
+          );
+        } else {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          res.setHeader("CDN-Cache-Control", "no-store");
+        }
         res
           .status(200)
           .setHeader("Content-Type", "text/html; charset=utf-8")
           .send(enriched.matched ? enriched.html : html);
       } catch {
-        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(resolveTemplateHtml());
+        res
+          .status(200)
+          .setHeader("Cache-Control", "no-cache, no-store, must-revalidate")
+          .setHeader("CDN-Cache-Control", "no-store")
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(resolveTemplateHtml());
       }
     });
   }

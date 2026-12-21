@@ -10,6 +10,7 @@ import {
 import {
   installMobileRuntimeGuards,
   isConstrainedMobileBrowser,
+  isSafeBootMode,
 } from './utils/mobileRuntime';
 import './index.css';
 
@@ -20,9 +21,9 @@ installMobileRuntimeGuards({
   },
 });
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD) {
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && import.meta.env.PROD && !isSafeBootMode()) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => {
       // Service worker registration is progressive enhancement only
     });
   });
@@ -47,10 +48,12 @@ if (typeof window !== 'undefined') {
     }
   });
 
-  const hygieneDelayMs = isConstrainedMobileBrowser() ? 6000 : 4500;
-  window.setTimeout(() => {
-    void runBootStorageHygiene().catch(() => {});
-  }, hygieneDelayMs);
+  if (!isSafeBootMode()) {
+    const hygieneDelayMs = isConstrainedMobileBrowser() ? 8000 : 5000;
+    window.setTimeout(() => {
+      void runBootStorageHygiene().catch(() => {});
+    }, hygieneDelayMs);
+  }
 }
 
 createRoot(document.getElementById('root')!).render(

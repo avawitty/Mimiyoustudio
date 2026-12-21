@@ -957,24 +957,35 @@ export async function syncFullAccountArchive(
       }
     };
 
-    // Hydrate collections in small sequential batches (max 3 concurrent) to keep peak heap memory low
-    const [issues, pocket, folders] = await Promise.all([
+    const yieldForGc = () => new Promise<void>((resolve) => setTimeout(resolve, 40));
+
+    // Hydrate collections in small sequential batches (max 2 concurrent + GC yield) to keep peak heap memory low
+    const [issues, pocket] = await Promise.all([
       runSafe('issues', () => fetchCompleteIssues(uid), []),
       runSafe('pocket', () => fetchCompletePocket(uid), []),
-      runSafe('folders', () => fetchCompleteFolders(uid), []),
     ]);
-    const [treatments, slips, wardrobeSnapshot] = await Promise.all([
+    await yieldForGc();
+    const [folders, treatments] = await Promise.all([
+      runSafe('folders', () => fetchCompleteFolders(uid), []),
       runSafe('treatmentRecipes', () => fetchCompleteTreatmentRecipes(uid), []),
+    ]);
+    await yieldForGc();
+    const [slips, wardrobeSnapshot] = await Promise.all([
       runSafe('semioticSlips', () => fetchCompleteSemioticSlips(uid), []),
       runSafe('wardrobe', () => fetchWardrobeSnapshot(uid), { items: [], capsules: [], looks: [] }),
     ]);
+    await yieldForGc();
     const [editReports] = await Promise.all([
       runSafe('editReports', () => fetchAuthoredCollection(uid, 'editReports'), []),
       runSafe('idiolect', () => fetchCompleteIdiolect(uid), null),
-      runSafe('editObjects', () => fetchAuthoredCollection(uid, 'editObjects'), []),
     ]);
+    await yieldForGc();
     await Promise.all([
+      runSafe('editObjects', () => fetchAuthoredCollection(uid, 'editObjects'), []),
       runSafe('editCompilations', () => fetchAuthoredCollection(uid, 'editCompilations'), []),
+    ]);
+    await yieldForGc();
+    await Promise.all([
       runSafe('editObservations', () => fetchAuthoredCollection(uid, 'editObservations'), []),
       runSafe('worktable', () => fetchCompleteDrafts(uid), []),
     ]);
