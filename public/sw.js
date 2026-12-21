@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mimi-pocket-shell-v7';
+const CACHE_NAME = 'mimi-pocket-shell-v8';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/favicon.ico',

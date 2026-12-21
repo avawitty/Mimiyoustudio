@@ -60,6 +60,10 @@ import {
   isSafeBootMode,
 } from './utils/mobileRuntime';
 import {
+  ensureEditorialFontsLoaded,
+  scheduleIdleEditorialFontsOnDesktop,
+} from './utils/editorialFontLoader';
+import {
   detectAuthoredZinesInStorage,
   markFirstVisitInvitationSeen,
   readFirstVisitSeenFlag,
@@ -328,6 +332,7 @@ const MainApp: React.FC<MainAppProps> = ({
   useEffect(() => {
     setActivePocketHandoff(null);
   }, [user?.uid]);
+
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (typeof window !== 'undefined') {
       const resolved = resolveChamberFromLocation(window.location);
@@ -335,6 +340,25 @@ const MainApp: React.FC<MainAppProps> = ({
     }
     return 'studio';
   });
+
+  useEffect(() => {
+    scheduleIdleEditorialFontsOnDesktop();
+  }, []);
+
+  useEffect(() => {
+    if (
+      appState === AppState.REVEALED ||
+      viewMode === 'tailor' ||
+      viewMode === 'foundry' ||
+      viewMode === 'clique' ||
+      (viewMode as string) === 'proscenium' ||
+      viewMode === 'archive' ||
+      viewMode === 'colophon' ||
+      viewMode === 'the_loom'
+    ) {
+      ensureEditorialFontsLoaded();
+    }
+  }, [appState, viewMode]);
   const [prosceniumTab, setProsceniumTab] = useState<ProsceniumTab>(() => {
     if (typeof window !== 'undefined') {
       const resolved = resolveChamberFromLocation(window.location);
@@ -1725,26 +1749,30 @@ const MainApp: React.FC<MainAppProps> = ({
               />
             )}
             {viewMode === 'studio' && (
-              <InputStudio
-                    key={uid}
-                openPocketPicker={pocketPickerRequested}
-                onConsumePocketPickerRequest={() => setPocketPickerRequested(false)}
-                onRefine={handleRefine}
-                isThinking={appState === AppState.THINKING}
-                onOpenTailor={() => setViewMode('tailor')}
-                onOpenAnchors={() => setViewMode('archive')}
-                onOpenScry={(seedQuery) => handleLaunchScryWithSeed(seedQuery || '')}
-                onOpenDossier={() => setViewMode('dossier')}
-                onOpenFoundry={() => setViewMode('foundry')}
-                onOpenByokPanel={() => setPatronageModalState({ open: true, tab: 'byok' })}
-                isFocusMode={isFocusMode}
-                generationError={generationError}
-                onRetryGeneration={handleRetryGeneration}
-                onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
-                onDismissGenerationError={() => setGenerationError(null)}
-                initialTreatment={pendingStudioTreatment}
-                onConsumeInitialTreatment={() => setPendingStudioTreatment(null)}
-              />
+              userLoading ? (
+                <ChamberLoadingFallback />
+              ) : (
+                <InputStudio
+                  key={uid}
+                  openPocketPicker={pocketPickerRequested}
+                  onConsumePocketPickerRequest={() => setPocketPickerRequested(false)}
+                  onRefine={handleRefine}
+                  isThinking={appState === AppState.THINKING}
+                  onOpenTailor={() => setViewMode('tailor')}
+                  onOpenAnchors={() => setViewMode('archive')}
+                  onOpenScry={(seedQuery) => handleLaunchScryWithSeed(seedQuery || '')}
+                  onOpenDossier={() => setViewMode('dossier')}
+                  onOpenFoundry={() => setViewMode('foundry')}
+                  onOpenByokPanel={() => setPatronageModalState({ open: true, tab: 'byok' })}
+                  isFocusMode={isFocusMode}
+                  generationError={generationError}
+                  onRetryGeneration={handleRetryGeneration}
+                  onCreateFallbackDraft={handleCreateExplicitFallbackDraft}
+                  onDismissGenerationError={() => setGenerationError(null)}
+                  initialTreatment={pendingStudioTreatment}
+                  onConsumeInitialTreatment={() => setPendingStudioTreatment(null)}
+                />
+              )
             )}
             {viewMode === 'tailor' && (
               userLoading ? (

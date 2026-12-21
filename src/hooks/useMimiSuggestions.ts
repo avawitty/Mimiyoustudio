@@ -22,6 +22,7 @@ import {
 import {
   markProactiveObservationSurfaced,
 } from '../utils/suggestionEligibility';
+import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
 import type {
   AestheticObservation,
   FeedbackAction,
@@ -53,10 +54,21 @@ export function useMimiSuggestions(options: UseMimiSuggestionsOptions) {
   const { user, profile } = useUser();
   const ownerId = user?.uid || profile?.uid || 'ghost_user';
   const [revision, setRevision] = useState(0);
+  const [isReadyForCompile, setIsReadyForCompile] = useState<boolean>(
+    () => !isConstrainedMobileBrowser() && !isSafeBootMode()
+  );
   const [inspectingTarget, setInspectingTarget] = useState<{
     suggestion?: MimiSuggestion;
     observation?: AestheticObservation;
   } | null>(null);
+
+  useEffect(() => {
+    if (isReadyForCompile || isSafeBootMode()) return;
+    const timer = window.setTimeout(() => {
+      setIsReadyForCompile(true);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isReadyForCompile]);
 
   useEffect(() => {
     const onInvalidated = (evt: Event) => {
@@ -71,13 +83,24 @@ export function useMimiSuggestions(options: UseMimiSuggestionsOptions) {
   }, [ownerId]);
 
   const workspaceData = useMemo(() => {
+    const preferences = loadIntelligencePreferences(ownerId);
+    if (!isReadyForCompile) {
+      return {
+        mios: [],
+        pocketItems: [],
+        zines: [],
+        scryFindings: [],
+        tasteNodes: [],
+        tasteEdges: [],
+        preferences,
+      };
+    }
     mimiIntelligenceService.setActiveOwner(ownerId);
     const mios = mimiIntelligenceService.getAllMios(ownerId);
     const pocketItems = getLocalPocket(ownerId);
     const zines = getLocalZines(ownerId);
     const scryFindings = getLocalScryFindings(ownerId);
     const graph = getLocalTasteGraph(ownerId);
-    const preferences = loadIntelligencePreferences(ownerId);
     return {
       mios,
       pocketItems,
@@ -88,9 +111,15 @@ export function useMimiSuggestions(options: UseMimiSuggestionsOptions) {
       preferences,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerId, revision]);
+  }, [ownerId, revision, isReadyForCompile]);
 
   const bundle = useMemo(() => {
+    if (!isReadyForCompile) {
+      return {
+        observations: [] as AestheticObservation[],
+        preferences: workspaceData.preferences,
+      };
+    }
     return compileAestheticIntelligence({
       ownerId,
       activeProjectId,
@@ -98,9 +127,10 @@ export function useMimiSuggestions(options: UseMimiSuggestionsOptions) {
       currentInquiryText,
       ...workspaceData,
     });
-  }, [ownerId, activeProjectId, activeProjectTitle, currentInquiryText, workspaceData]);
+  }, [ownerId, activeProjectId, activeProjectTitle, currentInquiryText, workspaceData, isReadyForCompile]);
 
   const suggestions = useMemo(() => {
+    if (!isReadyForCompile) return [] as MimiSuggestion[];
     return generateSurfaceSuggestions({
       snapshot: {
         ownerId,
@@ -120,6 +150,7 @@ export function useMimiSuggestions(options: UseMimiSuggestionsOptions) {
     workspaceData,
     surface,
     isUserActivelyEditing,
+    isReadyForCompile,
   ]);
 
   // Mark proactive surface exposure once rendered on Home or Pocket

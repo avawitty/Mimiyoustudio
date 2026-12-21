@@ -99,16 +99,9 @@ import {
   formatDictationTimer,
   type CapturedVoiceMemoArtifact,
 } from '../hooks/useInlineDictation';
-import {
+import type {
   MediaFile,
-  transcribeAudio,
-  generateFastSpark,
-  analyzeUploadedMedia,
-  extractTaskIntelligence,
-  scrapeOpenGraphLink,
-  runCalibratedDecisions,
-  fetchStudioCulturalNewsContext,
-  type CalibratedDecisionResult,
+  CalibratedDecisionResult,
 } from '../services/geminiService';
 import { addToPocket, getCloudUserState } from '../services/firebase';
 import { readSavedState, type TailorDraft } from '../services/userStatePersistence';
@@ -755,8 +748,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         existingStored[1] === 'Cryptic' &&
         existingStored[2] === 'Academic');
 
-    if (isOnlyDefaultBaseline) {
-      (async () => {
+    let tailorHydrationTimer: number | null = null;
+    if (isOnlyDefaultBaseline && !isSafeBootMode()) {
+      const runTailorHydration = async () => {
         try {
           const localDraft = await readSavedState<TailorDraft>(uid, 'tailor');
           let draftTags = sanitizeStudioToneList(
@@ -788,11 +782,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         } catch {
           // Graceful fallback to sync resolution already populated
         }
-      })();
+      };
+
+      if (isConstrainedMobileBrowser()) {
+        tailorHydrationTimer = window.setTimeout(() => {
+          if (!cancelled) void runTailorHydration();
+        }, 2200);
+      } else {
+        void runTailorHydration();
+      }
     }
 
     return () => {
       cancelled = true;
+      if (tailorHydrationTimer !== null) {
+        window.clearTimeout(tailorHydrationTimer);
+      }
       window.removeEventListener('mimi_active_palette_changed', handlePaletteEvent);
       window.removeEventListener('storage', syncPalette);
     };
@@ -863,6 +868,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
       if (!options?.allowUnfetchedFallback) {
         try {
+          const { scrapeOpenGraphLink } = await import('../services/geminiService');
           const scraped = await scrapeOpenGraphLink(fallbackResolved.url);
           const hasImage = Boolean(scraped.imageUrl);
           resolved = buildVerifiedReferenceItem({
@@ -997,6 +1003,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         input.trim() ||
         customCoverTitle.trim() ||
         'current contemporary art, architecture, fashion, design, and cultural news';
+      const { fetchStudioCulturalNewsContext } = await import('../services/geminiService');
       const brief = await fetchStudioCulturalNewsContext(seedQuery, {
         tone: selectedTone,
       });
@@ -1727,16 +1734,33 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   useEffect(() => {
     let active = true;
+    let themeHydrationTimer: number | null = null;
     setAvailableChromaticThemes(listCustomChromaticThemes(uid));
-    hydrateCustomChromaticThemes(uid).then((loaded) => {
-      if (active) setAvailableChromaticThemes(loaded);
-    });
+    if (!isSafeBootMode()) {
+      const runThemeHydration = () => {
+        hydrateCustomChromaticThemes(uid)
+          .then((loaded) => {
+            if (active) setAvailableChromaticThemes(loaded);
+          })
+          .catch(() => {});
+      };
+      if (isConstrainedMobileBrowser()) {
+        themeHydrationTimer = window.setTimeout(() => {
+          if (active) runThemeHydration();
+        }, 2800);
+      } else {
+        runThemeHydration();
+      }
+    }
     const onThemesUpdated = () => {
       setAvailableChromaticThemes(listCustomChromaticThemes(uid));
     };
     window.addEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onThemesUpdated);
     return () => {
       active = false;
+      if (themeHydrationTimer !== null) {
+        window.clearTimeout(themeHydrationTimer);
+      }
       window.removeEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onThemesUpdated);
     };
   }, [uid]);
@@ -1947,68 +1971,85 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    void fetchCompleteDolls(uid)
-      .then((records) => {
-        if (cancelled) return;
-        setStudioDolls(records);
-        if (records.length > 0) {
-          const defaultResolved = resolveVerifiedDollConditioning(
-            records[0],
-            records[0].activeManifestationId || null
-          );
-          setStandaloneDollBinding((prev) => prev || defaultResolved);
-          if (defaultResolved) {
-            setStandalonePlateBindings((prev) => {
-              const alreadyHasSubjectMeta = prev.some(
-                (pb) =>
-                  Boolean(pb.subjectDollId) ||
-                  (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0)
+    let dollsHydrationTimer: number | null = null;
+    if (isSafeBootMode()) return;
+
+    const runDollsHydration = () => {
+      void fetchCompleteDolls(uid)
+        .then((records) => {
+          if (cancelled) return;
+          setStudioDolls(records);
+          if (records.length > 0) {
+            const defaultResolved = resolveVerifiedDollConditioning(
+              records[0],
+              records[0].activeManifestationId || null
+            );
+            setStandaloneDollBinding((prev) => prev || defaultResolved);
+            if (defaultResolved) {
+              setStandalonePlateBindings((prev) => {
+                const alreadyHasSubjectMeta = prev.some(
+                  (pb) =>
+                    Boolean(pb.subjectDollId) ||
+                    (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0)
+                );
+                if (alreadyHasSubjectMeta) return prev;
+                return prev.map((pb) => ({
+                  ...pb,
+                  ...buildPlateBindingSubjectPatch([defaultResolved], pb.includeSubject),
+                }));
+              });
+            }
+            setInheritedEnclosureState((prev) => {
+              if (!prev || prev.dollBinding?.isVerifiedImageBound) return prev;
+              const preferred =
+                (prev.handoff.preferredDollId
+                  ? records.find((d) => d.id === prev.handoff.preferredDollId)
+                  : undefined) || records[0];
+              const resolved = resolveVerifiedDollConditioning(
+                preferred,
+                prev.handoff.preferredManifestationId || preferred?.activeManifestationId || null
               );
-              if (alreadyHasSubjectMeta) return prev;
-              return prev.map((pb) => ({
-                ...pb,
-                ...buildPlateBindingSubjectPatch([defaultResolved], pb.includeSubject),
-              }));
+              if (!resolved) return prev;
+              return {
+                ...prev,
+                dollBinding: resolved,
+                layers: {
+                  ...prev.layers,
+                  subject: prev.layers.subject || resolved.isVerifiedImageBound,
+                },
+                plateBindings: prev.plateBindings.map((pb) => {
+                  if (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0) {
+                    return pb;
+                  }
+                  const nextInclude =
+                    pb.slot !== 'conclusion'
+                      ? pb.includeSubject || resolved.isVerifiedImageBound
+                      : pb.includeSubject;
+                  return {
+                    ...pb,
+                    ...buildPlateBindingSubjectPatch([resolved], nextInclude),
+                  };
+                }),
+              };
             });
           }
-          setInheritedEnclosureState((prev) => {
-            if (!prev || prev.dollBinding?.isVerifiedImageBound) return prev;
-            const preferred =
-              (prev.handoff.preferredDollId
-                ? records.find((d) => d.id === prev.handoff.preferredDollId)
-                : undefined) || records[0];
-            const resolved = resolveVerifiedDollConditioning(
-              preferred,
-              prev.handoff.preferredManifestationId || preferred?.activeManifestationId || null
-            );
-            if (!resolved) return prev;
-            return {
-              ...prev,
-              dollBinding: resolved,
-              layers: {
-                ...prev.layers,
-                subject: prev.layers.subject || resolved.isVerifiedImageBound,
-              },
-              plateBindings: prev.plateBindings.map((pb) => {
-                if (Array.isArray(pb.subjectRefs) && pb.subjectRefs.length > 0) {
-                  return pb;
-                }
-                const nextInclude =
-                  pb.slot !== 'conclusion'
-                    ? pb.includeSubject || resolved.isVerifiedImageBound
-                    : pb.includeSubject;
-                return {
-                  ...pb,
-                  ...buildPlateBindingSubjectPatch([resolved], nextInclude),
-                };
-              }),
-            };
-          });
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    };
+
+    if (isConstrainedMobileBrowser()) {
+      dollsHydrationTimer = window.setTimeout(() => {
+        if (!cancelled) runDollsHydration();
+      }, 3200);
+    } else {
+      runDollsHydration();
+    }
+
     return () => {
       cancelled = true;
+      if (dollsHydrationTimer !== null) {
+        window.clearTimeout(dollsHydrationTimer);
+      }
     };
   }, [uid]);
 
@@ -2340,17 +2381,40 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     // Proof State contract: Studio strictly consumes only an explicitly Approved proof—never an unapproved anchored proof or draft.
     setActiveTasteVersion(resolveActiveApprovedProof(versions));
 
-    const anchors = getLocalAnchors(uid).filter(
+    const allLocalAnchors = getLocalAnchors(uid);
+    const anchors = allLocalAnchors.filter(
       (a) => a.approvalState === 'approved' || a.approvalState === 'applied'
     );
+    const localSpecimens = getLocalSpecimens(uid);
     setApprovedAnchors(anchors);
-    setAllSpecimens(getLocalSpecimens(uid));
+    setAllSpecimens(localSpecimens);
     setAllContinuumZines(getLocalZines(uid));
     setProtocolPresets(getLocalProtocolPresets(uid));
     setSavedDrafts(
       getLocalWorktableDrafts(uid).filter((draft) => draft.id !== 'worktable_active')
     );
-    refreshStarTagCatalog();
+
+    let starCatalogTimer: number | null = null;
+    const hydrateStarCatalogFromCurrent = () => {
+      const allRecipes = getLocalTreatmentRecipes(uid);
+      const allDolls = getLocalDolls(uid);
+      const wardrobeItems = wardrobeLibrary || getLocalWardrobeItems(uid);
+      setStarTagCatalog(
+        buildStarTagCatalog({
+          specimens: localSpecimens,
+          anchors: allLocalAnchors,
+          recipes: allRecipes,
+          dolls: allDolls,
+          wardrobeItems,
+        })
+      );
+    };
+
+    if (isConstrainedMobileBrowser()) {
+      starCatalogTimer = window.setTimeout(hydrateStarCatalogFromCurrent, 650);
+    } else {
+      hydrateStarCatalogFromCurrent();
+    }
 
     let deferredBootTimer: number | null = null;
     if (!isSafeBootMode() && !isConstrainedMobileBrowser()) {
@@ -2409,6 +2473,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     window.addEventListener('mimi:record-save-status', handleRecordSaveStatus);
 
     return () => {
+      if (starCatalogTimer !== null) window.clearTimeout(starCatalogTimer);
       if (deferredBootTimer !== null) window.clearTimeout(deferredBootTimer);
       if (syncRefreshTimer) clearTimeout(syncRefreshTimer);
       window.removeEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
@@ -2633,6 +2698,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     reader.onload = async (e) => {
       setIsTranscribing(true);
       try {
+        const { transcribeAudio } = await import('../services/geminiService');
         const text = await transcribeAudio(
           e.target?.result as string,
           file.type || 'audio/mp3'
@@ -2745,6 +2811,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     if (!target) return;
     setAnalyzingIndex(idx);
     try {
+      const { analyzeUploadedMedia } = await import('../services/geminiService');
       const analysis = await analyzeUploadedMedia(target);
       setMediaFiles((prev) =>
         prev.map((m, i) => (i === idx ? { ...m, analysis } : m))
@@ -2763,6 +2830,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setIsSparkLoading(true);
     setValidationError(null);
     try {
+      const { generateFastSpark } = await import('../services/geminiService');
       const spark = await generateFastSpark(
         input || SPECTRAL_PROMPTS[promptIndex],
         selectedTone,
@@ -2782,6 +2850,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const handleTaskIntelligence = async () => {
     setIsTasksLoading(true);
     try {
+      const { extractTaskIntelligence } = await import('../services/geminiService');
       const items = await extractTaskIntelligence(
         input || SPECTRAL_PROMPTS[promptIndex],
         selectedTone
@@ -2807,6 +2876,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       reader.onload = async (e) => {
         setIsTranscribing(true);
         try {
+          const { transcribeAudio } = await import('../services/geminiService');
           const text = await transcribeAudio(e.target?.result as string, capturedBlob.type);
           if (text) {
             setInput((prev) => (prev ? `${prev} ${text}` : text));
@@ -8405,6 +8475,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       setStudioDecisionLoading(true);
                       setStudioDecisionError(null);
                       try {
+                        const { runCalibratedDecisions } = await import('../services/geminiService');
                         const res = await runCalibratedDecisions({
                           input: input.trim(),
                           preset: 'studio_inquiry_routing',
