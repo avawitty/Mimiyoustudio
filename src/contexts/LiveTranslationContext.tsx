@@ -307,7 +307,7 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
       };
 
       const initialApplied = applyCachedNow();
-      setTranslatedNodeCount(initialApplied);
+      setTranslatedNodeCount((prev) => (prev === initialApplied ? prev : initialApplied));
 
       // Find remaining uncached unique strings
       const allSources = [...sourceStrings, ...placeholderSources];
@@ -338,7 +338,7 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
           await translateStrings(batch, langCode);
           if (activeRunIdRef.current !== runId) return;
           const appliedCount = applyCachedNow();
-          setTranslatedNodeCount(appliedCount);
+          setTranslatedNodeCount((prev) => (prev === appliedCount ? prev : appliedCount));
         }
       } catch (err: any) {
         if (activeRunIdRef.current === runId) {
@@ -375,8 +375,9 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
       if (isApplyingDomRef.current) return;
       const hasRelevantMutation = mutations.some(
         (m) =>
-          (m.type === 'childList' && m.addedNodes.length > 0) ||
-          (m.type === 'characterData' && !isInsideNoTranslate(m.target))
+          m.type === 'childList' &&
+          m.addedNodes.length > 0 &&
+          !isInsideNoTranslate(m.target)
       );
       if (!hasRelevantMutation) return;
 
@@ -385,7 +386,7 @@ export const LiveTranslationProvider: React.FC<{ children: React.ReactNode }> = 
       }
       debounceTimerRef.current = window.setTimeout(() => {
         void translateDomTree(targetLanguage);
-      }, 260);
+      }, 600);
     });
 
     observer.observe(root, {

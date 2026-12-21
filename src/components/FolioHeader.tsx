@@ -419,7 +419,6 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
           backgroundColor: 'var(--color-surface)',
           color: 'var(--color-foreground)',
           borderColor: 'var(--color-border)',
-          willChange: 'transform, opacity',
         }}
         className={`sticky top-0 z-40 bg-nous-surface text-nous-text border-b border-nous-border transition-colors duration-200 pt-[env(safe-area-inset-top,0px)] shadow-2xs ${
           isNavHidden ? 'pointer-events-none' : 'pointer-events-auto'
@@ -1613,11 +1612,10 @@ export const FolioHeader: React.FC<FolioHeaderProps> = ({
           transition={navDrawerTransition}
           onFocusCapture={revealNav}
           style={{
-            backgroundColor: 'color-mix(in srgb, var(--color-surface) 92%, transparent)',
+            backgroundColor: 'var(--color-surface)',
             borderColor: 'var(--color-border)',
-            willChange: 'transform, opacity',
           }}
-          className={`no-print sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.08)] ${
+          className={`no-print sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t sm:backdrop-blur-md pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.08)] ${
             isNavHidden ? 'pointer-events-none' : 'pointer-events-auto'
           }`}
         >

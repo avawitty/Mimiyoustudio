@@ -47,10 +47,10 @@ export interface ScrollNavMetrics {
 }
 
 const DEFAULT_OPTIONS: Required<ScrollNavOptions> = {
-  topRevealOffset: 36,
-  hideStartOffset: 56,
-  hideThreshold: 22,
-  revealThreshold: 10,
+  topRevealOffset: 64,
+  hideStartOffset: 110,
+  hideThreshold: 48,
+  revealThreshold: 20,
 };
 
 /**

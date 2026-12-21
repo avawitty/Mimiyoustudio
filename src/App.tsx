@@ -1345,7 +1345,7 @@ const MainApp: React.FC<MainAppProps> = ({
   return (
     <div
       data-focus-mode={isFocusMode ? 'true' : 'false'}
-      className={`min-h-screen w-full bg-nous-base text-nous-text flex flex-col overflow-x-hidden transition-[padding] duration-300 ${
+      className={`min-h-screen w-full bg-nous-base text-nous-text flex flex-col overflow-x-clip transition-[padding] duration-300 ${
         showPinnedRailPadding ? (isRailExpanded ? 'lg:pl-[244px]' : 'lg:pl-[74px]') : ''
       }`}
     >

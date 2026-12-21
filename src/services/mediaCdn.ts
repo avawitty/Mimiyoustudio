@@ -67,6 +67,24 @@ export function isOptimizableLocalAssetPath(url: string): boolean {
   return OPTIMIZABLE_LOCAL_EXT_RE.test(cleanPath);
 }
 
+export function isDirectEdgeCdnUrl(url: string, cdnBaseUrl?: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'assets.mimi.you' || host.endsWith('.r2.dev') || host.endsWith('.r2.cloudflarestorage.com')) {
+      return true;
+    }
+    if (cdnBaseUrl) {
+      const configuredHost = new URL(cdnBaseUrl).hostname.toLowerCase();
+      if (configuredHost === host) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Resolves any Mimi media reference (IndexedDB `mimi-blob://`, local `/assets/*`,
  * Firebase Storage, or Cloudflare R2 CDN URL) into a fast, responsive, edge-cached
@@ -108,7 +126,12 @@ export function resolveCdnMediaUrl(
     return `/api/media/cdn?${query}`;
   }
 
-  // 4. Allowlisted remote Cloud Storage / CDN URLs -> route through responsive WebP/AVIF edge optimizer
+  // 4. Already-optimized Cloudflare R2 / Edge CDN URLs load straight from edge (zero Node proxy/Sharp RAM spike)
+  if (/^https:\/\//i.test(trimmed) && isDirectEdgeCdnUrl(trimmed, cdnBase)) {
+    return trimmed;
+  }
+
+  // 5. Allowlisted non-R2 Cloud Storage URLs -> route through responsive WebP/AVIF edge optimizer
   if (!options.disableOptimizer && /^https:\/\//i.test(trimmed)) {
     const cleanNoQuery = trimmed.split('?')[0].toLowerCase();
     // Skip video/audio/svg remote files from image optimizer
@@ -146,6 +169,9 @@ export function buildCdnSrcSet(
     return undefined;
   }
   const cdnBase = readConfiguredCdnBaseUrl(options.cdnBaseUrl);
+  if (/^https:\/\//i.test(trimmed) && isDirectEdgeCdnUrl(trimmed, cdnBase)) {
+    return undefined;
+  }
   const eligible =
     isOptimizableLocalAssetPath(trimmed) ||
     (/^https:\/\//i.test(trimmed) && isOptimizableCdnRemoteUrl(trimmed, cdnBase));

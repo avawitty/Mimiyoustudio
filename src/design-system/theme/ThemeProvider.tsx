@@ -278,11 +278,16 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const setPaletteById = (idOrName: string) => {
     const resolvedId = resolvePaletteId(idOrName);
-    setAppearance((prev) => ({
-      ...prev,
-      paletteId: resolvedId,
-      accentOverride: undefined,
-    }));
+    setAppearance((prev) => {
+      if (prev.paletteId === resolvedId && !prev.accentOverride) {
+        return prev;
+      }
+      return {
+        ...prev,
+        paletteId: resolvedId,
+        accentOverride: undefined,
+      };
+    });
   };
 
   const setMaterialOverrideId = (materialOverrideId?: MaterialId) => {

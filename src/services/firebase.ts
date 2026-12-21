@@ -1909,8 +1909,12 @@ async function tryUploadToServerR2Cdn(params: {
   contentType: string;
   filename: string;
 }): Promise<string | null> {
-  // Reserve API upload path for <= 12 MB payloads; larger media streams directly to Firebase Storage
-  if (params.blob.size > 12 * 1024 * 1024) return null;
+  // Keep base64 API payload lean on mobile to avoid WebKit RAM spikes; larger blobs stream directly to Firebase Storage
+  const isMobile =
+    typeof navigator !== 'undefined' &&
+    /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || '');
+  const maxApiBytes = isMobile ? 4 * 1024 * 1024 : 10 * 1024 * 1024;
+  if (params.blob.size > maxApiBytes) return null;
   if (!(await isServerR2CdnAvailable())) return null;
   const user = auth.currentUser;
   if (!user) return null;
@@ -1943,11 +1947,15 @@ async function tryUploadToServerR2Cdn(params: {
       cachedR2UploadAvailability = { checkedAt: Date.now(), available: false };
       return null;
     }
-    if (!resp.ok) return null;
+    if (!resp.ok) {
+      console.warn(`[Cloudflare R2] Upload returned HTTP ${resp.status}; falling back to Firebase Storage.`);
+      return null;
+    }
     const json = (await resp.json()) as { cdnUrl?: string; url?: string };
     const resolved = json?.cdnUrl || json?.url || '';
     return /^https?:\/\//i.test(resolved) ? resolved : null;
-  } catch {
+  } catch (err) {
+    console.warn('[Cloudflare R2] Upload unavailable; falling back to Firebase Storage:', err);
     return null;
   } finally {
     clearTimeout(timer);

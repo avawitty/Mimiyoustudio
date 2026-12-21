@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useUser } from '../contexts/UserContext';
 import { retryWorkspaceSync, workspaceFamilies, workspaceRecords } from '../services/workspaceRecords';
 import type { RecordSaveStatus as SaveEvent } from '../services/durableRecords';
@@ -6,21 +6,34 @@ import { updateSaveActivity, describeSaveActivity, confirmCollectionSync } from 
 
 type CompactSavePhase = 'idle' | 'restoring' | 'saving' | 'saved' | 'failed';
 
+interface StorageHealthSummary {
+  state: 'idle' | 'checking' | 'ready' | 'offline';
+  provider?: string;
+  cdnHost?: string;
+  r2Configured?: boolean;
+}
+
 export interface WorkspaceRestoreStatusDetail {
   restoring: boolean;
   error?: string | null;
 }
 
 export function RecordSaveStatus() {
-  const { user, loading: userLoading } = useUser();
+  const { user, loading: userLoading, lastFullSyncReport, syncAllToAccount, setIsOnboardingOpen } = useUser();
   const uid = user?.uid || 'ghost_user';
+  const isCloudAccount = Boolean(user && !user.isAnonymous && !user.uid.startsWith('ghost_'));
+
   const [activity, setActivity] = useState<SaveEvent[]>([]);
   const [isRestoringSession, setIsRestoringSession] = useState(false);
   const [hasCompletedRestore, setHasCompletedRestore] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [retryError, setRetryError] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
   const [visible, setVisible] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [ghostDraftCount, setGhostDraftCount] = useState<number>(0);
+  const [storageHealth, setStorageHealth] = useState<StorageHealthSummary>({ state: 'idle' });
 
   // Track whether a real save or restore transition occurred so repeated
   // background local/synced hydration pings do not cause distracting flicker.
@@ -29,6 +42,39 @@ export function RecordSaveStatus() {
   const hasShownInitialSavedRef = useRef(false);
   const hideTimerRef = useRef<number | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const inspectRecoveryDiagnostics = useCallback(async () => {
+    try {
+      const { collectDeviceGhostUids } = await import('../services/accountArchiveSync');
+      const ghosts = collectDeviceGhostUids(uid);
+      setGhostDraftCount(ghosts.length);
+    } catch {
+      setGhostDraftCount(0);
+    }
+
+    setStorageHealth(prev => (prev.state === 'checking' ? prev : { ...prev, state: 'checking' }));
+    try {
+      const res = await fetch('/api/storage/status', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      let cdnHost: string | undefined;
+      if (typeof data?.cdnBaseUrl === 'string' && data.cdnBaseUrl.trim()) {
+        try {
+          cdnHost = new URL(data.cdnBaseUrl).hostname;
+        } catch {
+          cdnHost = data.cdnBaseUrl;
+        }
+      }
+      setStorageHealth({
+        state: 'ready',
+        provider: data?.provider,
+        cdnHost,
+        r2Configured: Boolean(data?.r2Configured),
+      });
+    } catch {
+      setStorageHealth({ state: 'offline' });
+    }
+  }, [uid]);
 
   useEffect(() => {
     const onRestoreStatus = (event: Event) => {
@@ -50,7 +96,8 @@ export function RecordSaveStatus() {
 
   useEffect(() => {
     setActivity([]);
-    setRetryError(false);
+    setRetryError(null);
+    setSyncMessage(null);
     setExpanded(false);
     sawSavingCycleRef.current = false;
     hasShownInitialSavedRef.current = false;
@@ -102,16 +149,24 @@ export function RecordSaveStatus() {
       window.clearTimeout(bootRetryTimer);
       window.removeEventListener('online', retry);
     };
-  }, [uid]);
+  }, [uid, user]);
+
+  useEffect(() => {
+    if (expanded) {
+      void inspectRecoveryDiagnostics();
+    }
+  }, [expanded, inspectRecoveryDiagnostics]);
 
   const ownedActivity = activity.filter(event => event.uid === uid);
+  const failedCount = ownedActivity.filter(event => event.state === 'failed').length;
+  const pendingLocalCount = ownedActivity.filter(event => event.state === 'local' || event.state === 'saving').length;
   const description = describeSaveActivity(ownedActivity, Boolean(user));
   const isActivelyRestoring = userLoading || isRestoringSession;
 
   const phase: CompactSavePhase =
-    retryError || Boolean(restoreError) || ownedActivity.some(event => event.state === 'failed')
+    Boolean(retryError) || Boolean(restoreError) || failedCount > 0
       ? 'failed'
-      : ownedActivity.some(event => event.state === 'saving')
+      : isSyncingNow || ownedActivity.some(event => event.state === 'saving')
       ? 'saving'
       : isActivelyRestoring
       ? 'restoring'
@@ -189,6 +244,35 @@ export function RecordSaveStatus() {
     };
   }, [expanded]);
 
+  const handleManualSync = async (includeGuestRecovery: boolean) => {
+    if (!isCloudAccount || isSyncingNow) return;
+    setIsSyncingNow(true);
+    setRetryError(null);
+    setSyncMessage(null);
+    sawSavingCycleRef.current = true;
+    try {
+      const [report] = await Promise.all([
+        syncAllToAccount(includeGuestRecovery),
+        retryWorkspaceSync(uid),
+      ]);
+      if (!report.ok) {
+        setRetryError(report.message || 'Sync could not finish. Local records are still preserved.');
+      } else {
+        const mergedCount = report.migratedGuestUids?.length || 0;
+        setSyncMessage(
+          includeGuestRecovery && mergedCount > 0
+            ? `Recovered ${mergedCount} local archive${mergedCount === 1 ? '' : 's'} and synced.`
+            : 'All local and cloud records are in sync.'
+        );
+        void inspectRecoveryDiagnostics();
+      }
+    } catch {
+      setRetryError('Sync could not finish. Local records have not been discarded.');
+    } finally {
+      setIsSyncingNow(false);
+    }
+  };
+
   if (phase === 'idle' && !expanded) return null;
 
   const compactLabel =
@@ -209,52 +293,125 @@ export function RecordSaveStatus() {
       ? 'Restoring your Studio session and workspace records…'
       : restoreError || description || 'Workspace saved and ready.';
 
+  const syncedCounts = lastFullSyncReport?.counts;
+  const syncedSummary = syncedCounts
+    ? `${syncedCounts.issues} zines · ${syncedCounts.pocket} pocket · ${syncedCounts.wardrobe} wardrobe · ${syncedCounts.edits} edits`
+    : null;
+  const lastSyncTime = lastFullSyncReport?.syncedAt
+    ? new Date(lastFullSyncReport.syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
   return (
     <div
       ref={containerRef}
       data-testid="workspace-save-indicator"
-      className={`fixed bottom-4 right-4 sm:bottom-5 sm:right-6 z-40 flex flex-col items-end gap-2 transition-opacity duration-300 ${
+      className={`fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 right-3 sm:right-6 z-40 flex flex-col items-end gap-2 transition-opacity duration-300 ${
         isShown ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
       {expanded && (
         <div
           role="dialog"
-          aria-label="Workspace persistence details"
-          className="w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-nous-border bg-nous-surface/95 backdrop-blur-md shadow-lg p-3.5 space-y-2 text-left text-xs font-sans text-nous-text"
+          aria-label="Sync and recovery details"
+          className="w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-nous-border bg-nous-surface sm:bg-nous-surface/95 sm:backdrop-blur-md shadow-xl p-4 space-y-3 text-left text-xs font-sans text-nous-text"
         >
-          <p className="font-medium leading-snug text-nous-text">
-            {popoverHeadline}
-          </p>
-          <p className="text-[11px] leading-relaxed text-nous-subtle">
-            {user && !user.isAnonymous && !user.uid.startsWith('ghost_')
-              ? 'Signed into your cloud account. Workspace chambers and local archives sync automatically across your phone and desktop.'
-              : 'Local Ghost Mode saves only on this device. Sign in with Google or a verified email to sync across devices.'}
-          </p>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            {user && !user.isAnonymous && !user.uid.startsWith('ghost_') ? (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle">
+                Sync &amp; Recovery
+              </span>
+              <span className="font-mono text-[10px] text-nous-subtle">
+                {isCloudAccount ? 'Cloud Account' : 'Local Device'}
+              </span>
+            </div>
+            <p className="font-medium leading-snug text-nous-text">
+              {popoverHeadline}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-nous-border/70 bg-nous-bg/60 p-2.5 space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-nous-subtle">Media edge (R2)</span>
+              <span className="font-mono text-[10px] text-nous-text">
+                {storageHealth.state === 'checking'
+                  ? 'Checking…'
+                  : storageHealth.state === 'ready'
+                  ? storageHealth.r2Configured
+                    ? `${storageHealth.cdnHost || 'R2'} ready`
+                    : 'Local / fallback'
+                  : storageHealth.state === 'offline'
+                  ? 'Unreachable'
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-nous-subtle">Last cloud sync</span>
+              <span className="font-mono text-[10px] text-nous-text">
+                {lastSyncTime || (isCloudAccount ? 'Pending' : 'Sign in to sync')}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-nous-subtle">Queue status</span>
+              <span className="font-mono text-[10px] text-nous-text">
+                {failedCount > 0
+                  ? `${failedCount} need retry`
+                  : pendingLocalCount > 0
+                  ? `${pendingLocalCount} saving`
+                  : 'Clear'}
+              </span>
+            </div>
+            {syncedSummary && (
+              <p className="pt-1 border-t border-nous-border/60 font-mono text-[10px] text-nous-subtle">
+                {syncedSummary}
+              </p>
+            )}
+          </div>
+
+          {syncMessage && (
+            <p role="status" className="text-[11px] text-[#0D7A53] dark:text-emerald-300 leading-snug">
+              {syncMessage}
+            </p>
+          )}
+
+          {retryError && (
+            <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400 leading-snug">
+              {retryError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            {isCloudAccount ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSyncingNow}
+                  onClick={() => void handleManualSync(false)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6444] disabled:opacity-60 text-white font-mono text-[10px] uppercase tracking-[0.08em] cursor-pointer"
+                >
+                  {isSyncingNow ? 'Syncing…' : 'Sync & Retry Now'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSyncingNow}
+                  onClick={() => void handleManualSync(true)}
+                  className="px-2.5 py-1.5 rounded-lg border border-nous-border hover:border-nous-text/50 disabled:opacity-60 text-nous-text font-mono text-[10px] uppercase tracking-[0.06em] cursor-pointer"
+                >
+                  {ghostDraftCount > 0
+                    ? `Recover ${ghostDraftCount} Local`
+                    : 'Recover Local'}
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                className="text-[11px] font-mono underline text-nous-text hover:text-[#0D7A53] dark:hover:text-emerald-300 cursor-pointer py-1"
-                onClick={async () => {
-                  setRetryError(false);
-                  sawSavingCycleRef.current = true;
-                  try {
-                    const { syncFullAccountArchive } = await import('../services/accountArchiveSync');
-                    const [report] = await Promise.all([
-                      syncFullAccountArchive(uid, { includeDeviceGuestData: true }),
-                      retryWorkspaceSync(uid),
-                    ]);
-                    if (!report.ok) setRetryError(true);
-                  } catch {
-                    setRetryError(true);
-                  }
+                onClick={() => {
+                  setExpanded(false);
+                  setIsOnboardingOpen(true);
                 }}
+                className="px-2.5 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6444] text-white font-mono text-[10px] uppercase tracking-[0.08em] cursor-pointer"
               >
-                Sync device &amp; account now
+                Sign In to Sync
               </button>
-            ) : (
-              <span />
             )}
             <button
               type="button"
@@ -262,16 +419,11 @@ export function RecordSaveStatus() {
                 setExpanded(false);
                 if (phase !== 'saving' && phase !== 'restoring') setVisible(false);
               }}
-              className="text-[11px] font-mono text-nous-subtle hover:text-nous-text cursor-pointer py-1"
+              className="text-[11px] font-mono text-nous-subtle hover:text-nous-text cursor-pointer py-1 px-1"
             >
               Close
             </button>
           </div>
-          {retryError && (
-            <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400">
-              Sync could not finish. Local records have not been discarded.
-            </p>
-          )}
         </div>
       )}
 
@@ -280,10 +432,10 @@ export function RecordSaveStatus() {
         aria-expanded={expanded}
         aria-label={popoverHeadline || `${compactLabel} ${compactGlyph}`}
         onClick={() => setExpanded(prev => !prev)}
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md font-mono text-[10px] tracking-[0.06em] shadow-xs transition-colors cursor-pointer ${
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:py-1 rounded-full border sm:backdrop-blur-md font-mono text-[10px] tracking-[0.06em] shadow-xs transition-colors cursor-pointer ${
           phase === 'failed'
-            ? 'border-rose-500/40 bg-nous-surface/95 text-rose-700 dark:text-rose-300'
-            : 'border-nous-border/70 bg-nous-surface/85 text-nous-subtle hover:text-nous-text hover:border-nous-border'
+            ? 'border-rose-500/40 bg-nous-surface text-rose-700 dark:text-rose-300'
+            : 'border-nous-border/80 bg-nous-surface sm:bg-nous-surface/90 text-nous-subtle hover:text-nous-text hover:border-nous-border'
         }`}
       >
         <span role="status" className="leading-none">

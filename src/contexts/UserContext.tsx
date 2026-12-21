@@ -189,6 +189,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [sonicDecouplingEnabled]);
 
   const profileRef = useRef<UserProfile | null>(null);
+  const lastAppliedPaletteRef = useRef<string | null>(null);
   const syncQueue = useRef<Promise<unknown>>(Promise.resolve());
   const identityEpoch = useRef(0);
   const hydrationFailed = useRef(false);
@@ -201,7 +202,11 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     profileRef.current = normalized;
     setProfile(normalized);
-    if (normalized.tasteProfile?.primary_palette?.[0]) applyPalette(normalized.tasteProfile.primary_palette[0]);
+    const nextPalette = normalized.tasteProfile?.primary_palette?.[0] || null;
+    if (nextPalette && nextPalette !== lastAppliedPaletteRef.current) {
+      lastAppliedPaletteRef.current = nextPalette;
+      applyPalette(nextPalette);
+    }
     return normalized;
   }, [applyPalette]);
 
