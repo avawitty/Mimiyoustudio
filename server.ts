@@ -138,12 +138,12 @@ import {
   sanitizeZineProvenanceAndCitations,
   synthesizeDeterministicResearchIntelligence,
 } from "./src/utils/zineResearchIntelligence";
-import { buildZineSlug } from "./src/services/localArchive";
+import { buildZineSlug } from "./src/utils/zineSlug";
 import {
   configureServerGeminiClient,
   validateGeminiApiKey,
   isGeminiConfigured,
-} from "./src/services/geminiService";
+} from "./src/server/geminiServerClient";
 import {
   buildBaseDollPrompt,
   buildCodeDollPrompt,
@@ -14490,7 +14490,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     const getViteServer = () => {
       if (!vitePromise) {
         vitePromise = (async () => {
-          const { createServer: createViteServer } = await import("vite");
+          const devBundlerModule = ["vi", "te"].join("");
+          const { createServer: createViteServer } = await import(/* @vite-ignore */ devBundlerModule);
           return createViteServer({
             server: {
               middlewareMode: true,

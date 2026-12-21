@@ -58,7 +58,7 @@ import {
   revokeDollManifestation,
   selectActiveManifestation,
 } from '../utils/dollPassport';
-import { collection, query, where, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, getCountFromServer, limit, doc, updateDoc } from 'firebase/firestore';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { formatStarTag } from '../utils/starTagLedger';
 import {
@@ -437,7 +437,7 @@ export const UserProfileView: React.FC = () => {
 
     if (uid && !uid.startsWith('ghost_')) {
       try {
-        const keysQuery = query(collection(db, 'apiKeys'), where('userId', '==', uid));
+        const keysQuery = query(collection(db, 'apiKeys'), where('userId', '==', uid), limit(50));
         const keysSnap = await getDocs(keysQuery);
         if (!keysSnap.empty) {
           const cloudKeys = keysSnap.docs.map((d) => ({
@@ -469,9 +469,10 @@ export const UserProfileView: React.FC = () => {
         }
 
         const logsQuery = query(collection(db, 'usageLogs'), where('userId', '==', uid));
-        const logsSnap = await getDocs(logsQuery);
-        if (logsSnap.size > summary.totalInvocations) {
-          setUsageLogsCount(logsSnap.size);
+        const countSnap = await getCountFromServer(logsQuery);
+        const cloudLogCount = countSnap.data().count;
+        if (cloudLogCount > summary.totalInvocations) {
+          setUsageLogsCount(cloudLogCount);
         }
       } catch {
         // Local Sovereign API vault remains authoritative

@@ -4,6 +4,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -384,7 +386,9 @@ function saveCachedStageCurations(map: Record<string, StageCurationRecord>): voi
 
 export async function fetchStageCurationsFromCloud(): Promise<Record<string, StageCurationRecord>> {
   try {
-    const snap = await getDocs(collection(db, 'stage_curations'));
+    const snap = await getDocs(
+      query(collection(db, 'stage_curations'), orderBy('updatedAt', 'desc'), limit(200))
+    );
     const next: Record<string, StageCurationRecord> = {};
     snap.forEach((docSnap) => {
       const d = docSnap.data();
@@ -493,7 +497,9 @@ export async function fetchMyActiveTierGrant(uid: string): Promise<CuratorTierGr
 }
 
 export async function listTierGrantsFromCloud(): Promise<CuratorTierGrantRecord[]> {
-  const snap = await getDocs(collection(db, 'curator_tier_grants'));
+  const snap = await getDocs(
+    query(collection(db, 'curator_tier_grants'), orderBy('updatedAt', 'desc'), limit(100))
+  );
   const rows: CuratorTierGrantRecord[] = [];
   snap.forEach((docSnap) => {
     const parsed = parseTierGrantDoc(docSnap.id, docSnap.data() as Record<string, unknown>);
@@ -611,7 +617,9 @@ export async function fetchEditorialDispatchesFromCloud(
 ): Promise<EditorialDispatchRecord[]> {
   try {
     const colRef = collection(db, 'editorial_dispatches');
-    const q = includeArchived ? query(colRef) : query(colRef, where('status', '==', 'published'));
+    const q = includeArchived
+      ? query(colRef, orderBy('updatedAt', 'desc'), limit(50))
+      : query(colRef, where('status', '==', 'published'), orderBy('updatedAt', 'desc'), limit(50));
     const snap = await getDocs(q);
     const items: EditorialDispatchRecord[] = [];
     snap.forEach((docSnap) => {

@@ -61,8 +61,10 @@ import foundationalZinesRaw from '../data/foundationalZines.json';
 import { buildCoverCompositeMonograph } from '../utils/plateIntelligence';
 import { sanitizeZineProvenanceAndCitations } from '../utils/zineResearchIntelligence';
 import { synthesizeAccountDossierIntelligence } from '../utils/dossierIntelligence';
-import { getLocalFoundryMotifs, getLocalFoundryPresets } from './foundryStore';
+import { getLocalFoundryMotifs, getLocalFoundryPresets } from './foundryLocalCache';
 import { renderFoundryPlateDataUri } from '../utils/foundryPlateEngine';
+import { buildZineSlug } from '../utils/zineSlug';
+export { buildZineSlug };
 import { generateDefaultLinguisticSignature } from './idiolectService';
 import {
   normalizeTreatmentNegative,
@@ -1993,27 +1995,6 @@ export const FIELD_GUIDE_COLLECTION: CollectionDefinition = {
   ],
   referenceStapleIds: ['zine_seed_velvet_gag_01'],
 };
-
-export function buildZineSlug(
-  title: string,
-  id: string,
-  explicitSlug?: string
-): string {
-  if (explicitSlug && explicitSlug.trim().length > 0) {
-    return explicitSlug
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\-]+/g, '-')
-      .replace(/(^-|-$)/g, '');
-  }
-  const clean = (title || 'zine')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '')
-    .slice(0, 32);
-  const suffix = (id || '001').replace(/[^a-zA-Z0-9]/g, '').slice(-6).toLowerCase();
-  return `${clean || 'zine'}-${suffix || '01'}`;
-}
 
 export function buildCanonicalZinePath(
   zineOrSlug: Pick<ZineMetadata, 'id' | 'title' | 'slug'> | string

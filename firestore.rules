@@ -1476,24 +1476,19 @@ service cloud.firestore {
       allow delete: if isVerified() && isValidId(zineId) && (existing().userId == request.auth.uid || isAdmin());
 
       match /echoes/{echoId} {
-        allow get: if isSignedIn() && isValidId(zineId) && isValidId(echoId)
-          && exists(/databases/$(database)/documents/zines/$(zineId))
-          && (
-            get(/databases/$(database)/documents/zines/$(zineId)).data.isPublic == true ||
-            get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid ||
+        function canReadParentZine() {
+          let zineDoc = get(/databases/$(database)/documents/zines/$(zineId));
+          return zineDoc != null && (
+            zineDoc.data.isPublic == true ||
+            zineDoc.data.userId == request.auth.uid ||
             isAdmin()
           );
-        allow list: if isSignedIn() && resource.data.zineId == zineId
-          && exists(/databases/$(database)/documents/zines/$(zineId))
-          && (
-            get(/databases/$(database)/documents/zines/$(zineId)).data.isPublic == true ||
-            get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid ||
-            isAdmin()
-          );
+        }
+        allow get: if isSignedIn() && isValidId(zineId) && isValidId(echoId) && canReadParentZine();
+        allow list: if isSignedIn() && resource.data.zineId == zineId && canReadParentZine();
         allow create: if isVerified() && isValidId(zineId) && isValidId(echoId)
           && isValidEchoRecord(incoming(), zineId, echoId)
           && incoming().createdAt == request.time
-          && exists(/databases/$(database)/documents/zines/$(zineId))
           && (
             get(/databases/$(database)/documents/zines/$(zineId)).data.isPublic == true ||
             get(/databases/$(database)/documents/zines/$(zineId)).data.userId == request.auth.uid

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { DistributedAiUsageBackend, DistributedTxContext } from './distributedAiUsageStore';
 import { projectPublicAperture } from '../utils/publicAperture';
-import { buildZineSlug } from './localArchive';
+import { buildZineSlug } from '../utils/zineSlug';
 
 // Server-only controls for the existing edition projection, not a second private archive.
 export const PUBLICATION_CONTROLS = 'publication_controls_v1';

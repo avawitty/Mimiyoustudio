@@ -6,7 +6,10 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/server.ts": { "maxDuration": 300 }
+    "api/server.ts": {
+      "maxDuration": 300,
+      "excludeFiles": "{public/assets/aistudio/*.MP4,dist/assets/aistudio/*.MP4,public/assets/*.mp3,dist/assets/*.mp3}"
+    }
   },
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/server" },

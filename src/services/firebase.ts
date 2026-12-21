@@ -1351,6 +1351,7 @@ export const fetchCommunityZines = async (count = 60): Promise<ZineMetadata[]> =
     const q = query(
       collection(db, 'zines'),
       where('isPublic', '==', true),
+      orderBy('createdAt', 'desc'),
       limit(boundedCount)
     );
     const snap = await getDocs(q);
@@ -2717,6 +2718,7 @@ export async function fetchTasteEventsFromCloud(
     const q = query(
       collection(db, 'users', cleanUid, 'taste_events'),
       where('ownerId', '==', cleanUid),
+      orderBy('createdAt', 'desc'),
       limit(Math.max(1, Math.min(200, maxItems)))
     );
     const snap = await getDocs(q);

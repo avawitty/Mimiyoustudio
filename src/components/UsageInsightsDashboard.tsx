@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { BarChart3, Activity } from 'lucide-react';
 import { db } from '../services/firebase';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { loadSovereignUsageSummary } from '../utils/sovereignApiVault';
 
 interface UsageInsightsDashboardProps {
@@ -32,9 +32,10 @@ export const UsageInsightsDashboard: React.FC<UsageInsightsDashboardProps> = ({ 
     if (cleanUid && !cleanUid.startsWith('ghost_')) {
       try {
         const logsQuery = query(collection(db, 'usageLogs'), where('userId', '==', cleanUid));
-        const logsSnap = await getDocs(logsQuery);
-        if (logsSnap.size > 0) {
-          totalExtraCalls = Math.max(totalExtraCalls, logsSnap.size);
+        const countSnap = await getCountFromServer(logsQuery);
+        const cloudLogCount = countSnap.data().count;
+        if (cloudLogCount > 0) {
+          totalExtraCalls = Math.max(totalExtraCalls, cloudLogCount);
         }
       } catch {
         // Local telemetry remains authoritative
