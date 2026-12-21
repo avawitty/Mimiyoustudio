@@ -7,7 +7,20 @@ import {
   PublicationStatus,
   SeasonalStudioBridgePayload,
   TreatmentRecipe,
+  StageCurationRecord,
+  EditorialDispatchRecord,
 } from '../types';
+import {
+  applyStageCurations,
+  clearStageCurationInCloud,
+  EDITORIAL_DISPATCHES_CHANGED_EVENT,
+  fetchEditorialDispatchesFromCloud,
+  fetchStageCurationsFromCloud,
+  getCachedEditorialDispatches,
+  getCachedStageCurations,
+  setStageCurationInCloud,
+  STAGE_CURATIONS_CHANGED_EVENT,
+} from '../services/adminGovernance';
 import {
   fetchCommunityZines,
   fetchUserZines,
@@ -465,17 +478,32 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     return getFoundationalOverrides();
   }, [fieldGuideRevision]);
 
+  const [stageCurations, setStageCurations] = useState<Record<string, StageCurationRecord>>(() =>
+    getCachedStageCurations()
+  );
+  const [publishedDispatches, setPublishedDispatches] = useState<EditorialDispatchRecord[]>(() =>
+    getCachedEditorialDispatches()
+  );
+
   useEffect(() => {
     const onFieldGuideChanged = () => setFieldGuideRevision((r) => r + 1);
+    const onStageCurationsChanged = () => setStageCurations(getCachedStageCurations());
+    const onDispatchesChanged = () => setPublishedDispatches(getCachedEditorialDispatches());
     window.addEventListener('mimi:foundational-overrides-changed', onFieldGuideChanged);
     window.addEventListener('mimi:field-guide-promotions-changed', onFieldGuideChanged);
+    window.addEventListener(STAGE_CURATIONS_CHANGED_EVENT, onStageCurationsChanged);
+    window.addEventListener(EDITORIAL_DISPATCHES_CHANGED_EVENT, onDispatchesChanged);
     Promise.all([
       fetchFoundationalOverridesFromCloud().catch(() => {}),
       fetchFieldGuidePromotionsFromCloud().catch(() => {}),
+      fetchStageCurationsFromCloud().then(setStageCurations).catch(() => {}),
+      fetchEditorialDispatchesFromCloud(false).then(setPublishedDispatches).catch(() => {}),
     ]).then(() => setFieldGuideRevision((r) => r + 1));
     return () => {
       window.removeEventListener('mimi:foundational-overrides-changed', onFieldGuideChanged);
       window.removeEventListener('mimi:field-guide-promotions-changed', onFieldGuideChanged);
+      window.removeEventListener(STAGE_CURATIONS_CHANGED_EVENT, onStageCurationsChanged);
+      window.removeEventListener(EDITORIAL_DISPATCHES_CHANGED_EVENT, onDispatchesChanged);
     };
   }, []);
 
@@ -629,6 +657,52 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       );
     } finally {
       setIsSavingPromotion(false);
+    }
+  };
+
+  const handleToggleStageSpotlight = async (zine: ZineMetadata) => {
+    if (!canEditFoundational) return;
+    const current = stageCurations[zine.id]?.action || null;
+    try {
+      if (current === 'spotlight') {
+        await clearStageCurationInCloud(zine.id);
+        setStageCurations(getCachedStageCurations());
+        showNotice(`Unpinned “${zine.title}” from Stage Spotlight.`);
+      } else {
+        await setStageCurationInCloud({
+          editionId: zine.id,
+          action: 'spotlight',
+          reason: 'Pinned to Stage Tier 01 Spotlight',
+          curatorHandle: handle,
+        });
+        setStageCurations(getCachedStageCurations());
+        showNotice(`Pinned “${zine.title}” to Stage Spotlight.`);
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update Stage Spotlight.');
+    }
+  };
+
+  const handleToggleStageHidden = async (zine: ZineMetadata) => {
+    if (!canEditFoundational) return;
+    const current = stageCurations[zine.id]?.action || null;
+    try {
+      if (current === 'hidden') {
+        await clearStageCurationInCloud(zine.id);
+        setStageCurations(getCachedStageCurations());
+        showNotice(`Restored “${zine.title}” to the public Stage.`);
+      } else {
+        await setStageCurationInCloud({
+          editionId: zine.id,
+          action: 'hidden',
+          reason: 'Unlisted from public Stage by curator',
+          curatorHandle: handle,
+        });
+        setStageCurations(getCachedStageCurations());
+        showNotice(`Hidden “${zine.title}” from the public Stage (author copy kept).`);
+      }
+    } catch (err: any) {
+      showNotice(err?.message || 'Could not update Stage visibility.');
     }
   };
 
@@ -1152,22 +1226,25 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             const matchTag = z.tags?.some((t) => t.toLowerCase().includes(stageFilter.toLowerCase()));
             return matchTone || matchTitle || matchTag;
           });
-    if (!normalizedStageQuery) return byTheme;
-    return byTheme
-      .map((z) => ({
-        zine: z,
-        match: scoreZineDiscoveryMatch(
-          z,
-          normalizedStageQuery,
-          Array.isArray((z as any).__searchKeywords) ? (z as any).__searchKeywords : undefined
-        ),
-      }))
-      .filter((entry) => entry.match.score > 0)
-      .sort(
-        (a, b) =>
-          b.match.score - a.match.score || (b.zine.timestamp || 0) - (a.zine.timestamp || 0)
-      )
-      .map((entry) => entry.zine);
+    const baseList = !normalizedStageQuery
+      ? byTheme
+      : byTheme
+          .map((z) => ({
+            zine: z,
+            match: scoreZineDiscoveryMatch(
+              z,
+              normalizedStageQuery,
+              Array.isArray((z as any).__searchKeywords) ? (z as any).__searchKeywords : undefined
+            ),
+          }))
+          .filter((entry) => entry.match.score > 0)
+          .sort(
+            (a, b) =>
+              b.match.score - a.match.score || (b.zine.timestamp || 0) - (a.zine.timestamp || 0)
+          )
+          .map((entry) => entry.zine);
+
+    return applyStageCurations(baseList, stageCurations, canEditFoundational).ordered;
   }, [
     liveCommunityZines,
     stageFilter,
@@ -1177,6 +1254,8 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     followedUidSet,
     friendUidSet,
     followedHandleSet,
+    stageCurations,
+    canEditFoundational,
   ]);
 
   // Unlisted editions (/s/{token}) are strictly excluded from Proscenium and public discovery search.
@@ -2555,6 +2634,33 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
             )}
           </div>
 
+          {publishedDispatches.length > 0 && (
+            <div
+              data-testid="proscenium-live-dispatches-strip"
+              className="rounded-2xl border border-[#6E1E24]/25 bg-nous-surface p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.2em] text-[#6E1E24] dark:text-[#C48B92]">
+                <span>Official Seasonal Dispatches</span>
+                <span className="tabular-nums">{publishedDispatches.length} LIVE</span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {publishedDispatches.slice(0, 2).map((d) => (
+                  <div
+                    key={d.dispatchId}
+                    className="rounded-xl border border-nous-border bg-nous-base px-3.5 py-2.5 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                      <span>{d.kind === 'curated_suite' ? 'Curated Suite' : 'Seasonal Reading'}</span>
+                      <span>{d.editionLabel}</span>
+                    </div>
+                    <p className="font-serif italic text-sm text-nous-text line-clamp-1">{d.title}</p>
+                    <p className="text-[11px] text-nous-subtle line-clamp-2">{d.summary}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {stageSyncError && (
             <div
               role="alert"
@@ -2693,6 +2799,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     canPromoteToFieldGuide={canEditFoundational}
                     isPromotedToFieldGuide={promotedFieldGuideIdSet.has(featuredZine.id)}
                     onPromoteToFieldGuide={openPromoteModal}
+                    canCurateStage={canEditFoundational}
+                    stageCurationAction={stageCurations[featuredZine.id]?.action || null}
+                    onToggleStageSpotlight={handleToggleStageSpotlight}
+                    onToggleStageHidden={handleToggleStageHidden}
                   />
                 </section>
               )}
@@ -2729,6 +2839,10 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         canPromoteToFieldGuide={canEditFoundational}
                         isPromotedToFieldGuide={promotedFieldGuideIdSet.has(zine.id)}
                         onPromoteToFieldGuide={openPromoteModal}
+                        canCurateStage={canEditFoundational}
+                        stageCurationAction={stageCurations[zine.id]?.action || null}
+                        onToggleStageSpotlight={handleToggleStageSpotlight}
+                        onToggleStageHidden={handleToggleStageHidden}
                       />
                     ))}
                   </div>

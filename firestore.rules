@@ -290,8 +290,8 @@ service cloud.firestore {
     // ============================================================================
 
     function isValidUsernameReservation(data, handleKey) {
-      return data.keys().hasAll(['handle', 'uid', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['handle', 'uid', 'createdAt', 'updatedAt'])
+      let k = ['handle', 'uid', 'createdAt', 'updatedAt'];
+      return data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.handle is string
         && data.handle == handleKey
         && isValidHandle(data.handle)
@@ -324,17 +324,13 @@ service cloud.firestore {
     }
 
     function isValidZineRecord(data, zineId) {
-      return data.keys().hasAll([
+      let req = [
         'id', 'userId', 'userHandle', 'userAvatar', 'title', 'tone',
         'oracularMirror', 'expandedReflection', 'archetypeIdentity',
         'colorTheory', 'centralMetaphor', 'voiceoverScript', 'ambientDirection',
         'pagesSummary', 'likes', 'isPublic', 'isDeepThinking', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'userId', 'userHandle', 'userAvatar', 'title', 'tone',
-        'oracularMirror', 'expandedReflection', 'archetypeIdentity',
-        'colorTheory', 'centralMetaphor', 'voiceoverScript', 'ambientDirection',
-        'coverImageUrl', 'pagesSummary', 'likes', 'isPublic', 'isDeepThinking', 'createdAt', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(req) && data.keys().hasOnly(req.concat(['coverImageUrl']))
       && data.id is string && data.id == zineId && isValidId(data.id)
       && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
       && data.userHandle is string && data.userHandle.size() >= 1 && data.userHandle.size() <= 60
@@ -450,18 +446,13 @@ service cloud.firestore {
     }
 
     function isValidEdition(data, editionId) {
-      return data.keys().hasAll([
-        'id', 'authorId', 'title', 'authorHandle', 'visibility',
-        'provenanceCode', 'platesJson', 'publishedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'authorId', 'title', 'authorHandle', 'visibility',
-        'provenanceCode', 'platesJson', 'publishedAt'
-      ])
+      let keys = ['id', 'authorId', 'title', 'authorHandle', 'visibility', 'provenanceCode', 'platesJson', 'publishedAt'];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.id is string && data.id == editionId && isValidId(data.id)
       && data.authorId is string && data.authorId == request.auth.uid && isValidId(data.authorId)
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
       && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 60
-      && data.visibility is string && (data.visibility == 'public' || data.visibility == 'private' || data.visibility == 'clique')
+      && data.visibility is string && data.visibility in ['public', 'private', 'clique']
       && data.provenanceCode is string && data.provenanceCode.size() >= 1 && data.provenanceCode.size() <= 40
       && data.platesJson is string && data.platesJson.size() >= 2 && data.platesJson.size() <= 25000
       && data.publishedAt is timestamp;
@@ -521,29 +512,72 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isStr(v, lo, hi) {
+      return v is string && v.size() >= lo && v.size() <= hi;
+    }
+
+    function isStrList(v, maxLen, itemMax) {
+      return v is list && v.size() <= maxLen && (v.size() == 0 || (v[0] is string && v[0].size() <= itemMax));
+    }
+
+    function isValidStageCuration(d, id) {
+      let k = ['editionId', 'action', 'reason', 'curatorUid', 'curatorHandle', 'updatedAt'];
+      return d.keys().hasAll(k) && d.keys().hasOnly(k)
+      && d.editionId == id && isValidId(id)
+      && d.action in ['spotlight', 'hidden']
+      && isStr(d.reason, 0, 400)
+      && isValidId(d.curatorUid)
+      && isStr(d.curatorHandle, 1, 60)
+      && d.updatedAt is timestamp;
+    }
+
+    function isValidTierGrant(d, id) {
+      let k = ['targetUid', 'targetHandle', 'tier', 'status', 'expiresAt', 'reason', 'grantedByUid', 'grantedByHandle', 'grantedAt', 'updatedAt'];
+      return d.keys().hasAll(k) && d.keys().hasOnly(k)
+      && d.targetUid == id && isValidId(id)
+      && isStr(d.targetHandle, 1, 60)
+      && d.tier in ['corps', 'atelier', 'patron']
+      && d.status in ['active', 'revoked']
+      && (d.expiresAt == null || d.expiresAt is timestamp)
+      && isStr(d.reason, 1, 400)
+      && isValidId(d.grantedByUid)
+      && isStr(d.grantedByHandle, 1, 60)
+      && d.grantedAt is timestamp && d.updatedAt is timestamp;
+    }
+
+    function isValidDispatch(d, id) {
+      let k = ['dispatchId', 'kind', 'title', 'summary', 'mandate', 'editionLabel', 'status', 'authorUid', 'authorHandle', 'publishedAt', 'updatedAt'];
+      return d.keys().hasAll(k) && d.keys().hasOnly(k)
+      && d.dispatchId == id && isValidId(id)
+      && d.kind in ['seasonal_reading', 'curated_suite']
+      && isStr(d.title, 1, 200)
+      && isStr(d.summary, 1, 1200)
+      && isStr(d.mandate, 0, 800)
+      && isStr(d.editionLabel, 1, 80)
+      && d.status in ['published', 'archived']
+      && isValidId(d.authorUid)
+      && isStr(d.authorHandle, 1, 60)
+      && d.publishedAt is timestamp && d.updatedAt is timestamp;
+    }
+
     // ============================================================================
     // ADDITIVE V2 VALIDATION BLUEPRINTS (0A-3E FINAL SECURITY HARDENING)
     // ============================================================================
 
     // /admins/{adminUid} — Subordinate lifecycle record (<= 4 KiB; super_admin bootstrap is out-of-band IAM only)
     function isValidAdminRoleRecord(data, adminUid) {
-      return data.keys().hasAll([
-        'uid', 'role', 'status', 'active', 'grantedBy',
-        'grantSource', 'reason', 'grantedAt', 'updatedAt', 'revokedAt'
-      ]) && data.keys().hasOnly([
-        'uid', 'role', 'status', 'active', 'grantedBy',
-        'grantSource', 'reason', 'grantedAt', 'updatedAt', 'revokedAt'
-      ])
+      let keys = ['uid', 'role', 'status', 'active', 'grantedBy', 'grantSource', 'reason', 'grantedAt', 'updatedAt', 'revokedAt'];
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys)
       && data.uid is string && data.uid == adminUid && isValidId(data.uid)
-      && data.role is string && (data.role == 'admin' || data.role == 'curator_admin')
-      && data.status is string && (data.status == 'active' || data.status == 'revoked')
+      && data.role in ['admin', 'curator_admin']
+      && data.status in ['active', 'revoked']
       && data.active is bool
       && (
         (data.status == 'active' && data.active == true && data.revokedAt == null) ||
         (data.status == 'revoked' && data.active == false && data.revokedAt is timestamp)
       )
       && data.grantedBy is string && isValidId(data.grantedBy)
-      && data.grantSource is string && data.grantSource == 'super_admin_grant'
+      && data.grantSource == 'super_admin_grant'
       && data.reason is string && data.reason.size() >= 4 && data.reason.size() <= 400
       && data.grantedAt is timestamp
       && data.updatedAt is timestamp;
@@ -787,15 +821,12 @@ service cloud.firestore {
 
     // /media_assets_v2/{assetId} — Metadata budget <= 8 KiB (Binary object <= 25 MiB)
     function isValidMediaAssetV2(data, assetId) {
-      return data.keys().hasAll([
+      let k = [
         'id', 'ownerId', 'sha256', 'mimeType', 'byteLength',
         'widthPx', 'heightPx', 'storageBucket', 'storagePath',
         'downloadUrl', 'visibility', 'sectionBinding', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'sha256', 'mimeType', 'byteLength',
-        'widthPx', 'heightPx', 'storageBucket', 'storagePath',
-        'downloadUrl', 'visibility', 'sectionBinding', 'createdAt', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(k) && data.keys().hasOnly(k)
       && data.id is string && data.id == assetId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && isSha256Hex(data.sha256)
@@ -828,19 +859,16 @@ service cloud.firestore {
     // ============================================================================
 
     function isValidTasteEventRecord(data, userId, eventId) {
-      return data.keys().hasAll([
+      let req = [
         'id', 'ownerId', 'gesture', 'polarity', 'origin', 'approvalState',
         'targetType', 'targetId', 'label', 'note', 'sourceChamber',
         'fragmentIds', 'dimensionTags', 'weight', 'schemaVersion',
         'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'gesture', 'polarity', 'origin', 'approvalState',
-        'targetType', 'targetId', 'label', 'note', 'sourceChamber',
-        'fragmentIds', 'dimensionTags', 'weight', 'schemaVersion',
-        'createdAt', 'updatedAt',
+      ];
+      return data.keys().hasAll(req) && data.keys().hasOnly(req.concat([
         'canonicalRef', 'epistemicOrigin', 'claimKind',
         'ratificationReceiptId', 'sourceUri', 'sourceDigest'
-      ])
+      ]))
       && data.id is string && data.id == eventId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.gesture is string && data.gesture in ['capture', 'generate', 'calibrate', 'discover', 'evolve']
@@ -869,19 +897,16 @@ service cloud.firestore {
     }
 
     function isValidTasteGraphNodeRecord(data, userId, nodeId) {
-      return data.keys().hasAll([
+      let req = [
         'id', 'ownerId', 'label', 'nodeType', 'source', 'approvalState',
         'visibility', 'semanticRing', 'subtitle', 'description', 'colorHex',
         'provenanceNote', 'linkedEntityId', 'sourceChamber', 'accessionCode',
         'weight', 'schemaVersion', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'label', 'nodeType', 'source', 'approvalState',
-        'visibility', 'semanticRing', 'subtitle', 'description', 'colorHex',
-        'provenanceNote', 'linkedEntityId', 'sourceChamber', 'accessionCode',
-        'weight', 'schemaVersion', 'createdAt', 'updatedAt',
+      ];
+      return data.keys().hasAll(req) && data.keys().hasOnly(req.concat([
         'canonicalRef', 'ledger', 'version', 'epistemicOrigin',
         'claimKind', 'authorizationScope', 'lifecycleState'
-      ])
+      ]))
       && data.id is string && data.id == nodeId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
@@ -911,18 +936,16 @@ service cloud.firestore {
     }
 
     function isValidTasteGraphEdgeRecord(data, userId, edgeId) {
-      return data.keys().hasAll([
+      let req = [
         'id', 'ownerId', 'sourceNodeId', 'targetNodeId', 'relation',
         'approvalState', 'source', 'rationale', 'weight', 'schemaVersion',
         'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'sourceNodeId', 'targetNodeId', 'relation',
-        'approvalState', 'source', 'rationale', 'weight', 'schemaVersion',
-        'createdAt', 'updatedAt',
+      ];
+      return data.keys().hasAll(req) && data.keys().hasOnly(req.concat([
         'sourceRef', 'targetRef', 'sourceVersion', 'targetVersion',
         'epistemicOrigin', 'claimKind', 'ratificationReceiptId',
         'visibility', 'authorizationScope', 'lifecycleState'
-      ])
+      ]))
       && data.id is string && data.id == edgeId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.sourceNodeId is string && isValidId(data.sourceNodeId)
@@ -949,16 +972,14 @@ service cloud.firestore {
     }
 
     function isValidSemanticEmbeddingRecord(data, userId, embeddingId) {
-      return data.keys().hasAll([
+      let req = [
         'id', 'ownerId', 'textHash', 'normalizedText', 'artifactType',
         'artifactId', 'model', 'source', 'dimensions', 'values',
         'schemaVersion', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'textHash', 'normalizedText', 'artifactType',
-        'artifactId', 'model', 'source', 'dimensions', 'values',
-        'schemaVersion', 'createdAt', 'updatedAt',
+      ];
+      return data.keys().hasAll(req) && data.keys().hasOnly(req.concat([
         'embeddingSpaceId', 'isDeterministicFallback'
-      ])
+      ]))
       && data.id is string && data.id == embeddingId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.textHash is string && data.textHash.size() >= 16 && data.textHash.size() <= 64 && data.textHash.matches('^[a-f0-9]{16,64}$')
@@ -981,9 +1002,9 @@ service cloud.firestore {
     // ============================================================================
 
     function isValidInquiryQueryEntry(entry) {
+      let k = ['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'];
       return entry is map
-        && entry.keys().hasAll(['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'])
-        && entry.keys().hasOnly(['id', 'queryText', 'source', 'mode', 'executedAt', 'resultCount'])
+        && entry.keys().hasAll(k) && entry.keys().hasOnly(k)
         && entry.id is string && entry.id.size() >= 1 && entry.id.size() <= 128 && isValidId(entry.id)
         && entry.queryText is string && entry.queryText.size() >= 1 && entry.queryText.size() <= 240
         && entry.source is string && entry.source in ['scry', 'studio', 'mimi_query']
@@ -993,7 +1014,7 @@ service cloud.firestore {
     }
 
     function isValidValidatedInquiryRecord(data, userId, inquiryId) {
-      return data.keys().hasAll([
+      let k = [
         'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
         'stage', 'status', 'coreThesis', 'conceptualTension', 'scopeNote',
         'guidingQuestions', 'aestheticDimensions', 'supportingContextIds',
@@ -1002,49 +1023,34 @@ service cloud.firestore {
         'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
         'tasteEventId', 'origin', 'queries', 'receiptIds',
         'schemaVersion', 'createdAt', 'updatedAt'
-      ]) && data.keys().hasOnly([
-        'id', 'ownerId', 'title', 'originalThought', 'intent', 'intentRationale',
-        'stage', 'status', 'coreThesis', 'conceptualTension', 'scopeNote',
-        'guidingQuestions', 'aestheticDimensions', 'supportingContextIds',
-        'supportingContextSummary', 'proposalSummary', 'editorialAngle',
-        'researchDirections', 'suggestedNextAction', 'generationSource',
-        'userReviewNotes', 'revisionCount', 'linkedZineIds', 'linkedScryQueries',
-        'tasteEventId', 'origin', 'queries', 'receiptIds',
-        'schemaVersion', 'createdAt', 'updatedAt'
-      ])
+      ];
+      return data.keys().hasAll(k) && data.keys().hasOnly(k)
       && data.id is string && data.id == inquiryId && isValidId(data.id)
       && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid && isValidId(data.ownerId)
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
       && data.originalThought is string && data.originalThought.size() >= 1 && data.originalThought.size() <= 1500
       && data.intent is string && data.intent in ['retrieval', 'discovery', 'interpretation', 'editorial_synthesis', 'material_study', 'action']
-      && data.intentRationale is string && data.intentRationale.size() >= 0 && data.intentRationale.size() <= 320
+      && isStr(data.intentRationale, 0, 320)
       && data.stage is string && data.stage in ['original_thought', 'structured_assessment', 'intent_identified', 'context_attached', 'proposal_generated', 'user_review', 'validated_inquiry', 'knowledge_record']
       && data.status is string && data.status in ['draft', 'in_review', 'revised', 'validated', 'archived']
-      && data.coreThesis is string && data.coreThesis.size() >= 0 && data.coreThesis.size() <= 500
-      && data.conceptualTension is string && data.conceptualTension.size() >= 0 && data.conceptualTension.size() <= 400
-      && data.scopeNote is string && data.scopeNote.size() >= 0 && data.scopeNote.size() <= 320
-      && data.guidingQuestions is list && data.guidingQuestions.size() <= 8
-      && (data.guidingQuestions.size() == 0 || (data.guidingQuestions[0] is string && data.guidingQuestions[0].size() <= 200))
-      && data.aestheticDimensions is list && data.aestheticDimensions.size() <= 10
-      && (data.aestheticDimensions.size() == 0 || (data.aestheticDimensions[0] is string && data.aestheticDimensions[0].size() <= 80))
-      && data.supportingContextIds is list && data.supportingContextIds.size() <= 16
-      && (data.supportingContextIds.size() == 0 || (data.supportingContextIds[0] is string && data.supportingContextIds[0].size() <= 128))
-      && data.supportingContextSummary is list && data.supportingContextSummary.size() <= 16
-      && (data.supportingContextSummary.size() == 0 || (data.supportingContextSummary[0] is string && data.supportingContextSummary[0].size() <= 220))
-      && data.proposalSummary is string && data.proposalSummary.size() >= 0 && data.proposalSummary.size() <= 900
-      && data.editorialAngle is string && data.editorialAngle.size() >= 0 && data.editorialAngle.size() <= 400
-      && data.researchDirections is list && data.researchDirections.size() <= 8
-      && (data.researchDirections.size() == 0 || (data.researchDirections[0] is string && data.researchDirections[0].size() <= 220))
+      && isStr(data.coreThesis, 0, 500)
+      && isStr(data.conceptualTension, 0, 400)
+      && isStr(data.scopeNote, 0, 320)
+      && isStrList(data.guidingQuestions, 8, 200)
+      && isStrList(data.aestheticDimensions, 10, 80)
+      && isStrList(data.supportingContextIds, 16, 128)
+      && isStrList(data.supportingContextSummary, 16, 220)
+      && isStr(data.proposalSummary, 0, 900)
+      && isStr(data.editorialAngle, 0, 400)
+      && isStrList(data.researchDirections, 8, 220)
       && data.suggestedNextAction is string && data.suggestedNextAction in ['compose_zine', 'research_in_scry', 'curate_wardrobe', 'refine_tailor']
       && data.generationSource is string && data.generationSource in ['deterministic_archive', 'gemini_assisted']
-      && data.userReviewNotes is list && data.userReviewNotes.size() <= 16
-      && (data.userReviewNotes.size() == 0 || (data.userReviewNotes[0] is string && data.userReviewNotes[0].size() <= 400))
+      && isStrList(data.userReviewNotes, 16, 400)
       && data.revisionCount is int && data.revisionCount >= 0 && data.revisionCount <= 1000
       && data.linkedZineIds is list && data.linkedZineIds.size() <= 24
       && (data.linkedZineIds.size() == 0 || isValidId(data.linkedZineIds[0]))
-      && data.linkedScryQueries is list && data.linkedScryQueries.size() <= 12
-      && (data.linkedScryQueries.size() == 0 || (data.linkedScryQueries[0] is string && data.linkedScryQueries[0].size() <= 200))
-      && data.tasteEventId is string && data.tasteEventId.size() >= 0 && data.tasteEventId.size() <= 128
+      && isStrList(data.linkedScryQueries, 12, 200)
+      && isStr(data.tasteEventId, 0, 128)
       && data.origin is string && data.origin in ['scry', 'studio', 'query', 'continuum', 'manual']
       && data.queries is list && data.queries.size() <= 20
       && (data.queries.size() == 0 || (
@@ -1161,9 +1167,9 @@ service cloud.firestore {
     match /users/{userId}/private_state/{stateId} {
       function validState() {
         let data = incoming();
+        let k = ['ownerId', 'schemaVersion', 'revision', 'payload', 'payloadURL', 'updatedAt'];
         return stateId in ['account', 'tailor']
-          && data.keys().hasAll(['ownerId', 'schemaVersion', 'revision', 'payload', 'payloadURL', 'updatedAt'])
-          && data.keys().hasOnly(['ownerId', 'schemaVersion', 'revision', 'payload', 'payloadURL', 'updatedAt'])
+          && data.keys().hasAll(k) && data.keys().hasOnly(k)
           && data.ownerId == userId && data.schemaVersion == 1
           && data.revision is int && data.revision > 0
           && data.payload is string && data.payload.size() <= 700000
@@ -1182,16 +1188,12 @@ service cloud.firestore {
     // Strictly owner-only encrypted BYOK Gemini key envelope (never plaintext; list forbidden; zero admin read).
     match /users/{userId}/private_vault/{vaultId} {
       function isValidPrivateByokVaultRecord(data) {
-        return data.keys().hasAll([
-            'ownerId', 'provider', 'envelopeVersion', 'envelopeToken',
-            'maskedKey', 'enabled', 'verified', 'verifiedAt',
-            'modelChecked', 'latencyMs', 'createdAt', 'updatedAt'
-          ])
-          && data.keys().hasOnly([
-            'ownerId', 'provider', 'envelopeVersion', 'envelopeToken',
-            'maskedKey', 'enabled', 'verified', 'verifiedAt',
-            'modelChecked', 'latencyMs', 'createdAt', 'updatedAt'
-          ])
+        let k = [
+          'ownerId', 'provider', 'envelopeVersion', 'envelopeToken',
+          'maskedKey', 'enabled', 'verified', 'verifiedAt',
+          'modelChecked', 'latencyMs', 'createdAt', 'updatedAt'
+        ];
+        return data.keys().hasAll(k) && data.keys().hasOnly(k)
           && data.ownerId == userId
           && data.provider == 'google-gemini'
           && data.envelopeVersion == 1
@@ -1251,8 +1253,8 @@ service cloud.firestore {
       function validFamily() { return family in ['issues', 'revisions', 'worktable', 'pocket', 'folders', 'wardrobe', 'capsules', 'wardrobeDrafts', 'editObjects', 'editCompilations', 'editReports', 'editObservations', 'treatmentRecipes', 'semioticSlips', 'idiolect', 'loomCampaigns', 'loomDoctrines', 'loomAudiences', 'foundryPlates', 'foundryMotifs', 'dolls']; }
       function validRecord() {
         let data = incoming();
-        return data.keys().hasAll(['ownerId', 'schemaVersion', 'revision', 'changeId', 'deleted', 'payload', 'updatedAt'])
-          && data.keys().hasOnly(['ownerId', 'schemaVersion', 'revision', 'changeId', 'deleted', 'payload', 'updatedAt'])
+        let k = ['ownerId', 'schemaVersion', 'revision', 'changeId', 'deleted', 'payload', 'updatedAt'];
+        return data.keys().hasAll(k) && data.keys().hasOnly(k)
           && data.ownerId == userId && data.schemaVersion == 1
           && data.revision is int && data.revision > 0
           && data.changeId is string && data.changeId.size() > 0 && data.changeId.size() <= 128
@@ -2416,17 +2418,13 @@ service cloud.firestore {
     }
 
     function isValidPublicCurator(data, userId) {
+      let k = [
+        'uid', 'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
+        'discoverable', 'publicZineCount', 'featuredZineTitle',
+        'featuredZineCoverUrl', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'uid', 'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
-          'discoverable', 'publicZineCount', 'featuredZineTitle',
-          'featuredZineCoverUrl', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'uid', 'handle', 'displayName', 'bio', 'avatarUrl', 'paletteName',
-          'discoverable', 'publicZineCount', 'featuredZineTitle',
-          'featuredZineCoverUrl', 'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && isValidId(data.uid)
         && data.handle is string && isValidHandleFormat(data.handle)
@@ -2443,15 +2441,12 @@ service cloud.firestore {
     }
 
     function isValidFollowRecord(data, userId, targetUid) {
+      let k = [
+        'followerUid', 'targetUid', 'targetHandle', 'targetDisplayName',
+        'targetAvatarUrl', 'createdAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'followerUid', 'targetUid', 'targetHandle', 'targetDisplayName',
-          'targetAvatarUrl', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'followerUid', 'targetUid', 'targetHandle', 'targetDisplayName',
-          'targetAvatarUrl', 'createdAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.followerUid is string && data.followerUid == userId && data.followerUid == request.auth.uid
         && data.targetUid is string && data.targetUid == targetUid && data.targetUid != data.followerUid
         && isValidId(data.targetUid)
@@ -2462,9 +2457,9 @@ service cloud.firestore {
     }
 
     function isValidBlockRecord(data, userId, blockedUid) {
+      let k = ['blockerUid', 'blockedUid', 'blockedHandle', 'createdAt'];
       return data is map
-        && data.keys().hasAll(['blockerUid', 'blockedUid', 'blockedHandle', 'createdAt'])
-        && data.keys().hasOnly(['blockerUid', 'blockedUid', 'blockedHandle', 'createdAt'])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.blockerUid is string && data.blockerUid == userId && data.blockerUid == request.auth.uid
         && data.blockedUid is string && data.blockedUid == blockedUid && data.blockedUid != data.blockerUid
         && isValidId(data.blockedUid)
@@ -2473,17 +2468,13 @@ service cloud.firestore {
     }
 
     function isValidFriendRequest(data, requestId) {
+      let k = [
+        'id', 'fromUid', 'fromHandle', 'fromDisplayName', 'fromAvatarUrl',
+        'toUid', 'toHandle', 'toDisplayName', 'note', 'status',
+        'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'id', 'fromUid', 'fromHandle', 'fromDisplayName', 'fromAvatarUrl',
-          'toUid', 'toHandle', 'toDisplayName', 'note', 'status',
-          'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'fromUid', 'fromHandle', 'fromDisplayName', 'fromAvatarUrl',
-          'toUid', 'toHandle', 'toDisplayName', 'note', 'status',
-          'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.id is string && data.id == requestId && isValidId(data.id)
         && data.fromUid is string && isValidId(data.fromUid)
         && data.toUid is string && isValidId(data.toUid)
@@ -2500,19 +2491,14 @@ service cloud.firestore {
     }
 
     function isValidFriendship(data, pairId) {
+      let k = [
+        'pairId', 'userA', 'userB', 'participants',
+        'handleA', 'displayNameA', 'avatarUrlA',
+        'handleB', 'displayNameB', 'avatarUrlB',
+        'sourceRequestId', 'createdAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'pairId', 'userA', 'userB', 'participants',
-          'handleA', 'displayNameA', 'avatarUrlA',
-          'handleB', 'displayNameB', 'avatarUrlB',
-          'sourceRequestId', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'pairId', 'userA', 'userB', 'participants',
-          'handleA', 'displayNameA', 'avatarUrlA',
-          'handleB', 'displayNameB', 'avatarUrlB',
-          'sourceRequestId', 'createdAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.pairId is string && data.pairId == pairId && isValidId(data.pairId)
         && data.userA is string && isValidId(data.userA)
         && data.userB is string && isValidId(data.userB)
@@ -2531,17 +2517,13 @@ service cloud.firestore {
     }
 
     function isValidSocialDigest(data, digestId) {
+      let k = [
+        'id', 'authorUid', 'authorHandle', 'authorDisplayName', 'authorAvatarUrl',
+        'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
+        'tags', 'items', 'likes', 'commentsCount', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'id', 'authorUid', 'authorHandle', 'authorDisplayName', 'authorAvatarUrl',
-          'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
-          'tags', 'items', 'likes', 'commentsCount', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'authorUid', 'authorHandle', 'authorDisplayName', 'authorAvatarUrl',
-          'title', 'intro', 'coverUrl', 'audience', 'curatorialNote',
-          'tags', 'items', 'likes', 'commentsCount', 'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.id is string && data.id == digestId && isValidId(data.id)
         && data.authorUid is string && isValidId(data.authorUid)
         && data.authorHandle is string && data.authorHandle.size() >= 1 && data.authorHandle.size() <= 40
@@ -2563,28 +2545,23 @@ service cloud.firestore {
     }
 
     function isValidDigestResonance(data, digestId, userId) {
+      let k = ['uid', 'digestId', 'createdAt'];
       return data is map
-        && data.keys().hasAll(['uid', 'digestId', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'digestId', 'createdAt'])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.uid is string && data.uid == userId && data.uid == request.auth.uid
         && data.digestId is string && data.digestId == digestId && isValidId(data.digestId)
         && data.createdAt is timestamp;
     }
 
     function isValidDirectShare(data, shareId) {
+      let k = [
+        'id', 'senderUid', 'senderHandle', 'senderDisplayName', 'senderAvatarUrl',
+        'recipientUid', 'recipientHandle', 'targetKind', 'targetId',
+        'title', 'summary', 'coverUrl', 'shareUrl', 'audience',
+        'note', 'read', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'id', 'senderUid', 'senderHandle', 'senderDisplayName', 'senderAvatarUrl',
-          'recipientUid', 'recipientHandle', 'targetKind', 'targetId',
-          'title', 'summary', 'coverUrl', 'shareUrl', 'audience',
-          'note', 'read', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'senderUid', 'senderHandle', 'senderDisplayName', 'senderAvatarUrl',
-          'recipientUid', 'recipientHandle', 'targetKind', 'targetId',
-          'title', 'summary', 'coverUrl', 'shareUrl', 'audience',
-          'note', 'read', 'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.id is string && data.id == shareId && isValidId(data.id)
         && data.senderUid is string && isValidId(data.senderUid)
         && data.recipientUid is string && isValidId(data.recipientUid)
@@ -2607,17 +2584,14 @@ service cloud.firestore {
     }
 
     function isValidZineComment(data, commentId) {
+      let req = [
+        'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
+        'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
+        'edited', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
-          'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
-          'edited', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'zineId', 'zineTitle', 'authorUid', 'authorHandle',
-          'authorDisplayName', 'authorAvatarUrl', 'body', 'visibility',
-          'edited', 'publicationRouteKey', 'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(req)
+        && data.keys().hasOnly(req.concat(['publicationRouteKey']))
         && data.id is string && data.id == commentId && isValidId(data.id)
         && data.zineId is string && isValidId(data.zineId)
         && data.zineTitle is string && data.zineTitle.size() >= 1 && data.zineTitle.size() <= 180
@@ -2701,21 +2675,15 @@ service cloud.firestore {
     }
 
     function isValidStickyNote(data, userId, noteId) {
+      let k = [
+        'id', 'ownerId', 'zineId', 'zineTitle', 'zineCoverImageUrl', 'zineSlug', 'pocketItemId',
+        'authorHandle', 'type', 'content', 'visibility', 'stickyColor', 'targetType', 'targetQuote',
+        'pageIndex', 'mediaAnchorId', 'mediaLabel', 'attachedImageUrl', 'attachedImageName',
+        'mediaSourceType', 'mediaOriginTitle', 'voiceMemoUrl', 'voiceMemoDuration',
+        'audioUrl', 'audioTitle', 'audioSourceType', 'timestampMs', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'id', 'ownerId', 'zineId', 'zineTitle', 'zineCoverImageUrl', 'zineSlug', 'pocketItemId',
-          'authorHandle', 'type', 'content', 'visibility', 'stickyColor', 'targetType', 'targetQuote',
-          'pageIndex', 'mediaAnchorId', 'mediaLabel', 'attachedImageUrl', 'attachedImageName',
-          'mediaSourceType', 'mediaOriginTitle', 'voiceMemoUrl', 'voiceMemoDuration',
-          'audioUrl', 'audioTitle', 'audioSourceType', 'timestampMs', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'id', 'ownerId', 'zineId', 'zineTitle', 'zineCoverImageUrl', 'zineSlug', 'pocketItemId',
-          'authorHandle', 'type', 'content', 'visibility', 'stickyColor', 'targetType', 'targetQuote',
-          'pageIndex', 'mediaAnchorId', 'mediaLabel', 'attachedImageUrl', 'attachedImageName',
-          'mediaSourceType', 'mediaOriginTitle', 'voiceMemoUrl', 'voiceMemoDuration',
-          'audioUrl', 'audioTitle', 'audioSourceType', 'timestampMs', 'createdAt', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.id is string && data.id == noteId && isValidId(data.id)
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.zineId is string && isValidId(data.zineId)
@@ -3061,20 +3029,15 @@ service cloud.firestore {
     }
 
     function isValidSharedPublication(data, routeKey) {
+      let req = [
+        'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
+        'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
+        'allowComments', 'allowDownloadPdf', 'allowEmbed', 'version',
+        'payloadJson', 'publishedAtMs', 'createdAt', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
-          'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
-          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'version',
-          'payloadJson', 'publishedAtMs', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'routeKey', 'routeKind', 'zineId', 'ownerId', 'authorHandle', 'slug',
-          'visibility', 'status', 'title', 'subtitle', 'tone', 'coverImageUrl',
-          'allowComments', 'allowDownloadPdf', 'allowEmbed', 'allowSearchIndexing',
-          'searchKeywords', 'version', 'payloadJson', 'publishedAtMs', 'createdAt',
-          'updatedAt'
-        ])
+        && data.keys().hasAll(req)
+        && data.keys().hasOnly(req.concat(['allowSearchIndexing', 'searchKeywords']))
         && data.routeKind is string && data.routeKind in ['slug', 'token']
         && data.routeKey is string && data.routeKey == routeKey
         && isValidSharedRouteKey(data.routeKey, data.routeKind)
@@ -3125,15 +3088,12 @@ service cloud.firestore {
     }
 
     function isValidSharedPublicationChunk(data, routeKey) {
+      let k = [
+        'routeKey', 'ownerId', 'version', 'chunkIndex', 'chunkCount',
+        'data', 'sha256', 'updatedAt'
+      ];
       return data is map
-        && data.keys().hasAll([
-          'routeKey', 'ownerId', 'version', 'chunkIndex', 'chunkCount',
-          'data', 'sha256', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'routeKey', 'ownerId', 'version', 'chunkIndex', 'chunkCount',
-          'data', 'sha256', 'updatedAt'
-        ])
+        && data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.routeKey is string && data.routeKey == routeKey
         && (isValidSlug(routeKey) || isValidShareTokenKey(routeKey))
         && data.ownerId is string && isValidId(data.ownerId) && data.ownerId == request.auth.uid
@@ -3268,16 +3228,12 @@ service cloud.firestore {
     }
 
     function isValidStandConfigRecord(data, userId) {
-      return data.keys().hasAll([
-          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
-          'syncWithBrandLikeness', 'customDomain', 'customDomainStatus',
-          'payload', 'schemaVersion', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
-          'syncWithBrandLikeness', 'customDomain', 'customDomainStatus',
-          'payload', 'schemaVersion', 'updatedAt'
-        ])
+      let k = [
+        'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+        'syncWithBrandLikeness', 'customDomain', 'customDomainStatus',
+        'payload', 'schemaVersion', 'updatedAt'
+      ];
+      return data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.ownerId is string
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
@@ -3299,15 +3255,12 @@ service cloud.firestore {
     }
 
     function isValidPublicStandRecord(data, handleKey) {
-      return data.keys().hasAll([
-          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
-          'payload', 'schemaVersion', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'handle', 'publicationTitle', 'layoutMode',
-          'customDomain', 'customDomainStatus', 'payload',
-          'schemaVersion', 'updatedAt'
-        ])
+      let req = [
+        'ownerId', 'handle', 'publicationTitle', 'layoutMode',
+        'payload', 'schemaVersion', 'updatedAt'
+      ];
+      return data.keys().hasAll(req)
+        && data.keys().hasOnly(req.concat(['customDomain', 'customDomainStatus']))
         && data.ownerId is string
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -3326,12 +3279,8 @@ service cloud.firestore {
     }
 
     function isValidCustomDomainRouteRecord(data, domainKey) {
-      return data.keys().hasAll([
-          'ownerId', 'domain', 'handle', 'status', 'schemaVersion', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'ownerId', 'domain', 'handle', 'status', 'schemaVersion', 'updatedAt'
-        ])
+      let k = ['ownerId', 'domain', 'handle', 'status', 'schemaVersion', 'updatedAt'];
+      return data.keys().hasAll(k) && data.keys().hasOnly(k)
         && data.ownerId is string
         && isValidId(data.ownerId)
         && data.ownerId == request.auth.uid
@@ -3405,6 +3354,38 @@ service cloud.firestore {
         ]);
       allow delete: if isVerified() && isValidDomainKey(domainKey)
         && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /stage_curations/{editionId} {
+      allow get: if isValidId(editionId) && existing().editionId is string;
+      allow list: if resource.data.editionId is string;
+      allow create, update: if isValidId(editionId) && isAdmin()
+        && isValidStageCuration(incoming(), editionId)
+        && incoming().curatorUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(editionId) && isAdmin();
+    }
+
+    match /curator_tier_grants/{targetUid} {
+      allow get: if isSignedIn() && isValidId(targetUid) && (request.auth.uid == targetUid || isAdmin());
+      allow list: if isAdmin() && resource.data.targetUid is string;
+      allow create, update: if isValidId(targetUid) && isAdmin()
+        && isValidTierGrant(incoming(), targetUid)
+        && incoming().updatedAt == request.time
+        && ((resource == null && incoming().grantedByUid == request.auth.uid && incoming().grantedAt == request.time)
+          || (resource != null && incoming().grantedByUid == existing().grantedByUid && incoming().grantedAt == existing().grantedAt));
+      allow delete: if isValidId(targetUid) && isAdmin();
+    }
+
+    match /editorial_dispatches/{dispatchId} {
+      allow get: if isValidId(dispatchId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update: if isValidId(dispatchId) && isAdmin()
+        && isValidDispatch(incoming(), dispatchId)
+        && incoming().updatedAt == request.time
+        && ((resource == null && incoming().authorUid == request.auth.uid && incoming().publishedAt == request.time)
+          || (resource != null && incoming().authorUid == existing().authorUid && incoming().publishedAt == existing().publishedAt));
+      allow delete: if isValidId(dispatchId) && isAdmin();
     }
   }
 }

@@ -118,6 +118,13 @@ import {
   SovereignUsageLogRecord,
 } from '../utils/sovereignApiVault';
 import { ArchiveVaultPanel } from './ArchiveVaultPanel';
+import { AdminGovernancePanel } from './AdminGovernancePanel';
+import {
+  evaluateBackupReminder,
+  readLastBackupTimestamp,
+  stampBackupTimestamp,
+} from '../services/adminGovernance';
+import { isSafeBootMode } from '../utils/mobileRuntime';
 import {
   buildAuthenticatedAiHeaders,
   fetchAdminStripeDiagnostics,
@@ -168,7 +175,11 @@ export const UserProfileView: React.FC = () => {
     isCommerceLoading,
     checkoutBanner,
     refreshCommerceSnapshot,
+    activeTierGrant,
   } = useUser();
+  const [lastBackupAt, setLastBackupAt] = useState<number | null>(() => readLastBackupTimestamp());
+  const backupReminder = evaluateBackupReminder(lastBackupAt);
+  const safeBootActive = typeof window !== 'undefined' && isSafeBootMode();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const { currentPalette, resolvedMode, toggleTheme } = useTheme();
 
@@ -1399,6 +1410,8 @@ export const UserProfileView: React.FC = () => {
     a.download = `mimi-${activeManifestTab}-manifest.json`;
     a.click();
     URL.revokeObjectURL(url);
+    const stamped = stampBackupTimestamp();
+    setLastBackupAt(stamped);
   };
 
   const handleImportJson = () => {
@@ -3377,6 +3390,22 @@ export const UserProfileView: React.FC = () => {
               )}
             </div>
 
+            {activeTierGrant && activeTierGrant.status === 'active' && (
+              <div className="px-4 py-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Complimentary <strong className="uppercase">{activeTierGrant.tier}</strong> access
+                  active ({activeTierGrant.reason}).
+                </span>
+                <span className="font-mono text-[10px] uppercase tracking-wider">
+                  {activeTierGrant.expiresAt
+                    ? `Until ${new Date(activeTierGrant.expiresAt).toLocaleDateString()}`
+                    : 'Permanent'}
+                </span>
+              </div>
+            )}
+
+            <AdminGovernancePanel />
+
             <UsageInsightsDashboard userId={uid} />
 
             {/* Bring Your Own Key (Gemini Self-Funded Inference) */}
@@ -3841,6 +3870,62 @@ export const UserProfileView: React.FC = () => {
 
             <div className="p-4 rounded-2xl bg-nous-base border border-nous-border font-mono text-xs text-nous-text max-h-64 overflow-y-auto leading-relaxed">
               <pre>{activeManifestText}</pre>
+            </div>
+
+            <div
+              data-testid="cloud-sync-health-card"
+              className={`p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                backupReminder.isDue
+                  ? 'border-amber-500/40 bg-amber-500/10'
+                  : 'border-emerald-500/30 bg-emerald-500/5'
+              }`}
+            >
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
+                  <span className="text-nous-text">
+                    Cloud Sync:{' '}
+                    <strong
+                      className={
+                        syncStatus === 'synced'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : syncStatus === 'failed'
+                          ? 'text-rose-700 dark:text-rose-300'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }
+                    >
+                      {syncStatus}
+                    </strong>
+                  </span>
+                  {safeBootActive && (
+                    <span className="text-amber-700 dark:text-amber-300">· Safe Boot Active</span>
+                  )}
+                </div>
+                <p className="text-xs text-nous-text font-medium">{backupReminder.label}</p>
+                <p className="text-[11px] text-nous-subtle">
+                  {backupReminder.isDue
+                    ? 'Weekly backup reminder: download a JSON snapshot so your archive stays safe offline.'
+                    : 'Your archive has a recent local backup snapshot.'}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {syncStatus !== 'synced' && (
+                  <button
+                    type="button"
+                    onClick={() => void retrySync().catch((err) => setFeedbackMessage(err?.message || 'Sync retry failed.'))}
+                    className="px-3 py-2 rounded-xl border border-nous-border bg-nous-surface text-xs font-mono uppercase tracking-wider text-nous-text hover:border-[#6E1E24] cursor-pointer"
+                  >
+                    Retry Sync
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDownloadActiveManifest}
+                  className="px-3.5 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-mono uppercase tracking-wider inline-flex items-center gap-1.5 hover:opacity-90 cursor-pointer"
+                >
+                  <Download size={13} />
+                  <span>Download Weekly Backup</span>
+                </button>
+              </div>
             </div>
 
             <ArchiveVaultPanel uid={uid} />

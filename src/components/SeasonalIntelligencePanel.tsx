@@ -12,6 +12,14 @@ import {
 } from '../types';
 import type { CirculatedPublicationSnapshot } from '../services/publication';
 import type { FriendDigest } from '../services/friendSystem';
+import type { EditorialDispatchRecord } from '../types';
+import {
+  archiveEditorialDispatchInCloud,
+  EDITORIAL_DISPATCHES_CHANGED_EVENT,
+  fetchEditorialDispatchesFromCloud,
+  getCachedEditorialDispatches,
+  publishEditorialDispatchInCloud,
+} from '../services/adminGovernance';
 import {
   getLocalAnchors,
   getLocalPocket,
@@ -195,6 +203,19 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
   // Almanac persistence & active edition state
   const scopeId = scope === 'stage_public' ? 'global_stage' : scope === 'clique_collective' ? `clique_${uid}` : `user_${uid}`;
   const canCurateCurrentScope = scope === 'my_current' || canCurateStage;
+  const [cloudDispatches, setCloudDispatches] = useState<EditorialDispatchRecord[]>(() =>
+    getCachedEditorialDispatches()
+  );
+  const [isPublishingDispatch, setIsPublishingDispatch] = useState(false);
+
+  useEffect(() => {
+    const syncCached = () => setCloudDispatches(getCachedEditorialDispatches());
+    window.addEventListener(EDITORIAL_DISPATCHES_CHANGED_EVENT, syncCached);
+    fetchEditorialDispatchesFromCloud(false).then(setCloudDispatches).catch(() => {});
+    return () => {
+      window.removeEventListener(EDITORIAL_DISPATCHES_CHANGED_EVENT, syncCached);
+    };
+  }, []);
 
   const [almanacEditions, setAlmanacEditions] = useState<SeasonalSynthesis[]>(() =>
     getStoredAlmanacEditions(scope, scopeId)
@@ -690,6 +711,42 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
     showNotice(`Approved ${approved.edition} and archived in The Almanac.`);
   };
 
+  const handlePublishDispatchToStage = async (edition: SeasonalSynthesis) => {
+    if (!canCurateStage || scope !== 'stage_public') return;
+    setIsPublishingDispatch(true);
+    try {
+      const saved = await publishEditorialDispatchInCloud({
+        dispatchId: `dispatch_${edition.id}`,
+        kind: 'seasonal_reading',
+        title: edition.activeCurrent.title,
+        summary: edition.editorialCritique.summary || edition.activeCurrent.thesis,
+        mandate: edition.curatorialMandate.proposition,
+        editionLabel: edition.edition,
+        authorHandle: userHandle,
+      });
+      setCloudDispatches((prev) => [
+        saved,
+        ...prev.filter((d) => d.dispatchId !== saved.dispatchId),
+      ]);
+      showNotice(`Published “${saved.title}” live to Proscenium Stage.`);
+    } catch (err: any) {
+      setSynthesisError(err?.message || 'Unable to publish dispatch to Stage.');
+    } finally {
+      setIsPublishingDispatch(false);
+    }
+  };
+
+  const handleArchiveDispatch = async (dispatchId: string, title: string) => {
+    if (!canCurateStage) return;
+    try {
+      await archiveEditorialDispatchInCloud(dispatchId);
+      setCloudDispatches((prev) => prev.filter((d) => d.dispatchId !== dispatchId));
+      showNotice(`Archived “${title}” from Proscenium Stage.`);
+    } catch (err: any) {
+      setSynthesisError(err?.message || 'Unable to archive dispatch.');
+    }
+  };
+
   const handleRejectEdition = (edition: SeasonalSynthesis) => {
     if (!canCurateCurrentScope) return;
     const rejected: SeasonalSynthesis = {
@@ -1009,6 +1066,40 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
               >
                 <X size={13} />
               </button>
+            </div>
+          )}
+
+          {cloudDispatches.length > 0 && (
+            <div className="px-6 py-3 bg-nous-base/40 border-b border-nous-border/60 space-y-2">
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.18em] text-[#6E1E24] dark:text-[#C48B92]">
+                <span>Live Proscenium Dispatches</span>
+                <span className="tabular-nums">{cloudDispatches.length} PUBLISHED</span>
+              </div>
+              <div className="grid gap-2 md:grid-cols-2">
+                {cloudDispatches.slice(0, 4).map((d) => (
+                  <div
+                    key={d.dispatchId}
+                    className="rounded-xl border border-nous-border bg-nous-surface px-3.5 py-2.5 flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
+                        {d.kind === 'curated_suite' ? 'Curated Suite' : 'Seasonal Reading'} · {d.editionLabel}
+                      </p>
+                      <p className="font-serif italic text-sm text-nous-text truncate">{d.title}</p>
+                      <p className="text-[11px] text-nous-subtle line-clamp-2">{d.summary}</p>
+                    </div>
+                    {canCurateStage && (
+                      <button
+                        type="button"
+                        onClick={() => void handleArchiveDispatch(d.dispatchId, d.title)}
+                        className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-rose-600 dark:hover:text-rose-300 underline cursor-pointer"
+                      >
+                        Archive
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -2008,6 +2099,21 @@ export const SeasonalIntelligencePanel: React.FC<SeasonalIntelligencePanelProps>
                     <ShieldCheck size={12} />
                     <span>Approve</span>
                   </button>
+                  {canCurateStage && scope === 'stage_public' && (
+                    <button
+                      type="button"
+                      disabled={isPublishingDispatch}
+                      onClick={() => void handlePublishDispatchToStage(displayedEdition)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-600/50 bg-emerald-600/15 text-emerald-900 dark:text-emerald-200 font-mono text-[10px] uppercase tracking-[0.14em] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                    >
+                      {isPublishingDispatch ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : (
+                        <ShieldCheck size={12} />
+                      )}
+                      <span>Publish to Stage</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleRejectEdition(displayedEdition)}

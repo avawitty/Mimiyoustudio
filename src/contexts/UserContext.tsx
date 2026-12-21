@@ -29,8 +29,14 @@ import {
   changeAccountPassword,
   resendVerificationEmail,
   signOutAccount,
-  checkIsServerAdminUser,
 } from '../services/firebase';
+import {
+  fetchMyActiveTierGrant,
+  getActiveGrantedTier,
+  getServerAdminRole,
+  type ServerAdminRole,
+} from '../services/adminGovernance';
+import type { CuratorTierGrantRecord } from '../types';
 import { reconcileProfile, serializeProfile, writeSavedState } from '../services/userStatePersistence';
 import { migrateTailorIdentity } from '../services/tailorPersistence';
 import { generateNeutralSubjectHandle } from '../utils/zineLogic';
@@ -98,7 +104,10 @@ interface UserContextType {
   commerceSnapshot: UserCommerceSnapshot | null;
   stripeReadiness: StripeOperationalReadiness | null;
   activeTier: EntitlementTierId;
+  activeTierGrant: CuratorTierGrantRecord | null;
+  adminRole: ServerAdminRole;
   isAdminCurator: boolean;
+  isSuperAdmin: boolean;
   isPrivilegedCurator: boolean;
   isCommerceLoading: boolean;
   checkoutBanner: CheckoutStatusBanner | null;
@@ -819,26 +828,31 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshCommerceSnapshot,
   ]);
 
-  const [isFirestoreAdminVerified, setIsFirestoreAdminVerified] = useState(false);
+  const [serverAdminRole, setServerAdminRole] = useState<ServerAdminRole>(null);
+  const [activeTierGrant, setActiveTierGrant] = useState<CuratorTierGrantRecord | null>(null);
 
   useEffect(() => {
     let active = true;
     if (!isSignedInCloudAccount || !user?.uid) {
-      setIsFirestoreAdminVerified(false);
+      setServerAdminRole(null);
+      setActiveTierGrant(null);
       return;
     }
-    checkIsServerAdminUser(user.uid)
-      .then((verified) => {
-        if (active) setIsFirestoreAdminVerified(verified);
-      })
-      .catch(() => {
-        if (active) setIsFirestoreAdminVerified(false);
-      });
+    Promise.all([
+      getServerAdminRole(user.uid).catch(() => null),
+      fetchMyActiveTierGrant(user.uid).catch(() => null),
+    ]).then(([role, grant]) => {
+      if (!active) return;
+      setServerAdminRole(role);
+      setActiveTierGrant(grant);
+    });
     return () => {
       active = false;
     };
   }, [isSignedInCloudAccount, user?.uid, user?.emailVerified]);
 
+  const isFirestoreAdminVerified = serverAdminRole !== null;
+  const isSuperAdmin = Boolean(isSignedInCloudAccount && serverAdminRole === 'super_admin');
   const isAdminCurator = Boolean(
     isSignedInCloudAccount && (commerceSnapshot?.isAdmin || isFirestoreAdminVerified)
   );
@@ -846,10 +860,12 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSignedInCloudAccount &&
       (isPrivilegedCuratorSnapshot(commerceSnapshot) || isFirestoreAdminVerified)
   );
+  const grantedTier = isSignedInCloudAccount ? getActiveGrantedTier(activeTierGrant) : null;
   const activeTier: EntitlementTierId = isSignedInCloudAccount
     ? resolveEffectivePlanTier(commerceSnapshot?.entitlement.activeTier || 'free_reader', {
         isAdminCurator,
         isPrivilegedCurator,
+        grantedTier,
       })
     : 'free_reader';
 
@@ -896,7 +912,10 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
         commerceSnapshot,
         stripeReadiness,
         activeTier,
+        activeTierGrant,
+        adminRole: serverAdminRole,
         isAdminCurator,
+        isSuperAdmin,
         isPrivilegedCurator,
         isCommerceLoading,
         checkoutBanner,

@@ -984,6 +984,57 @@
         "updatedAt"
       ]
     },
+    "StageCurationRecord": {
+      "title": "StageCurationRecord",
+      "description": "Administrator Stage Spotlight pins and public Stage moderation (hidden/unlisted without deleting author copies).",
+      "type": "object",
+      "properties": {
+        "editionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "enum": ["spotlight", "hidden"] },
+        "reason": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "curatorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "curatorHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["editionId", "action", "reason", "curatorUid", "curatorHandle", "updatedAt"]
+    },
+    "CuratorTierGrantRecord": {
+      "title": "CuratorTierGrantRecord",
+      "description": "Administrator-issued complimentary membership tier grants (time-boxed or permanent) without Stripe checkout.",
+      "type": "object",
+      "properties": {
+        "targetUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tier": { "type": "string", "enum": ["corps", "atelier", "patron"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedByHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "grantedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetUid", "targetHandle", "tier", "status", "expiresAt", "reason", "grantedByUid", "grantedByHandle", "grantedAt", "updatedAt"]
+    },
+    "EditorialDispatchRecord": {
+      "title": "EditorialDispatchRecord",
+      "description": "Cloud-published Seasonal Intelligence readings and official Curated Suite dispatches for Proscenium visitors.",
+      "type": "object",
+      "properties": {
+        "dispatchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["seasonal_reading", "curated_suite"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1200 },
+        "mandate": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "editionLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["published", "archived"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorHandle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dispatchId", "kind", "title", "summary", "mandate", "editionLabel", "status", "authorUid", "authorHandle", "publishedAt", "updatedAt"]
+    },
     "ApiKeyRecord": {
       "title": "ApiKeyRecord",
       "description": "Owner-scoped Sovereign API key metadata ledger.",
@@ -3936,6 +3987,18 @@
     "/custom_domain_routes/{domainKey}": {
       "schema": { "$ref": "#/entities/CustomDomainRouteRecord" },
       "description": "PII-free O(1) custom domain host-to-handle lookup map (direct get only; list forbidden; owner-only writes)."
+    },
+    "/stage_curations/{editionId}": {
+      "schema": { "$ref": "#/entities/StageCurationRecord" },
+      "description": "Administrator Stage Spotlight pins and moderation hide flags for public Proscenium editions."
+    },
+    "/curator_tier_grants/{targetUid}": {
+      "schema": { "$ref": "#/entities/CuratorTierGrantRecord" },
+      "description": "Administrator-issued complimentary membership tier grants (owner/admin get; admin-only list & write)."
+    },
+    "/editorial_dispatches/{dispatchId}": {
+      "schema": { "$ref": "#/entities/EditorialDispatchRecord" },
+      "description": "Cloud-published Seasonal Intelligence readings and Curated Suite dispatches."
     }
   }
 }

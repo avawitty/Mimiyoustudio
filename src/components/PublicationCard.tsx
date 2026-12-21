@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch, Award } from 'lucide-react';
+import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch, Award, Pin, EyeOff, Eye } from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
@@ -25,6 +25,10 @@ interface PublicationCardProps {
   canPromoteToFieldGuide?: boolean;
   isPromotedToFieldGuide?: boolean;
   onPromoteToFieldGuide?: (zine: ZineMetadata) => void;
+  canCurateStage?: boolean;
+  stageCurationAction?: 'spotlight' | 'hidden' | null;
+  onToggleStageSpotlight?: (zine: ZineMetadata) => void;
+  onToggleStageHidden?: (zine: ZineMetadata) => void;
 }
 
 export const PublicationCard: React.FC<PublicationCardProps> = ({
@@ -43,6 +47,10 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   canPromoteToFieldGuide = false,
   isPromotedToFieldGuide = false,
   onPromoteToFieldGuide,
+  canCurateStage = false,
+  stageCurationAction = null,
+  onToggleStageSpotlight,
+  onToggleStageHidden,
 }) => {
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
@@ -65,6 +73,12 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
       onPromoteToFieldGuide &&
       audience === 'proscenium' &&
       zine.edition !== 'foundational'
+  );
+
+  const showStageModeration = Boolean(
+    canCurateStage &&
+      audience === 'proscenium' &&
+      (onToggleStageSpotlight || onToggleStageHidden)
   );
 
   const handleConfirmMakePrivate = async (e: React.MouseEvent) => {
@@ -195,6 +209,18 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               <span className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-widest bg-black/70 text-zinc-300 backdrop-blur-md border border-white/10">
                 FEATURED MONOGRAPH
               </span>
+              {stageCurationAction === 'spotlight' && (
+                <span className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-widest bg-amber-500/25 text-amber-100 backdrop-blur-md border border-amber-400/50 inline-flex items-center gap-1">
+                  <Pin size={10} />
+                  <span>Pinned Spotlight</span>
+                </span>
+              )}
+              {stageCurationAction === 'hidden' && (
+                <span className="px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-widest bg-rose-900/80 text-rose-100 backdrop-blur-md border border-rose-400/50 inline-flex items-center gap-1">
+                  <EyeOff size={10} />
+                  <span>Hidden from Stage</span>
+                </span>
+              )}
             </div>
             <DestinationControls
               {...destinationMetadata}
@@ -358,6 +384,54 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   </button>
                 )}
 
+                {showStageModeration && onToggleStageSpotlight && (
+                  <button
+                    type="button"
+                    data-testid="proscenium-featured-spotlight-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleStageSpotlight(zine);
+                    }}
+                    className={`px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      stageCurationAction === 'spotlight'
+                        ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
+                        : 'border-white/15 bg-white/5 text-zinc-300 hover:border-amber-400/60 hover:text-amber-200'
+                    }`}
+                    title={
+                      stageCurationAction === 'spotlight'
+                        ? 'Unpin from Stage Spotlight'
+                        : 'Pin as Stage Spotlight (Tier 01)'
+                    }
+                  >
+                    <Pin size={13} />
+                    <span>{stageCurationAction === 'spotlight' ? 'Unpin' : 'Pin Spotlight'}</span>
+                  </button>
+                )}
+
+                {showStageModeration && onToggleStageHidden && (
+                  <button
+                    type="button"
+                    data-testid="proscenium-featured-hide-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleStageHidden(zine);
+                    }}
+                    className={`px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      stageCurationAction === 'hidden'
+                        ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                        : 'border-white/15 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200'
+                    }`}
+                    title={
+                      stageCurationAction === 'hidden'
+                        ? 'Restore to public Stage'
+                        : 'Hide from public Stage (keeps author copy)'
+                    }
+                  >
+                    {stageCurationAction === 'hidden' ? <Eye size={13} /> : <EyeOff size={13} />}
+                    <span>{stageCurationAction === 'hidden' ? 'Restore' : 'Hide'}</span>
+                  </button>
+                )}
+
                 {canMakePrivate && (
                   confirmingPrivate ? (
                     <div
@@ -461,6 +535,18 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               >
                 <GitBranch size={9} />
                 <span>{forkLabel}</span>
+              </span>
+            )}
+            {stageCurationAction === 'spotlight' && (
+              <span className="px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md bg-amber-500/25 text-amber-100 border border-amber-400/50 inline-flex items-center gap-1">
+                <Pin size={9} />
+                <span>Spotlight</span>
+              </span>
+            )}
+            {stageCurationAction === 'hidden' && (
+              <span className="px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md bg-rose-900/80 text-rose-100 border border-rose-400/50 inline-flex items-center gap-1">
+                <EyeOff size={9} />
+                <span>Hidden</span>
               </span>
             )}
           </div>
@@ -598,6 +684,60 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               }`}
             >
               <Award size={13} />
+            </button>
+          )}
+          {showStageModeration && onToggleStageSpotlight && (
+            <button
+              type="button"
+              data-testid="proscenium-card-spotlight-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleStageSpotlight(zine);
+              }}
+              aria-label={
+                stageCurationAction === 'spotlight'
+                  ? 'Unpin from Stage Spotlight'
+                  : 'Pin as Stage Spotlight'
+              }
+              title={
+                stageCurationAction === 'spotlight'
+                  ? 'Unpin from Stage Spotlight'
+                  : 'Pin to Tier 01 Spotlight (Admin)'
+              }
+              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                stageCurationAction === 'spotlight'
+                  ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
+                  : 'border-white/20 bg-white/5 text-zinc-300 hover:border-amber-400/60 hover:text-amber-200'
+              }`}
+            >
+              <Pin size={13} />
+            </button>
+          )}
+          {showStageModeration && onToggleStageHidden && (
+            <button
+              type="button"
+              data-testid="proscenium-card-hide-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleStageHidden(zine);
+              }}
+              aria-label={
+                stageCurationAction === 'hidden'
+                  ? 'Restore to public Stage'
+                  : 'Hide from public Stage'
+              }
+              title={
+                stageCurationAction === 'hidden'
+                  ? 'Restore to public Stage (Admin)'
+                  : 'Hide from public Stage without deleting author copy (Admin)'
+              }
+              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
+                stageCurationAction === 'hidden'
+                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
+                  : 'border-white/20 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200'
+              }`}
+            >
+              {stageCurationAction === 'hidden' ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
           )}
           {canMakePrivate && (

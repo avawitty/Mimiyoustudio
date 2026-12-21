@@ -5536,6 +5536,42 @@ export interface FieldGuidePromotionRecord {
   updatedAt: number;
 }
 
+export interface StageCurationRecord {
+  editionId: string;
+  action: 'spotlight' | 'hidden';
+  reason?: string;
+  curatorUid: string;
+  curatorHandle: string;
+  updatedAt: number;
+}
+
+export interface CuratorTierGrantRecord {
+  targetUid: string;
+  targetHandle: string;
+  tier: 'corps' | 'atelier' | 'patron';
+  status: 'active' | 'revoked';
+  expiresAt: number | null;
+  reason: string;
+  grantedByUid: string;
+  grantedByHandle: string;
+  grantedAt: number;
+  updatedAt: number;
+}
+
+export interface EditorialDispatchRecord {
+  dispatchId: string;
+  kind: 'seasonal_reading' | 'curated_suite';
+  title: string;
+  summary: string;
+  mandate: string;
+  editionLabel: string;
+  status: 'published' | 'archived';
+  authorUid: string;
+  authorHandle: string;
+  publishedAt: number;
+  updatedAt: number;
+}
+
 export interface CollectionDefinition {
   id: string;
   slug: string;

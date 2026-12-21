@@ -22,19 +22,34 @@ export function isPrivilegedCuratorSnapshot(
   return Boolean(snapshot?.isAdmin || snapshot?.isPrivilegedCurator);
 }
 
+const TIER_RANK: Record<EntitlementTierId, number> = {
+  free_reader: 0,
+  corps: 1,
+  atelier: 2,
+  patron: 3,
+};
+
 /**
- * Resolves the effective plan tier for a user from server-verified entitlement
- * and role flags. Client email strings are never granted privileges.
+ * Resolves the effective plan tier for a user from server-verified entitlement,
+ * active complimentary curator tier grants, and role flags. Client email strings
+ * are never granted privileges.
  */
 export function resolveEffectivePlanTier(
   baseTier: EntitlementTierId,
   options?: {
     isAdminCurator?: boolean;
     isPrivilegedCurator?: boolean;
+    grantedTier?: 'corps' | 'atelier' | 'patron' | null;
   }
 ): EntitlementTierId {
   if (options?.isAdminCurator || options?.isPrivilegedCurator) {
     return 'patron';
+  }
+  if (
+    options?.grantedTier &&
+    TIER_RANK[options.grantedTier] > TIER_RANK[baseTier]
+  ) {
+    return options.grantedTier;
   }
   return baseTier;
 }
