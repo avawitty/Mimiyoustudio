@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, X } from 'lucide-react';
 import {
   computeElevatorOpticalState,
   ElevatorOpticalPhase,
@@ -27,7 +27,15 @@ const FLOORS = [
 
 const CYCLE_MS = 3200;
 
-export const ElevatorLoader: React.FC = () => {
+interface ElevatorLoaderProps {
+  onCancel?: () => void;
+  stageLabel?: string;
+}
+
+export const ElevatorLoader: React.FC<ElevatorLoaderProps> = ({
+  onCancel,
+  stageLabel = 'Composing spreads & archival plates…',
+}) => {
   const [ponderIndex, setPonderIndex] = useState(0);
   const [floorIndex, setFloorIndex] = useState(0);
   const [phaseElapsedMs, setPhaseElapsedMs] = useState(120);
@@ -73,11 +81,24 @@ export const ElevatorLoader: React.FC = () => {
     return () => clearInterval(interval);
   }, []);
 
+  useEffect(() => {
+    if (!onCancel) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel]);
+
   const optical = computeElevatorOpticalState(phaseElapsedMs, CYCLE_MS);
   const opticalPhase: ElevatorOpticalPhase = optical.phase;
   const activeFloor = FLOORS[floorIndex];
   const ascentFraction = floorIndex / (FLOORS.length - 1);
   const stageProgressPct = Math.min(96, Math.round(((floorIndex + 1) / FLOORS.length) * 100));
+  const isExtendedWait = elapsedSeconds >= 25;
 
   return (
     <div
@@ -116,14 +137,27 @@ export const ElevatorLoader: React.FC = () => {
       </div>
 
       {/* Top Architectural Header Bar */}
-      <div className="relative z-10 flex items-center justify-between px-6 sm:px-10 md:px-14 pt-6 sm:pt-9 pointer-events-none">
-        <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-white/75">
+      <div className="relative z-10 flex items-center justify-between gap-4 px-6 sm:px-10 md:px-14 pt-6 sm:pt-9">
+        <div className="inline-flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.26em] text-white/75 pointer-events-none">
           <span className="w-1.5 h-1.5 rounded-full bg-[#F6F4EF]/85 animate-pulse" />
           <span>Mimi Elevator · Ascending</span>
         </div>
-        <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-stone-400 tabular-nums">
-          FLOOR {activeFloor.code} / 06 · {elapsedSeconds}s
-        </span>
+        <div className="flex items-center gap-4">
+          <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-stone-400 tabular-nums pointer-events-none">
+            FLOOR {activeFloor.code} / 06 · {elapsedSeconds}s
+          </span>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              data-testid="elevator-cancel-btn"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-white/20 bg-white/[0.04] hover:bg-white/[0.12] hover:border-white/40 text-[10px] font-mono uppercase tracking-[0.2em] text-stone-200 transition-colors cursor-pointer"
+            >
+              <X size={11} />
+              <span>Cancel</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Center Elevator Dial & Optical Focus-Pull Quote */}
@@ -182,7 +216,26 @@ export const ElevatorLoader: React.FC = () => {
             <p className="font-mono text-[9.5px] uppercase tracking-[0.22em] text-stone-400">
               {activeFloor.code} · {activeFloor.name}
             </p>
+            <p className="font-serif italic text-xs text-stone-400 md:hidden">
+              {stageLabel}
+            </p>
           </div>
+
+          {isExtendedWait && onCancel && (
+            <div className="pt-2 space-y-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-stone-400">
+                Taking longer than usual — your prompt &amp; media are safely preserved.
+              </p>
+              <button
+                type="button"
+                onClick={onCancel}
+                className="inline-flex items-center gap-2 px-4 py-2 border border-white/25 bg-white/[0.06] hover:bg-white/[0.14] text-[10px] font-mono uppercase tracking-[0.22em] text-[#F6F4EF] transition-colors cursor-pointer"
+              >
+                <X size={12} />
+                <span>Cancel &amp; Return to Studio</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -213,7 +266,7 @@ export const ElevatorLoader: React.FC = () => {
           ))}
         </div>
         <span className="font-serif italic text-xs text-stone-400">
-          Composing spreads &amp; archival plates…
+          {stageLabel}
         </span>
       </div>
     </div>

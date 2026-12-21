@@ -394,6 +394,7 @@ export const createZine = async (
     availableTreatments?: TreatmentRecipe[];
     idiolectContext?: import('../utils/idiolectPromptCompiler').IdiolectPromptPacket;
     rawUserPrompt?: string;
+    signal?: AbortSignal;
   } = {}
 ): Promise<ZineContent> => {
   const entropySeed = options.entropySeed ?? Date.now();
@@ -453,7 +454,25 @@ export const createZine = async (
   });
 
   const customApiKey = readIsolatedGeminiByokKey();
-  const requestHeaders = await buildAiRequestHeaders(customApiKey);
+  const requestHeaders = await Promise.race([
+    buildAiRequestHeaders(customApiKey),
+    new Promise<Record<string, string>>((resolve) =>
+      setTimeout(
+        () =>
+          resolve({
+            'Content-Type': 'application/json',
+            'x-mimi-request-id': createClientRequestId(),
+            ...getActiveByokRequestHeaders(customApiKey),
+          }),
+        6_500
+      )
+    ),
+  ]);
+  if (options.signal?.aborted) {
+    const cancelErr = new Error('Generation cancelled by user.');
+    cancelErr.name = 'AbortError';
+    throw cancelErr;
+  }
   let hasActiveByok = requestHeaders['x-mimi-funding-mode'] === 'byok';
   const compactProfile = compactUserProfileForRequest(userProfile);
   const cleanAnchors = stripInlineDataUrisDeep(options.activeAnchors ?? []);
@@ -528,9 +547,26 @@ export const createZine = async (
   };
 
   let requestBodyString = await buildZineRequestBody(false);
+  if (options.signal?.aborted) {
+    const cancelErr = new Error('Generation cancelled by user.');
+    cancelErr.name = 'AbortError';
+    throw cancelErr;
+  }
   const isUnsignedManagedVisitor = !hasActiveByok && !requestHeaders.Authorization;
   const startedAt = Date.now();
   const controller = new AbortController();
+  let abortedByUser = false;
+  const onExternalAbort = () => {
+    abortedByUser = true;
+    controller.abort();
+  };
+  if (options.signal) {
+    if (options.signal.aborted) {
+      onExternalAbort();
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
   let usedGuestPreviewRoute = false;
@@ -661,7 +697,13 @@ export const createZine = async (
     }
   } catch (fetchErr: any) {
     clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', onExternalAbort);
     const elapsedMs = Date.now() - startedAt;
+    if (abortedByUser || options.signal?.aborted) {
+      const cancelErr = new Error('Generation cancelled by user.');
+      cancelErr.name = 'AbortError';
+      throw cancelErr;
+    }
     if (fetchErr?.name === 'AbortError') {
       throw new ZineGenerationError(
         `AI generation (${mode} mode) exceeded the ${Math.round(timeoutMs / 1000)}s limit. Your prompt, media, and settings are preserved — retry or increase timeout.`,
@@ -686,16 +728,19 @@ export const createZine = async (
         causeMessage: fetchErr?.message,
       }
     );
-  } finally {
-    clearTimeout(timeoutId);
   }
 
   const elapsedMs = Date.now() - startedAt;
 
   if (!response.ok) {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', onExternalAbort);
     let errPayload: any = null;
     try {
-      errPayload = await response.json();
+      errPayload = await Promise.race([
+        response.json(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
+      ]);
     } catch {
       errPayload = null;
     }
@@ -822,7 +867,30 @@ export const createZine = async (
     );
   }
 
-  const result: ZineContent = await response.json();
+  let result: ZineContent;
+  try {
+    result = (await Promise.race([
+      response.json(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Response body read timed out.')), 20_000)
+      ),
+    ])) as ZineContent;
+  } catch (bodyErr: any) {
+    throw new ZineGenerationError(
+      `Connection stalled while receiving the generated issue (${mode} mode). Your prompt and settings are preserved — retry when ready.`,
+      {
+        code: 'TIMEOUT',
+        mode,
+        timeoutMs,
+        elapsedMs: Date.now() - startedAt,
+        retryable: true,
+        causeMessage: bodyErr?.message,
+      }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', onExternalAbort);
+  }
   if (!result.title || !Array.isArray(result.pages) || result.pages.length === 0) {
     throw new ZineGenerationError(
       'AI returned an incomplete issue without pages or title.',

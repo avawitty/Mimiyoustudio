@@ -635,6 +635,24 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const [pendingStudioTreatment, setPendingStudioTreatment] =
     useState<TreatmentRecipe | null>(null);
+  const generationAbortRef = useRef<AbortController | null>(null);
+  const generationRunIdRef = useRef<number>(0);
+  const generationReturnStateRef = useRef<AppState>(AppState.IDLE);
+  const [elevatorStage, setElevatorStage] = useState<string>(
+    'Composing spreads & archival plates…'
+  );
+
+  const handleCancelGeneration = useCallback(() => {
+    generationRunIdRef.current += 1;
+    try {
+      generationAbortRef.current?.abort();
+    } catch {
+      // Ignore abort errors
+    }
+    generationAbortRef.current = null;
+    setGenerationError(null);
+    setAppState(generationReturnStateRef.current);
+  }, []);
 
   const handleRefine = useCallback(
     async (
@@ -699,7 +717,13 @@ const MainApp: React.FC<MainAppProps> = ({
         sourceArtifacts?: ZineMetadata['content']['sourceArtifacts'];
       }
     ) => {
+      generationAbortRef.current?.abort();
+      const abortController = new AbortController();
+      generationAbortRef.current = abortController;
+      const runId = ++generationRunIdRef.current;
+      generationReturnStateRef.current = AppState.IDLE;
       setGenerationError(null);
+      setElevatorStage('Composing spreads & archival plates…');
       setAppState(AppState.THINKING);
       const invocationRecord = createStudioInvocationRecord({
         text,
@@ -723,7 +747,12 @@ const MainApp: React.FC<MainAppProps> = ({
           ? { ...profile, uid: user?.uid || profile.uid }
           : null;
         const { createZine } = await import('./services/geminiService');
-        const rawContent = await createZine(text, mediaFiles, tone, activeUserProfile, resolvedOptions);
+        const rawContent = await createZine(text, mediaFiles, tone, activeUserProfile, {
+          ...resolvedOptions,
+          signal: abortController.signal,
+        });
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) return;
+        setElevatorStage('Binding & archiving edition…');
         const resolvedPresentation = normalizeEditorialPresentation(
           options.editorialPresentation ||
             rawContent.editorialPresentation ||
@@ -783,29 +812,35 @@ const MainApp: React.FC<MainAppProps> = ({
         const resolvedBranchLabel = options.continuumBridge
           ? `Bridged from ${options.continuumBridge.parentTitle}`
           : undefined;
-        try {
-          id = await saveZineToProfile(
-            ownerId,
-            neutralHandle,
-            profile?.photoURL,
-            content,
-            tone,
-            undefined,
-            options.deepThinking,
-            {
-              ...(options.validatedInquiryId
-                ? { validatedInquiryId: options.validatedInquiryId }
-                : {}),
-              ...(resolvedParentZineId ? { parentZineId: resolvedParentZineId } : {}),
-              ...(resolvedBranchLabel ? { branchLabel: resolvedBranchLabel } : {}),
-              ...(options.continuumBridge
-                ? { continuumBridge: options.continuumBridge, edition: 'continuum' as const }
-                : {}),
-            }
-          );
-        } catch (saveErr) {
+        const persistPromise = saveZineToProfile(
+          ownerId,
+          neutralHandle,
+          profile?.photoURL,
+          content,
+          tone,
+          undefined,
+          options.deepThinking,
+          {
+            existingId: id,
+            ...(options.validatedInquiryId
+              ? { validatedInquiryId: options.validatedInquiryId }
+              : {}),
+            ...(resolvedParentZineId ? { parentZineId: resolvedParentZineId } : {}),
+            ...(resolvedBranchLabel ? { branchLabel: resolvedBranchLabel } : {}),
+            ...(options.continuumBridge
+              ? { continuumBridge: options.continuumBridge, edition: 'continuum' as const }
+              : {}),
+          }
+        ).catch((saveErr) => {
           console.warn('Mimi zine persistence fell back to in-session edition:', saveErr);
-        }
+          return id;
+        });
+        // Never trap the user in the Elevator waiting on slow media uploads or cloud sync once the issue is composed.
+        id = await Promise.race([
+          persistPromise,
+          new Promise<string>((resolve) => setTimeout(() => resolve(id), 3500)),
+        ]);
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) return;
         const savedZineMeta: ZineMetadata = {
           id,
           userId: ownerId,
@@ -861,6 +896,9 @@ const MainApp: React.FC<MainAppProps> = ({
         }
         setAppState(AppState.REVEALED);
       } catch (e) {
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) {
+          return;
+        }
         const mode = resolveGenerationMode(resolvedOptions);
         const formatted = formatGenerationFailureBanner(e, mode);
         console.warn('Mimi generation failed:', formatted);
@@ -870,6 +908,10 @@ const MainApp: React.FC<MainAppProps> = ({
           timestamp: Date.now(),
         });
         setAppState(AppState.IDLE);
+      } finally {
+        if (generationAbortRef.current === abortController) {
+          generationAbortRef.current = null;
+        }
       }
     },
     [user, profile, useSearchGrounding]
@@ -895,8 +937,14 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const handleRegenerateZine = useCallback(
     async (currentZine: ZineMetadata) => {
+      generationAbortRef.current?.abort();
+      const abortController = new AbortController();
+      generationAbortRef.current = abortController;
+      const runId = ++generationRunIdRef.current;
+      generationReturnStateRef.current = AppState.REVEALED;
       setGenerationError(null);
       setPreviousZineVariant(currentZine);
+      setElevatorStage('Re-composing edition spreads…');
       setAppState(AppState.THINKING);
       const regenInvocation = buildRegenerateInvocationRecord({
         baseInvocation: lastStudioInvocation,
@@ -920,7 +968,12 @@ const MainApp: React.FC<MainAppProps> = ({
           ? { ...profile, uid: user?.uid || profile.uid }
           : null;
         const { createZine } = await import('./services/geminiService');
-        const rawContent = await createZine(promptText, files, tone, activeUserProfile, resolvedOptions);
+        const rawContent = await createZine(promptText, files, tone, activeUserProfile, {
+          ...resolvedOptions,
+          signal: abortController.signal,
+        });
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) return;
+        setElevatorStage('Binding & archiving edition…');
         const preservedPresentation = normalizeEditorialPresentation(
           currentZine.editorialPresentation ||
             currentZine.content.editorialPresentation ||
@@ -955,15 +1008,25 @@ const MainApp: React.FC<MainAppProps> = ({
           editorialPresentation: preservedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
-        const id = await saveZineToProfile(
+        let id = `zine_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const persistRegenPromise = saveZineToProfile(
           ownerId,
           neutralHandle,
           profile?.photoURL,
           content,
           tone,
           undefined,
-          resolvedOptions.deepThinking
-        );
+          resolvedOptions.deepThinking,
+          { existingId: id }
+        ).catch((saveErr) => {
+          console.warn('Regenerated zine persistence fell back to in-session edition:', saveErr);
+          return id;
+        });
+        id = await Promise.race([
+          persistRegenPromise,
+          new Promise<string>((resolve) => setTimeout(() => resolve(id), 3500)),
+        ]);
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) return;
         const regeneratedZineMeta: ZineMetadata = {
           id,
           userId: ownerId,
@@ -1011,6 +1074,9 @@ const MainApp: React.FC<MainAppProps> = ({
         }
         setAppState(AppState.REVEALED);
       } catch (e) {
+        if (generationRunIdRef.current !== runId || abortController.signal.aborted) {
+          return;
+        }
         const mode = resolveGenerationMode(resolvedOptions);
         const formatted = formatGenerationFailureBanner(e, mode);
         console.warn('Regenerate failed; preserving existing issue:', formatted);
@@ -1020,6 +1086,10 @@ const MainApp: React.FC<MainAppProps> = ({
           timestamp: Date.now(),
         });
         setAppState(AppState.REVEALED);
+      } finally {
+        if (generationAbortRef.current === abortController) {
+          generationAbortRef.current = null;
+        }
       }
     },
     [lastStudioInvocation, profile, user]
@@ -1358,7 +1428,12 @@ const MainApp: React.FC<MainAppProps> = ({
           <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />
         </Suspense>
       )}
-      {appState === AppState.THINKING && <ElevatorLoader />}
+      {appState === AppState.THINKING && (
+        <ElevatorLoader
+          onCancel={handleCancelGeneration}
+          stageLabel={elevatorStage}
+        />
+      )}
 
       {/* Mimi Query Intelligence v1 — Global Command & Cross-Chamber Query Bar (Cmd+K) */}
       {isCommandOpen && (

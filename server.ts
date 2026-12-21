@@ -1787,7 +1787,11 @@ export async function createMimiServer({
                 : "completed",
               res.statusCode >= 400 ? { reasonCode: `HTTP_${res.statusCode}` } : undefined
             );
-        Promise.resolve(pending).finally(() => {
+        const boundedFlush = Promise.race([
+          Promise.resolve(pending).catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 3500)),
+        ]);
+        boundedFlush.finally(() => {
           if (!clientAborted && !res.headersSent) {
             origJson(body);
           }
@@ -3996,14 +4000,18 @@ Write one complete, articulate editorial paragraph per plate.
 
       if (effectiveUseMaps) {
         try {
-          const mapsResp = await ai.models.generateContent({
-            model: "gemini-4-hydrogen",
-            contents: `Identify real geographic, institutional, archival, or architectural sites directly relevant to: "${preAgenda.cleanInquiry}" (Knowledge domains: ${preAgenda.knowledgeDomains.join(", ")}). Summarize verified spatial/historical facts in 3-4 sentences without speculation.`,
-            config: {
-              tools: [{ googleMaps: {} }],
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          });
+          const mapsResp: any = await withStageTimeout<any>(
+            ai.models.generateContent({
+              model: "gemini-4-hydrogen",
+              contents: `Identify real geographic, institutional, archival, or architectural sites directly relevant to: "${preAgenda.cleanInquiry}" (Knowledge domains: ${preAgenda.knowledgeDomains.join(", ")}). Summarize verified spatial/historical facts in 3-4 sentences without speculation.`,
+              config: {
+                tools: [{ googleMaps: {} }],
+                thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              },
+            }),
+            18_000,
+            "Maps grounding"
+          );
           if ((mapsResp as any)?.usageMetadata) {
             aiCtx?.recordUsage(
               { ...(mapsResp as any).usageMetadata, groundingSearchCount: 1 },
@@ -4366,15 +4374,19 @@ ${obsidianMirrorBlock}
           msg
         );
       };
+      const overallServerBudgetMs = useDeepThinking ? 165_000 : useLite ? 40_000 : 105_000;
       const stage2TimeoutMsFor = (modelName: string): number => {
-        if (modelName === "gemini-4-argon" || useDeepThinking) return 115_000;
-        if (modelName === "gemini-3.1-flash-lite" || useLite) return 38_000;
-        return 68_000;
+        const remainingMs = overallServerBudgetMs - (Date.now() - requestStartedAt);
+        const cap = Math.max(12_000, remainingMs);
+        if (modelName === "gemini-4-argon" || useDeepThinking) return Math.min(115_000, cap);
+        if (modelName === "gemini-3.1-flash-lite" || useLite) return Math.min(38_000, cap);
+        return Math.min(68_000, cap);
       };
       const runStage2Candidates = async (client: any) => {
         for (let idx = 0; idx < candidateModels.length; idx++) {
           const candidateModel = candidateModels[idx];
           if (aiCtx?.isAborted()) break;
+          if (idx > 0 && Date.now() - requestStartedAt > overallServerBudgetMs - 10_000) break;
           const attemptStart = Date.now();
           attemptedModels.push(candidateModel);
           try {
@@ -4768,12 +4780,16 @@ ${obsidianMirrorBlock}
               req.headers["x-gemini-api-key"].trim()) ||
             (typeof req.body?.customApiKey === "string" && req.body.customApiKey.trim()) ||
             undefined;
-          parsed.marketResearchPlate = await generateMarketResearchBrief({
-            subject: marketResearchFocus || fullAgenda.cleanInquiry || text,
-            context: parsed.title,
-            tone,
-            apiKey: marketApiKey,
-          });
+          parsed.marketResearchPlate = await withStageTimeout(
+            generateMarketResearchBrief({
+              subject: marketResearchFocus || fullAgenda.cleanInquiry || text,
+              context: parsed.title,
+              tone,
+              apiKey: marketApiKey,
+            }),
+            20_000,
+            "Market research brief"
+          );
         } catch (mktErr: any) {
           console.warn("[Zine Synthesis] Live market research brief failed:", mktErr?.message || mktErr);
         }

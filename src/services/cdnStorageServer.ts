@@ -468,11 +468,24 @@ export async function uploadAssetToR2Cdn(params: {
   });
 
   const doFetch = params.fetchImpl || fetch;
-  const resp = await doFetch(signed.url, {
-    method: 'PUT',
-    headers: signed.headers,
-    body: new Uint8Array(finalBytes),
-  });
+  const uploadController = new AbortController();
+  const uploadTimer = setTimeout(() => uploadController.abort(), 15_000);
+  let resp: Response;
+  try {
+    resp = await doFetch(signed.url, {
+      method: 'PUT',
+      headers: signed.headers,
+      body: new Uint8Array(finalBytes),
+      signal: uploadController.signal,
+    });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('R2 upload timed out after 15s.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(uploadTimer);
+  }
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');

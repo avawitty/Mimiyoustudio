@@ -1879,8 +1879,13 @@ async function isServerR2CdnAvailable(): Promise<boolean> {
   if (cachedR2UploadAvailability && now - cachedR2UploadAvailability.checkedAt < 5 * 60 * 1000) {
     return cachedR2UploadAvailability.available;
   }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_000);
   try {
-    const res = await fetch('/api/storage/status', { method: 'GET' });
+    const res = await fetch('/api/storage/status', {
+      method: 'GET',
+      signal: controller.signal,
+    });
     if (!res.ok) {
       cachedR2UploadAvailability = { checkedAt: now, available: false };
       return false;
@@ -1892,6 +1897,8 @@ async function isServerR2CdnAvailable(): Promise<boolean> {
   } catch {
     cachedR2UploadAvailability = { checkedAt: now, available: false };
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1907,8 +1914,15 @@ async function tryUploadToServerR2Cdn(params: {
   if (!(await isServerR2CdnAvailable())) return null;
   const user = auth.currentUser;
   if (!user) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
   try {
-    const idToken = await user.getIdToken();
+    const idToken = await Promise.race([
+      user.getIdToken(),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error('Token refresh timed out')), 4_000)
+      ),
+    ]);
     const dataUrl = await blobToDataURL(params.blob);
     const resp = await fetch('/api/storage/upload', {
       method: 'POST',
@@ -1916,6 +1930,7 @@ async function tryUploadToServerR2Cdn(params: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
+      signal: controller.signal,
       body: JSON.stringify({
         dataBase64: dataUrl,
         contentType: params.contentType,
@@ -1934,6 +1949,8 @@ async function tryUploadToServerR2Cdn(params: {
     return /^https?:\/\//i.test(resolved) ? resolved : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -3034,7 +3051,12 @@ export async function loadUserByokSettings(uid: string): Promise<UserByokSetting
   }
   const ref = doc(db, 'users', uid, PRIVATE_BYOK_VAULT_SUBCOLLECTION, PRIVATE_BYOK_GEMINI_DOC_ID);
   try {
-    const snap = await getDoc(ref);
+    const snap = await Promise.race([
+      getDoc(ref),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('BYOK vault read timed out after 4s.')), 4_000)
+      ),
+    ]);
     if (!snap.exists()) return null;
     const data = snap.data() as Record<string, unknown>;
     const token = typeof data.envelopeToken === 'string' ? data.envelopeToken.trim() : '';

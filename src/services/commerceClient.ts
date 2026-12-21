@@ -79,10 +79,17 @@ export async function getAuthenticatedBearerHeaders(
     return null;
   }
   const forceRefresh = Boolean(options?.forceRefresh);
+  const fetchTokenBounded = (refresh: boolean) =>
+    Promise.race([
+      currentUser.getIdToken(refresh),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new Error('Firebase ID token request timed out.')), 5000)
+      ),
+    ]);
   try {
-    let idToken = await currentUser.getIdToken(forceRefresh);
+    let idToken = await fetchTokenBounded(forceRefresh);
     if (!idToken && !forceRefresh) {
-      idToken = await currentUser.getIdToken(true);
+      idToken = await fetchTokenBounded(true);
     }
     if (!idToken) return null;
     return {
@@ -91,7 +98,7 @@ export async function getAuthenticatedBearerHeaders(
   } catch {
     if (!forceRefresh) {
       try {
-        const refreshed = await currentUser.getIdToken(true);
+        const refreshed = await fetchTokenBounded(true);
         if (refreshed) {
           return { Authorization: `Bearer ${refreshed}` };
         }

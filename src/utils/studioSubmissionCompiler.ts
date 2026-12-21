@@ -1057,6 +1057,16 @@ export async function downscaleBase64ImageForTransport(
   }
 
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: { data: string; mimeType: string; didCompress: boolean }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(guardTimer);
+      resolve(result);
+    };
+    const guardTimer = setTimeout(() => {
+      finish({ data: pure, mimeType: normMime, didCompress: false });
+    }, 6_000);
     try {
       const img = new Image();
       img.onload = () => {
@@ -1064,7 +1074,7 @@ export async function downscaleBase64ImageForTransport(
           const srcW = img.naturalWidth || img.width || 0;
           const srcH = img.naturalHeight || img.height || 0;
           if (!srcW || !srcH) {
-            resolve({ data: pure, mimeType: normMime, didCompress: false });
+            finish({ data: pure, mimeType: normMime, didCompress: false });
             return;
           }
           const scale = Math.min(1, maxDimension / Math.max(srcW, srcH));
@@ -1075,7 +1085,7 @@ export async function downscaleBase64ImageForTransport(
           canvas.height = targetH;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            resolve({ data: pure, mimeType: normMime, didCompress: false });
+            finish({ data: pure, mimeType: normMime, didCompress: false });
             return;
           }
           ctx.fillStyle = '#FFFFFF';
@@ -1085,18 +1095,18 @@ export async function downscaleBase64ImageForTransport(
           const commaIdx = dataUrl.indexOf(',');
           const nextBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : '';
           if (nextBase64 && nextBase64.length < pure.length) {
-            resolve({ data: nextBase64, mimeType: 'image/jpeg', didCompress: true });
+            finish({ data: nextBase64, mimeType: 'image/jpeg', didCompress: true });
             return;
           }
         } catch {
           // Fall back to original
         }
-        resolve({ data: pure, mimeType: normMime, didCompress: false });
+        finish({ data: pure, mimeType: normMime, didCompress: false });
       };
-      img.onerror = () => resolve({ data: pure, mimeType: normMime, didCompress: false });
+      img.onerror = () => finish({ data: pure, mimeType: normMime, didCompress: false });
       img.src = `data:${normMime};base64,${pure}`;
     } catch {
-      resolve({ data: pure, mimeType: normMime, didCompress: false });
+      finish({ data: pure, mimeType: normMime, didCompress: false });
     }
   });
 }
