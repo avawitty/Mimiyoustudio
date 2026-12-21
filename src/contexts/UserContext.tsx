@@ -154,14 +154,30 @@ const createDefaultGhostProfile = (customHandle?: string): UserProfile => {
 };
 
 export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialLocalProfileRef = useRef<UserProfile | null>(null);
+  if (initialLocalProfileRef.current === null) {
+    const rawLocal = getLocalProfile() || createDefaultGhostProfile();
+    const normalizedFreq = migrateLegacyFrequency(rawLocal.frequencyProfile || rawLocal.aestheticFrequency);
+    initialLocalProfileRef.current = {
+      ...rawLocal,
+      frequencyProfile: normalizedFreq,
+      aestheticFrequency: normalizedFreq,
+      celestialProfile: sanitizeHydratedCelestialProfile(rawLocal.uid, rawLocal.celestialProfile),
+    };
+  }
+  const initialLocalProfile = initialLocalProfileRef.current;
+
   const [user, setUser] = useState<{
     uid: string;
     isAnonymous: boolean;
     email?: string | null;
     emailVerified?: boolean;
     providerIds?: string[];
-  } | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
+  } | null>(() => ({
+    uid: initialLocalProfile.uid,
+    isAnonymous: initialLocalProfile.uid.startsWith('ghost_'),
+  }));
+  const [profile, setProfile] = useState<UserProfile | null>(() => initialLocalProfile);
   const [loading, setLoading] = useState(true);
   const [syncStatus, setSyncStatus] = useState<'local' | 'synced' | 'failed'>('local');
   const [lastFullSyncReport, setLastFullSyncReport] = useState<AccountArchiveSyncReport | null>(null);
@@ -190,7 +206,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   }, [sonicDecouplingEnabled]);
 
-  const profileRef = useRef<UserProfile | null>(null);
+  const profileRef = useRef<UserProfile | null>(initialLocalProfile);
   const lastAppliedPaletteRef = useRef<string | null>(null);
   const syncQueue = useRef<Promise<unknown>>(Promise.resolve());
   const identityEpoch = useRef(0);
@@ -214,10 +230,13 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   useEffect(() => {
     let disposed = false;
-    const local = getLocalProfile() || createDefaultGhostProfile();
-    presentProfile(local);
+    const local = profileRef.current || getLocalProfile() || createDefaultGhostProfile();
+    const initialPalette = local.tasteProfile?.primary_palette?.[0] || null;
+    if (initialPalette && initialPalette !== lastAppliedPaletteRef.current) {
+      lastAppliedPaletteRef.current = initialPalette;
+      applyPalette(initialPalette);
+    }
     try { saveProfileLocally(local); } catch { setSyncStatus('failed'); }
-    setUser({ uid: local.uid, isAnonymous: local.uid.startsWith('ghost_') });
 
     let authCallbackFired = false;
     const authBootFallbackTimer = window.setTimeout(() => {

@@ -163,7 +163,9 @@ import {
   getLocalDossier,
   getLocalValidatedInquiries,
   upsertLocalValidatedInquiry,
+  getLocalWorktableDrafts,
 } from '../services/localArchive';
+import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
 import {
   buildStarTagCatalog,
   detectTrailingStarQuery,
@@ -625,20 +627,25 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setValidatedInquiriesCount(getLocalValidatedInquiries(uid).length);
     setIdiolectSignature(getLocalLinguisticSignature(uid));
     setAccountDossierSnapshot(getLocalDossier(uid));
+    if (isSafeBootMode() || isConstrainedMobileBrowser()) return;
     let cancelled = false;
+    let timer: number | null = null;
     if (uid && uid !== 'ghost_user') {
-      fetchCompleteIdiolect(uid)
-        .then((hydrated) => {
-          if (!cancelled && hydrated) {
-            setIdiolectSignature(hydrated);
-          }
-        })
-        .catch(() => {
-          // Non-fatal: local idiolect snapshot remains active
-        });
+      timer = window.setTimeout(() => {
+        fetchCompleteIdiolect(uid)
+          .then((hydrated) => {
+            if (!cancelled && hydrated) {
+              setIdiolectSignature(hydrated);
+            }
+          })
+          .catch(() => {
+            // Non-fatal: local idiolect snapshot remains active
+          });
+      }, 2200);
     }
     return () => {
       cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
     };
   }, [uid]);
 
@@ -1435,7 +1442,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setWardrobeLibrary(getLocalWardrobeItems(uid));
     setSavedEditLibrary(getLocalSavedEdits(uid));
     setConcordanceRefreshTick((t) => t + 1);
-    void refreshWardrobeAndEditsFromStore(uid);
+    if (isSafeBootMode() || isConstrainedMobileBrowser()) return;
+    const timer = window.setTimeout(() => {
+      void refreshWardrobeAndEditsFromStore(uid, { localOnly: true });
+    }, 2400);
+    return () => window.clearTimeout(timer);
   }, [uid]);
 
   useEffect(() => {
@@ -1589,6 +1600,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setAccountDefaultTreatment(
       getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS)
     );
+    if (isTreatmentsDrawerOpen && !isSafeBootMode()) {
+      void fetchCompleteTreatmentRecipes(uid)
+        .then(() => {
+          setAccountDefaultTreatment(
+            getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS)
+          );
+          refreshStarTagCatalog();
+        })
+        .catch(() => {});
+    }
   }, [uid, isTreatmentsDrawerOpen]);
 
   // Studio POV Inline Anchor Replacement & Creation State
@@ -2326,9 +2347,24 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setAllSpecimens(getLocalSpecimens(uid));
     setAllContinuumZines(getLocalZines(uid));
     setProtocolPresets(getLocalProtocolPresets(uid));
-    fetchCompleteDrafts(uid).then(drafts => setSavedDrafts(drafts.filter(draft => draft.id !== 'worktable_active'))).catch(error => setSaveDraftFeedback(error.message));
-    void fetchCompleteTreatmentRecipes(uid).then(() => refreshStarTagCatalog()).catch(() => {});
+    setSavedDrafts(
+      getLocalWorktableDrafts(uid).filter((draft) => draft.id !== 'worktable_active')
+    );
     refreshStarTagCatalog();
+
+    let deferredBootTimer: number | null = null;
+    if (!isSafeBootMode() && !isConstrainedMobileBrowser()) {
+      deferredBootTimer = window.setTimeout(() => {
+        fetchCompleteDrafts(uid)
+          .then((drafts) =>
+            setSavedDrafts(drafts.filter((draft) => draft.id !== 'worktable_active'))
+          )
+          .catch((error) => setSaveDraftFeedback(error.message));
+        void fetchCompleteTreatmentRecipes(uid)
+          .then(() => refreshStarTagCatalog())
+          .catch(() => {});
+      }, 1800);
+    }
 
     const handleOverflowHydrated = () => setAllContinuumZines(getLocalZines(uid));
     window.addEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
@@ -2373,6 +2409,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     window.addEventListener('mimi:record-save-status', handleRecordSaveStatus);
 
     return () => {
+      if (deferredBootTimer !== null) window.clearTimeout(deferredBootTimer);
       if (syncRefreshTimer) clearTimeout(syncRefreshTimer);
       window.removeEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
       window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
@@ -2913,9 +2950,39 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Scribe draft could not be saved.'); }
   };
 
-  const handleRestoreDraft = (draft: WorktableDraft) => {
+  const [deferredDraftMedia, setDeferredDraftMedia] = useState<{
+    facadeFile: MediaFile | null;
+    mediaFiles: MediaFile[];
+    studioMediaItems: StudioMediaItem[];
+    referenceMediaItems: ReferenceMediaItem[];
+    totalCount: number;
+  } | null>(null);
+
+  const estimateDraftInlineMediaChars = (draft: WorktableDraft): number => {
+    let total = 0;
+    const countStr = (val?: string | null) => {
+      if (typeof val === 'string' && (val.startsWith('data:') || val.length > 8000)) {
+        total += val.length;
+      }
+    };
+    if (draft.facadeFile) countStr((draft.facadeFile as any).data || (draft.facadeFile as any).previewUrl);
+    for (const m of draft.mediaFiles || []) {
+      countStr((m as any)?.data || (m as any)?.previewUrl);
+    }
+    for (const m of draft.studioMediaItems || []) {
+      countStr((m as any)?.dataUrl || (m as any)?.previewUrl || (m as any)?.file?.data);
+    }
+    for (const m of draft.referenceMediaItems || []) {
+      countStr((m as any)?.dataUrl || (m as any)?.previewUrl || (m as any)?.assetDataUrl);
+    }
+    return total;
+  };
+
+  const handleRestoreDraft = (
+    draft: WorktableDraft,
+    options?: { isAutoBootRestore?: boolean }
+  ) => {
     setInput(draft.input || '');
-    setReferenceMediaItems(draft.referenceMediaItems || []);
     setCustomTopicTags(draft.customTopicTags || []);
     setTasks(draft.tasks || []);
     if (draft.tailorGuideConfig) {
@@ -2943,9 +3010,37 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setSelectedContinuumIds(draft.selectedContinuumIds || []);
     setActiveAnchorIds(draft.activeAnchorIds || []);
     setActiveReferenceBindings(draft.activeReferenceBindings || []);
-    setFacadeFile(draft.facadeFile || null);
-    setMediaFiles(draft.mediaFiles || []);
-    setStudioMediaItems(draft.studioMediaItems || []);
+
+    const draftMediaCount =
+      (draft.facadeFile ? 1 : 0) +
+      (draft.mediaFiles?.length || 0) +
+      (draft.studioMediaItems?.length || 0) +
+      (draft.referenceMediaItems?.length || 0);
+    const shouldDeferHeavyMedia =
+      Boolean(options?.isAutoBootRestore) &&
+      draftMediaCount > 0 &&
+      (isSafeBootMode() ||
+        (isConstrainedMobileBrowser() && estimateDraftInlineMediaChars(draft) > 2_000_000));
+
+    if (shouldDeferHeavyMedia) {
+      setDeferredDraftMedia({
+        facadeFile: draft.facadeFile || null,
+        mediaFiles: draft.mediaFiles || [],
+        studioMediaItems: draft.studioMediaItems || [],
+        referenceMediaItems: draft.referenceMediaItems || [],
+        totalCount: draftMediaCount,
+      });
+      setFacadeFile(null);
+      setMediaFiles([]);
+      setStudioMediaItems([]);
+      setReferenceMediaItems([]);
+    } else {
+      setDeferredDraftMedia(null);
+      setReferenceMediaItems(draft.referenceMediaItems || []);
+      setFacadeFile(draft.facadeFile || null);
+      setMediaFiles(draft.mediaFiles || []);
+      setStudioMediaItems(draft.studioMediaItems || []);
+    }
     const restoredIntent =
       draft.compositionalIntent || draft.studioConfig?.studio?.generation?.compositionalIntent;
     const restoredLegacyMode =
@@ -3453,10 +3548,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       selectedContinuumIds,
       activeAnchorIds,
       activeReferenceBindings,
-      facadeFile,
-      mediaFiles,
-      studioMediaItems,
-      referenceMediaItems,
+      facadeFile: facadeFile ?? deferredDraftMedia?.facadeFile ?? null,
+      mediaFiles: mediaFiles.length > 0 ? mediaFiles : deferredDraftMedia?.mediaFiles || [],
+      studioMediaItems:
+        studioMediaItems.length > 0 ? studioMediaItems : deferredDraftMedia?.studioMediaItems || [],
+      referenceMediaItems:
+        referenceMediaItems.length > 0
+          ? referenceMediaItems
+          : deferredDraftMedia?.referenceMediaItems || [],
       customTopicTags,
       tasks,
       tailorGuideConfig: tailorGuideState,
@@ -3487,6 +3586,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       mediaFiles,
       studioMediaItems,
       referenceMediaItems,
+      deferredDraftMedia,
       customTopicTags,
       tasks,
       tailorGuideState,
@@ -3504,7 +3604,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     activeDraft,
     (restored) => {
       sessionCreatedAt.current = restored.createdAt || sessionCreatedAt.current;
-      handleRestoreDraft(restored);
+      handleRestoreDraft(restored, { isAutoBootRestore: true });
     },
     !userLoading,
     undefined,
@@ -5912,6 +6012,38 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
               );
             })()}
+            {deferredDraftMedia && (
+              <div className="mb-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-sans text-xs text-nous-text/90">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] font-semibold mr-1.5">
+                    Media Paused
+                  </span>
+                  {deferredDraftMedia.totalCount} saved attachment{deferredDraftMedia.totalCount === 1 ? '' : 's'} held back to prevent mobile memory crashes.
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFacadeFile(deferredDraftMedia.facadeFile);
+                      setMediaFiles(deferredDraftMedia.mediaFiles);
+                      setStudioMediaItems(deferredDraftMedia.studioMediaItems);
+                      setReferenceMediaItems(deferredDraftMedia.referenceMediaItems);
+                      setDeferredDraftMedia(null);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-nous-text text-nous-base font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                  >
+                    Restore Media
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeferredDraftMedia(null)}
+                    className="px-2 py-1 rounded-lg border border-nous-border font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="studio-thought-input"

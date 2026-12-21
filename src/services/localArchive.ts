@@ -143,6 +143,37 @@ export const LOCAL_WORKTABLE_DRAFTS_KEY = 'mimi_local_worktable_drafts_v1';
 const scopedKey = (base: string, uid?: string | null) =>
   uid ? `${base}_${uid}` : base;
 
+// Bounded raw-string-keyed read cache to prevent repeated multi-MB JSON.parse + sanitization churn during boot.
+const localReadMemoCache = new Map<string, { raw: string; epoch: number; value: unknown[] }>();
+let localOverflowMemoEpoch = 0;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('mimi:vault-overflow-hydrated', () => {
+    localOverflowMemoEpoch += 1;
+    localReadMemoCache.clear();
+  });
+}
+
+function readMemoizedList<T>(
+  storageKey: string,
+  raw: string,
+  parseFn: (rawStr: string) => T[],
+  useOverflowEpoch = false
+): T[] {
+  const epoch = useOverflowEpoch ? localOverflowMemoEpoch : 0;
+  const cached = localReadMemoCache.get(storageKey);
+  if (cached && cached.raw === raw && cached.epoch === epoch) {
+    return [...(cached.value as T[])];
+  }
+  const parsed = parseFn(raw);
+  if (localReadMemoCache.size > 32) {
+    const oldestKey = localReadMemoCache.keys().next().value;
+    if (oldestKey) localReadMemoCache.delete(oldestKey);
+  }
+  localReadMemoCache.set(storageKey, { raw, epoch, value: parsed });
+  return [...parsed];
+}
+
 export type LocalArchiveSyncDomain =
   | 'specimens'
   | 'dolls'
@@ -406,22 +437,31 @@ function readRawZineStorageArray(uid?: string | null): ZineMetadata[] {
 
 export const getLocalZines = (uid?: string | null): ZineMetadata[] => {
   try {
-    const raw = localStorage.getItem(scopedKey(LOCAL_ZINES_KEY, uid));
+    const key = scopedKey(LOCAL_ZINES_KEY, uid);
+    const raw = localStorage.getItem(key);
     if (!raw) {
-      safeStorageSet(scopedKey(LOCAL_ZINES_KEY, uid), JSON.stringify(SEED_ZINES));
+      safeStorageSet(key, JSON.stringify(SEED_ZINES));
       return SEED_ZINES;
     }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return SEED_ZINES;
-    const seen = new Set<string>();
-    const out: ZineMetadata[] = [];
-    for (const item of parsed) {
-      if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue;
-      seen.add(item.id);
-      const resolved = resolveSynchronousZineRecord(item);
-      out.push(sanitizeZineMetadata(resolved));
-    }
-    return out.length > 0 ? out : SEED_ZINES;
+    const resolvedList = readMemoizedList<ZineMetadata>(
+      key,
+      raw,
+      (rawStr) => {
+        const parsed = JSON.parse(rawStr);
+        if (!Array.isArray(parsed) || parsed.length === 0) return SEED_ZINES;
+        const seen = new Set<string>();
+        const out: ZineMetadata[] = [];
+        for (const item of parsed) {
+          if (!item || typeof item.id !== 'string' || seen.has(item.id)) continue;
+          seen.add(item.id);
+          const resolved = resolveSynchronousZineRecord(item);
+          out.push(sanitizeZineMetadata(resolved));
+        }
+        return out.length > 0 ? out : SEED_ZINES;
+      },
+      true
+    );
+    return resolvedList.length > 0 ? resolvedList : SEED_ZINES;
   } catch {
     return SEED_ZINES;
   }
@@ -739,12 +779,15 @@ export const saveLocalZineRevisionCheckpoint = (
 
 export const getLocalPocket = (uid?: string | null): PocketItem[] => {
   try {
-    const raw = localStorage.getItem(scopedKey(LOCAL_POCKET_KEY, uid));
+    const key = scopedKey(LOCAL_POCKET_KEY, uid);
+    const raw = localStorage.getItem(key);
     // Reading an empty account must not accession institution-authored demo specimens.
     // Preserve existing stored records; no automatic reassignment or cleanup migration.
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return readMemoizedList<PocketItem>(key, raw, (rawStr) => {
+      const parsed = JSON.parse(rawStr);
+      return Array.isArray(parsed) ? parsed : [];
+    });
   } catch {
     return [];
   }
@@ -1005,16 +1048,19 @@ const hydrateAnchorLedger = (a: Anchor): Anchor => {
 
 export const getLocalAnchors = (uid: string = 'ghost_user'): Anchor[] => {
   try {
-    const raw = localStorage.getItem(scopedKey(LOCAL_ANCHORS_KEY, uid));
+    const key = scopedKey(LOCAL_ANCHORS_KEY, uid);
+    const raw = localStorage.getItem(key);
     if (!raw) {
       const defaults = buildDefaultAnchors(uid);
-      safeStorageSet(scopedKey(LOCAL_ANCHORS_KEY, uid), JSON.stringify(defaults));
+      safeStorageSet(key, JSON.stringify(defaults));
       return defaults;
     }
-    const parsed = JSON.parse(raw);
-    const list: Anchor[] =
-      Array.isArray(parsed) && parsed.length > 0 ? parsed : buildDefaultAnchors(uid);
-    return list.map(hydrateAnchorLedger);
+    return readMemoizedList<Anchor>(key, raw, (rawStr) => {
+      const parsed = JSON.parse(rawStr);
+      const list: Anchor[] =
+        Array.isArray(parsed) && parsed.length > 0 ? parsed : buildDefaultAnchors(uid);
+      return list.map(hydrateAnchorLedger);
+    });
   } catch {
     return buildDefaultAnchors(uid);
   }
@@ -1779,18 +1825,21 @@ const hydrateSpecimenLedger = (sp: SpecimenRecord): SpecimenRecord => {
 
 export const getLocalSpecimens = (uid: string = 'ghost_user'): SpecimenRecord[] => {
   try {
-    const raw = localStorage.getItem(scopedKey(LOCAL_SPECIMENS_KEY, uid));
+    const key = scopedKey(LOCAL_SPECIMENS_KEY, uid);
+    const raw = localStorage.getItem(key);
     if (!raw) {
       const defaults = buildDefaultSpecimens(uid);
-      safeStorageSet(scopedKey(LOCAL_SPECIMENS_KEY, uid), JSON.stringify(defaults));
+      safeStorageSet(key, JSON.stringify(defaults));
       return defaults;
     }
-    const parsed = JSON.parse(raw);
-    const list: SpecimenRecord[] =
-      Array.isArray(parsed) && parsed.length > 0
-        ? parsed
-        : buildDefaultSpecimens(uid);
-    return list.map(hydrateSpecimenLedger);
+    return readMemoizedList<SpecimenRecord>(key, raw, (rawStr) => {
+      const parsed = JSON.parse(rawStr);
+      const list: SpecimenRecord[] =
+        Array.isArray(parsed) && parsed.length > 0
+          ? parsed
+          : buildDefaultSpecimens(uid);
+      return list.map(hydrateSpecimenLedger);
+    });
   } catch {
     return buildDefaultSpecimens(uid);
   }
@@ -2886,17 +2935,23 @@ function hydrateDollFromStorage(doll: DollRecord): DollRecord {
 
 export const getLocalDolls = (uid?: string | null): DollRecord[] => {
   try {
-    const raw = localStorage.getItem(scopedKey(LOCAL_DOLLS_KEY, uid));
+    const key = scopedKey(LOCAL_DOLLS_KEY, uid);
+    const raw = localStorage.getItem(key);
     if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.map(hydrateDollFromStorage);
+      return readMemoizedList<DollRecord>(key, raw, (rawStr) => {
+        const parsed = JSON.parse(rawStr);
+        return Array.isArray(parsed) ? parsed.map(hydrateDollFromStorage) : SEED_DOLLS;
+      });
     }
     // Seamless fallback if a Ghost Mode user previously saved dolls under the generic ghost_user key
     if (uid && uid.startsWith('ghost_') && uid !== 'ghost_user') {
-      const legacyGhostRaw = localStorage.getItem(scopedKey(LOCAL_DOLLS_KEY, 'ghost_user'));
+      const legacyKey = scopedKey(LOCAL_DOLLS_KEY, 'ghost_user');
+      const legacyGhostRaw = localStorage.getItem(legacyKey);
       if (legacyGhostRaw) {
-        const parsed = JSON.parse(legacyGhostRaw);
-        if (Array.isArray(parsed)) return parsed.map(hydrateDollFromStorage);
+        return readMemoizedList<DollRecord>(legacyKey, legacyGhostRaw, (rawStr) => {
+          const parsed = JSON.parse(rawStr);
+          return Array.isArray(parsed) ? parsed.map(hydrateDollFromStorage) : SEED_DOLLS;
+        });
       }
     }
   } catch {}

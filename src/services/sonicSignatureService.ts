@@ -4,7 +4,6 @@ import {
   SonicColophonSpec,
   SonicSignatureConfig,
 } from '../types/sonicSignature';
-import { generateAmbientMusic } from './geminiService';
 
 const STORAGE_KEY_PREFIX = 'mimi_sonic_signature_v1_';
 
@@ -447,6 +446,7 @@ export async function generateZineSoundtrack(params: {
     }) ||
     resolveStylePromptForZine(params.userId, params.zineId);
 
+  const { generateAmbientMusic } = await import('./geminiService');
   const res = await generateAmbientMusic({
     prompt,
     durationType: sig.generationParameters.durationMode,
@@ -480,6 +480,7 @@ export async function refractZineSoundtrackForRecipient(params: {
   originalAudioUrl?: string;
 }> {
   const recipientSig = loadSonicSignature(params.recipientUserId);
+  const { generateAmbientMusic } = await import('./geminiService');
   const res = await generateAmbientMusic({
     prompt: recipientSig.defaultStylePrompt,
     durationType: recipientSig.generationParameters.durationMode,

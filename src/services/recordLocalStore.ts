@@ -143,14 +143,122 @@ export async function pruneLocalRecordHistory(maxPerRecord = DEFAULT_MAX_HISTORY
   }
 }
 
+let sharedVaultDb: IDBDatabase | null = null;
+let sharedVaultDbPromise: Promise<IDBDatabase | null> | null = null;
+let sharedVaultIdbFactory: IDBFactory | null = null;
+
+async function acquireSharedVaultDb(): Promise<IDBDatabase | null> {
+  const currentFactory = typeof indexedDB !== 'undefined' ? indexedDB : null;
+  if (sharedVaultIdbFactory && currentFactory !== sharedVaultIdbFactory) {
+    if (sharedVaultDb) {
+      try {
+        sharedVaultDb.close();
+      } catch {}
+    }
+    sharedVaultDb = null;
+    sharedVaultDbPromise = null;
+    sharedVaultIdbFactory = null;
+  }
+  if (sharedVaultDb) {
+    try {
+      if (sharedVaultDb.objectStoreNames.contains(IDB_VAULT_STORES.SYNC_OUTBOX)) {
+        return sharedVaultDb;
+      }
+    } catch {
+      sharedVaultDb = null;
+    }
+  }
+  if (sharedVaultDbPromise) return sharedVaultDbPromise;
+  const openFactory = currentFactory;
+  sharedVaultDbPromise = openVaultDatabase()
+    .then((opened) => {
+      if (!opened.ok || !opened.data) return null;
+      const db = opened.data;
+      if (typeof indexedDB !== 'undefined' && indexedDB !== openFactory) {
+        try {
+          db.close();
+        } catch {}
+        return null;
+      }
+      db.onversionchange = () => {
+        try {
+          db.close();
+        } catch {}
+        if (sharedVaultDb === db) sharedVaultDb = null;
+      };
+      db.onclose = () => {
+        if (sharedVaultDb === db) sharedVaultDb = null;
+      };
+      sharedVaultDb = db;
+      sharedVaultIdbFactory = openFactory;
+      return db;
+    })
+    .catch(() => null)
+    .finally(() => {
+      sharedVaultDbPromise = null;
+    });
+  return sharedVaultDbPromise;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    if (sharedVaultDb) {
+      try {
+        sharedVaultDb.close();
+      } catch {}
+      sharedVaultDb = null;
+    }
+  });
+}
+
+/** Fast direct primary-key lookup for a single local record (e.g. worktable_active) without scanning the entire family. */
+export async function getSingleLocalRecord(
+  uid: string,
+  family: RecordFamily,
+  id: string
+): Promise<DurableRecord | null> {
+  const key = recordKey(uid, family, id);
+  let found: DurableRecord | null = null;
+  const db = await acquireSharedVaultDb();
+  if (db) {
+    try {
+      const row = await new Promise<DurableRecord | null>((resolve) => {
+        const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readonly');
+        const store = tx.objectStore(IDB_VAULT_STORES.SYNC_OUTBOX);
+        const req = store.get(key);
+        req.onsuccess = () => resolve((req.result as DurableRecord) || null);
+        req.onerror = () => resolve(null);
+      });
+      if (row) {
+        assertLocalIdentity(row, uid, family, id);
+        found = row;
+      }
+    } catch {
+      // Fall through to localStorage fallback
+    }
+  }
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed: DurableRecord = JSON.parse(raw);
+      assertLocalIdentity(parsed, uid, family, id);
+      if (!found || parsed.createdAt > found.createdAt) {
+        found = parsed;
+      }
+    }
+  } catch {
+    // Ignore malformed localStorage fallback
+  }
+  return found;
+}
+
 /** Records and recovery history live inside the existing exportable vault outbox. */
 export const recordLocalStore: RecordLocalStore = {
   async list(uid, family) {
     const prefix = recordKey(uid, family, '');
     const byId = new Map<string, DurableRecord>();
-    const opened = await openVaultDatabase();
-    if (opened.ok && opened.data) {
-      const db = opened.data;
+    const db = await acquireSharedVaultDb();
+    if (db) {
       try {
         const rows = await new Promise<DurableRecord[]>((resolve, reject) => {
           const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readonly');
@@ -181,7 +289,10 @@ export const recordLocalStore: RecordLocalStore = {
             console.warn('[recordLocalStore] Skipping invalid IDB record:', err);
           }
         });
-      } finally { db.close(); }
+      } catch {
+        // Reset potentially stale pooled connection on transaction failure
+        if (sharedVaultDb === db) sharedVaultDb = null;
+      }
     }
     try {
       for (let i = 0; i < localStorage.length; i++) {
@@ -206,9 +317,8 @@ export const recordLocalStore: RecordLocalStore = {
     let fallback: DurableRecord | null = null;
     try { fallback = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
     const maxHistory = MAX_HISTORY_PER_RECORD[family] ?? DEFAULT_MAX_HISTORY_PER_RECORD;
-    const opened = await openVaultDatabase();
-    if (opened.ok && opened.data) {
-      const db = opened.data;
+    const db = await acquireSharedVaultDb();
+    if (db) {
       try {
         return await new Promise<DurableRecord>((resolve, reject) => {
           const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readwrite');
@@ -238,7 +348,12 @@ export const recordLocalStore: RecordLocalStore = {
           tx.oncomplete = () => resolve(result);
           tx.onerror = tx.onabort = () => reject(error || tx.error || new Error('Local save was interrupted. Keep this page open and retry.'));
         });
-      } finally { db.close(); }
+      } catch (err) {
+        if (err instanceof Error && /InvalidStateError|closing/i.test(err.name || err.message)) {
+          if (sharedVaultDb === db) sharedVaultDb = null;
+        }
+        throw err;
+      }
     }
     const raw = localStorage.getItem(key);
     let previous: DurableRecord | null = null;

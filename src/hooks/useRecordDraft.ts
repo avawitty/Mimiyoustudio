@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { workspaceRecords, saveWorkspaceRecord } from '../services/workspaceRecords';
+import { getSingleLocalRecord } from '../services/recordLocalStore';
 import { fingerprintRecordData, type RecordFamily } from '../services/durableRecords';
+import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
 
 /** Restore once in the background without locking inputs; debounce durable local saves so typing stays instantaneous. */
 export function useRecordDraft<T extends { id: string }>(
@@ -51,48 +53,68 @@ export function useRecordDraft<T extends { id: string }>(
       setError('Draft restore timed out — you can keep editing while cloud sync retries.');
     }, Math.max(50, hydrationTimeoutMs));
 
-    workspaceRecords
-      .list<T>(uid, family)
-      .then(async (records) => {
-        const metadata = (await workspaceRecords.records(uid, family, false)).find(
-          (record) => record.id === data.id
-        );
-        if (!active || settled) return;
-        settled = true;
-        clearTimeout(timeoutHandle);
-        const saved =
-          metadata && !metadata.deleted
-            ? (metadata.data as T)
-            : records.find((record) => record.id === data.id);
-        observed.current.set(key, metadata?.changeId || null);
-        setRestoredFound(Boolean(saved));
-        if (saved) {
-          let userEditedDuringHydration = false;
-          if (initialFingerprint !== null) {
-            try {
-              userEditedDuringHydration = fingerprintRecordData(latest.current) !== initialFingerprint;
-            } catch {
-              userEditedDuringHydration = false;
-            }
-          }
-          if (!userEditedDuringHydration) {
-            apply.current(saved);
-            try {
-              lastCommittedKeyRef.current = key;
-              lastCommittedFingerprintRef.current = fingerprintRecordData(saved);
-            } catch {
-              // Non-fatal
-            }
+    const finishWithRecord = (saved: T | undefined, changeId: string | null) => {
+      if (!active || settled) return;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      observed.current.set(key, changeId);
+      setRestoredFound(Boolean(saved));
+      if (saved) {
+        let userEditedDuringHydration = false;
+        if (initialFingerprint !== null) {
+          try {
+            userEditedDuringHydration = fingerprintRecordData(latest.current) !== initialFingerprint;
+          } catch {
+            userEditedDuringHydration = false;
           }
         }
-        setReadyKey(key);
-      })
-      .catch((err) => {
-        if (!active || settled) return;
-        settled = true;
-        clearTimeout(timeoutHandle);
-        setError(err instanceof Error ? err.message : 'Unable to restore draft.');
-      });
+        if (!userEditedDuringHydration) {
+          apply.current(saved);
+          try {
+            lastCommittedKeyRef.current = key;
+            lastCommittedFingerprintRef.current = fingerprintRecordData(saved);
+          } catch {
+            // Non-fatal
+          }
+        }
+      }
+      setReadyKey(key);
+    };
+
+    // Fast path on mobile / Safe Boot: direct single-key IndexedDB lookup (zero full-collection cloud scan at boot)
+    const preferFastLocalRestore =
+      family === 'worktable' && (isSafeBootMode() || isConstrainedMobileBrowser());
+
+    if (preferFastLocalRestore) {
+      getSingleLocalRecord(uid, family, data.id)
+        .then((localRecord) => {
+          const saved = localRecord && !localRecord.deleted ? (localRecord.data as T) : undefined;
+          finishWithRecord(saved, localRecord?.changeId || null);
+        })
+        .catch((err) => {
+          if (!active || settled) return;
+          settled = true;
+          clearTimeout(timeoutHandle);
+          setError(err instanceof Error ? err.message : 'Unable to restore draft.');
+        });
+    } else {
+      workspaceRecords
+        .list<T>(uid, family)
+        .then(async (records) => {
+          const localRecord = await getSingleLocalRecord(uid, family, data.id);
+          const saved =
+            localRecord && !localRecord.deleted
+              ? (localRecord.data as T)
+              : records.find((record) => record.id === data.id);
+          finishWithRecord(saved, localRecord?.changeId || null);
+        })
+        .catch((err) => {
+          if (!active || settled) return;
+          settled = true;
+          clearTimeout(timeoutHandle);
+          setError(err instanceof Error ? err.message : 'Unable to restore draft.');
+        });
+    }
     return () => {
       active = false;
       clearTimeout(timeoutHandle);

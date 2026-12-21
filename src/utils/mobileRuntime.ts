@@ -206,10 +206,69 @@ export async function clearBrowserCachesAndServiceWorkers(): Promise<void> {
   }
 }
 
+const BOOT_WATCHDOG_KEY = 'mimi_boot_watchdog_v1';
+
+interface BootWatchdogState {
+  lastBootTs: number;
+  healthy: boolean;
+  strikes: number;
+}
+
+function readBootWatchdog(): BootWatchdogState | null {
+  if (typeof window === 'undefined') return null;
+  for (const store of [window.localStorage, window.sessionStorage]) {
+    try {
+      const raw = store.getItem(BOOT_WATCHDOG_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.lastBootTs === 'number') {
+        return {
+          lastBootTs: parsed.lastBootTs,
+          healthy: Boolean(parsed.healthy),
+          strikes: Number(parsed.strikes) || 0,
+        };
+      }
+    } catch {
+      // Ignore restricted or corrupted storage
+    }
+  }
+  return null;
+}
+
+function writeBootWatchdog(state: BootWatchdogState): void {
+  if (typeof window === 'undefined') return;
+  const serialized = JSON.stringify(state);
+  try {
+    window.localStorage.setItem(BOOT_WATCHDOG_KEY, serialized);
+  } catch {
+    // Ignore quota/private mode errors
+  }
+  try {
+    window.sessionStorage.setItem(BOOT_WATCHDOG_KEY, serialized);
+  } catch {
+    // Ignore private mode errors
+  }
+}
+
+export function exitSafeBootMode(): void {
+  safeBootActive = false;
+  if (typeof window === 'undefined') return;
+  (window as unknown as { __MIMI_SAFE_BOOT__?: boolean }).__MIMI_SAFE_BOOT__ = false;
+  writeBootWatchdog({ lastBootTs: Date.now(), healthy: true, strikes: 0 });
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('safe');
+    url.searchParams.delete('reset-cache');
+    window.location.replace(`${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    window.location.reload();
+  }
+}
+
 /**
  * Detects rapid consecutive reloads/crashes (e.g., iOS Safari WebKit Jetsam loops
- * that display "A problem repeatedly occurred on mimi.you") and automatically switches
- * the session into low-memory Safe Boot Mode while purging stale SW/Cache Storage.
+ * that display "A problem repeatedly occurred on mimi.you" and wipe sessionStorage)
+ * and automatically switches the session into low-memory Safe Boot Mode while purging stale caches.
  */
 export function installCrashLoopGuard(): boolean {
   if (typeof window === 'undefined') return false;
@@ -218,19 +277,16 @@ export function installCrashLoopGuard(): boolean {
     const forceSafe = url.searchParams.get('safe') === '1' || url.searchParams.get('reset-cache') === '1';
 
     const now = Date.now();
-    const lastBootTs = Number(window.sessionStorage.getItem('mimi_last_boot_ts') || '0');
-    const wasHealthy = window.sessionStorage.getItem('mimi_boot_healthy') === '1';
-    let strikes = Number(window.sessionStorage.getItem('mimi_boot_crash_strikes') || '0');
+    const prev = readBootWatchdog();
+    let strikes = prev?.strikes || 0;
 
-    if (lastBootTs > 0 && !wasHealthy && now - lastBootTs < 18_000) {
+    if (prev && prev.lastBootTs > 0 && !prev.healthy && now - prev.lastBootTs < 25_000) {
       strikes += 1;
-    } else if (wasHealthy || now - lastBootTs >= 45_000) {
+    } else if (!prev || prev.healthy || now - prev.lastBootTs >= 60_000) {
       strikes = 0;
     }
 
-    window.sessionStorage.setItem('mimi_last_boot_ts', String(now));
-    window.sessionStorage.setItem('mimi_boot_healthy', '0');
-    window.sessionStorage.setItem('mimi_boot_crash_strikes', String(strikes));
+    writeBootWatchdog({ lastBootTs: now, healthy: false, strikes });
 
     if (forceSafe || strikes >= 2) {
       safeBootActive = true;
@@ -244,15 +300,10 @@ export function installCrashLoopGuard(): boolean {
 
     // Mark boot healthy once the app stays alive for 10 seconds
     window.setTimeout(() => {
-      try {
-        window.sessionStorage.setItem('mimi_boot_healthy', '1');
-        window.sessionStorage.setItem('mimi_boot_crash_strikes', '0');
-      } catch {
-        // Ignore storage restrictions
-      }
+      writeBootWatchdog({ lastBootTs: now, healthy: true, strikes: 0 });
     }, 10_000);
   } catch {
-    // Ignore restricted sessionStorage in private browsing
+    // Ignore restricted storage in private browsing
   }
   return safeBootActive;
 }

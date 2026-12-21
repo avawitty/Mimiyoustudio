@@ -2,11 +2,6 @@ import { createRoot } from 'react-dom/client';
 import { Analytics } from '@vercel/analytics/react';
 import App from './App.tsx';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { clearVerifiedOverflowMemoryCache } from './services/controlledOverflow';
-import {
-  revokeAllCachedBlobUrls,
-  runBootStorageHygiene,
-} from './services/mediaBlobVault';
 import {
   installMobileRuntimeGuards,
   isConstrainedMobileBrowser,
@@ -16,8 +11,12 @@ import './index.css';
 
 installMobileRuntimeGuards({
   onLowMemory: () => {
-    clearVerifiedOverflowMemoryCache();
-    revokeAllCachedBlobUrls();
+    void import('./services/controlledOverflow')
+      .then((m) => m.clearVerifiedOverflowMemoryCache())
+      .catch(() => {});
+    void import('./services/mediaBlobVault')
+      .then((m) => m.revokeAllCachedBlobUrls())
+      .catch(() => {});
   },
 });
 
@@ -51,7 +50,9 @@ if (typeof window !== 'undefined') {
   if (!isSafeBootMode()) {
     const hygieneDelayMs = isConstrainedMobileBrowser() ? 8000 : 5000;
     window.setTimeout(() => {
-      void runBootStorageHygiene().catch(() => {});
+      void import('./services/mediaBlobVault')
+        .then((m) => m.runBootStorageHygiene())
+        .catch(() => {});
     }, hygieneDelayMs);
   }
 }

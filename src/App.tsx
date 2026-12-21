@@ -46,7 +46,6 @@ import {
   normalizeEditorialPresentation,
 } from './utils/editorialPresentation';
 import { isCloudUser, saveZineToProfile } from './services/firebase';
-import { hydrateSelectedSharedZineIfChunked } from './services/sharedPublicationStore';
 import { ElevatorLoader } from './components/ElevatorLoader';
 import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
@@ -54,7 +53,12 @@ import type { ProsceniumTab } from './components/ProsceniumView';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
-import { isConstrainedMobileBrowser, isSafeBootMode } from './utils/mobileRuntime';
+import {
+  clearBrowserCachesAndServiceWorkers,
+  exitSafeBootMode,
+  isConstrainedMobileBrowser,
+  isSafeBootMode,
+} from './utils/mobileRuntime';
 import {
   detectAuthoredZinesInStorage,
   markFirstVisitInvitationSeen,
@@ -78,7 +82,6 @@ import {
   buildCanonicalZinePath,
   savePocketItemLocally,
 } from './services/localArchive';
-import { hydrateOverflowVaultIntoCache } from './services/controlledOverflow';
 import { SonicDecouplingPlayer } from './components/SonicDecouplingPlayer';
 import { MimiWordmark } from './components/MimiWordmark';
 import { AudioSessionController } from './components/AudioSessionController';
@@ -600,13 +603,16 @@ const MainApp: React.FC<MainAppProps> = ({
   // Read-only startup hydration of recent verified IndexedDB overflow pointers (skipped in Safe Boot, deferred on mobile)
   useEffect(() => {
     if (isSafeBootMode()) return;
+    const runHydrate = () => {
+      void import('./services/controlledOverflow')
+        .then((m) => m.hydrateOverflowVaultIntoCache({ includeRevisions: false }))
+        .catch(() => {});
+    };
     if (isConstrainedMobileBrowser()) {
-      const timer = window.setTimeout(() => {
-        hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
-      }, 3500);
+      const timer = window.setTimeout(runHydrate, 3500);
       return () => window.clearTimeout(timer);
     }
-    hydrateOverflowVaultIntoCache({ includeRevisions: false }).catch(() => {});
+    runHydrate();
   }, []);
 
   useEffect(() => {
@@ -1497,6 +1503,41 @@ const MainApp: React.FC<MainAppProps> = ({
 
       <RecordSaveStatus />
 
+      {isSafeBootMode() && !isZenMode && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="border-b border-amber-500/30 bg-amber-500/10 px-4 sm:px-6 py-2.5 text-nous-text"
+        >
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div className="font-sans text-xs text-nous-text/90">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] font-semibold mr-2">
+                Safe Recovery Mode
+              </span>
+              Background caches and heavy draft media were paused after repeated reloads so your saved work stays safe.
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  void clearBrowserCachesAndServiceWorkers().finally(() => exitSafeBootMode());
+                }}
+                className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-wider text-nous-text cursor-pointer"
+              >
+                Reset Cache &amp; Resume
+              </button>
+              <button
+                type="button"
+                onClick={() => exitSafeBootMode()}
+                className="px-3 py-1.5 rounded-lg bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+              >
+                Normal Mode
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {checkoutBanner && !isZenMode && (
         <div
           role="status"
@@ -1747,11 +1788,14 @@ const MainApp: React.FC<MainAppProps> = ({
                   setZineMetadata(z);
                   setAppState(AppState.REVEALED);
                   if ((z as any)?.__chunkedCloudRouteKey) {
-                    void hydrateSelectedSharedZineIfChunked(z).then((fullZine) => {
-                      setZineMetadata((current) =>
-                        current && current.id === z.id ? fullZine : current
-                      );
-                    });
+                    void import('./services/sharedPublicationStore')
+                      .then((m) => m.hydrateSelectedSharedZineIfChunked(z))
+                      .then((fullZine) => {
+                        setZineMetadata((current) =>
+                          current && current.id === z.id ? fullZine : current
+                        );
+                      })
+                      .catch(() => {});
                   }
                 }}
                 onOpenCanonicalReader={(slug) => {
@@ -1818,11 +1862,14 @@ const MainApp: React.FC<MainAppProps> = ({
                   setZineMetadata(z);
                   setAppState(AppState.REVEALED);
                   if ((z as any)?.__chunkedCloudRouteKey) {
-                    void hydrateSelectedSharedZineIfChunked(z).then((fullZine) => {
-                      setZineMetadata((current) =>
-                        current && current.id === z.id ? fullZine : current
-                      );
-                    });
+                    void import('./services/sharedPublicationStore')
+                      .then((m) => m.hydrateSelectedSharedZineIfChunked(z))
+                      .then((fullZine) => {
+                        setZineMetadata((current) =>
+                          current && current.id === z.id ? fullZine : current
+                        );
+                      })
+                      .catch(() => {});
                   }
                 }}
                 onLaunchScry={handleLaunchScryWithSeed}
