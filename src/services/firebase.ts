@@ -59,6 +59,7 @@ import {
   persistZineMediaGraph,
 } from '../utils/firebaseMediaPipeline';
 import { optimizeImageBlobForStorage } from '../utils/imageNormalization';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import {
   attachIntelligenceProvenanceToPages,
   projectCulturalAtlasFromIntelligence,
@@ -2303,7 +2304,7 @@ export const uploadMediaToStorage = async (
   if (contentType.startsWith('image/') && contentType !== 'image/svg+xml' && contentType !== 'image/gif') {
     try {
       const optimized = await optimizeImageBlobForStorage(uploadBlob, {
-        maxEdge: 1600,
+        maxEdge: isConstrainedMobileBrowser() ? 1280 : 1600,
         quality: 0.82,
       });
       if (optimized.compressed && optimized.optimizedBytes < optimized.originalBytes) {

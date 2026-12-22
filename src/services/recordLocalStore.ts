@@ -254,6 +254,9 @@ export async function getSingleLocalRecord(
 
 /** Records and recovery history live inside the existing exportable vault outbox. */
 export const recordLocalStore: RecordLocalStore = {
+  get(uid, family, id) {
+    return getSingleLocalRecord(uid, family, id);
+  },
   async list(uid, family) {
     const prefix = recordKey(uid, family, '');
     const byId = new Map<string, DurableRecord>();

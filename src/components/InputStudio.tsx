@@ -145,6 +145,7 @@ import {
   saveLocalSpecimen,
   getLocalTreatmentRecipes,
   getLocalDolls,
+  DOLL_CABINET_UPDATED_EVENT,
   getLocalLinguisticSignature,
   getLocalProtocolPresets,
   saveLocalProtocolPreset,
@@ -241,13 +242,21 @@ import {
 } from '../utils/editorialIntelligence';
 import { StudioInheritedEnclosurePanel } from './StudioInheritedEnclosurePanel';
 import { StudioPlateBindingsStrip } from './StudioPlateBindingsStrip';
-import { fetchCompleteDolls } from '../services/workspaceRecords';
+import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import {
+  attachUploadedImageToDollPassport,
+  buildAutoDollRecordFromMention,
+  type DetectedAutoDollMention,
+  extractAutoDollMentionsFromText,
+} from '../utils/dollPassport';
 import {
   buildPlateBindingSubjectPatch,
   compileStudioInheritanceDirectives,
   createDefaultPlateBindings,
   createInitialInheritanceState,
+  resolvePlateBindingSubjects,
   resolveVerifiedDollConditioning,
+  STUDIO_PLATE_SLOTS,
 } from '../utils/studioInheritance';
 import type {
   DollRecord,
@@ -1915,6 +1924,42 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       }
     }
   };
+  const [autoAddUploadsToPassport, setAutoAddUploadsToPassport] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const saved = window.localStorage.getItem('mimi_studio_auto_add_passport_v1');
+    return saved === null ? true : saved !== 'false';
+  });
+  const handleToggleAutoAddUploadsToPassport = (enabled: boolean) => {
+    setAutoAddUploadsToPassport(enabled);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(
+          'mimi_studio_auto_add_passport_v1',
+          enabled ? 'true' : 'false'
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+  const [autoCreateDollsFromMentions, setAutoCreateDollsFromMentions] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.localStorage) return true;
+    const saved = window.localStorage.getItem('mimi_studio_auto_doll_mentions_v1');
+    return saved === null ? true : saved !== 'false';
+  });
+  const handleToggleAutoCreateDollsFromMentions = (enabled: boolean) => {
+    setAutoCreateDollsFromMentions(enabled);
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(
+          'mimi_studio_auto_doll_mentions_v1',
+          enabled ? 'true' : 'false'
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
 
   const availableStudioTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
@@ -2045,8 +2090,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       runDollsHydration();
     }
 
+    const handleCabinetUpdated = () => {
+      if (!cancelled) {
+        setStudioDolls(getLocalDolls(uid));
+      }
+    };
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, handleCabinetUpdated);
+
     return () => {
       cancelled = true;
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, handleCabinetUpdated);
       if (dollsHydrationTimer !== null) {
         window.clearTimeout(dollsHydrationTimer);
       }
@@ -2232,58 +2285,294 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       : standaloneDollBinding
       ? studioDolls.find((d) => d.id === standaloneDollBinding.dollId) || null
       : studioDolls[0] || null;
-    const resolved = resolveVerifiedDollConditioning(
+
+    const applyBindingToStudio = (finalBinding: VerifiedDollConditioningBinding | null) => {
+      if (inheritedEnclosureState) {
+        setInheritedEnclosureState((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            dollBinding: finalBinding,
+            layers: {
+              ...prev.layers,
+              subject: true,
+            },
+            plateBindings: prev.plateBindings.map((pb) => {
+              const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+              if (existingRefs.length > 1) return pb;
+              const nextInclude = pb.slot !== 'conclusion' ? true : pb.includeSubject;
+              return {
+                ...pb,
+                ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
+              };
+            }),
+          };
+        });
+      } else {
+        setStandaloneDollBinding(finalBinding);
+        setStandalonePlateBindings((prev) => {
+          const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
+          return prev.map((pb) => {
+            const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
+            if (existingRefs.length > 1) return pb;
+            const nextInclude = hasAnyEnabled
+              ? pb.includeSubject
+              : Boolean(finalBinding) && pb.slot !== 'conclusion';
+            return {
+              ...pb,
+              ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
+            };
+          });
+        });
+      }
+    };
+
+    const resolvedImmediate = resolveVerifiedDollConditioning(
       baseDoll,
       inheritedEnclosureState?.dollBinding?.manifestationId ||
         standaloneDollBinding?.manifestationId ||
         null,
       dataUrl
     );
-    const finalBinding: VerifiedDollConditioningBinding | null = resolved
+    const immediateBinding: VerifiedDollConditioningBinding | null = resolvedImmediate
       ? {
-          ...resolved,
+          ...resolvedImmediate,
           reason: `Verified raster portrait "${fileName}" bound for private Studio visual conditioning (allowPublication=false).`,
         }
       : null;
+    applyBindingToStudio(immediateBinding);
 
-    if (inheritedEnclosureState) {
-      setInheritedEnclosureState((prev) => {
-        if (!prev) return prev;
+    if (autoAddUploadsToPassport) {
+      try {
+        const attached = attachUploadedImageToDollPassport({
+          dataUrl,
+          fileName,
+          uid,
+          targetDoll: baseDoll,
+          editionSlug: inheritedEnclosureState?.handoff.sourceEditionSlug,
+          editionTitle:
+            inheritedEnclosureState?.handoff.sourceEditionTitle || customCoverTitle.trim() || undefined,
+        });
+        void saveCompleteDoll(uid, attached.doll)
+          .then((updatedList) => {
+            setStudioDolls(updatedList);
+            const persistedBinding = resolveVerifiedDollConditioning(
+              attached.doll,
+              attached.manifestation.id,
+              dataUrl
+            );
+            if (persistedBinding) {
+              applyBindingToStudio({
+                ...persistedBinding,
+                reason: attached.createdNewDoll
+                  ? `Auto-created Doll Passport "${attached.doll.name}" from uploaded portrait "${fileName}" (private-by-default).`
+                  : `Saved "${attached.manifestation.label}" onto ${attached.doll.name} Doll Passport (private-by-default).`,
+              });
+            }
+          })
+          .catch(() => {
+            // Keep immediate in-memory conditioning binding active if storage fails
+          });
+      } catch {
+        // Keep immediate in-memory conditioning binding active
+      }
+    }
+  };
+
+  const excludedNonDollMentionTokens = useMemo(() => {
+    const tokens: string[] = [];
+    for (const w of wardrobeLibrary) {
+      tokens.push(buildWardrobeAlias(w), w.title);
+    }
+    for (const ed of savedEditLibrary) {
+      tokens.push(buildEditAlias(ed), ed.title);
+    }
+    for (const sp of allSpecimens) {
+      if (sp.starTag) tokens.push(sp.starTag);
+      tokens.push(sp.title);
+    }
+    for (const anc of approvedAnchors) {
+      tokens.push(anc.label);
+    }
+    for (const z of allContinuumZines) {
+      if (z.slug) tokens.push(z.slug);
+      tokens.push(z.title);
+    }
+    for (const p of getLocalPocket(uid).slice(0, 24)) {
+      const t =
+        p.content?.plateHeadline ||
+        p.content?.zineTitle ||
+        p.content?.scriptHeadline ||
+        p.content?.metaphor;
+      if (t) tokens.push(t);
+    }
+    return tokens;
+  }, [uid, wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines]);
+
+  const activePlateBindingsList = inheritedEnclosureState
+    ? inheritedEnclosureState.plateBindings
+    : standalonePlateBindings;
+
+  const detectedMentionDolls = useMemo<DetectedAutoDollMention[]>(() => {
+    const combinedText = [
+      input,
+      ...activePlateBindingsList.map((b) => [b.imagePrompt || '', b.sceneNote || ''].join(' ')),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return extractAutoDollMentionsFromText(
+      combinedText,
+      studioDolls,
+      excludedNonDollMentionTokens
+    );
+  }, [input, activePlateBindingsList, studioDolls, excludedNonDollMentionTokens]);
+
+  const appendSubjectBindingToSlot = (
+    slot: StudioPlateSlotKey,
+    bindingToAdd: VerifiedDollConditioningBinding,
+    dollsSnapshot: DollRecord[]
+  ) => {
+    const updateBindings = (prev: StudioPlateBinding[]) =>
+      prev.map((pb) => {
+        if (pb.slot !== slot) return pb;
+        const currentRefs = pb.includeSubject
+          ? resolvePlateBindingSubjects(
+              pb,
+              inheritedEnclosureState?.dollBinding || standaloneDollBinding,
+              dollsSnapshot
+            )
+          : [];
         return {
-          ...prev,
-          dollBinding: finalBinding,
-          layers: {
-            ...prev.layers,
-            subject: true,
-          },
-          plateBindings: prev.plateBindings.map((pb) => {
-            const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
-            if (existingRefs.length > 1) return pb;
-            const nextInclude = pb.slot !== 'conclusion' ? true : pb.includeSubject;
-            return {
-              ...pb,
-              ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
-            };
-          }),
+          ...pb,
+          ...buildPlateBindingSubjectPatch([...currentRefs, bindingToAdd], true),
         };
       });
+
+    if (inheritedEnclosureState) {
+      setInheritedEnclosureState((prev) =>
+        prev
+          ? {
+              ...prev,
+              layers: { ...prev.layers, subject: true },
+              plateBindings: updateBindings(prev.plateBindings),
+            }
+          : prev
+      );
     } else {
-      setStandaloneDollBinding(finalBinding);
-      setStandalonePlateBindings((prev) => {
-        const hasAnyEnabled = prev.some((pb) => pb.includeSubject);
-        return prev.map((pb) => {
-          const existingRefs = Array.isArray(pb.subjectRefs) ? pb.subjectRefs : [];
-          if (existingRefs.length > 1) return pb;
-          const nextInclude = hasAnyEnabled
-            ? pb.includeSubject
-            : Boolean(finalBinding) && pb.slot !== 'conclusion';
-          return {
-            ...pb,
-            ...buildPlateBindingSubjectPatch(finalBinding ? [finalBinding] : [], nextInclude),
-          };
-        });
-      });
+      setStandalonePlateBindings(updateBindings);
     }
+  };
+
+  const handleAutoAddPlateRefToPassport = async (
+    slot: StudioPlateSlotKey,
+    dataUrl: string,
+    fileName: string
+  ): Promise<{
+    dollName: string;
+    manifestationLabel?: string;
+    createdNewDoll?: boolean;
+  } | null> => {
+    const slotMeta = STUDIO_PLATE_SLOTS.find((s) => s.slot === slot);
+    const slotBinding = activePlateBindingsList.find((b) => b.slot === slot);
+    const slotMentions = autoCreateDollsFromMentions
+      ? extractAutoDollMentionsFromText(
+          `${slotBinding?.imagePrompt || ''} ${slotBinding?.sceneNote || ''}`,
+          studioDolls,
+          excludedNonDollMentionTokens
+        )
+      : [];
+
+    const activeDefaultDoll = inheritedEnclosureState?.dollBinding
+      ? studioDolls.find((d) => d.id === inheritedEnclosureState.dollBinding?.dollId) || null
+      : standaloneDollBinding
+      ? studioDolls.find((d) => d.id === standaloneDollBinding.dollId) || null
+      : studioDolls[0] || null;
+
+    const attached = attachUploadedImageToDollPassport({
+      dataUrl,
+      fileName,
+      uid,
+      targetDoll: activeDefaultDoll,
+      slotLabel: slotMeta?.label || slot,
+      editionSlug: inheritedEnclosureState?.handoff.sourceEditionSlug,
+      editionTitle:
+        inheritedEnclosureState?.handoff.sourceEditionTitle || customCoverTitle.trim() || undefined,
+      autoMention: slotMentions[0],
+    });
+
+    const updatedDolls = await saveCompleteDoll(uid, attached.doll);
+    setStudioDolls(updatedDolls);
+
+    const resolvedBinding = resolveVerifiedDollConditioning(
+      attached.doll,
+      attached.manifestation.id,
+      dataUrl
+    );
+    if (resolvedBinding) {
+      appendSubjectBindingToSlot(slot, resolvedBinding, updatedDolls);
+      if (attached.createdNewDoll && !standaloneDollBinding && !inheritedEnclosureState?.dollBinding) {
+        setStandaloneDollBinding(resolvedBinding);
+      }
+    }
+
+    return {
+      dollName: attached.doll.name,
+      manifestationLabel: attached.manifestation.label,
+      createdNewDoll: attached.createdNewDoll,
+    };
+  };
+
+  const handleCreateAutoDollFromMention = async (
+    mention: DetectedAutoDollMention,
+    targetSlot?: StudioPlateSlotKey
+  ): Promise<{ doll: DollRecord } | null> => {
+    const slotWithMention =
+      (targetSlot ? activePlateBindingsList.find((b) => b.slot === targetSlot) : undefined) ||
+      activePlateBindingsList.find((b) =>
+        `${b.imagePrompt || ''} ${b.sceneNote || ''}`
+          .toLowerCase()
+          .includes(mention.rawToken.toLowerCase())
+      );
+    const fallbackRefSlot =
+      slotWithMention?.referenceImageUrl
+        ? slotWithMention
+        : activePlateBindingsList.find((b) => b.slot === 'cover' && Boolean(b.referenceImageUrl));
+
+    const newDoll = buildAutoDollRecordFromMention({
+      mention,
+      uid,
+      portraitDataUrl: fallbackRefSlot?.referenceImageUrl,
+      portraitFileName: fallbackRefSlot?.referenceImageName,
+      editionSlug: inheritedEnclosureState?.handoff.sourceEditionSlug,
+      editionTitle:
+        inheritedEnclosureState?.handoff.sourceEditionTitle || customCoverTitle.trim() || undefined,
+    });
+
+    const updatedDolls = await saveCompleteDoll(uid, newDoll);
+    setStudioDolls(updatedDolls);
+
+    const resolvedBinding = resolveVerifiedDollConditioning(
+      newDoll,
+      newDoll.activeManifestationId || null,
+      fallbackRefSlot?.referenceImageUrl || null
+    );
+    if (resolvedBinding) {
+      if (targetSlot || slotWithMention) {
+        appendSubjectBindingToSlot(
+          targetSlot || slotWithMention!.slot,
+          resolvedBinding,
+          updatedDolls
+        );
+      } else {
+        for (const s of STUDIO_PLATE_SLOTS) {
+          if (s.slot !== 'conclusion') {
+            appendSubjectBindingToSlot(s.slot, resolvedBinding, updatedDolls);
+          }
+        }
+      }
+    }
+
+    return { doll: newDoll };
   };
 
   const handleUpdatePlateBindingSlot = (
@@ -4083,6 +4372,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         title: anc.label,
         kind: `Anchor · ${anc.anchorType}`,
       })),
+      ...studioDolls.map((doll) => ({
+        id: doll.id,
+        token:
+          '@' +
+          (doll.aliases?.[0] || doll.starTag || doll.name)
+            .replace(/^[*@]+/, '')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_'),
+        title: doll.name,
+        kind: 'Doll Passport · Cast',
+        hasVisual: Boolean(doll.canonicalPortraitUrl || doll.baseDollUrl),
+      })),
       ...allContinuumZines.slice(0, 6).map((z) => ({
         id: z.id,
         token: '@' + (z.slug || z.title).toLowerCase().replace(/[^a-z0-9_-]+/g, '-'),
@@ -4101,7 +4401,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           item.kind.toLowerCase().includes(q)
       )
       .slice(0, 16);
-  }, [uid, wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines, trailingAtQuery]);
+  }, [uid, studioDolls, wardrobeLibrary, savedEditLibrary, allSpecimens, approvedAnchors, allContinuumZines, trailingAtQuery]);
 
   const defaultTopicMotifs = [
     '#material-memory',
@@ -4167,6 +4467,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setSelectedSpecimenIds((prev) => [...prev, id]);
     } else if (id && kind?.startsWith('Anchor') && !activeAnchorIds.includes(id)) {
       setActiveAnchorIds((prev) => [...prev, id]);
+    } else if (id && kind?.startsWith('Doll Passport')) {
+      const matchedDoll = studioDolls.find((d) => d.id === id);
+      const resolved = matchedDoll
+        ? resolveVerifiedDollConditioning(matchedDoll, matchedDoll.activeManifestationId || null)
+        : null;
+      if (resolved) {
+        appendSubjectBindingToSlot('cover', resolved, studioDolls);
+      }
     } else if (id && kind?.startsWith('Edition') && !selectedContinuumIds.includes(id)) {
       setSelectedContinuumIds((prev) => [...prev, id]);
     }
@@ -4910,6 +5218,104 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     }
 
     try {
+      // Auto-mint any uncatalogued @Name / *Name zine mentions into persisted Doll Passports
+      let finalAvailableDolls = studioDolls;
+      let finalInheritedState = inheritedEnclosureState;
+      let finalStandaloneBindings = standalonePlateBindings;
+
+      if (autoCreateDollsFromMentions) {
+        const submitPlateBindings =
+          finalInheritedState?.plateBindings || finalStandaloneBindings;
+        const submitText = [
+          liveInput,
+          ...submitPlateBindings.map((b) => [b.imagePrompt || '', b.sceneNote || ''].join(' ')),
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const pendingMentions = extractAutoDollMentionsFromText(
+          submitText,
+          finalAvailableDolls,
+          excludedNonDollMentionTokens
+        ).slice(0, 3);
+
+        for (const mention of pendingMentions) {
+          try {
+            const matchingSlot = submitPlateBindings.find((b) =>
+              `${b.imagePrompt || ''} ${b.sceneNote || ''}`
+                .toLowerCase()
+                .includes(mention.rawToken.toLowerCase())
+            );
+            const refSlot =
+              matchingSlot?.referenceImageUrl
+                ? matchingSlot
+                : submitPlateBindings.find(
+                    (b) => b.slot === 'cover' && Boolean(b.referenceImageUrl)
+                  );
+            const autoDoll = buildAutoDollRecordFromMention({
+              mention,
+              uid,
+              portraitDataUrl: refSlot?.referenceImageUrl,
+              portraitFileName: refSlot?.referenceImageName,
+              editionSlug: finalInheritedState?.handoff.sourceEditionSlug,
+              editionTitle:
+                finalInheritedState?.handoff.sourceEditionTitle ||
+                liveCoverTitle.trim() ||
+                undefined,
+            });
+            finalAvailableDolls = await saveCompleteDoll(uid, autoDoll);
+            const resolvedAutoBinding = resolveVerifiedDollConditioning(
+              autoDoll,
+              autoDoll.activeManifestationId || null,
+              refSlot?.referenceImageUrl || null
+            );
+            if (resolvedAutoBinding) {
+              const attachTo = (prev: StudioPlateBinding[]) =>
+                prev.map((pb) => {
+                  const shouldAttach = matchingSlot
+                    ? pb.slot === matchingSlot.slot
+                    : pb.slot !== 'conclusion';
+                  if (!shouldAttach) return pb;
+                  const currentRefs = pb.includeSubject
+                    ? resolvePlateBindingSubjects(
+                        pb,
+                        finalInheritedState?.dollBinding || standaloneDollBinding,
+                        finalAvailableDolls
+                      )
+                    : [];
+                  return {
+                    ...pb,
+                    ...buildPlateBindingSubjectPatch(
+                      [...currentRefs, resolvedAutoBinding],
+                      true
+                    ),
+                  };
+                });
+
+              if (finalInheritedState) {
+                finalInheritedState = {
+                  ...finalInheritedState,
+                  layers: { ...finalInheritedState.layers, subject: true },
+                  plateBindings: attachTo(finalInheritedState.plateBindings),
+                };
+              } else {
+                finalStandaloneBindings = attachTo(finalStandaloneBindings);
+              }
+            }
+          } catch {
+            // Non-blocking: continue composing even if auto-doll persistence fails
+          }
+        }
+
+        if (pendingMentions.length > 0) {
+          setStudioDolls(finalAvailableDolls);
+          if (finalInheritedState) {
+            setInheritedEnclosureState(finalInheritedState);
+          } else {
+            setStandalonePlateBindings(finalStandaloneBindings);
+          }
+        }
+      }
+
       await onRefine(finalPromptWithDirective, [...filteredCombinedFiles, ...pocketContext.mediaFiles], selectedTone, {
         editorialBaton: pocketContext.packet,
         rawUserPrompt: liveInput.trim(),
@@ -4982,10 +5388,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         outputType,
         editorialPresentation: editionPresentation,
         validatedInquiryId: activeValidatedInquiry?.id,
-        inheritedEnclosureState,
-        standalonePlateBindings,
+        inheritedEnclosureState: finalInheritedState,
+        standalonePlateBindings: finalStandaloneBindings,
         standaloneDollBinding,
-        availableDolls: studioDolls,
+        availableDolls: finalAvailableDolls,
         availableTreatments: availableStudioTreatments,
         autoRevealImagesOnOpen,
         liveCulturalContext:
@@ -8959,6 +9365,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 defaultExpanded={true}
                 autoRevealImagesOnOpen={autoRevealImagesOnOpen}
                 onToggleAutoRevealImagesOnOpen={handleToggleAutoRevealImagesOnOpen}
+                autoAddUploadsToPassport={autoAddUploadsToPassport}
+                onToggleAutoAddUploadsToPassport={handleToggleAutoAddUploadsToPassport}
+                autoCreateDollsFromMentions={autoCreateDollsFromMentions}
+                onToggleAutoCreateDollsFromMentions={handleToggleAutoCreateDollsFromMentions}
+                onAutoAddPlateRefToPassport={handleAutoAddPlateRefToPassport}
+                detectedMentionDolls={detectedMentionDolls}
+                onCreateAutoDollFromMention={handleCreateAutoDollFromMention}
                 onSelectDoll={handleSelectInheritedDoll}
                 onUploadConditioningPortrait={handleUploadConditioningPortrait}
                 onResetBindings={handleResetPlateBindings}

@@ -1,3 +1,5 @@
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
+
 /** Per-record persistence. Local writes commit before cloud work; deletions remain recoverable. */
 export type RecordFamily = 'issues' | 'revisions' | 'worktable' | 'pocket' | 'folders' | 'wardrobe' | 'capsules' | 'wardrobeDrafts' | 'editObjects' | 'editCompilations' | 'editReports' | 'editObservations' | 'treatmentRecipes' | 'semioticSlips' | 'idiolect' | 'loomCampaigns' | 'loomDoctrines' | 'loomAudiences' | 'foundryPlates' | 'foundryMotifs' | 'dolls';
 export interface DurableRecord<T = any> {
@@ -14,6 +16,7 @@ export interface DurableRecord<T = any> {
   createdAt: number;
 }
 export interface RecordLocalStore {
+  get?(uid: string, family: RecordFamily, id: string): Promise<DurableRecord | null>;
   list(uid: string, family: RecordFamily): Promise<DurableRecord[]>;
   update(uid: string, family: RecordFamily, id: string, change: (previous: DurableRecord | null) => DurableRecord): Promise<DurableRecord>;
 }
@@ -197,11 +200,17 @@ export class DurableRecordRepository {
     }, 1200));
     return snapshot;
   }
+  private async getLocalRecord(uid: string, family: RecordFamily, id: string): Promise<DurableRecord | null> {
+    if (typeof this.local.get === 'function') {
+      return await this.local.get(uid, family, id);
+    }
+    return (await this.local.list(uid, family)).find(r => r.id === id) || null;
+  }
   private sync(uid: string, family: RecordFamily, id: string): Promise<void> {
     const key = recordKey(uid, family, id);
     return this.ordered(key, async () => {
       if (!this.cloud.available(uid) || this.blocked.has(key)) return;
-      const record = (await this.local.list(uid, family)).find(r => r.id === id);
+      const record = await this.getLocalRecord(uid, family, id);
       if (!record?.pending) return;
       try {
         const revision = await this.cloud.save(record);
@@ -218,35 +227,41 @@ export class DurableRecordRepository {
     });
   }
   async retry(uid: string, family: RecordFamily): Promise<void> {
-    const pending = (await this.local.list(uid, family)).filter(r => r.pending);
+    // Extract only lightweight (id, mutationId) tuples so decoded multi-MB payloads
+    // can be GC'd immediately before each record is synced one-by-one.
+    const pendingItems = (await this.local.list(uid, family))
+      .filter(r => r.pending)
+      .map(r => ({ id: r.id, mutationId: r.mutationId }));
+    if (pendingItems.length === 0) return;
+    const concurrency = isConstrainedMobileBrowser() ? 1 : Math.min(4, pendingItems.length);
     let cursor = 0;
-    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, async () => {
-      while (cursor < pending.length) {
-        const record = pending[cursor++];
-        clearTimeout(this.timers.get(record.mutationId)); this.timers.delete(record.mutationId);
-        await this.sync(uid, family, record.id);
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      while (cursor < pendingItems.length) {
+        const item = pendingItems[cursor++];
+        clearTimeout(this.timers.get(item.mutationId)); this.timers.delete(item.mutationId);
+        await this.sync(uid, family, item.id);
       }
     }));
   }
   /** Explicit remote acknowledgement; unlike retry(), local preservation is not sufficient. */
   async confirmSynced(uid: string, family: RecordFamily, id: string, expectedChangeId?: string): Promise<string> {
-    const before = (await this.local.list(uid, family)).find(record => record.id === id);
+    const before = await this.getLocalRecord(uid, family, id);
     if (!before || before.deleted) throw new Error('The source record is unavailable. Retain your draft and retry.');
     if (expectedChangeId && before.changeId !== expectedChangeId) throw new Error('The reviewed revision changed before confirmation. Review it again.');
     if (!this.cloud.available(uid)) throw new Error('Account sync is unavailable. This record remains saved on this device.');
     clearTimeout(this.timers.get(before.mutationId)); this.timers.delete(before.mutationId);
     await this.sync(uid, family, id);
-    const after = (await this.local.list(uid, family)).find(record => record.id === id);
+    const after = await this.getLocalRecord(uid, family, id);
     if (!after || after.pending || after.deleted || after.changeId !== before.changeId) throw new Error('The exact source revision is not confirmed in this account. Resolve sync or concurrent changes before publishing.');
     return after.changeId;
   }
   async remove(uid: string, family: RecordFamily, id: string): Promise<void> {
-    const record = (await this.local.list(uid, family)).find(r => r.id === id);
+    const record = await this.getLocalRecord(uid, family, id);
     if (!record || record.deleted) return;
     await this.save(uid, family, record.data, true);
   }
   async restore(uid: string, family: RecordFamily, id: string): Promise<void> {
-    const record = (await this.local.list(uid, family)).find(r => r.id === id);
+    const record = await this.getLocalRecord(uid, family, id);
     if (record?.deleted) await this.save(uid, family, record.data, false);
   }
   async useAccountVersion(uid: string, family: RecordFamily, id: string): Promise<void> {

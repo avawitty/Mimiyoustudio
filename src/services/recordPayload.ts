@@ -6,7 +6,7 @@ const hash = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto
 export async function encodeRecordPayload(data: unknown, upload: (blob: Blob) => Promise<string>): Promise<string> {
   const json = JSON.stringify(data);
   const bytes = new TextEncoder().encode(json);
-  if (bytes.length <= INLINE_BYTES) return JSON.stringify({ format: 1, data });
+  if (bytes.length <= INLINE_BYTES) return `{"format":1,"data":${json}}`;
   const chunks: Array<{ url: string; sha256: string }> = [];
   for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
     const chunk = bytes.slice(offset, offset + CHUNK_BYTES);
@@ -33,9 +33,10 @@ export async function decodeRecordPayload(payload: string, download: (url: strin
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
 
-/** Materialize session-only media before a record can be called saved. */
+/** Materialize session-only media before a record can be called saved (copy-on-write to avoid multi-MB clones). */
 export async function preserveRecordMedia<T>(value: T): Promise<T> {
-  if (typeof value === 'string' && value.startsWith('blob:')) {
+  if (typeof value === 'string') {
+    if (!value.startsWith('blob:')) return value;
     const response = await fetch(value);
     if (!response.ok) throw new Error('Could not preserve attached media. Keep this page open and retry.');
     const blob = await response.blob();
@@ -46,10 +47,34 @@ export async function preserveRecordMedia<T>(value: T): Promise<T> {
       reader.readAsDataURL(blob);
     }) as T;
   }
-  if (Array.isArray(value)) return await Promise.all(value.map(preserveRecordMedia)) as T;
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      const preserved = await preserveRecordMedia(item);
+      if (preserved !== item) changed = true;
+      next[i] = preserved;
+    }
+    return (changed ? next : value) as T;
+  }
   if (value && typeof value === 'object') {
-    const entries = await Promise.all(Object.entries(value).filter(([, v]) => v !== undefined).map(async ([key, item]) => [key, await preserveRecordMedia(item)]));
-    return Object.fromEntries(entries) as T;
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      const item = record[key];
+      if (item === undefined) {
+        changed = true;
+        continue;
+      }
+      const preserved = await preserveRecordMedia(item);
+      if (preserved !== item) changed = true;
+      next[key] = preserved;
+    }
+    return (changed ? next : value) as T;
   }
   return value;
 }

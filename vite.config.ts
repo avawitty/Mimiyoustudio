@@ -35,7 +35,7 @@ export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), siteStructuredData(), discoveryPages()],
     resolve: {
-      dedupe: ['react', 'react-dom'],
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
       alias: {
         '@/src': path.resolve(__dirname, 'src'),
         '@': path.resolve(__dirname, 'src'),
@@ -43,16 +43,28 @@ export default defineConfig(() => {
     },
     optimizeDeps: {
       entries: ['index.html'],
+      holdUntilCrawlEnd: true,
       include: [
         'react',
         'react-dom',
         'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        '@vercel/analytics/react',
         'lucide-react',
         'motion/react',
         'firebase/app',
         'firebase/auth',
         'firebase/firestore',
         'firebase/storage',
+        'recharts',
+        'd3',
+        'dompurify',
+        'html2canvas',
+        'jspdf',
+        'jszip',
+        'qrcode',
+        '@google/genai',
       ],
       exclude: ['heic-to'],
     },

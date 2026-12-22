@@ -96,17 +96,26 @@ export function utf8ByteLength(value: string): number {
  * Computes a lowercase 64-character SHA-256 hex digest using Web Crypto
  * (supported in both modern browsers and Node 18+/24).
  */
-export async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
+export async function sha256HexFromBytes(bytes: Uint8Array): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes as BufferSource);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
+export async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  return sha256HexFromBytes(bytes);
+}
+
 export function scrubCelestialPiiMarkersFromObject<T>(value: T): T {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
+    // Raster image, audio, and video base64 data URLs never contain celestial PII
+    // fields; skipping multi-MB regex scans avoids huge transient string allocations on iOS.
+    if (/^data:(?:image\/(?!svg\+xml)|audio\/|video\/)/i.test(value)) {
+      return value;
+    }
     let cleaned = value.replace(CELESTIAL_PII_MARKER_PATTERN, '[redacted]');
     if (CELESTIAL_COORDINATE_PAIR_PATTERN.test(cleaned)) {
       CELESTIAL_COORDINATE_PAIR_PATTERN.lastIndex = 0;
@@ -371,8 +380,11 @@ export async function encodePublicationManifest(
 
   const optimized = optimizeProjectionForPublication(projected);
   const serialized = JSON.stringify(optimized);
-  const byteLength = utf8ByteLength(serialized);
-  const manifestSha256 = await sha256Hex(serialized);
+  // Encode UTF-8 bytes once for both length measurement and SHA-256 hashing so
+  // large manifests do not allocate duplicate multi-MB Uint8Arrays in mobile RAM.
+  const serializedBytes = new TextEncoder().encode(serialized);
+  const byteLength = serializedBytes.byteLength;
+  const manifestSha256 = await sha256HexFromBytes(serializedBytes);
 
   if (byteLength <= inlineMaxBytes) {
     return {
@@ -396,16 +408,19 @@ export async function encodePublicationManifest(
     );
   }
 
-  const chunks: PublicationManifestChunk[] = await Promise.all(
-    slices.map(async (data, chunkIndex) => ({
+  // Hash chunks sequentially so only one chunk buffer is allocated in memory at a time.
+  const chunks: PublicationManifestChunk[] = [];
+  for (let chunkIndex = 0; chunkIndex < slices.length; chunkIndex++) {
+    const data = slices[chunkIndex];
+    chunks.push({
       chunkId: buildPublicationChunkId(version, chunkIndex),
       chunkIndex,
       chunkCount: slices.length,
       version,
       data,
       sha256: await sha256Hex(data),
-    }))
-  );
+    });
+  }
 
   const envelope: ChunkedPublicationEnvelopeV2 = {
     __mimiPublicationEnvelope: PUBLICATION_ENVELOPE_VERSION,

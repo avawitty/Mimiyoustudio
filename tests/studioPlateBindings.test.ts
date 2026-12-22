@@ -6,6 +6,11 @@ import {
   createDefaultPlateBindings,
   resolveVerifiedDollConditioning,
 } from '../src/utils/studioInheritance';
+import {
+  attachUploadedImageToDollPassport,
+  buildAutoDollRecordFromMention,
+  extractAutoDollMentionsFromText,
+} from '../src/utils/dollPassport';
 import type { DollRecord, TreatmentRecipe, ZineContent } from '../src/types';
 
 const SAMPLE_DOLL = {
@@ -301,5 +306,73 @@ test('pre-generation plate bindings serve directly as Cover & Act image generati
   assert.match(coverTarget?.prompt || '', /Porcelain portrait framed by rain-streaked greenhouse glass/);
   assert.match(act1Target?.prompt || '', /Empty travertine gallery bench with a single folded silk coat/);
 });
+
+test('extractAutoDollMentionsFromText finds new @/* persona mentions while skipping existing dolls, emails, markdown, and excluded wardrobe tokens', () => {
+  const prompt =
+    'Cast *MimiSupermodel and @Vesper_02 beside *Mimi in @wool-trench under *soft* lighting, **bold** contrast, contact editor@mimi.you.';
+  const mentions = extractAutoDollMentionsFromText(prompt, [SAMPLE_DOLL], ['@wool-trench']);
+
+  assert.equal(mentions.length, 2);
+  assert.equal(mentions[0].rawToken, '*MimiSupermodel');
+  assert.equal(mentions[0].displayName, 'Mimi Supermodel');
+  assert.equal(mentions[0].starTag, '*MimiSupermodel');
+  assert.equal(mentions[1].rawToken, '@Vesper_02');
+  assert.equal(mentions[1].displayName, 'Vesper 02');
+  assert.equal(mentions[1].starTag, '*Vesper_02');
+});
+
+test('attachUploadedImageToDollPassport registers uploaded plate ref on existing Doll Passport or mints Auto-Doll for new mention', () => {
+  const sampleDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO7Z0X8AAAAASUVORK5CYII=';
+
+  const attachedExisting = attachUploadedImageToDollPassport({
+    dataUrl: sampleDataUrl,
+    fileName: 'midnight_salon_portrait.png',
+    uid: 'user_test',
+    targetDoll: SAMPLE_DOLL,
+    slotLabel: 'Cover',
+    editionSlug: 'omni-loop-002-supermodel-cult',
+  });
+  assert.equal(attachedExisting.createdNewDoll, false);
+  assert.equal(attachedExisting.doll.id, SAMPLE_DOLL.id);
+  assert.equal(attachedExisting.manifestation.allowPublication, false);
+  assert.equal(attachedExisting.manifestation.role, 'haute_editorial');
+  assert.equal(attachedExisting.doll.stamps?.[0]?.editionSlug, 'omni-loop-002-supermodel-cult');
+
+  const attachedNewMention = attachUploadedImageToDollPassport({
+    dataUrl: sampleDataUrl,
+    fileName: 'vesper_cover.png',
+    uid: 'user_test',
+    targetDoll: SAMPLE_DOLL,
+    slotLabel: 'Cover',
+    editionSlug: 'omni-loop-002-supermodel-cult',
+    autoMention: {
+      rawToken: '@Vesper_02',
+      handle: 'Vesper_02',
+      displayName: 'Vesper 02',
+      starTag: '*Vesper_02',
+      contextExcerpt: 'Cast @Vesper_02 in the midnight Parisian salon',
+    },
+  });
+  assert.equal(attachedNewMention.createdNewDoll, true);
+  assert.equal(attachedNewMention.doll.name, 'Vesper 02');
+  assert.equal(attachedNewMention.doll.starTag, '*Vesper_02');
+  assert.equal(attachedNewMention.doll.canonicalPortraitUrl, sampleDataUrl);
+  assert.equal(attachedNewMention.doll.characterMeta?.likenessUsage?.allowProfileAvatar, false);
+  assert.equal(attachedNewMention.doll.passport.usagePermissions?.allowPublication, false);
+
+  const textOnlyMentionDoll = buildAutoDollRecordFromMention({
+    mention: {
+      rawToken: '*MimiSupermodel',
+      handle: 'MimiSupermodel',
+      displayName: 'Mimi Supermodel',
+      starTag: '*MimiSupermodel',
+    },
+    uid: 'user_test',
+  });
+  assert.equal(textOnlyMentionDoll.name, 'Mimi Supermodel');
+  assert.equal(textOnlyMentionDoll.source, 'zine_mention_auto');
+  assert.equal(textOnlyMentionDoll.visibility, 'private');
+});
+
 
 

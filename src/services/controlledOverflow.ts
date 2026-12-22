@@ -848,7 +848,7 @@ async function writeAndVerifyZineInIndexedDB(
       };
     }
 
-    cacheVerifiedZineRecord(readBack.record, payloadSha256);
+    cacheVerifiedZineRecord(readBack.record, payloadSha256, { byteLength, skipClone: true });
 
     return {
       ok: true,
@@ -928,7 +928,7 @@ async function writeAndVerifyRevisionInIndexedDB(
       };
     }
 
-    cacheVerifiedRevisionRecord(readBack.record, payloadSha256);
+    cacheVerifiedRevisionRecord(readBack.record, payloadSha256, { byteLength, skipClone: true });
 
     return {
       ok: true,
@@ -1023,9 +1023,17 @@ export async function saveZineWithControlledOverflow(
     }
   })();
 
+  const threshold =
+    typeof opts?.zineThresholdBytes === 'number'
+      ? opts.zineThresholdBytes
+      : DEFAULT_ZINE_OVERFLOW_THRESHOLD_BYTES;
+  const payloadBytes = measureBytes(JSON.stringify(cleanZine));
+  const shouldPreferOverflow = Boolean(opts?.forceOverflow || payloadBytes >= threshold);
+
   // Protect legacy pointer-backed entries against markerless cold-boot stub overwrites
+  // (a truncated pointer stub is compact, so skip expensive canonicalJsonStringify on full multi-MB editions)
   const existingTarget = existingList.find((z) => z && z.id === cleanZine.id);
-  if (existingTarget && hasOverflowPointer(existingTarget)) {
+  if (existingTarget && hasOverflowPointer(existingTarget) && payloadBytes <= 64 * 1024) {
     const strippedExistingStubContent = stripOverflowPointer(existingTarget).content;
     if (
       canonicalJsonStringify(cleanZine.content) ===
@@ -1043,13 +1051,6 @@ export async function saveZineWithControlledOverflow(
       };
     }
   }
-
-  const threshold =
-    typeof opts?.zineThresholdBytes === 'number'
-      ? opts.zineThresholdBytes
-      : DEFAULT_ZINE_OVERFLOW_THRESHOLD_BYTES;
-  const payloadBytes = measureBytes(JSON.stringify(cleanZine));
-  const shouldPreferOverflow = Boolean(opts?.forceOverflow || payloadBytes >= threshold);
 
   // Path 1: Below threshold -> try inline localStorage first
   if (!shouldPreferOverflow) {

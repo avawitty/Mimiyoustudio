@@ -164,11 +164,44 @@ async function encodeCanvasToJpegBlob(
   }
 }
 
+let cachedCanvasWebPSupport: boolean | null = null;
+
+function supportsCanvasWebPEncode(): boolean {
+  if (cachedCanvasWebPSupport !== null) return cachedCanvasWebPSupport;
+  if (typeof document === 'undefined') {
+    cachedCanvasWebPSupport = false;
+    return false;
+  }
+  const probe = document.createElement('canvas');
+  probe.width = 1;
+  probe.height = 1;
+  try {
+    cachedCanvasWebPSupport = probe.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    cachedCanvasWebPSupport = false;
+  } finally {
+    releaseCanvasMemory(probe);
+  }
+  return cachedCanvasWebPSupport;
+}
+
 async function encodeCanvasToWebPBlob(
   decoded: DecodedRasterImage,
   maxEdge: number,
   quality: number
 ): Promise<{ blob: Blob; mimeType: string; width: number; height: number }> {
+  // Skip allocating a doomed full-resolution canvas on iOS Safari where WebP
+  // canvas encoding silently produces an oversized PNG before falling back to JPEG.
+  if (!supportsCanvasWebPEncode()) {
+    const jpegFallback = await encodeCanvasToJpegBlob(decoded, maxEdge, quality);
+    return {
+      blob: jpegFallback.blob,
+      mimeType: 'image/jpeg',
+      width: jpegFallback.width,
+      height: jpegFallback.height,
+    };
+  }
+
   const longest = Math.max(decoded.width, decoded.height);
   const scale = longest > maxEdge ? maxEdge / longest : 1;
   const width = Math.max(1, Math.round(decoded.width * scale));
@@ -201,6 +234,7 @@ async function encodeCanvasToWebPBlob(
     return { blob: webpBlob, mimeType: 'image/webp', width, height };
   }
 
+  cachedCanvasWebPSupport = false;
   // Automatic fallback to JPEG for environments without WebP canvas encoding
   const jpegFallback = await encodeCanvasToJpegBlob(decoded, maxEdge, quality);
   return {

@@ -7,7 +7,7 @@ import {
 } from './sharedPublicationStore';
 import { assertReviewedPublicationSource } from '../utils/publicationSource';
 import { recordLiveEditionSynced } from '../utils/liveEditionSync';
-import { workspaceRecords } from './workspaceRecords';
+import { getSingleLocalRecord } from './recordLocalStore';
 
 export interface PublishConfirmedOptions {
   allowComments?: boolean;
@@ -58,14 +58,13 @@ export async function publishConfirmedEdition(
   // Strict privacy invariant: only published public Proscenium editions are indexable.
   const effectiveAllowSearchIndexing = visibility === 'public';
 
-  // Read local workspace issue metadata without triggering a full-account cloud pull.
+  // Read only the single target issue record by primary key so mobile browsers
+  // never deserialize every saved zine in IndexedDB just to verify one changeId.
   let sourceChangeId: string | undefined;
   if (visibility !== 'private') {
     try {
-      const source = (await workspaceRecords.records(ownerId, 'issues', false)).find(
-        (record) => record.id === zine.id && !record.deleted
-      );
-      if (source) {
+      const source = await getSingleLocalRecord(ownerId, 'issues', zine.id);
+      if (source && !source.deleted) {
         assertReviewedPublicationSource(zine, source.data as ZineMetadata | undefined);
         sourceChangeId = source.changeId;
       }

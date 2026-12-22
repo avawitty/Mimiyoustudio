@@ -253,9 +253,9 @@ export const MIMI_CANON_SLOTS: MimiCanonSlotDefinition[] = [
     episodeCode: 'EPISODE 002 · MIMI-AUTE',
     canonPrefix: 'MIMI-CN-002',
     title: 'The Supermodel Cult',
-    subtitle: '2x2 print-house contact posters, sculptural tailoring, and twine-tagged campaigns.',
+    subtitle: 'Supermodel Superintelligence: auto-passport uploads, mention-minted Dolls, and 2x2 print-house contact posters.',
     aestheticSummary:
-      'Quadriptych monochrome photography on warm ivory cotton rag, vermilion italic editorial accents, sage hang-tags on twine, and brutalist couture staging.',
+      'Quadriptych monochrome photography on warm ivory cotton rag, vermilion italic editorial accents, sage hang-tags on twine, and brutalist couture staging wired to Auto-Passport casting.',
     primaryCoverUrl:
       '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_1_135e666b.png',
     primaryCoverAlt:

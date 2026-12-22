@@ -35,7 +35,14 @@ import {
   loadCanonMintLedger,
   mintCanonSpinOffEdition,
 } from '../services/canonMintLedger';
-import { fetchCompleteDolls } from '../services/workspaceRecords';
+import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import {
+  attachUploadedImageToDollPassport,
+  buildAutoDollRecordFromMention,
+  formatAutoDollDisplayName,
+  normalizeDollMentionKey,
+} from '../utils/dollPassport';
+import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import {
   generateZineImage,
   imageUrlToBase64,
@@ -104,6 +111,9 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
 
   const [dolls, setDolls] = useState<DollRecord[]>([]);
   const [selectedDollId, setSelectedDollId] = useState<string>('custom');
+  const [autoAddUploadToPassport, setAutoAddUploadToPassport] = useState(true);
+  const [passportNotice, setPassportNotice] = useState<string | null>(null);
+  const [isMintingAutoDoll, setIsMintingAutoDoll] = useState(false);
 
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
@@ -249,20 +259,126 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     }
   };
 
-  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setUploadedImageUrl(reader.result);
-        setGeneratedImageUrl(null);
-        setShowFilmPreview(false);
-        setGenerationError(null);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+
+    let finalDataUrl = '';
+    let finalFileName = file.name;
+    try {
+      const normalized = await normalizeUploadedImageFile(file, {
+        maxEdge: 1280,
+        quality: 0.86,
+        maxBytes: 420_000,
+      });
+      finalDataUrl = normalized.dataUrl;
+      finalFileName = normalized.fileName || file.name;
+    } catch {
+      finalDataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      });
+    }
+    if (!finalDataUrl) return;
+
+    setUploadedImageUrl(finalDataUrl);
+    setGeneratedImageUrl(null);
+    setShowFilmPreview(false);
+    setGenerationError(null);
+
+    if (autoAddUploadToPassport) {
+      try {
+        const targetDoll =
+          (selectedDollId !== 'custom' ? dolls.find((d) => d.id === selectedDollId) : null) ||
+          dolls[0] ||
+          null;
+        const cleanTagHandle = dollTag.trim().replace(/^[*@]+/, '');
+        const tagMatchesExisting =
+          !cleanTagHandle ||
+          cleanTagHandle.toLowerCase() === 'mimi' ||
+          dolls.some(
+            (d) =>
+              normalizeDollMentionKey(d.name) === normalizeDollMentionKey(cleanTagHandle) ||
+              normalizeDollMentionKey(d.starTag || '') === normalizeDollMentionKey(cleanTagHandle)
+          );
+        const autoMention =
+          selectedDollId === 'custom' && cleanTagHandle && !tagMatchesExisting
+            ? {
+                rawToken: dollTag.trim(),
+                handle: cleanTagHandle,
+                displayName: formatAutoDollDisplayName(cleanTagHandle),
+                starTag: `*${cleanTagHandle}`,
+                contextExcerpt: `${slot?.title || 'Omni Loop'} onboarding plate upload`,
+              }
+            : undefined;
+
+        const attached = attachUploadedImageToDollPassport({
+          dataUrl: finalDataUrl,
+          fileName: finalFileName,
+          uid,
+          targetDoll,
+          slotLabel: slot?.title || 'Omni Loop Plate',
+          editionSlug: slot?.editionSlug,
+          editionTitle: slot?.title,
+          autoMention,
+        });
+        const updated = await saveCompleteDoll(uid, attached.doll);
+        setDolls(updated);
+        setSelectedDollId(attached.doll.id);
+        setDollTag(attached.doll.starTag || `*${attached.doll.name.replace(/\s+/g, '')}`);
+        setPassportNotice(
+          attached.createdNewDoll
+            ? `Auto-Doll "${attached.doll.name}" created & saved to Doll Passport.`
+            : `Uploaded image saved to ${attached.doll.name} Doll Passport.`
+        );
+      } catch {
+        setPassportNotice(null);
+      }
+    }
+  };
+
+  const canCreateAutoDollFromTag = useMemo(() => {
+    const clean = dollTag.trim().replace(/^[*@]+/, '');
+    if (clean.length < 2) return false;
+    const key = normalizeDollMentionKey(clean);
+    if (!key || key === 'mimi') return false;
+    return !dolls.some(
+      (d) =>
+        normalizeDollMentionKey(d.name) === key ||
+        normalizeDollMentionKey(d.starTag || '') === key ||
+        (d.aliases || []).some((a) => normalizeDollMentionKey(a) === key)
+    );
+  }, [dollTag, dolls]);
+
+  const handleCreateAutoDollFromTag = async () => {
+    const clean = dollTag.trim().replace(/^[*@]+/, '');
+    if (!clean || isMintingAutoDoll) return;
+    setIsMintingAutoDoll(true);
+    try {
+      const newDoll = buildAutoDollRecordFromMention({
+        mention: {
+          rawToken: dollTag.trim(),
+          handle: clean,
+          displayName: formatAutoDollDisplayName(clean),
+          starTag: `*${clean}`,
+          contextExcerpt: `${slot?.title || 'Omni Loop'} Supermodel Superintelligence casting vessel`,
+        },
+        uid,
+        portraitDataUrl: uploadedImageUrl || undefined,
+        editionSlug: slot?.editionSlug,
+        editionTitle: slot?.title,
+      });
+      const updated = await saveCompleteDoll(uid, newDoll);
+      setDolls(updated);
+      setSelectedDollId(newDoll.id);
+      setDollTag(newDoll.starTag || `*${clean}`);
+      setPassportNotice(`Auto-Doll "${newDoll.name}" minted into your Doll Passport.`);
+    } finally {
+      setIsMintingAutoDoll(false);
+    }
   };
 
   const handleGenerateSpinOff = async () => {
@@ -759,18 +875,47 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
                       Subject Token in Prompt
                     </span>
-                    <input
-                      type="text"
-                      value={dollTag}
-                      onChange={(e) => {
-                        setSelectedDollId('custom');
-                        setDollTag(e.target.value);
-                        setHasManualPrompt(false);
-                      }}
-                      placeholder="*Mimi"
-                      className="w-full min-h-[42px] px-3 py-2 border border-nous-border bg-nous-base text-xs font-mono text-nous-text focus:outline-none focus:border-[#0D7A53]"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={dollTag}
+                        onChange={(e) => {
+                          setSelectedDollId('custom');
+                          setDollTag(e.target.value);
+                          setHasManualPrompt(false);
+                          setPassportNotice(null);
+                        }}
+                        placeholder="*MimiSupermodel"
+                        className="w-full min-h-[42px] px-3 py-2 border border-nous-border bg-nous-base text-xs font-mono text-nous-text focus:outline-none focus:border-[#0D7A53]"
+                      />
+                      {canCreateAutoDollFromTag && (
+                        <button
+                          type="button"
+                          disabled={isMintingAutoDoll}
+                          onClick={() => void handleCreateAutoDollFromTag()}
+                          className="min-h-[42px] px-3 border border-[#0D7A53] bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#0D7A53] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        >
+                          {isMintingAutoDoll ? 'Saving…' : '+ Auto-Doll'}
+                        </button>
+                      )}
+                    </div>
                   </label>
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <label className="inline-flex items-center gap-2 font-sans text-[11.5px] text-nous-subtle cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={autoAddUploadToPassport}
+                        onChange={(e) => setAutoAddUploadToPassport(e.target.checked)}
+                        className="accent-[#0D7A53] w-3.5 h-3.5 cursor-pointer"
+                      />
+                      <span>Auto-add uploaded plate images to Doll Passport (private by default)</span>
+                    </label>
+                    {passportNotice && (
+                      <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300">
+                        {passportNotice}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Modular Prompt Recipe Selectors */}

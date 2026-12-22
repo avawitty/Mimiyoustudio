@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowRight,
@@ -9,7 +9,9 @@ import {
   ChevronUp,
   Copy,
   Sparkles,
+  Upload,
   UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import type {
   ContinuumGossipDispatch,
@@ -22,12 +24,17 @@ import type {
   ZineMetadata,
   ZineTombstone,
 } from '../types';
-import { fetchCompleteDolls } from '../services/workspaceRecords';
+import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
 import {
+  attachUploadedImageToDollPassport,
+  buildAutoDollRecordFromMention,
+  formatAutoDollDisplayName,
   getApprovedManifestations,
   interpolateDollCastingPrompt,
+  normalizeDollMentionKey,
   resolveDollConditioningImageUrl,
 } from '../utils/dollPassport';
+import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import { buildEnclosureHandoffPayload } from '../utils/monographEnclosure';
 import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
@@ -595,6 +602,9 @@ export const DollPassportCastingPlateCard: React.FC<{
   const [hasManuallyEditedPrompt, setHasManuallyEditedPrompt] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [stagedNotice, setStagedNotice] = useState<boolean>(false);
+  const [passportFeedback, setPassportFeedback] = useState<string | null>(null);
+  const [isSyncingPassport, setIsSyncingPassport] = useState<boolean>(false);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -682,6 +692,98 @@ export const DollPassportCastingPlateCard: React.FC<{
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
       // ignore clipboard denial
+    }
+  };
+
+  const canMintAutoDollFromCustomTag = useMemo(() => {
+    if (activeOption) return false;
+    const clean = customTag.trim().replace(/^[*@]+/, '');
+    if (clean.length < 2) return false;
+    const key = normalizeDollMentionKey(clean);
+    if (!key || key === 'mimi') return false;
+    return !dolls.some(
+      (d) =>
+        normalizeDollMentionKey(d.name) === key ||
+        normalizeDollMentionKey(d.starTag || '') === key ||
+        (d.aliases || []).some((a) => normalizeDollMentionKey(a) === key)
+    );
+  }, [activeOption, customTag, dolls]);
+
+  const handleMintAutoDoll = async () => {
+    const clean = customTag.trim().replace(/^[*@]+/, '');
+    if (!clean || isSyncingPassport) return;
+    setIsSyncingPassport(true);
+    setPassportFeedback(null);
+    try {
+      const newDoll = buildAutoDollRecordFromMention({
+        mention: {
+          rawToken: customTag.trim(),
+          handle: clean,
+          displayName: formatAutoDollDisplayName(clean),
+          starTag: `*${clean}`,
+          contextExcerpt: `${plate.title} (${plate.plateCode})`,
+        },
+        uid,
+        editionSlug: sourceZine?.slug,
+        editionTitle: sourceZine?.title || plate.title,
+      });
+      const updated = await saveCompleteDoll(uid, newDoll);
+      setDolls(updated);
+      setSelectedChoiceKey(newDoll.id);
+      setHasManuallyEditedPrompt(false);
+      setPassportFeedback(`Auto-Doll "${newDoll.name}" minted to your Doll Passport.`);
+    } catch {
+      setPassportFeedback('Could not save Auto-Doll right now.');
+    } finally {
+      setIsSyncingPassport(false);
+    }
+  };
+
+  const handleUploadToPassport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isSyncingPassport) return;
+    setIsSyncingPassport(true);
+    setPassportFeedback(null);
+    try {
+      const normalized = await normalizeUploadedImageFile(file, {
+        maxEdge: 1280,
+        quality: 0.86,
+        maxBytes: 420_000,
+      });
+      const cleanCustom = customTag.trim().replace(/^[*@]+/, '');
+      const autoMention = canMintAutoDollFromCustomTag
+        ? {
+            rawToken: customTag.trim(),
+            handle: cleanCustom,
+            displayName: formatAutoDollDisplayName(cleanCustom),
+            starTag: `*${cleanCustom}`,
+            contextExcerpt: `${plate.title} (${plate.plateCode})`,
+          }
+        : undefined;
+      const attached = attachUploadedImageToDollPassport({
+        dataUrl: normalized.dataUrl,
+        fileName: normalized.fileName || file.name,
+        uid,
+        targetDoll: activeOption?.doll || dolls[0] || null,
+        slotLabel: plate.title,
+        editionSlug: sourceZine?.slug,
+        editionTitle: sourceZine?.title || plate.title,
+        autoMention,
+      });
+      const updated = await saveCompleteDoll(uid, attached.doll);
+      setDolls(updated);
+      setSelectedChoiceKey(`${attached.doll.id}::${attached.manifestation.id}`);
+      setHasManuallyEditedPrompt(false);
+      setPassportFeedback(
+        attached.createdNewDoll
+          ? `Auto-Doll "${attached.doll.name}" created from upload & added to Passport.`
+          : `Uploaded portrait added to ${attached.doll.name} Doll Passport.`
+      );
+    } catch {
+      setPassportFeedback('Could not read that image. Try JPG, PNG, WebP, or HEIC.');
+    } finally {
+      setIsSyncingPassport(false);
     }
   };
 
@@ -853,21 +955,66 @@ export const DollPassportCastingPlateCard: React.FC<{
               <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-[#6E6A63] block">
                 CHARACTER TOKEN IN PROMPT
               </span>
-              <input
-                type="text"
-                data-testid="casting-plate-tag-input"
-                value={activeOption ? interpolated.resolvedTag : customTag}
-                onChange={(e) => {
-                  if (activeOption) {
-                    setSelectedChoiceKey('custom');
-                  }
-                  setCustomTag(e.target.value);
-                  setHasManuallyEditedPrompt(false);
-                }}
-                placeholder="*Mimi"
-                className="w-full px-3 py-2 border border-[#D8D3CA] bg-white text-xs font-mono text-[#141413] focus:outline-none focus:border-[#109E6C]"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  data-testid="casting-plate-tag-input"
+                  value={activeOption ? interpolated.resolvedTag : customTag}
+                  onChange={(e) => {
+                    if (activeOption) {
+                      setSelectedChoiceKey('custom');
+                    }
+                    setCustomTag(e.target.value);
+                    setHasManuallyEditedPrompt(false);
+                    setPassportFeedback(null);
+                  }}
+                  placeholder="*MimiSupermodel"
+                  className="w-full px-3 py-2 border border-[#D8D3CA] bg-white text-xs font-mono text-[#141413] focus:outline-none focus:border-[#109E6C]"
+                />
+                {canMintAutoDollFromCustomTag && (
+                  <button
+                    type="button"
+                    disabled={isSyncingPassport}
+                    data-testid="casting-plate-mint-auto-doll-btn"
+                    onClick={() => void handleMintAutoDoll()}
+                    className="min-h-[34px] px-2.5 border border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <UserPlus size={11} />
+                    <span>{isSyncingPassport ? 'Saving…' : 'Auto-Doll'}</span>
+                  </button>
+                )}
+              </div>
             </label>
+          </div>
+
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept="image/*,.heic,.heif"
+            onChange={handleUploadToPassport}
+            className="hidden"
+            aria-label="Upload portrait to auto-add to Doll Passport"
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <button
+              type="button"
+              disabled={isSyncingPassport}
+              data-testid="casting-plate-upload-passport-btn"
+              onClick={() => uploadInputRef.current?.click()}
+              className="min-h-[36px] px-3 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#109E6C] text-[#141413] font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <Upload size={12} />
+              <span>
+                {isSyncingPassport
+                  ? 'Saving to Doll Passport…'
+                  : 'Upload Image → Auto-Add to Doll Passport'}
+              </span>
+            </button>
+            {passportFeedback && (
+              <span className="font-mono text-[10px] text-[#0D7A53]">
+                {passportFeedback}
+              </span>
+            )}
           </div>
 
           {(plate.wardrobeCue || plate.lightingCue) && (

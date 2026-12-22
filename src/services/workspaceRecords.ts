@@ -1,7 +1,8 @@
-import { DurableRecordRepository, type RecordFamily, type RecordSaveStatus, type RecordSaveOptions } from './durableRecords';
-import { recordLocalStore } from './recordLocalStore';
+import { DurableRecordRepository, fingerprintRecordData, type RecordFamily, type RecordSaveStatus, type RecordSaveOptions } from './durableRecords';
+import { getSingleLocalRecord, recordLocalStore } from './recordLocalStore';
 import { recordCloudStore } from './recordCloudStore';
 import { preserveRecordMedia } from './recordPayload';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import {
   getLocalPocket,
   getLocalPocketFolders,
@@ -40,6 +41,7 @@ recordBroadcast?.addEventListener('message', event => {
 
 // Lazy adapters prevent TDZ ReferenceError when circular modules (e.g. localArchive -> foundryStore -> workspaceRecords) evaluate first.
 const lazyLocalStore: import('./durableRecords').RecordLocalStore = {
+  get: (uid, family, id) => getSingleLocalRecord(uid, family, id),
   list: (uid, family) => recordLocalStore.list(uid, family),
   update: (uid, family, id, change) => recordLocalStore.update(uid, family, id, change),
 };
@@ -77,7 +79,7 @@ export const workspaceFamilies: RecordFamily[] = [
   'dolls',
 ];
 export async function retryWorkspaceSync(uid: string) {
-  const BATCH_SIZE = 3;
+  const BATCH_SIZE = isConstrainedMobileBrowser() ? 1 : 3;
   for (let i = 0; i < workspaceFamilies.length; i += BATCH_SIZE) {
     const batch = workspaceFamilies.slice(i, i + BATCH_SIZE);
     await Promise.all(batch.map(family => workspaceRecords.retry(uid, family)));
@@ -107,12 +109,8 @@ export async function fetchCompleteIssues(uid: string, legacyCloud: ZineMetadata
     const issues = await workspaceRecords.list<ZineMetadata>(uid, 'issues', [...combined.values()]);
     for (const issue of issues) {
       const prevLocal = localById.get(issue.id);
-      if (prevLocal) {
-        try {
-          if (JSON.stringify(prevLocal) === JSON.stringify(issue)) continue;
-        } catch {
-          // Fall through to safe overflow save if serialization comparison fails
-        }
+      if (prevLocal && fingerprintRecordData(prevLocal) === fingerprintRecordData(issue)) {
+        continue;
       }
       await saveZineWithControlledOverflow(issue, uid);
     }
@@ -367,44 +365,61 @@ export async function saveCompleteCheckpoint(issue: ZineMetadata, label: string,
   return { updated, revisions: [revision, ...history] };
 }
 
+const inFlightDollFetches = new Map<string, Promise<DollRecord[]>>();
+
 export async function fetchCompleteDolls(uid: string): Promise<DollRecord[]> {
-  const rawLocal = getLocalDolls(uid);
-  const userLocal = rawLocal
-    .filter((d) => d && d.id && d.id !== 'doll_001_mimi')
-    .map((d) => normalizeDollRecordForPassport(d, uid));
+  const existing = inFlightDollFetches.get(uid);
+  if (existing) return existing;
 
-  let durable: DollRecord[] = [];
-  try {
-    durable = (await workspaceRecords.list<DollRecord>(uid, 'dolls', userLocal)).map((d) =>
-      normalizeDollRecordForPassport(d, uid)
+  const run = (async (): Promise<DollRecord[]> => {
+    const rawLocal = getLocalDolls(uid);
+    const userLocal = rawLocal
+      .filter((d) => d && d.id && d.id !== 'doll_001_mimi')
+      .map((d) => normalizeDollRecordForPassport(d, uid));
+
+    let durable: DollRecord[] = [];
+    try {
+      durable = (await workspaceRecords.list<DollRecord>(uid, 'dolls', userLocal)).map((d) =>
+        normalizeDollRecordForPassport(d, uid)
+      );
+    } catch {
+      durable = userLocal;
+    }
+
+    const byId = new Map<string, DollRecord>();
+    for (const item of rawLocal) {
+      if (!item?.id) continue;
+      byId.set(item.id, normalizeDollRecordForPassport(item, uid));
+    }
+    for (const item of durable) {
+      if (!item?.id) continue;
+      const prev = byId.get(item.id);
+      if (
+        !prev ||
+        (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)
+      ) {
+        byId.set(item.id, item);
+      }
+    }
+
+    const merged = Array.from(byId.values()).sort(
+      (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
     );
-  } catch {
-    durable = userLocal;
-  }
+    if (merged.length > 0 && durable.length > 0) {
+      // Cache hydration from a read must never re-emit DOLL_CABINET_UPDATED_EVENT or trigger a cloud push.
+      saveLocalDolls(merged, uid, { emitEvent: false, emitMutation: false });
+    }
+    return merged;
+  })();
 
-  const byId = new Map<string, DollRecord>();
-  for (const item of rawLocal) {
-    if (!item?.id) continue;
-    byId.set(item.id, normalizeDollRecordForPassport(item, uid));
-  }
-  for (const item of durable) {
-    if (!item?.id) continue;
-    const prev = byId.get(item.id);
-    if (
-      !prev ||
-      (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)
-    ) {
-      byId.set(item.id, item);
+  inFlightDollFetches.set(uid, run);
+  try {
+    return await run;
+  } finally {
+    if (inFlightDollFetches.get(uid) === run) {
+      inFlightDollFetches.delete(uid);
     }
   }
-
-  const merged = Array.from(byId.values()).sort(
-    (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
-  );
-  if (merged.length > 0 && durable.length > 0) {
-    saveLocalDolls(merged, uid);
-  }
-  return merged;
 }
 
 export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<DollRecord[]> {
@@ -429,9 +444,11 @@ export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<D
     durableError = err;
   }
 
-  // 2. Best-effort mirror to localStorage fast cache (never fail the save if localStorage is full
-  //    when IndexedDB already committed the complete record).
-  const localAttempt = saveLocalDollWithResult(normalized, uid);
+  // 2. Best-effort mirror to localStorage fast cache without emitting a duplicate event.
+  const localAttempt = saveLocalDollWithResult(normalized, uid, {
+    emitEvent: false,
+    emitMutation: false,
+  });
   if (!durableCommitted && !localAttempt.writeResult.ok) {
     throw durableError instanceof Error
       ? durableError
@@ -448,13 +465,7 @@ export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<D
     );
   }
 
-  try {
-    const merged = await fetchCompleteDolls(uid);
-    if (merged.some((d) => d.id === normalized.id)) {
-      return merged;
-    }
-    return [normalized, ...merged.filter((d) => d.id !== normalized.id)];
-  } catch {
-    return [normalized, ...localAttempt.dolls.filter((d) => d.id !== normalized.id)];
-  }
+  return [normalized, ...localAttempt.dolls.filter((d) => d.id !== normalized.id)].sort(
+    (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+  );
 }

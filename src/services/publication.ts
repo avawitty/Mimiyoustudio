@@ -55,15 +55,60 @@ export const getCirculatedPublications = (): CirculatedPublicationSnapshot[] => 
   }
 };
 
+function compactContentForLocalCache(content: ZineContent): ZineContent {
+  if (!content || typeof content !== 'object') return content;
+  const trimHeavy = (val: unknown): string | undefined => {
+    if (typeof val !== 'string') return undefined;
+    const t = val.trim();
+    if (!t || t.startsWith('blob:')) return undefined;
+    if (t.startsWith('data:') && t.length > 48_000) return undefined;
+    return t;
+  };
+  return {
+    ...content,
+    coverMediaUrl: trimHeavy(content.coverMediaUrl),
+    soundtrackUrl: trimHeavy(content.soundtrackUrl),
+    sonicSignature: content.sonicSignature
+      ? {
+          ...content.sonicSignature,
+          audioAssetUrl: trimHeavy(content.sonicSignature.audioAssetUrl) || null,
+        }
+      : content.sonicSignature,
+    screenwritePlate: content.screenwritePlate
+      ? {
+          ...content.screenwritePlate,
+          imageUrl: trimHeavy(content.screenwritePlate.imageUrl),
+        }
+      : content.screenwritePlate,
+    conclusionPlate: content.conclusionPlate
+      ? {
+          ...content.conclusionPlate,
+          imageUrl: trimHeavy(content.conclusionPlate.imageUrl),
+        }
+      : content.conclusionPlate,
+    pages: Array.isArray(content.pages)
+      ? content.pages.map((page: any) => ({
+          ...page,
+          originalMediaUrl: trimHeavy(page?.originalMediaUrl),
+          imageUrl: trimHeavy(page?.imageUrl),
+        }))
+      : [],
+  };
+}
+
 export const saveCirculatedPublication = (
   snapshot: CirculatedPublicationSnapshot
 ): CirculatedPublicationSnapshot => {
   try {
     const existing = getCirculatedPublications();
+    const compactSnapshot: CirculatedPublicationSnapshot = {
+      ...snapshot,
+      contentSnapshot: compactContentForLocalCache(snapshot.contentSnapshot),
+    };
     const updated = [
-      snapshot,
+      compactSnapshot,
       ...existing.filter((p) => p.id !== snapshot.id && p.sourceZineId !== snapshot.sourceZineId),
-    ];
+    ].slice(0, 20);
     localStorage.setItem(CIRCULATED_STORAGE_KEY, JSON.stringify(updated));
     return snapshot;
   } catch (err) {
@@ -115,8 +160,11 @@ export const circulateZineDraft = async (
     proscenium: PublicationStatus.PROSCENIUM,
   };
 
-  const cleanContent: ZineContent = zine.content
-    ? JSON.parse(JSON.stringify(zine.content))
+  // Prefer the already-hydrated cloud projection (lightweight HTTPS URLs) instead of
+  // deep-cloning raw base64 plates from the original draft, avoiding a multi-MB RAM spike on iOS.
+  const sourceContent = confirmed.zine?.content || zine.content;
+  const cleanContent: ZineContent = sourceContent
+    ? compactContentForLocalCache(sourceContent)
     : {
         title: zine.title || zine.content?.zineTitle || 'Untitled Circulated Specimen',
         tombstone: {

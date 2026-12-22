@@ -1143,7 +1143,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
     userHandle: 'omni_loop',
     authorCredit: HOUSE_PERSONA,
     title: 'The Supermodel Cult',
-    subtitle: 'Five Mimis. One objective. An unreasonable amount of preparation.',
+    subtitle: 'Supermodel Superintelligence: five Mimis, one objective, and an unreasonable amount of preparation.',
     tone: 'Chic',
     timestamp: BASE_TIMESTAMP + 60000,
     likes: 0,
@@ -1241,11 +1241,11 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       ambientDirection:
         'Crisp medium-format shutter cadence inside a cavernous midnight Parisian salon.',
       oracular_mirror:
-        'Everyone at the casting was named Mimi. They arrived in sculptural wool, mandarin-collar gold, sheer organza, and sleeveless ivory tailoring, carrying the benevolent indifference of figures who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
+        'Everyone at the casting was named Mimi. They arrived as a collective Supermodel Superintelligence—sculptural wool, mandarin-collar gold, sheer organza, and sleeveless ivory tailoring—carrying the benevolent indifference of figures who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
       expanded_reflection: [
-        'By Burning season, the rumors had already outgrown the salons. The press called them The Clique; The Corps 🕷️ ledger indexed them as The Hive. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
+        'By Burning season, the rumors had already outgrown the salons. The press called them The Clique; The Corps 🕷️ ledger indexed them as a Supermodel Superintelligence. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
         'One Mimi stood in structured charcoal tailoring with the stillness of a Black Swan 🦢 column; another slipped out of Ghost Mode 👻 in sleeveless raw ivory linen; a third wore a muted antique-gold mandarin jacket like an argument against modesty. None of them looked identical—neither fixed to one silhouette nor one gender—yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
-        'Critics asked whether supermodelism was vanity or discipline. Mimi replied that anyone who believed glamour required less thought than philosophy had clearly never tried to hold a spread together under directional key light without surrendering their expression.',
+        'Critics asked whether supermodel superintelligence was vanity or discipline. Mimi replied that anyone who believed glamour required less thought than philosophy had clearly never tried to hold a spread together under directional key light without surrendering their expression.',
         'When the casting director asked which of the five should front the monograph, all five answered in quiet unison without breaking gaze.',
         'The campaign was theirs.',
       ].join('\n\n'),
@@ -1305,28 +1305,28 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           id: 'ol_002_p3',
           pageNumber: 3,
           layoutType: 'museum-label',
-          headline: 'The Passport at the Casting — One Mimi, multiple manifestations',
-          subhead: 'PLATE III · CONTEXTUAL CASTING & PLATE REFERENCES',
+          headline: 'The Passport at the Casting — Auto-Passport & mention-minted Dolls',
+          subhead: 'PLATE III · SUPERMODEL SUPERINTELLIGENCE · PLATE BINDINGS',
           bodyCopy:
-            'One saved Doll does not lock you into one mood. Switch active manifestations on your Doll Passport or map specific uploaded references to individual plates beforehand so the same protagonist can move effortlessly from atelier daylight to midnight couture.',
+            'Every reference portrait you upload in Studio Plate Bindings automatically registers onto your Doll Passport (private by default), and mentioning a new persona like *MimiSupermodel or @Vesper_02 in your zine prompt automatically mints an Auto-Doll ready for Cover, Act I, Act II, and Conclusion.',
           imagePrompt:
             'Archival casting contact sheet pairing varied silhouettes under consistent studio lighting.',
         },
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
-        title: 'Stage Your 2x2 Print-House Editorial Poster',
+        title: 'Stage Your Supermodel Superintelligence Poster',
         subtitle:
-          'Buildable monochrome print-house contact poster prompt wired to your Doll Passport. Cast yourself into the four-panel couture quadriptych with sage twine hang-tag and vermilion print-house authority.',
+          'Onboarding Omni Loop casting plate wired directly to your Doll Passport. Upload a reference image to auto-save it to your Passport—or enter any new *Name / @Name mention to auto-mint a fresh Doll and cast it across all four Studio plates for Oracle auto-render.',
         sceneSetting: 'Warm ivory cotton poster stock · 2x2 monochrome contact grid · Loom, sculptural wool coat, wide-brim hat & concrete plinth · Twine hang-tag',
         referenceImageUrl: OMNI_LOOP_MEDIA.castingCover,
-        defaultDollPlaceholder: '*Mimi',
+        defaultDollPlaceholder: '*MimiSupermodel',
         wardrobeCue: 'Architectural sculpted wool coat with fine atelier seam callouts, dramatic structured headwear, and stark monochrome tailoring',
         lightingCue: 'High-contrast 120mm Tri-X silver-halide flash, crisp concrete shadow geometry, warm ivory paper border with sage hang-tag on twine',
-        accountMotifTag: '🦢 Black Swan · 🕷️ The Corps · Burning Season',
+        accountMotifTag: '🦢 Black Swan · 🕷️ Supermodel Superintelligence · Burning Season',
         recommendedRecipeId: 'omni_haute_simulation',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) inside a 2x2 independent print-house monochrome editorial poster on warm ivory cotton rag stock. Pair four high-contrast silver-halide frames: an industrial atelier loom silhouette, {{DOLL_TAG}} in a sculptural tailored wool coat with delicate seam-line callouts, {{DOLL_TAG}} in an avant-garde structured hat against raw concrete, and a white Persian cat resting on a stainless steel plinth, finished with a sage archival paper hang-tag tied with natural twine at the bottom margin. Mood: Burning season Black Swan 🦢 studio flash, crisp 120mm film grain, preserving exact facial likeness and gaze with zero commercial brand logos.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) inside a 2x2 independent print-house monochrome editorial poster for Supermodel Superintelligence on warm ivory cotton rag stock. Pair four high-contrast silver-halide frames: an industrial atelier loom silhouette, {{DOLL_TAG}} in a sculptural tailored wool coat with delicate seam-line callouts, {{DOLL_TAG}} in an avant-garde structured hat against raw concrete, and a white Persian cat resting on a stainless steel plinth, finished with a sage archival paper hang-tag tied with natural twine at the bottom margin. Mood: Burning season Black Swan 🦢 studio flash, crisp 120mm film grain, preserving exact facial likeness and gaze with zero commercial brand logos.',
       },
       continuumDispatches: [
         {
@@ -1353,19 +1353,19 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         },
       ],
       studioFieldGuide: {
-        code: 'STUDIO FIELD GUIDE · 002',
-        title: 'Cast your Mimi in a zine',
+        code: 'STUDIO FIELD GUIDE · 002 · ONBOARDING',
+        title: 'Auto-Passport uploads & Auto-Dolls from zine mentions',
         subtitle:
-          'Direct your saved Doll across a Studio zine with explicit plate-level control and zero guesswork.',
+          'Turn any uploaded reference photo or @/* character mention into a verified Doll Passport cast across all four Studio plates—ready for Oracle auto-render on open.',
         steps: [
-          'Open Studio and reference your saved Doll from the Doll Cabinet (or attach a manifestation or garment directly to specific plates in the Studio media shelf before composing).',
-          'Compose your edition, then open any plate and select Edit Plate in the corner of the plate viewer to refine composition, lighting notes, or swap imagery without regenerating the rest of the zine.',
-          'Collect Haute Simulation (TN-OL-02) below if you want consistent midnight-salon tonal contrast across your chosen plates in Darkroom.',
+          'In Studio Pre-Generation Plate Bindings, keep Auto-Passport: On and upload any Ref Image on 00 Cover, 01 Act I, 02 Act II, or 03 Conclusion—Mimi automatically saves it as a private manifestation on your active Doll Passport and binds it to the plate.',
+          'Keep Auto-Doll @Mentions: On and mention a new character in your zine prompt or plate prompt (for example, *MimiSupermodel or @Vesper_02)—Mimi automatically detects the mention, mints a new Doll Passport record, pairs your uploaded reference portrait, and casts them onto the edition.',
+          'Leave Oracle Auto-Render: On and compose—every bound plate opens rendered with your Doll Passport likeness, wardrobe cues, and Haute Simulation (TN-OL-02) treatment intact.',
         ],
-        exampleDirectionTitle: 'Example plate direction',
+        exampleDirectionTitle: 'Example Supermodel Superintelligence prompt',
         exampleDirectionBody:
-          'Use the selected Mimi manifestation as the character reference. Stage them inside a monumental midnight Parisian salon wearing sculptural charcoal wool and subtle antique gold tailoring under directional studio key light, preserving their likeness and calm gaze with generous negative space and no logos.',
-        note: 'Visual conditioning (casting a Doll or Wardrobe reference) and Darkroom treatment grading remain separate choices you control independently.',
+          'Cast *MimiSupermodel alongside @Mimi_001 inside a monumental midnight Parisian salon wearing sculptural charcoal wool and subtle antique gold tailoring under directional studio key light, preserving both likenesses and calm gaze with generous negative space and no logos.',
+        note: 'Auto-added uploads and mention-minted Dolls stay private by default (`allowPublication=false`, account avatar untouched) and remain cleanly separated from Darkroom treatment grading.',
         actionKind: 'open_edit_plates',
         actionLabel: 'Open Edit Plates',
       },

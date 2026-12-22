@@ -185,8 +185,10 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
 
   useEffect(() => {
     let active = true;
+    let reloadTimer: number | null = null;
     const handleDollsUpdated = (event: Event) => {
       const detail = (event as CustomEvent<{ uid?: string; dollId?: string }>).detail;
+      if (detail?.uid && detail.uid !== uid) return;
       const applyReloaded = (reloaded: DollRecord[]) => {
         if (!active) return;
         setDolls(reloaded);
@@ -205,14 +207,21 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         });
       };
 
-      void fetchCompleteDolls(uid)
-        .then(applyReloaded)
-        .catch(() => applyReloaded(getLocalDolls(uid)));
+      applyReloaded(getLocalDolls(uid));
+      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
+      reloadTimer = window.setTimeout(() => {
+        reloadTimer = null;
+        if (!active) return;
+        void fetchCompleteDolls(uid)
+          .then(applyReloaded)
+          .catch(() => {});
+      }, 250);
     };
 
     window.addEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
     return () => {
       active = false;
+      if (reloadTimer !== null) window.clearTimeout(reloadTimer);
       window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, handleDollsUpdated);
     };
   }, [uid]);

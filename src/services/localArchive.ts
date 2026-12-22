@@ -3112,14 +3112,36 @@ export const getLocalDolls = (uid?: string | null): DollRecord[] => {
 
 export const saveLocalDollWithResult = (
   doll: DollRecord,
-  uid?: string | null
+  uid?: string | null,
+  options?: { emitEvent?: boolean; emitMutation?: boolean }
 ): { dolls: DollRecord[]; writeResult: StorageWriteResult } => {
   const existing = getLocalDolls(uid);
   const compactedNew = compactDollForStorage(doll, false);
   const updated = [compactedNew, ...existing.filter((d) => d.id !== doll.id)];
   const key = scopedKey(LOCAL_DOLLS_KEY, uid);
+  const serialized = JSON.stringify(updated);
+  const shouldEmitEvent = options?.emitEvent !== false;
+  const shouldEmitMutation = options?.emitMutation !== false;
 
-  let writeResult = safeStorageSet(key, JSON.stringify(updated));
+  let existingRaw: string | null = null;
+  try {
+    existingRaw = localStorage.getItem(key);
+  } catch {
+    existingRaw = null;
+  }
+  if (existingRaw === serialized) {
+    return {
+      dolls: updated,
+      writeResult: {
+        ok: true,
+        key,
+        byteLength: serialized.length,
+        previousRetained: false,
+      },
+    };
+  }
+
+  let writeResult = safeStorageSet(key, serialized);
 
   // If browser storage quota is tight, compact duplicate image blobs on older entries and retry
   if (!writeResult.ok && writeResult.error?.reason === 'quota_exceeded') {
@@ -3132,8 +3154,8 @@ export const saveLocalDollWithResult = (
     ];
     writeResult = safeStorageSet(key, JSON.stringify(trimmed));
     if (writeResult.ok) {
-      emitLocalArchiveMutated('dolls', uid);
-      if (typeof window !== 'undefined') {
+      if (shouldEmitMutation) emitLocalArchiveMutated('dolls', uid);
+      if (shouldEmitEvent && typeof window !== 'undefined') {
         window.dispatchEvent(
           new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
         );
@@ -3143,8 +3165,8 @@ export const saveLocalDollWithResult = (
   }
 
   if (writeResult.ok) {
-    emitLocalArchiveMutated('dolls', uid);
-    if (typeof window !== 'undefined') {
+    if (shouldEmitMutation) emitLocalArchiveMutated('dolls', uid);
+    if (shouldEmitEvent && typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, dollId: doll.id } })
       );
@@ -3156,18 +3178,37 @@ export const saveLocalDollWithResult = (
 
 export const saveLocalDolls = (
   dolls: DollRecord[],
-  uid?: string | null
+  uid?: string | null,
+  options?: { emitEvent?: boolean; emitMutation?: boolean }
 ): DollRecord[] => {
   const compacted = dolls.map((d) => compactDollForStorage(d, false));
   const key = scopedKey(LOCAL_DOLLS_KEY, uid);
-  let writeResult = safeStorageSet(key, JSON.stringify(compacted));
+  const serialized = JSON.stringify(compacted);
+  const shouldEmitEvent = options?.emitEvent !== false;
+  const shouldEmitMutation = options?.emitMutation !== false;
+
+  let existingRaw: string | null = null;
+  try {
+    existingRaw = localStorage.getItem(key);
+  } catch {
+    existingRaw = null;
+  }
+  if (existingRaw === serialized) {
+    return getLocalDolls(uid);
+  }
+
+  let writeResult = safeStorageSet(key, serialized);
   if (!writeResult.ok && writeResult.error?.reason === 'quota_exceeded') {
     const aggressive = dolls.slice(0, 12).map((d) => compactDollForStorage(d, true));
-    writeResult = safeStorageSet(key, JSON.stringify(aggressive));
+    const aggressiveJson = JSON.stringify(aggressive);
+    if (existingRaw === aggressiveJson) {
+      return getLocalDolls(uid);
+    }
+    writeResult = safeStorageSet(key, aggressiveJson);
   }
   if (writeResult.ok) {
-    emitLocalArchiveMutated('dolls', uid);
-    if (typeof window !== 'undefined') {
+    if (shouldEmitMutation) emitLocalArchiveMutated('dolls', uid);
+    if (shouldEmitEvent && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid } }));
     }
   }

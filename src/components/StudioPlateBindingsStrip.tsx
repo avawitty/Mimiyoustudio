@@ -10,6 +10,7 @@ import {
   Sparkles,
   Upload,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -21,7 +22,11 @@ import type {
   TreatmentRecipe,
   VerifiedDollConditioningBinding,
 } from '../types';
-import { getApprovedManifestations, resolveDollConditioningImageUrl } from '../utils/dollPassport';
+import {
+  type DetectedAutoDollMention,
+  getApprovedManifestations,
+  resolveDollConditioningImageUrl,
+} from '../utils/dollPassport';
 import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import {
   buildPlateBindingSubjectPatch,
@@ -42,6 +47,24 @@ interface StudioPlateBindingsStripProps {
   defaultExpanded?: boolean;
   autoRevealImagesOnOpen?: boolean;
   onToggleAutoRevealImagesOnOpen?: (enabled: boolean) => void;
+  autoAddUploadsToPassport?: boolean;
+  onToggleAutoAddUploadsToPassport?: (enabled: boolean) => void;
+  autoCreateDollsFromMentions?: boolean;
+  onToggleAutoCreateDollsFromMentions?: (enabled: boolean) => void;
+  onAutoAddPlateRefToPassport?: (
+    slot: StudioPlateSlotKey,
+    dataUrl: string,
+    fileName: string
+  ) => Promise<{
+    dollName: string;
+    manifestationLabel?: string;
+    createdNewDoll?: boolean;
+  } | null>;
+  detectedMentionDolls?: DetectedAutoDollMention[];
+  onCreateAutoDollFromMention?: (
+    mention: DetectedAutoDollMention,
+    slot?: StudioPlateSlotKey
+  ) => Promise<{ doll: DollRecord } | null>;
   onSelectDoll?: (dollId: string, manifestationId?: string | null) => void;
   onUploadConditioningPortrait?: (dataUrl: string, fileName: string) => void;
   onResetBindings?: () => void;
@@ -61,6 +84,13 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   defaultExpanded = true,
   autoRevealImagesOnOpen = true,
   onToggleAutoRevealImagesOnOpen,
+  autoAddUploadsToPassport = true,
+  onToggleAutoAddUploadsToPassport,
+  autoCreateDollsFromMentions = true,
+  onToggleAutoCreateDollsFromMentions,
+  onAutoAddPlateRefToPassport,
+  detectedMentionDolls = [],
+  onCreateAutoDollFromMention,
   onSelectDoll,
   onUploadConditioningPortrait,
   onResetBindings,
@@ -77,6 +107,10 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   const [openCastSlot, setOpenCastSlot] = useState<StudioPlateSlotKey | null>(null);
   const [openStyleSlot, setOpenStyleSlot] = useState<StudioPlateSlotKey | null>(null);
   const [uploadingRefSlot, setUploadingRefSlot] = useState<StudioPlateSlotKey | null>(null);
+  const [passportSyncBySlot, setPassportSyncBySlot] = useState<
+    Partial<Record<StudioPlateSlotKey, { status: 'saving' | 'saved' | 'error'; message?: string }>>
+  >({});
+  const [creatingMentionToken, setCreatingMentionToken] = useState<string | null>(null);
   const [refUploadError, setRefUploadError] = useState<{
     slot: StudioPlateSlotKey;
     message: string;
@@ -247,17 +281,33 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
     onUpdateSlot(slot, buildPlateBindingSubjectPatch(remaining, remaining.length > 0));
   };
 
-  const handlePortraitFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePortraitFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !onUploadConditioningPortrait) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUploadConditioningPortrait(reader.result, file.name);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file || !onUploadConditioningPortrait) return;
+    try {
+      const normalized = await normalizeUploadedImageFile(file, {
+        maxEdge: 1280,
+        quality: 0.86,
+        maxBytes: 420_000,
+      });
+      onUploadConditioningPortrait(normalized.dataUrl, normalized.fileName || file.name);
+    } catch {
+      if (file.size > 2 * 1024 * 1024) {
+        setRefUploadError({
+          slot: 'cover',
+          message: 'Could not optimize that large portrait. Try a JPG, PNG, or WebP under 2 MB.',
+        });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          onUploadConditioningPortrait(reader.result, file.name);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleOpenPlateRefUpload = (slot: StudioPlateSlotKey) => {
@@ -290,10 +340,56 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
         quality: 0.86,
         maxBytes: 420_000,
       });
+      const finalFileName = normalized.fileName || file.name;
       onUpdateSlot(targetSlot, {
         referenceImageUrl: normalized.dataUrl,
-        referenceImageName: normalized.fileName || file.name,
+        referenceImageName: finalFileName,
       });
+
+      if (autoAddUploadsToPassport && onAutoAddPlateRefToPassport) {
+        setPassportSyncBySlot((prev) => ({
+          ...prev,
+          [targetSlot]: { status: 'saving', message: 'Adding to Doll Passport…' },
+        }));
+        try {
+          const synced = await onAutoAddPlateRefToPassport(
+            targetSlot,
+            normalized.dataUrl,
+            finalFileName
+          );
+          if (synced) {
+            setPassportSyncBySlot((prev) => ({
+              ...prev,
+              [targetSlot]: {
+                status: 'saved',
+                message: synced.createdNewDoll
+                  ? `Auto-Doll "${synced.dollName}" created & added to Passport`
+                  : `Saved to ${synced.dollName} Passport${synced.manifestationLabel ? ` · ${synced.manifestationLabel}` : ''}`,
+              },
+            }));
+          } else {
+            setPassportSyncBySlot((prev) => {
+              const next = { ...prev };
+              delete next[targetSlot];
+              return next;
+            });
+          }
+        } catch {
+          setPassportSyncBySlot((prev) => ({
+            ...prev,
+            [targetSlot]: {
+              status: 'error',
+              message: 'Attached to plate (could not sync Passport copy)',
+            },
+          }));
+        }
+      } else {
+        setPassportSyncBySlot((prev) => {
+          const next = { ...prev };
+          delete next[targetSlot];
+          return next;
+        });
+      }
     } catch {
       setRefUploadError({
         slot: targetSlot,
@@ -302,6 +398,50 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
     } finally {
       setUploadingRefSlot(null);
       uploadTargetSlotRef.current = null;
+    }
+  };
+
+  const handleManualAddRefToPassport = async (
+    slot: StudioPlateSlotKey,
+    dataUrl: string,
+    fileName: string
+  ) => {
+    if (!onAutoAddPlateRefToPassport) return;
+    setPassportSyncBySlot((prev) => ({
+      ...prev,
+      [slot]: { status: 'saving', message: 'Adding to Doll Passport…' },
+    }));
+    try {
+      const synced = await onAutoAddPlateRefToPassport(slot, dataUrl, fileName);
+      if (synced) {
+        setPassportSyncBySlot((prev) => ({
+          ...prev,
+          [slot]: {
+            status: 'saved',
+            message: synced.createdNewDoll
+              ? `Auto-Doll "${synced.dollName}" created & added to Passport`
+              : `Saved to ${synced.dollName} Passport`,
+          },
+        }));
+      }
+    } catch {
+      setPassportSyncBySlot((prev) => ({
+        ...prev,
+        [slot]: { status: 'error', message: 'Could not add to Doll Passport right now.' },
+      }));
+    }
+  };
+
+  const handleCreateMentionDoll = async (
+    mention: DetectedAutoDollMention,
+    slot?: StudioPlateSlotKey
+  ) => {
+    if (!onCreateAutoDollFromMention || creatingMentionToken) return;
+    setCreatingMentionToken(mention.rawToken);
+    try {
+      await onCreateAutoDollFromMention(mention, slot);
+    } finally {
+      setCreatingMentionToken(null);
     }
   };
 
@@ -450,6 +590,46 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     />
                   </button>
                 )}
+
+                {onToggleAutoAddUploadsToPassport && (
+                  <button
+                    type="button"
+                    data-testid="studio-plate-auto-passport-toggle"
+                    aria-pressed={autoAddUploadsToPassport}
+                    onClick={() => onToggleAutoAddUploadsToPassport(!autoAddUploadsToPassport)}
+                    title="Automatically save uploaded plate reference images and portraits to your Doll Passport (private by default)"
+                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      autoAddUploadsToPassport
+                        ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                        : 'border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <ShieldCheck size={12} aria-hidden="true" />
+                    <span>Auto-Passport: {autoAddUploadsToPassport ? 'On' : 'Off'}</span>
+                  </button>
+                )}
+
+                {onToggleAutoCreateDollsFromMentions && (
+                  <button
+                    type="button"
+                    data-testid="studio-plate-auto-mention-doll-toggle"
+                    aria-pressed={autoCreateDollsFromMentions}
+                    onClick={() =>
+                      onToggleAutoCreateDollsFromMentions(!autoCreateDollsFromMentions)
+                    }
+                    title="Automatically mint new Doll Passports when your zine or plate prompts mention a new @Name or *Name"
+                    className={`min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border text-[11px] font-sans font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      autoCreateDollsFromMentions
+                        ? 'border-[#109E6C] bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300'
+                        : 'border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-[#141413] text-[#524E48] dark:text-stone-300 hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <UserPlus size={12} aria-hidden="true" />
+                    <span>
+                      Auto-Doll @Mentions: {autoCreateDollsFromMentions ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -532,6 +712,50 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     <span>Upload Portrait</span>
                   </button>
                 )}
+              </div>
+            )}
+
+            {/* Detected Zine Mention Auto-Doll Strip */}
+            {detectedMentionDolls.length > 0 && onCreateAutoDollFromMention && (
+              <div
+                data-testid="studio-plate-mention-dolls-bar"
+                className="pt-2.5 border-t border-[#E5E0D8] dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="font-mono text-[10px] tracking-[0.08em] text-[#524E48] dark:text-stone-300">
+                    Zine mention detected
+                    <span aria-hidden="true"> · </span>
+                    {autoCreateDollsFromMentions
+                      ? 'Auto-Doll will mint on compose or tap to cast now'
+                      : 'Tap to create a Doll Passport from this mention'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {detectedMentionDolls.slice(0, 4).map((mention) => {
+                    const isCreating = creatingMentionToken === mention.rawToken;
+                    return (
+                      <button
+                        key={mention.rawToken}
+                        type="button"
+                        disabled={Boolean(creatingMentionToken)}
+                        data-testid={`studio-plate-create-mention-doll-${mention.handle}`}
+                        onClick={() => void handleCreateMentionDoll(mention)}
+                        className="min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#109E6C] bg-white dark:bg-[#141413] text-[11px] font-sans font-medium text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      >
+                        {isCreating ? (
+                          <Loader2 size={11} className="animate-spin shrink-0" aria-hidden="true" />
+                        ) : (
+                          <UserPlus size={11} aria-hidden="true" />
+                        )}
+                        <span>
+                          {isCreating
+                            ? `Creating ${mention.displayName}…`
+                            : `Create & Cast ${mention.displayName} (${mention.rawToken})`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -822,18 +1046,44 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                           {binding.referenceImageName || 'Uploaded reference image'}
                         </p>
                         <p className="font-mono text-[9.5px] tracking-[0.06em] text-[#0D7A53] dark:text-emerald-400 truncate">
-                          Prompt visual reference · private to this plate
+                          {passportSyncBySlot[slot]?.message
+                            ? passportSyncBySlot[slot]?.message
+                            : 'Prompt visual reference · private to this plate'}
                         </p>
                       </div>
+                      {onAutoAddPlateRefToPassport &&
+                        passportSyncBySlot[slot]?.status !== 'saved' &&
+                        passportSyncBySlot[slot]?.status !== 'saving' && (
+                          <button
+                            type="button"
+                            data-testid={`studio-plate-ref-add-passport-${slot}`}
+                            onClick={() =>
+                              void handleManualAddRefToPassport(
+                                slot,
+                                binding.referenceImageUrl!,
+                                binding.referenceImageName || `${label} Reference`
+                              )
+                            }
+                            className="min-h-[32px] px-2 inline-flex items-center gap-1 rounded-md border border-[#109E6C]/50 bg-white dark:bg-[#141413] font-sans text-[10.5px] font-medium text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            <UserPlus size={11} aria-hidden="true" />
+                            <span>Add to Passport</span>
+                          </button>
+                        )}
                       <button
                         type="button"
                         data-testid={`studio-plate-ref-remove-${slot}`}
-                        onClick={() =>
+                        onClick={() => {
+                          setPassportSyncBySlot((prev) => {
+                            const next = { ...prev };
+                            delete next[slot];
+                            return next;
+                          });
                           onUpdateSlot(slot, {
                             referenceImageUrl: undefined,
                             referenceImageName: undefined,
-                          })
-                        }
+                          });
+                        }}
                         aria-label={`Remove reference image from ${label}`}
                         title="Remove reference image"
                         className="p-1.5 rounded-md text-[#6E6A63] hover:text-rose-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"

@@ -36,6 +36,7 @@ import {
   type PublicationManifestChunk,
 } from '../utils/publicationManifestCodec';
 import { extractDiscoveryKeywords } from '../utils/unlistedDiscoveryIndex';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import type { PublicationVisibility, ZineMetadata } from '../types';
 
 export const SHARED_PUBLICATIONS_COLLECTION = 'shared_publications';
@@ -284,6 +285,28 @@ function hashShortDataSignature(input: string): string {
   return `${input.length.toString(36)}_${hash.toString(36)}`;
 }
 
+let cachedInlineWebPSupport: boolean | null = null;
+
+function canEncodeInlineWebP(): boolean {
+  if (cachedInlineWebPSupport !== null) return cachedInlineWebPSupport;
+  if (typeof document === 'undefined') {
+    cachedInlineWebPSupport = false;
+    return false;
+  }
+  const probe = document.createElement('canvas');
+  probe.width = 1;
+  probe.height = 1;
+  try {
+    cachedInlineWebPSupport = probe.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    cachedInlineWebPSupport = false;
+  } finally {
+    probe.width = 0;
+    probe.height = 0;
+  }
+  return cachedInlineWebPSupport;
+}
+
 async function compressDataUrlImageForCloud(
   dataUrl: string,
   maxDimension = 1080,
@@ -301,10 +324,17 @@ async function compressDataUrlImageForCloud(
 
   return new Promise<string>((resolve) => {
     const img = new Image();
+    const finish = (result: string) => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      resolve(result);
+    };
     img.onload = () => {
       try {
         const naturalW = img.naturalWidth || img.width || 800;
         const naturalH = img.naturalHeight || img.height || 800;
+        const supportsWebP = canEncodeInlineWebP();
         const attempts = [
           { dim: maxDimension, quality: 0.8 },
           { dim: Math.min(maxDimension, 840), quality: 0.7 },
@@ -319,26 +349,35 @@ async function compressDataUrlImageForCloud(
           const canvas = document.createElement('canvas');
           canvas.width = w;
           canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) break;
-          ctx.drawImage(img, 0, 0, w, h);
-          const webp = canvas.toDataURL('image/webp', attempt.quality);
-          const jpeg = canvas.toDataURL('image/jpeg', attempt.quality);
-          const candidate =
-            webp.startsWith('data:image/webp') && webp.length < jpeg.length ? webp : jpeg;
-          if (candidate.length < best.length) {
-            best = candidate;
-          }
-          if (best.length <= targetMaxChars) {
-            break;
+          try {
+            const ctx = canvas.getContext('2d');
+            if (!ctx) break;
+            ctx.drawImage(img, 0, 0, w, h);
+            const jpeg = canvas.toDataURL('image/jpeg', attempt.quality);
+            let candidate = jpeg;
+            if (supportsWebP) {
+              const webp = canvas.toDataURL('image/webp', attempt.quality);
+              if (webp.startsWith('data:image/webp') && webp.length < jpeg.length) {
+                candidate = webp;
+              }
+            }
+            if (candidate.length < best.length) {
+              best = candidate;
+            }
+            if (best.length <= targetMaxChars) {
+              break;
+            }
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
           }
         }
-        resolve(best);
+        finish(best);
       } catch {
-        resolve(dataUrl);
+        finish(dataUrl);
       }
     };
-    img.onerror = () => resolve(dataUrl);
+    img.onerror = () => finish(dataUrl);
     img.src = dataUrl;
   });
 }
@@ -462,11 +501,14 @@ export async function hydrateEditionMediaForCloudPublication(
     return task;
   };
 
-  const tasks: Array<Promise<void>> = [];
+  // Queue lazy hydration factories so constrained mobile browsers (iOS Safari) process
+  // one plate image/canvas at a time instead of decoding all 7+ plates simultaneously in GPU RAM.
+  const taskFactories: Array<() => Promise<void>> = [];
 
   if (cloned.coverImageUrl) {
-    tasks.push(
-      resolveMediaUrl(cloned.coverImageUrl, 'cover').then((u) => {
+    const src = cloned.coverImageUrl;
+    taskFactories.push(() =>
+      resolveMediaUrl(src, 'cover').then((u) => {
         if (u) cloned.coverImageUrl = u;
       })
     );
@@ -474,15 +516,17 @@ export async function hydrateEditionMediaForCloudPublication(
 
   if (cloned.content) {
     if (cloned.content.coverMediaUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.coverMediaUrl, 'cover_media').then((u) => {
+      const src = cloned.content.coverMediaUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'cover_media').then((u) => {
           if (u) cloned.content.coverMediaUrl = u;
         })
       );
     }
     if (cloned.content.screenwritePlate?.imageUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.screenwritePlate.imageUrl, 'screenwrite').then((u) => {
+      const src = cloned.content.screenwritePlate.imageUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'screenwrite').then((u) => {
           if (u && cloned.content.screenwritePlate) {
             cloned.content.screenwritePlate.imageUrl = u;
           }
@@ -490,19 +534,19 @@ export async function hydrateEditionMediaForCloudPublication(
       );
     }
     if (cloned.content.semioticTouchpoints?.object?.imageUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.semioticTouchpoints.object.imageUrl, 'semiotic_obj').then(
-          (u) => {
-            if (u && cloned.content.semioticTouchpoints?.object) {
-              cloned.content.semioticTouchpoints.object.imageUrl = u;
-            }
+      const src = cloned.content.semioticTouchpoints.object.imageUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'semiotic_obj').then((u) => {
+          if (u && cloned.content.semioticTouchpoints?.object) {
+            cloned.content.semioticTouchpoints.object.imageUrl = u;
           }
-        )
+        })
       );
     }
     if (cloned.content.conclusionPlate?.imageUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.conclusionPlate.imageUrl, 'conclusion').then((u) => {
+      const src = cloned.content.conclusionPlate.imageUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'conclusion').then((u) => {
           if (u && cloned.content.conclusionPlate) {
             cloned.content.conclusionPlate.imageUrl = u;
           }
@@ -510,15 +554,17 @@ export async function hydrateEditionMediaForCloudPublication(
       );
     }
     if (cloned.content.soundtrackUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.soundtrackUrl, 'soundtrack').then((u) => {
+      const src = cloned.content.soundtrackUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'soundtrack').then((u) => {
           if (u) cloned.content.soundtrackUrl = u;
         })
       );
     }
     if (cloned.content.sonicSignature?.audioAssetUrl) {
-      tasks.push(
-        resolveMediaUrl(cloned.content.sonicSignature.audioAssetUrl, 'sonic_audio').then((u) => {
+      const src = cloned.content.sonicSignature.audioAssetUrl;
+      taskFactories.push(() =>
+        resolveMediaUrl(src, 'sonic_audio').then((u) => {
           if (u && cloned.content.sonicSignature) {
             cloned.content.sonicSignature.audioAssetUrl = u;
           }
@@ -528,8 +574,9 @@ export async function hydrateEditionMediaForCloudPublication(
     if (Array.isArray(cloned.content.pages)) {
       cloned.content.pages.forEach((page: any, idx: number) => {
         if (page?.originalMediaUrl) {
-          tasks.push(
-            resolveMediaUrl(page.originalMediaUrl, `plate_${idx + 1}`).then((u) => {
+          const src = page.originalMediaUrl;
+          taskFactories.push(() =>
+            resolveMediaUrl(src, `plate_${idx + 1}`).then((u) => {
               if (u) {
                 page.originalMediaUrl = u;
                 if (page.imageUrl && page.imageUrl.startsWith('data:')) {
@@ -539,8 +586,9 @@ export async function hydrateEditionMediaForCloudPublication(
             })
           );
         } else if (page?.imageUrl) {
-          tasks.push(
-            resolveMediaUrl(page.imageUrl, `plate_${idx + 1}`).then((u) => {
+          const src = page.imageUrl;
+          taskFactories.push(() =>
+            resolveMediaUrl(src, `plate_${idx + 1}`).then((u) => {
               if (u) {
                 page.imageUrl = u;
                 page.originalMediaUrl = u;
@@ -551,8 +599,9 @@ export async function hydrateEditionMediaForCloudPublication(
         if (page?.customLayout && Array.isArray(page.customLayout.elements)) {
           page.customLayout.elements.forEach((el: any, elIdx: number) => {
             if (el && typeof el.src === 'string' && isInlineRasterOrAudioDataUrl(el.src)) {
-              tasks.push(
-                resolveMediaUrl(el.src, `plate_${idx + 1}_el_${elIdx}`).then((u) => {
+              const src = el.src;
+              taskFactories.push(() =>
+                resolveMediaUrl(src, `plate_${idx + 1}_el_${elIdx}`).then((u) => {
                   if (u) el.src = u;
                 })
               );
@@ -563,7 +612,21 @@ export async function hydrateEditionMediaForCloudPublication(
     }
   }
 
-  await Promise.all(tasks);
+  const constrainedMobile = isConstrainedMobileBrowser();
+  const concurrency = constrainedMobile ? 1 : Math.min(3, Math.max(1, taskFactories.length));
+  let taskCursor = 0;
+  await Promise.all(
+    Array.from({ length: concurrency }, async () => {
+      while (taskCursor < taskFactories.length) {
+        const runTask = taskFactories[taskCursor++];
+        await runTask();
+        if (constrainedMobile) {
+          // Yield a frame between plates so WebKit can reclaim transient Blob/canvas memory.
+          await new Promise<void>((r) => setTimeout(r, 0));
+        }
+      }
+    })
+  );
 
   // Keep coverImageUrl and coverMediaUrl synchronized after hydration
   if (cloned.coverImageUrl && cloned.content && !cloned.content.coverMediaUrl) {

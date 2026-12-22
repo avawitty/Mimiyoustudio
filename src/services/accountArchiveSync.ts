@@ -358,7 +358,8 @@ export function writeLocalArchiveDomainBundle(
         if (Array.isArray(payload)) {
           saveLocalDolls(
             payload.map((item) => reownRecord(item as DollRecord, uid)),
-            uid
+            uid,
+            { emitMutation: false }
           );
         }
         break;
