@@ -2,7 +2,7 @@
  * Live Translation & Real-Time Speech-to-Speech Translation Utilities
  *
  * Pure, deterministic helpers shared across:
- *  - Server-side `/live-translate` WebSocket bridge (`gemini-3.5-live-translate-preview`)
+ *  - Server-side `/live-translate` WebSocket bridge (`gemini-4-live-translate`)
  *  - Server-side `/api/translate/batch` app-wide UI & zine translation endpoint
  *  - Client-side `LiveTranslationContext` DOM translation engine
  *  - Client-side `LiveTranslationModal` 16kHz PCM mic capture & 24kHz gapless playback

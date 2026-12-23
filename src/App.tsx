@@ -51,6 +51,7 @@ import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
 import type { ProsceniumTab } from './components/ProsceniumView';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
+import { FooterProvenanceIndicator } from './components/FooterProvenanceIndicator';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
 import {
@@ -58,6 +59,7 @@ import {
   exitSafeBootMode,
   isConstrainedMobileBrowser,
   isSafeBootMode,
+  resetBootWatchdog,
 } from './utils/mobileRuntime';
 import {
   ensureEditorialFontsLoaded,
@@ -93,19 +95,46 @@ import { FocusPomodoroTimer } from './components/FocusPomodoroTimer';
 import { StorageHygieneBanner } from './components/StorageHygieneBanner';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 
+let initialDevViteHashPromise: Promise<string> | null = null;
+
+function readServerDevViteHash(): Promise<string> {
+  if (!import.meta.env.DEV || typeof window === 'undefined') {
+    return Promise.resolve('');
+  }
+  return fetch('/__mimi_dev_vite_hash', { cache: 'no-store' })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => (typeof data?.browserHash === 'string' ? data.browserHash.trim() : ''))
+    .catch(() => '');
+}
+
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  initialDevViteHashPromise = readServerDevViteHash();
+}
+
 function lazyWithRetry<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): React.LazyExoticComponent<T> {
-  return lazy(() =>
-    loader().catch(async (firstError) => {
+  return lazy(async () => {
+    if (import.meta.env.DEV && initialDevViteHashPromise) {
+      const [bootHash, currentHash] = await Promise.all([
+        initialDevViteHashPromise,
+        readServerDevViteHash(),
+      ]);
+      if (bootHash && currentHash && bootHash !== currentHash) {
+        resetBootWatchdog();
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+    }
+    return loader().catch(async (firstError) => {
       await new Promise((resolve) => setTimeout(resolve, 350));
       try {
         return await loader();
       } catch {
         throw firstError;
       }
-    })
-  );
+    });
+  });
 }
 
 const InputStudio = lazyWithRetry(() =>
@@ -126,6 +155,16 @@ const UserStandView = lazyWithRetry(() =>
 const StandEmbedWidget = lazyWithRetry(() =>
   import('./components/StandEmbedWidget').then((m) => ({ default: m.StandEmbedWidget }))
 );
+const MimiMintEditionView = lazyWithRetry(() =>
+  import('./components/MimiMintEditionView').then((m) => ({ default: m.MimiMintEditionView }))
+);
+const MimiMintEmbedView = lazyWithRetry(() =>
+  import('./components/MimiMintEmbedView').then((m) => ({ default: m.MimiMintEmbedView }))
+);
+const MimiMintProposalModal = lazyWithRetry(() =>
+  import('./components/MimiMintProposalModal').then((m) => ({ default: m.MimiMintProposalModal }))
+);
+import type { MimiMintProposalSourceContext } from './components/MimiMintProposalModal';
 const ProsceniumView = lazyWithRetry(() =>
   import('./components/ProsceniumView').then((m) => ({ default: m.ProsceniumView }))
 );
@@ -401,6 +440,53 @@ const MainApp: React.FC<MainAppProps> = ({
     };
     window.addEventListener('mimi:open-patronage', handleOpenPatronage);
     return () => window.removeEventListener('mimi:open-patronage', handleOpenPatronage);
+  }, []);
+  const [proposeMintState, setProposeMintState] = useState<{
+    open: boolean;
+    sourceContext: MimiMintProposalSourceContext | null;
+  }>({ open: false, sourceContext: null });
+
+  useEffect(() => {
+    const handleOpenProposeMint = (event: Event) => {
+      const detail = (event as CustomEvent<MimiMintProposalSourceContext | undefined>).detail;
+      setProposeMintState({ open: true, sourceContext: detail || null });
+    };
+    window.addEventListener('mimi:open-propose-mint', handleOpenProposeMint);
+    return () => window.removeEventListener('mimi:open-propose-mint', handleOpenProposeMint);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncMintDeepLink = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const mintEdition = sp.get('mintEdition');
+      if (!mintEdition) return;
+      const componentRev = sp.get('componentRev') || 'v2';
+      try {
+        window.sessionStorage.setItem(
+          'mimi_active_mint_selection',
+          JSON.stringify({ editionId: mintEdition, componentRevision: componentRev })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      window.dispatchEvent(
+        new CustomEvent('mimi:mint-edition-selected', {
+          detail: { editionId: mintEdition, componentRevision: componentRev },
+        })
+      );
+      const targetChamber = sp.get('chamber');
+      if (targetChamber === 'foundry') {
+        setViewMode('foundry');
+        setAppState(AppState.IDLE);
+      } else {
+        setViewMode('studio');
+        setAppState(AppState.IDLE);
+      }
+    };
+    syncMintDeepLink();
+    window.addEventListener('popstate', syncMintDeepLink);
+    return () => window.removeEventListener('popstate', syncMintDeepLink);
   }, []);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
@@ -1454,6 +1540,38 @@ const MainApp: React.FC<MainAppProps> = ({
           />
         </Suspense>
       )}
+      {proposeMintState.open && (
+        <Suspense fallback={null}>
+          <MimiMintProposalModal
+            isOpen={true}
+            sourceContext={proposeMintState.sourceContext}
+            onClose={() => setProposeMintState({ open: false, sourceContext: null })}
+            onIssued={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('mimi:mint-edition-issued'));
+              }
+            }}
+            onUseInStudio={(editionId, componentRevision) => {
+              setProposeMintState({ open: false, sourceContext: null });
+              try {
+                window.sessionStorage.setItem(
+                  'mimi_active_mint_selection',
+                  JSON.stringify({ editionId, componentRevision })
+                );
+              } catch {
+                // Ignore storage errors
+              }
+              window.dispatchEvent(
+                new CustomEvent('mimi:mint-edition-selected', {
+                  detail: { editionId, componentRevision },
+                })
+              );
+              setViewMode('studio');
+              setAppState(AppState.IDLE);
+            }}
+          />
+        </Suspense>
+      )}
       {isOnboardingOpen && (
         <Suspense fallback={null}>
           <OnboardingModal onClose={() => setIsOnboardingOpen(false)} />
@@ -2107,9 +2225,14 @@ const MainApp: React.FC<MainAppProps> = ({
               <div className="flex items-center gap-3 min-w-0">
                 <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-90 shrink-0" />
                 <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
-                <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle truncate">
-                  Editorial Desk
-                </span>
+                <FooterProvenanceIndicator
+                  variant="mobile"
+                  isCloudAccount={isCloudUser(uid)}
+                  onOpenColophon={() => {
+                    setViewMode('colophon');
+                    setAppState(AppState.IDLE);
+                  }}
+                />
               </div>
               <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle/75 tabular-nums shrink-0">
                 v1.0
@@ -2191,9 +2314,14 @@ const MainApp: React.FC<MainAppProps> = ({
               <div className="flex items-center gap-3 shrink-0">
                 <MimiWordmark height={18} title="Mimi::you" className="text-nous-text opacity-85 shrink-0" />
                 <span className="h-3.5 w-px bg-nous-border/80 shrink-0" aria-hidden="true" />
-                <span className="text-nous-subtle/90 whitespace-nowrap">
-                  Taste Intelligence &amp; Editorial Desk · v1.0
-                </span>
+                <FooterProvenanceIndicator
+                  variant="desktop"
+                  isCloudAccount={isCloudUser(uid)}
+                  onOpenColophon={() => {
+                    setViewMode('colophon');
+                    setAppState(AppState.IDLE);
+                  }}
+                />
               </div>
 
               <nav aria-label="Footer navigation" className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2">
@@ -2516,6 +2644,38 @@ const AppRoutes: React.FC = () => {
             mode={embedKind === 'issue' ? 'issue' : 'shelf'}
             handle={embedHandle}
             issueSlug={embedIssueSlug}
+          />
+        </Suspense>
+      );
+    }
+  }
+
+  if (pathname.startsWith('/embed/edition/')) {
+    const slug = decodeURIComponent(pathname.replace('/embed/edition/', '').split('/')[0] || '');
+    if (slug) {
+      return (
+        <Suspense fallback={<ChamberLoadingFallback />}>
+          <MimiMintEmbedView editionSlug={slug} />
+        </Suspense>
+      );
+    }
+  }
+
+  if (pathname.startsWith('/editions/') || pathname.startsWith('/mint/')) {
+    const prefix = pathname.startsWith('/editions/') ? '/editions/' : '/mint/';
+    const slug = decodeURIComponent(pathname.replace(prefix, '').split('/')[0] || '');
+    if (slug) {
+      return (
+        <Suspense fallback={<ChamberLoadingFallback />}>
+          <MimiMintEditionView
+            editionSlug={slug}
+            onExit={() => {
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', '/proscenium');
+                setPathname('/proscenium');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }
+            }}
           />
         </Suspense>
       );

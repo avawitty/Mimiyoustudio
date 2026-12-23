@@ -88,6 +88,7 @@ import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
 import { SemioticSlipsCabinet } from './SemioticSlipsCabinet';
 import { DossierCelestialCard } from './DossierCelestialCard';
+import { MimiMintDossierPanel } from './MimiMintDossierPanel';
 import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
 import { MimiObservationCard } from './intelligence/MimiObservationCard';
 import { SuggestionEvidenceDrawer } from './intelligence/SuggestionEvidenceDrawer';
@@ -3778,6 +3779,27 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
           </div>
         </div>
       )}
+      {/* Mimi Mint Creator Earnings & Rights Statement */}
+      <div className="mt-10 pt-8 border-t border-nous-border">
+        <MimiMintDossierPanel
+          onOpenProposeMint={() => {
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('mimi:open-propose-mint'));
+            }
+          }}
+          onUseEditionInStudio={(editionId, componentRevision) => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState(
+                {},
+                '',
+                `/?chamber=studio&mintEdition=${encodeURIComponent(editionId)}&componentRev=${encodeURIComponent(componentRevision)}`
+              );
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+          }}
+        />
+      </div>
+
       {/* JSON-LD Import / Export Modal */}
       <DossierJsonLdModal
         isOpen={showJsonLdModal}

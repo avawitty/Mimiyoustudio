@@ -5449,16 +5449,47 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           className={`${isFocusMode ? 'max-w-3xl' : 'max-w-7xl'} mx-auto mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-nous-surface/95 px-3.5 py-2 text-xs text-nous-text`}
         >
           <span className="font-sans text-nous-text">
-            Could not restore your last Studio draft ({sessionPersistence.error}).
+            {sessionPersistence.errorKind === 'conflict'
+              ? 'This Studio draft was updated elsewhere. Your current edits are still here.'
+              : sessionPersistence.errorKind === 'save'
+                ? `Could not save your Studio draft (${sessionPersistence.error}).`
+                : `Could not restore your last Studio draft (${sessionPersistence.error}).`}
           </span>
           <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.14em]">
-            <button
-              type="button"
-              onClick={() => sessionPersistence.retry()}
-              className="rounded-full border border-nous-border px-2.5 py-1 text-nous-text hover:border-nous-text cursor-pointer"
-            >
-              Retry
-            </button>
+            {sessionPersistence.errorKind === 'conflict' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void sessionPersistence.saveCurrentOverConflict()}
+                  className="rounded-full border border-nous-border px-2.5 py-1 text-nous-text hover:border-nous-text cursor-pointer"
+                >
+                  Keep My Edits &amp; Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sessionPersistence.retry()}
+                  className="rounded-full border border-nous-border px-2.5 py-1 text-nous-subtle hover:border-nous-text hover:text-nous-text cursor-pointer"
+                >
+                  Load Latest
+                </button>
+              </>
+            ) : sessionPersistence.errorKind === 'save' ? (
+              <button
+                type="button"
+                onClick={() => void sessionPersistence.saveCurrentOverConflict()}
+                className="rounded-full border border-nous-border px-2.5 py-1 text-nous-text hover:border-nous-text cursor-pointer"
+              >
+                Retry Save
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => sessionPersistence.retry()}
+                className="rounded-full border border-nous-border px-2.5 py-1 text-nous-text hover:border-nous-text cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
             <button
               type="button"
               onClick={() => sessionPersistence.dismissError()}

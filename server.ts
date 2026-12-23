@@ -2,6 +2,7 @@ import { createGatewayEmbeddingClient, GATEWAY_EMBEDDING_ENDPOINTS } from './src
 import { createZineSpeechService, ZINE_SPEECH_MODEL } from './src/server/zineSpeech';
 import { generateMarketResearchBrief } from './src/server/marketResearchBrief';
 import { registerMcpRoutes } from './src/server/mcpServer';
+import { registerMimiMintPilotRoutes } from './src/server/mintPilotRoutes';
 import { createGatewayManagedClient, GATEWAY_ENDPOINTS, GATEWAY_PHASE_ONE_ENDPOINTS, GATEWAY_IMAGE_ENDPOINTS, GatewayManagedError, type GatewayRoutingReceipt } from './src/server/gatewayManagedProvider';
 import { resolveCloudflareCredentials } from './src/server/cloudflareCredentials';
 import { createMailingListRouter, type MailingListOptions } from './src/services/mailingList';
@@ -1910,12 +1911,82 @@ export async function createMimiServer({
     };
   };
 
-  app.get("/api/health", async (_req, res) => {
+  let cachedServerRegion: string | null | undefined;
+  const resolveServerRegion = async (hostHeader?: string): Promise<string | null> => {
+    const envRegion = (
+      process.env.CLOUD_RUN_REGION ||
+      process.env.GOOGLE_CLOUD_REGION ||
+      process.env.VERCEL_REGION ||
+      process.env.FLY_REGION ||
+      process.env.AWS_REGION ||
+      process.env.RENDER_REGION ||
+      ""
+    ).trim();
+    if (envRegion) return envRegion;
+
+    if (cachedServerRegion === undefined) {
+      cachedServerRegion = null;
+      if (process.env.K_SERVICE || process.env.K_REVISION) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 600);
+          try {
+            const resp = await fetch(
+              "http://metadata.google.internal/computeMetadata/v1/instance/region",
+              {
+                headers: { "Metadata-Flavor": "Google" },
+                signal: controller.signal,
+              }
+            );
+            if (resp.ok) {
+              const raw = (await resp.text()).trim();
+              const match = raw.match(/\/regions\/([a-z0-9-]+)$/i);
+              cachedServerRegion = match ? match[1] : raw || null;
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch {
+          cachedServerRegion = null;
+        }
+      }
+    }
+    if (cachedServerRegion) return cachedServerRegion;
+
+    const cleanHost = String(hostHeader || "").split(":")[0].trim().toLowerCase();
+    const runAppMatch = cleanHost.match(/\.([a-z]+-[a-z]+\d+)\.run\.app$/);
+    if (runAppMatch) return runAppMatch[1];
+
+    return null;
+  };
+
+  const resolveRuntimeCommitHash = (): string | null => {
+    const raw = (
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.COMMIT_SHA ||
+      process.env.GITHUB_SHA ||
+      process.env.SOURCE_VERSION ||
+      process.env.BUILD_COMMIT_SHA ||
+      ""
+    ).trim();
+    return raw ? raw.slice(0, 12) : null;
+  };
+
+  app.get("/api/health", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
+    const forwardedHost = Array.isArray(req.headers["x-forwarded-host"])
+      ? req.headers["x-forwarded-host"][0]
+      : req.headers["x-forwarded-host"];
+    const serverRegion = await resolveServerRegion(forwardedHost || req.headers.host);
+    const commitHash = resolveRuntimeCommitHash();
+    const revision = process.env.K_REVISION?.trim() || null;
     res.json({
       status: "ok",
       app: "mimi.you",
       aiConfigured: Boolean(aiClientOverride) || isGeminiConfigured(),
+      commitHash,
+      revision,
+      serverRegion,
     });
   });
 
@@ -3133,6 +3204,7 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
     }
     return new GoogleGenAI({
       apiKey,
+      apiVersion: "v1beta",
       httpOptions: { headers: { "User-Agent": "aistudio-build" } },
     });
   };
@@ -13319,7 +13391,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
 
   // WebSocket Server for Real-time Voice Conversations (gemini-3.8-live)
   const wss = new WebSocketServer({ noServer: true });
-  // WebSocket Server for Real-time Speech-to-Speech Translation (gemini-3.5-live-translate-preview)
+  // WebSocket Server for Real-time Speech-to-Speech Translation (gemini-4-live-translate)
   const wssTranslate = new WebSocketServer({ noServer: true });
 
   httpServer.on("upgrade", async (request, socket, head) => {
@@ -13457,7 +13529,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       }
 
       const modelId =
-        targetPath === "/live" ? "gemini-3.8-live" : "gemini-3.5-live-translate-preview";
+        targetPath === "/live" ? "gemini-3.8-live" : "gemini-4-live-translate";
 
       // Unified quota & access reservation BEFORE any upstream Gemini Live connection
       const authRes = await aiAccessController.authorizeAndReserveExecution({
@@ -13638,8 +13710,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     }
   });
 
-  // Real-Time Speech-to-Speech Translation Bridge (gemini-3.5-live-translate-preview)
-  // Strictly follows live_api.md: NO systemInstruction, NO tools, 16kHz PCM audio input only, 24kHz PCM output.
+  // Real-Time Speech-to-Speech Translation Bridge (gemini-4-live-translate)
+  // Strictly follows live_api.md: v1beta client, NO systemInstruction, NO tools, 16kHz PCM audio input only, 24kHz PCM output.
   wssTranslate.on("connection", async (clientWs) => {
     const ctx = (clientWs as any)._translateContext as
       | {
@@ -13660,12 +13732,14 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       reconciled = true;
       void aiAccessController.reconcileExecution(reservationId, {
         status,
-        modelUsed: "gemini-3.5-live-translate-preview",
+        modelUsed: "gemini-4-live-translate",
         reasonCode,
       });
     };
     let session: any = null;
+    let sessionReady = false;
     let closed = false;
+    const pendingAudioChunks: string[] = [];
 
     const safeSend = (payload: Record<string, unknown>) => {
       if (clientWs.readyState === 1) {
@@ -13675,10 +13749,61 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       }
     };
 
+    const flushPendingAudio = () => {
+      if (!session || !sessionReady || closed) return;
+      while (pendingAudioChunks.length > 0) {
+        const chunk = pendingAudioChunks.shift();
+        if (!chunk) continue;
+        try {
+          session.sendRealtimeInput({
+            audio: {
+              data: chunk,
+              mimeType: "audio/pcm;rate=16000",
+            },
+          });
+        } catch {
+          break;
+        }
+      }
+    };
+
+    clientWs.on("message", (raw) => {
+      if (closed) return;
+      try {
+        const textData = typeof raw === "string" ? raw : raw.toString("utf8");
+        if (textData.length > 350_000) return; // Guard oversized frames
+        const msg = JSON.parse(textData);
+        if (typeof msg?.audio === "string" && msg.audio.length > 0) {
+          if (session && sessionReady) {
+            session.sendRealtimeInput({
+              audio: {
+                data: msg.audio,
+                mimeType: "audio/pcm;rate=16000",
+              },
+            });
+          } else if (pendingAudioChunks.length < 12) {
+            pendingAudioChunks.push(msg.audio);
+          }
+        }
+      } catch {
+        // Ignore malformed client audio frames
+      }
+    });
+
+    clientWs.on("close", () => {
+      closed = true;
+      sessionReady = false;
+      pendingAudioChunks.length = 0;
+      finalizeTranslate("completed");
+      try {
+        session?.close();
+      } catch {}
+    });
+
     try {
       const liveAi = resolveLiveTranslateAiClient(ctx?.customKey);
-      session = await liveAi.live.connect({
-        model: "gemini-3.5-live-translate-preview",
+      const connectedSession = await liveAi.live.connect({
+        model: "gemini-4-live-translate",
         config: {
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: {},
@@ -13690,7 +13815,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
         },
         callbacks: {
           onopen: () => {
+            if (closed) return;
+            sessionReady = true;
             safeSend({ status: "connected", targetLanguageCode: targetLang });
+            flushPendingAudio();
           },
           onmessage: (message: LiveServerMessage) => {
             const serverContent = message.serverContent;
@@ -13722,11 +13850,28 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
               error: redactSecrets(err?.message || "Live translation stream error."),
             });
           },
-          onclose: () => {
-            finalizeTranslate("completed");
+          onclose: (event: any) => {
+            const closeCode = typeof event?.code === "number" ? event.code : 1000;
+            const closeReason =
+              typeof event?.reason === "string" ? event.reason.trim() : "";
+            const isAbnormalClose = closeCode !== 1000 && closeCode !== 1001 && closeCode !== 1005;
+            sessionReady = false;
+            pendingAudioChunks.length = 0;
+            finalizeTranslate(
+              isAbnormalClose ? "failed_provider" : "completed",
+              isAbnormalClose ? `LIVE_TRANSLATE_CLOSE_${closeCode}` : undefined
+            );
             if (!closed) {
               closed = true;
-              safeSend({ status: "closed" });
+              if (isAbnormalClose && closeReason) {
+                safeSend({ error: redactSecrets(closeReason) });
+              } else if (isAbnormalClose) {
+                safeSend({
+                  error: `Live translation session closed unexpectedly (code ${closeCode}).`,
+                });
+              } else {
+                safeSend({ status: "closed" });
+              }
               try {
                 clientWs.close();
               } catch {}
@@ -13734,35 +13879,22 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
           },
         },
       });
-
-      clientWs.on("message", (raw) => {
-        if (closed || !session) return;
+      if (closed) {
         try {
-          const textData = typeof raw === "string" ? raw : raw.toString("utf8");
-          if (textData.length > 350_000) return; // Guard oversized frames
-          const msg = JSON.parse(textData);
-          if (typeof msg?.audio === "string" && msg.audio.length > 0) {
-            session.sendRealtimeInput({
-              audio: {
-                data: msg.audio,
-                mimeType: "audio/pcm;rate=16000",
-              },
-            });
-          }
-        } catch {
-          // Ignore malformed client audio frames
-        }
-      });
-
-      clientWs.on("close", () => {
-        closed = true;
-        finalizeTranslate("completed");
-        try {
-          session?.close();
+          connectedSession?.close();
         } catch {}
-      });
+        return;
+      }
+      session = connectedSession;
+      if (!sessionReady) {
+        sessionReady = true;
+        safeSend({ status: "connected", targetLanguageCode: targetLang });
+      }
+      flushPendingAudio();
     } catch (err: any) {
       closed = true;
+      sessionReady = false;
+      pendingAudioChunks.length = 0;
       finalizeTranslate("failed_provider", "LIVE_TRANSLATE_CONNECT_FAILED");
       safeSend({
         error: redactSecrets(
@@ -13989,6 +14121,12 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       }
       return null;
     },
+  });
+
+  registerMimiMintPilotRoutes(app, {
+    backend: commerceService.backend,
+    authenticateCaller: (authHeader) => commerceService.authenticateCaller(authHeader),
+    resolveRequestAssetOrigin,
   });
 
   app.use("/api", (_req, res) => {
@@ -14714,6 +14852,86 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         .setHeader("Content-Type", "application/javascript; charset=utf-8")
         .setHeader("Cache-Control", "no-cache")
         .send(viteClientNoHmrShim);
+    });
+    // Prevent duplicate React module instances in dev when Vite regenerates
+    // node_modules/.vite/deps with a new browserHash (e.g. after server restarts).
+    // Vite serves /node_modules/.vite/deps/* as immutable for 1 year and ignores
+    // mismatched ?v=<hash> strings, which causes ES modules to instantiate React twice.
+    let cachedViteMetaMtimeMs = 0;
+    let cachedViteBrowserHash = "";
+    const viteDepsMetaPath = path.join(
+      process.cwd(),
+      "node_modules",
+      ".vite",
+      "deps",
+      "_metadata.json"
+    );
+    const readActiveViteBrowserHash = (): string => {
+      try {
+        const stat = fs.statSync(viteDepsMetaPath);
+        if (stat.mtimeMs === cachedViteMetaMtimeMs && cachedViteBrowserHash) {
+          return cachedViteBrowserHash;
+        }
+        const meta = JSON.parse(fs.readFileSync(viteDepsMetaPath, "utf8")) as {
+          browserHash?: string;
+        };
+        cachedViteMetaMtimeMs = stat.mtimeMs;
+        cachedViteBrowserHash =
+          typeof meta?.browserHash === "string" ? meta.browserHash.trim() : "";
+        return cachedViteBrowserHash;
+      } catch {
+        return "";
+      }
+    };
+    app.get("/__mimi_dev_vite_hash", (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Pragma", "no-cache");
+      return res.json({ browserHash: readActiveViteBrowserHash() });
+    });
+    app.use((req, res, next) => {
+      if (req.method === "GET" || req.method === "HEAD") {
+        const reqPath = req.path || "";
+        const isViteDep = reqPath.startsWith("/node_modules/.vite/deps/");
+        const isSrcModule = reqPath.startsWith("/src/");
+        const acceptHeader = String(req.headers.accept || "");
+        const isHtmlNav =
+          !reqPath.startsWith("/api/") &&
+          !isViteDep &&
+          !isSrcModule &&
+          (reqPath === "/" || reqPath.endsWith(".html") || acceptHeader.includes("text/html"));
+        const isDevModule = isSrcModule || isViteDep || isHtmlNav;
+        if (isViteDep) {
+          const requestedV =
+            typeof req.query?.v === "string" ? req.query.v.trim() : "";
+          const activeHash = readActiveViteBrowserHash();
+          if (requestedV && activeHash && requestedV !== activeHash) {
+            const params = new URLSearchParams(
+              req.originalUrl.includes("?")
+                ? req.originalUrl.slice(req.originalUrl.indexOf("?") + 1)
+                : ""
+            );
+            params.set("v", activeHash);
+            res.setHeader("Cache-Control", "no-store");
+            res.setHeader("Pragma", "no-cache");
+            return res.redirect(302, `${reqPath}?${params.toString()}`);
+          }
+        }
+        if (isDevModule) {
+          // Strip conditional validators so browsers never reuse a 304 module graph with an old ?v=<browserHash>.
+          delete req.headers["if-none-match"];
+          delete req.headers["if-modified-since"];
+          const origSetHeader = res.setHeader.bind(res);
+          res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+            if (name.toLowerCase() === "cache-control") {
+              return origSetHeader(name, "no-store");
+            }
+            return origSetHeader(name, value);
+          }) as typeof res.setHeader;
+          origSetHeader("Cache-Control", "no-store");
+          origSetHeader("Pragma", "no-cache");
+        }
+      }
+      return next();
     });
     app.use((req, res, next) => {
       getViteServer()

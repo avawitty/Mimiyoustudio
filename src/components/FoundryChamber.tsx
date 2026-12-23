@@ -12,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldCheck,
   Sparkles,
   Stamp,
   Trash2,
@@ -85,6 +86,12 @@ import {
   isInteractiveCardClick,
   PorcelainProvenanceDrawer,
 } from './PorcelainProvenanceDrawer';
+import type { MimiMintPublicEditionView } from '../types/mimiMint';
+import {
+  fetchPublicMintEditions,
+  recheckMintRightsApi,
+  recordFoundryMintExportApi,
+} from '../services/mimiMintClient';
 
 type FoundryWorkspaceTab = 'repertoire' | 'composition' | 'imprint' | 'surface' | 'layers';
 
@@ -203,6 +210,59 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
 
   const customMotifInputRef = useRef<HTMLInputElement | null>(null);
   const [stageProvenanceExpanded, setStageProvenanceExpanded] = useState(false);
+
+  // Active Mimi Mint Edition carried from Embed / Studio deep-link
+  const [mintEditions, setMintEditions] = useState<MimiMintPublicEditionView[]>([]);
+  const [activeMintSelection, setActiveMintSelection] = useState<{
+    editionId: string;
+    componentRevision: string;
+  } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem('mimi_active_mint_selection');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { editionId?: string; componentRevision?: string };
+      return parsed?.editionId && parsed?.componentRevision
+        ? { editionId: parsed.editionId, componentRevision: parsed.componentRevision }
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  const [mintExportRevisionId, setMintExportRevisionId] = useState<string>('rev_001');
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublicMintEditions()
+      .then((rows) => {
+        if (active) setMintEditions(rows);
+      })
+      .catch(() => {
+        if (active) setMintEditions([]);
+      });
+    const onMintSelected = () => {
+      try {
+        const raw = window.sessionStorage.getItem('mimi_active_mint_selection');
+        if (!raw) {
+          setActiveMintSelection(null);
+          return;
+        }
+        const parsed = JSON.parse(raw) as { editionId?: string; componentRevision?: string };
+        setActiveMintSelection(
+          parsed?.editionId && parsed?.componentRevision
+            ? { editionId: parsed.editionId, componentRevision: parsed.componentRevision }
+            : null
+        );
+      } catch {
+        setActiveMintSelection(null);
+      }
+    };
+    window.addEventListener('mimi:mint-edition-selected', onMintSelected);
+    return () => {
+      active = false;
+      window.removeEventListener('mimi:mint-edition-selected', onMintSelected);
+    };
+  }, []);
 
   // Hydrate account presets, Motif Cabinet, and Tailor Chromatic Themes
   useEffect(() => {
@@ -598,6 +658,23 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
     const targetScale = scaleOverride || exportScale;
     setIsExportingImage(true);
     try {
+      // Recheck Mimi Mint rights server-side before exporting if a licensed component is attached
+      if (activeMintSelection) {
+        const preflight = await recheckMintRightsApi(
+          {
+            editionId: activeMintSelection.editionId,
+            componentRevision: activeMintSelection.componentRevision,
+            requestedScope: 'subscriberComposition',
+            provider: 'mimi-foundry-renderer',
+          },
+          uid
+        );
+        if (!preflight.allowed) {
+          showTempNotice('err', `Export blocked by rights check: ${preflight.reason}`);
+          return;
+        }
+      }
+
       const result = await exportFoundryPlateHighResImage(
         stagePreset,
         {
@@ -623,9 +700,51 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
           scale: targetScale,
         }
       );
+
+      let receiptSuffix = '';
+      if (activeMintSelection) {
+        try {
+          const matchedEdition = mintEditions.find(
+            (ed) =>
+              ed.editionId === activeMintSelection.editionId ||
+              ed.slug === activeMintSelection.editionId
+          );
+          const safeFormat: 'png' | 'webp' | 'jpeg' | 'svg' =
+            result.format === 'svg' || result.format === 'webp' || result.format === 'jpeg'
+              ? result.format
+              : 'png';
+          const receiptRes = await recordFoundryMintExportApi(
+            {
+              workspaceId: `ws_${uid}`,
+              designId: stagePreset.id,
+              materialRevisionId: mintExportRevisionId,
+              exporterPlanTier:
+                typeof (profile as { tier?: string } | null)?.tier === 'string'
+                  ? String((profile as { tier?: string }).tier)
+                  : 'atelier',
+              exportFormat: safeFormat,
+              manifestItems: [
+                {
+                  editionId: matchedEdition?.editionId || activeMintSelection.editionId,
+                  componentId: matchedEdition?.componentId || 'oval-frame',
+                  componentRevision: activeMintSelection.componentRevision,
+                  placementCount: 1,
+                  approvedByteDigest: matchedEdition?.approvedByteDigest || 'verified',
+                },
+              ],
+            },
+            uid
+          );
+          const units = receiptRes.receipts.reduce((sum, r) => sum + r.qualifyingUnits, 0);
+          receiptSuffix = ` · Mint receipt logged (${units} pool unit${units === 1 ? '' : 's'})`;
+        } catch {
+          receiptSuffix = ' · Export completed (mint receipt sync pending)';
+        }
+      }
+
       showTempNotice(
         'ok',
-        `Exported ${result.width} × ${result.height} ${result.format.toUpperCase()} (${result.filename}).`
+        `Exported ${result.width} × ${result.height} ${result.format.toUpperCase()} (${result.filename})${receiptSuffix}.`
       );
     } catch (err: any) {
       showTempNotice('err', err?.message || 'Could not export high-resolution plate image.');
@@ -1233,6 +1352,68 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
                 <RefreshCw size={13} className={isRestylingArchive ? 'animate-spin' : ''} />
                 <span>{isRestylingArchive ? 'Restyling...' : 'Restyle Archive'}</span>
               </button>
+            </div>
+
+            {/* Active Mimi Mint Licensed Component Attribution & Export Receipt Control */}
+            <div
+              data-testid="foundry-mint-component-bar"
+              className="pt-4 border-t border-nous-border/60 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-nous-text">
+                  <ShieldCheck size={13} className="text-[#0D7A53]" />
+                  <span>Licensed Mimi Mint Component</span>
+                </div>
+                <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                  {activeMintSelection ? activeMintSelection.componentRevision : 'Optional'}
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select
+                  aria-label="Licensed Mimi Mint component for export"
+                  data-testid="foundry-mint-edition-select"
+                  value={activeMintSelection?.editionId || ''}
+                  onChange={(e) => {
+                    const chosen = mintEditions.find((ed) => ed.editionId === e.target.value);
+                    const next = chosen
+                      ? { editionId: chosen.editionId, componentRevision: chosen.componentRevision }
+                      : null;
+                    setActiveMintSelection(next);
+                    if (typeof window !== 'undefined') {
+                      if (next) {
+                        window.sessionStorage.setItem('mimi_active_mint_selection', JSON.stringify(next));
+                      } else {
+                        window.sessionStorage.removeItem('mimi_active_mint_selection');
+                      }
+                      window.dispatchEvent(new CustomEvent('mimi:mint-edition-selected', { detail: next }));
+                    }
+                  }}
+                  className="flex-1 px-2.5 py-1.5 rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 text-[11px] font-mono text-nous-text"
+                >
+                  <option value="">None attached</option>
+                  {mintEditions.map((ed) => (
+                    <option key={ed.editionId} value={ed.editionId}>
+                      {ed.editionLabel} ({ed.componentRevision})
+                    </option>
+                  ))}
+                </select>
+                {activeMintSelection && (
+                  <input
+                    type="text"
+                    aria-label="Material revision ID"
+                    value={mintExportRevisionId}
+                    onChange={(e) => setMintExportRevisionId(e.target.value || 'rev_001')}
+                    placeholder="rev_001"
+                    className="w-full sm:w-28 px-2.5 py-1.5 rounded-lg border border-nous-border/80 bg-white dark:bg-stone-950 text-[11px] font-mono text-nous-text"
+                  />
+                )}
+              </div>
+              {activeMintSelection && (
+                <p className="text-[10px] font-mono text-nous-subtle">
+                  Rights are rechecked before export. Format switches and retries on the same
+                  revision count at most once for pool allocation.
+                </p>
+              )}
             </div>
 
             {(() => {

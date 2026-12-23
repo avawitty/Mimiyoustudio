@@ -3,7 +3,8 @@ import { useUser } from '../contexts/UserContext';
 import { retryWorkspaceSync, workspaceFamilies, workspaceRecords } from '../services/workspaceRecords';
 import type { RecordSaveStatus as SaveEvent } from '../services/durableRecords';
 import { updateSaveActivity, describeSaveActivity, confirmCollectionSync } from '../utils/workspaceSaveActivity';
-import { clearBrowserCachesAndServiceWorkers, isSafeBootMode } from '../utils/mobileRuntime';
+import { clearBrowserCachesAndServiceWorkers, isSafeBootMode, resetBootWatchdog } from '../utils/mobileRuntime';
+import { evictEphemeralLocalStorageCaches, revokeAllCachedBlobUrls } from '../services/mediaBlobVault';
 
 type CompactSavePhase = 'idle' | 'restoring' | 'saving' | 'saved' | 'failed';
 
@@ -282,10 +283,9 @@ export function RecordSaveStatus() {
     setRetryError(null);
     setSyncMessage('Clearing browser caches & stale temp mirrors (your cloud data and saved zines stay safe)…');
     try {
-      const [{ clearVerifiedOverflowMemoryCache }, { evictEphemeralLocalStorageCaches, revokeAllCachedBlobUrls }, { pruneLocalRecordHistory }] =
+      const [{ clearVerifiedOverflowMemoryCache }, { pruneLocalRecordHistory }] =
         await Promise.all([
           import('../services/controlledOverflow'),
-          import('../services/mediaBlobVault'),
           import('../services/recordLocalStore'),
         ]);
       clearVerifiedOverflowMemoryCache();
@@ -304,8 +304,7 @@ export function RecordSaveStatus() {
             localStorage.removeItem(k);
           }
         }
-        sessionStorage.removeItem('mimi_boot_crash_strikes');
-        sessionStorage.removeItem('mimi_boot_healthy');
+        resetBootWatchdog();
       } catch {
         // Ignore storage restrictions
       }

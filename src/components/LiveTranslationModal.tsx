@@ -49,7 +49,7 @@ export const LiveTranslationModal: React.FC = () => {
   // Tab 01: App Translation search
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Tab 02: Real-Time Speech-to-Speech Translation (gemini-3.5-live-translate-preview)
+  // Tab 02: Real-Time Speech-to-Speech Translation (gemini-4-live-translate)
   const [voiceTargetLang, setVoiceTargetLang] = useState<string>(() =>
     targetLanguage !== 'en' ? targetLanguage : 'es'
   );
@@ -63,10 +63,13 @@ export const LiveTranslationModal: React.FC = () => {
 
   // Refs for WebSocket & Web Audio pipelines (strictly refs inside audio callbacks, never stale state)
   const wsRef = useRef<WebSocket | null>(null);
+  const sessionAttemptRef = useRef(0);
   const isStreamingRef = useRef(false);
   const isPlaybackMutedRef = useRef(false);
   const micStreamRef = useRef<MediaStream | null>(null);
   const captureCtxRef = useRef<AudioContext | null>(null);
+  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const silentGainRef = useRef<GainNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackCtxRef = useRef<AudioContext | null>(null);
   const nextStartTimeRef = useRef(0);
@@ -94,61 +97,79 @@ export const LiveTranslationModal: React.FC = () => {
     nextStartTimeRef.current = 0;
   }, []);
 
-  const stopLiveVoiceSession = useCallback(() => {
-    isStreamingRef.current = false;
-    setMicLevel(0);
+  const stopLiveVoiceSession = useCallback(
+    (options?: { preserveError?: boolean }) => {
+      sessionAttemptRef.current += 1;
+      isStreamingRef.current = false;
+      setMicLevel(0);
 
-    if (processorRef.current) {
-      try {
-        processorRef.current.disconnect();
-        processorRef.current.onaudioprocess = null;
-      } catch {}
-      processorRef.current = null;
-    }
-
-    if (captureCtxRef.current) {
-      try {
-        void captureCtxRef.current.close();
-      } catch {}
-      captureCtxRef.current = null;
-    }
-
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => {
+      if (processorRef.current) {
         try {
-          t.stop();
+          processorRef.current.disconnect();
+          processorRef.current.onaudioprocess = null;
         } catch {}
-      });
-      micStreamRef.current = null;
-    }
+        processorRef.current = null;
+      }
 
-    stopScheduledPlayback();
+      if (sourceNodeRef.current) {
+        try {
+          sourceNodeRef.current.disconnect();
+        } catch {}
+        sourceNodeRef.current = null;
+      }
 
-    if (playbackCtxRef.current) {
-      try {
-        void playbackCtxRef.current.close();
-      } catch {}
-      playbackCtxRef.current = null;
-    }
+      if (silentGainRef.current) {
+        try {
+          silentGainRef.current.disconnect();
+        } catch {}
+        silentGainRef.current = null;
+      }
 
-    if (wsRef.current) {
-      try {
-        wsRef.current.onopen = null;
-        wsRef.current.onmessage = null;
-        wsRef.current.onerror = null;
-        wsRef.current.onclose = null;
-        if (
-          wsRef.current.readyState === WebSocket.OPEN ||
-          wsRef.current.readyState === WebSocket.CONNECTING
-        ) {
-          wsRef.current.close();
-        }
-      } catch {}
-      wsRef.current = null;
-    }
+      if (captureCtxRef.current) {
+        try {
+          void captureCtxRef.current.close();
+        } catch {}
+        captureCtxRef.current = null;
+      }
 
-    setVoiceStatus('idle');
-  }, [stopScheduledPlayback]);
+      if (micStreamRef.current) {
+        micStreamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
+        micStreamRef.current = null;
+      }
+
+      stopScheduledPlayback();
+
+      if (playbackCtxRef.current) {
+        try {
+          void playbackCtxRef.current.close();
+        } catch {}
+        playbackCtxRef.current = null;
+      }
+
+      if (wsRef.current) {
+        try {
+          wsRef.current.onopen = null;
+          wsRef.current.onmessage = null;
+          wsRef.current.onerror = null;
+          wsRef.current.onclose = null;
+          if (
+            wsRef.current.readyState === WebSocket.OPEN ||
+            wsRef.current.readyState === WebSocket.CONNECTING
+          ) {
+            wsRef.current.close();
+          }
+        } catch {}
+        wsRef.current = null;
+      }
+
+      setVoiceStatus(options?.preserveError ? 'error' : 'idle');
+    },
+    [stopScheduledPlayback]
+  );
 
   // Clean up live audio session on unmount or modal close
   useEffect(() => {
@@ -218,6 +239,7 @@ export const LiveTranslationModal: React.FC = () => {
     async (langOverride?: string) => {
       const targetLang = langOverride || voiceTargetLang;
       stopLiveVoiceSession();
+      const attemptId = sessionAttemptRef.current;
       setVoiceError(null);
       setVoiceStatus('connecting');
 
@@ -242,17 +264,35 @@ export const LiveTranslationModal: React.FC = () => {
             autoGainControl: true,
           },
         });
+        if (sessionAttemptRef.current !== attemptId) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         micStreamRef.current = stream;
 
-        // Initialize 24kHz playback AudioContext within user gesture
-        playbackCtxRef.current = new AudioCtx({ sampleRate: 24000 });
+        // Initialize & resume BOTH 16kHz capture and 24kHz playback AudioContexts inside user gesture
+        // so Safari / iOS / mobile Chromium never suspend onaudioprocess or audio output.
+        const playbackCtx = new AudioCtx({ sampleRate: 24000 });
+        playbackCtxRef.current = playbackCtx;
         nextStartTimeRef.current = 0;
+        if (playbackCtx.state === 'suspended') {
+          void playbackCtx.resume().catch(() => {});
+        }
+
+        const captureCtx = new AudioCtx({ sampleRate: 16000 });
+        captureCtxRef.current = captureCtx;
+        if (captureCtx.state === 'suspended') {
+          void captureCtx.resume().catch(() => {});
+        }
 
         // Obtain a short-lived, single-use server-issued WS ticket (zero secrets in URL)
         const { ticket } = await requestRealtimeWsTicket({
           targetPath: '/live-translate',
           targetLang,
         });
+        if (sessionAttemptRef.current !== attemptId) {
+          return;
+        }
 
         // Connect to server-side /live-translate WebSocket bridge using opaque single-use ticket
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -261,24 +301,45 @@ export const LiveTranslationModal: React.FC = () => {
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
-        ws.onopen = () => {
-          if (wsRef.current !== ws) return;
+        const beginMicCapture = () => {
+          if (
+            sessionAttemptRef.current !== attemptId ||
+            wsRef.current !== ws ||
+            isStreamingRef.current
+          ) {
+            return;
+          }
           isStreamingRef.current = true;
           setVoiceStatus('live');
 
-          // Start 16kHz PCM mic streaming
-          const captureCtx = new AudioCtx({ sampleRate: 16000 });
-          captureCtxRef.current = captureCtx;
-          const sourceNode = captureCtx.createMediaStreamSource(stream);
-          const processor = captureCtx.createScriptProcessor(4096, 1, 1);
-          processorRef.current = processor;
+          const activeCaptureCtx = captureCtxRef.current;
+          const activeStream = micStreamRef.current;
+          if (!activeCaptureCtx || !activeStream || activeCaptureCtx.state === 'closed') {
+            return;
+          }
+          if (activeCaptureCtx.state === 'suspended') {
+            void activeCaptureCtx.resume().catch(() => {});
+          }
+          if (playbackCtxRef.current?.state === 'suspended') {
+            void playbackCtxRef.current.resume().catch(() => {});
+          }
 
+          const sourceNode = activeCaptureCtx.createMediaStreamSource(activeStream);
+          const processor = activeCaptureCtx.createScriptProcessor(4096, 1, 1);
           // Zero-gain sink prevents mic feedback while keeping onaudioprocess active
-          const silentGain = captureCtx.createGain();
+          const silentGain = activeCaptureCtx.createGain();
           silentGain.gain.value = 0;
 
+          sourceNodeRef.current = sourceNode;
+          processorRef.current = processor;
+          silentGainRef.current = silentGain;
+
           processor.onaudioprocess = (event) => {
-            if (!isStreamingRef.current || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+            if (
+              !isStreamingRef.current ||
+              !wsRef.current ||
+              wsRef.current.readyState !== WebSocket.OPEN
+            ) {
               return;
             }
             const inputData = event.inputBuffer.getChannelData(0);
@@ -286,8 +347,8 @@ export const LiveTranslationModal: React.FC = () => {
 
             // Resample linearly if browser ignored requested 16kHz AudioContext sampleRate
             const pcm16kFloat =
-              Math.abs(captureCtx.sampleRate - 16000) > 1
-                ? resampleFloat32Linear(inputData, captureCtx.sampleRate, 16000)
+              Math.abs(activeCaptureCtx.sampleRate - 16000) > 1
+                ? resampleFloat32Linear(inputData, activeCaptureCtx.sampleRate, 16000)
                 : inputData;
 
             const base64Pcm = float32ToPcm16Base64(pcm16kFloat);
@@ -298,16 +359,30 @@ export const LiveTranslationModal: React.FC = () => {
 
           sourceNode.connect(processor);
           processor.connect(silentGain);
-          silentGain.connect(captureCtx.destination);
+          silentGain.connect(activeCaptureCtx.destination);
+        };
+
+        ws.onopen = () => {
+          if (wsRef.current !== ws || sessionAttemptRef.current !== attemptId) return;
+          // Wait for server `{ status: 'connected' }` confirming upstream Gemini Live handshake
+          setVoiceStatus('connecting');
         };
 
         ws.onmessage = (event) => {
-          if (wsRef.current !== ws) return;
+          if (wsRef.current !== ws || sessionAttemptRef.current !== attemptId) return;
           try {
             const payload = JSON.parse(event.data);
             if (payload.error) {
-              setVoiceError(payload.error);
-              setVoiceStatus('error');
+              setVoiceError(String(payload.error));
+              stopLiveVoiceSession({ preserveError: true });
+              return;
+            }
+            if (payload.status === 'connected') {
+              beginMicCapture();
+              return;
+            }
+            if (payload.status === 'closed') {
+              stopLiveVoiceSession();
               return;
             }
             if (payload.interrupted) {
@@ -326,25 +401,32 @@ export const LiveTranslationModal: React.FC = () => {
         };
 
         ws.onerror = () => {
-          if (wsRef.current !== ws) return;
+          if (wsRef.current !== ws || sessionAttemptRef.current !== attemptId) return;
           setVoiceError('Live translation connection interrupted. Please try again.');
-          setVoiceStatus('error');
+          stopLiveVoiceSession({ preserveError: true });
         };
 
         ws.onclose = () => {
-          if (wsRef.current !== ws) return;
+          if (wsRef.current !== ws || sessionAttemptRef.current !== attemptId) return;
           if (isStreamingRef.current) {
             stopLiveVoiceSession();
+          } else {
+            setVoiceError(
+              (prev) =>
+                prev ||
+                'Unable to establish live speech translation session. Please try again.'
+            );
+            stopLiveVoiceSession({ preserveError: true });
           }
         };
       } catch (err: any) {
-        stopLiveVoiceSession();
-        setVoiceStatus('error');
+        if (sessionAttemptRef.current !== attemptId) return;
         setVoiceError(
           err?.name === 'NotAllowedError'
             ? 'Microphone permission was denied. Allow microphone access to use Live Voice Translation.'
             : err?.message || 'Unable to start live speech translation.'
         );
+        stopLiveVoiceSession({ preserveError: true });
       }
     },
     [voiceTargetLang, stopLiveVoiceSession, stopScheduledPlayback, schedulePcm24kAudio]
@@ -623,7 +705,7 @@ export const LiveTranslationModal: React.FC = () => {
                       <button
                         type="button"
                         data-testid="voice-translate-stop-btn"
-                        onClick={stopLiveVoiceSession}
+                        onClick={() => stopLiveVoiceSession()}
                         className="px-5 py-2.5 bg-[#8E2A2A] text-white hover:opacity-95 font-mono text-[10.5px] uppercase tracking-[0.16em] flex items-center gap-2 cursor-pointer"
                       >
                         <MicOff size={14} />

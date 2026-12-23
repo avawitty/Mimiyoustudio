@@ -1006,6 +1006,32 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                       </button>
                       <button
                         type="button"
+                        data-testid="cabinet-propose-mint-btn"
+                        onClick={() => {
+                          if (typeof window === 'undefined') return;
+                          window.dispatchEvent(
+                            new CustomEvent('mimi:open-propose-mint', {
+                              detail: {
+                                sourceKind: 'doll_passport',
+                                sourceRecordId: selectedDoll.id,
+                                defaultTitle: `${selectedDoll.name} — Approved Oval Frame`,
+                                defaultEditionLabel: `${selectedDoll.name} Frame 001`,
+                                defaultComponentLabel: 'Oval Frame',
+                                defaultComponentId: 'oval-frame',
+                                privatePortraitRef:
+                                  selectedDoll.canonicalPortraitUrl ||
+                                  `private://doll-passport/${selectedDoll.id}`,
+                                privatePortraitLabel: `${selectedDoll.name} Doll Passport Portrait (Private)`,
+                              },
+                            })
+                          );
+                        }}
+                        className="px-3.5 py-2 rounded-xl border border-[#0D7A53]/50 bg-nous-base text-[#0D7A53] dark:text-[#109E6C] font-sans text-xs font-medium hover:bg-[#0D7A53]/8 transition-colors cursor-pointer"
+                      >
+                        Propose a Mint
+                      </button>
+                      <button
+                        type="button"
                         onClick={() =>
                           handleSendStarTagToStudio(
                             formatStarTag(selectedDoll.starTag || selectedDoll.name)

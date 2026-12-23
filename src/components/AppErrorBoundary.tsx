@@ -6,7 +6,7 @@ import {
   evictEphemeralLocalStorageCaches,
   revokeAllCachedBlobUrls,
 } from '../services/mediaBlobVault';
-import { clearBrowserCachesAndServiceWorkers } from '../utils/mobileRuntime';
+import { clearBrowserCachesAndServiceWorkers, resetBootWatchdog } from '../utils/mobileRuntime';
 
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
@@ -46,6 +46,26 @@ export class AppErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: unknown, info: React.ErrorInfo): void {
+    const message = error instanceof Error ? error.message : String(error || '');
+    const isStaleReactDispatcherError =
+      /Invalid hook call|Cannot read properties of null \(reading 'use(?:State|Effect|Memo|Ref|Context|Callback|Reducer|LayoutEffect|Id|Transition|DeferredValue)?'\)/i.test(
+        message
+      );
+    if (isStaleReactDispatcherError && typeof window !== 'undefined') {
+      try {
+        const key = 'mimi_react_dedupe_reload_ts';
+        const lastReload = Number(window.sessionStorage.getItem(key) || '0');
+        const now = Date.now();
+        if (now - lastReload > 10_000) {
+          window.sessionStorage.setItem(key, String(now));
+          resetBootWatchdog();
+          window.location.reload();
+          return;
+        }
+      } catch {
+        // Ignore storage errors in restricted browsing contexts
+      }
+    }
     console.error('[AppErrorBoundary] Caught error:', error, info?.componentStack);
   }
 
@@ -84,8 +104,7 @@ export class AppErrorBoundary extends React.Component<
           localStorage.removeItem(k);
         }
       }
-      sessionStorage.removeItem('mimi_boot_crash_strikes');
-      sessionStorage.removeItem('mimi_boot_healthy');
+      resetBootWatchdog();
     } catch {
       // Ignore storage access errors
     }

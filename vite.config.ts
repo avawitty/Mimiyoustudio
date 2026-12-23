@@ -1,6 +1,7 @@
 import { discoveryPages } from './scripts/discovery.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -31,8 +32,36 @@ function siteStructuredData(): Plugin {
   };
 }
 
+function resolveBuildCommitHash(): string {
+  const envCommit = (
+    process.env.VERCEL_GIT_COMMIT_SHA ||
+    process.env.COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    process.env.SOURCE_VERSION ||
+    process.env.BUILD_COMMIT_SHA ||
+    ''
+  ).trim();
+  if (envCommit) {
+    return envCommit.slice(0, 12);
+  }
+  try {
+    const gitSha = execSync('git rev-parse --short=7 HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: 'utf8',
+      timeout: 1500,
+    }).trim();
+    return gitSha || '';
+  } catch {
+    return '';
+  }
+}
+
 export default defineConfig(() => {
+  const buildCommit = resolveBuildCommitHash();
   return {
+    define: {
+      __APP_BUILD_COMMIT__: JSON.stringify(buildCommit),
+    },
     plugins: [react(), tailwindcss(), siteStructuredData(), discoveryPages()],
     resolve: {
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],

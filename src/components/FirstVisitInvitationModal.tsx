@@ -179,6 +179,20 @@ export const FirstVisitInvitationModal: React.FC<FirstVisitInvitationModalProps>
                 <span>CALIBRATE YOUR TASTE →</span>
               </button>
 
+              <button
+                type="button"
+                data-testid="first-visit-propose-mint-btn"
+                onClick={() => {
+                  onDismissLater();
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('mimi:open-propose-mint'));
+                  }
+                }}
+                className="mt-[10px] w-full h-[40px] px-5 rounded-full border border-[rgba(20,20,19,0.20)] hover:border-[#0D7A53] text-[#141413] hover:text-[#0D7A53] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <span>PROPOSE A MINT (FREE)</span>
+              </button>
+
               <div className="mt-[20px] pt-[14px] border-t border-[rgba(20,20,19,0.10)] flex items-center justify-between gap-2 font-mono text-[10.5px]">
                 <button
                   type="button"

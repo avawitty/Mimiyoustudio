@@ -211,6 +211,7 @@ const BOOT_WATCHDOG_KEY = 'mimi_boot_watchdog_v1';
 interface BootWatchdogState {
   lastBootTs: number;
   healthy: boolean;
+  unloaded?: boolean;
   strikes: number;
 }
 
@@ -225,6 +226,7 @@ function readBootWatchdog(): BootWatchdogState | null {
         return {
           lastBootTs: parsed.lastBootTs,
           healthy: Boolean(parsed.healthy),
+          unloaded: Boolean(parsed.unloaded),
           strikes: Number(parsed.strikes) || 0,
         };
       }
@@ -250,11 +252,23 @@ function writeBootWatchdog(state: BootWatchdogState): void {
   }
 }
 
+/** Clears boot crash-loop watchdog state in both localStorage and sessionStorage. */
+export function resetBootWatchdog(): void {
+  writeBootWatchdog({ lastBootTs: Date.now(), healthy: true, unloaded: true, strikes: 0 });
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem('mimi_boot_crash_strikes');
+    window.sessionStorage.removeItem('mimi_boot_healthy');
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 export function exitSafeBootMode(): void {
   safeBootActive = false;
   if (typeof window === 'undefined') return;
   (window as unknown as { __MIMI_SAFE_BOOT__?: boolean }).__MIMI_SAFE_BOOT__ = false;
-  writeBootWatchdog({ lastBootTs: Date.now(), healthy: true, strikes: 0 });
+  resetBootWatchdog();
   try {
     const url = new URL(window.location.href);
     url.searchParams.delete('safe');
@@ -266,8 +280,8 @@ export function exitSafeBootMode(): void {
 }
 
 /**
- * Detects rapid consecutive reloads/crashes (e.g., iOS Safari WebKit Jetsam loops
- * that display "A problem repeatedly occurred on mimi.you" and wipe sessionStorage)
+ * Detects rapid consecutive ungraceful crashes (e.g., iOS Safari WebKit Jetsam loops
+ * that display "A problem repeatedly occurred on mimi.you" and skip beforeunload)
  * and automatically switches the session into low-memory Safe Boot Mode while purging stale caches.
  */
 export function installCrashLoopGuard(): boolean {
@@ -279,16 +293,19 @@ export function installCrashLoopGuard(): boolean {
     const now = Date.now();
     const prev = readBootWatchdog();
     let strikes = prev?.strikes || 0;
+    const elapsed = prev && prev.lastBootTs > 0 ? now - prev.lastBootTs : Infinity;
 
-    if (prev && prev.lastBootTs > 0 && !prev.healthy && now - prev.lastBootTs < 25_000) {
+    // Only count ungraceful aborts (not healthy, not a normal beforeunload reload/navigation,
+    // and spaced at least 800ms apart so opening multiple tabs at once never trips the guard).
+    if (prev && !prev.healthy && !prev.unloaded && elapsed >= 800 && elapsed < 20_000) {
       strikes += 1;
-    } else if (!prev || prev.healthy || now - prev.lastBootTs >= 60_000) {
+    } else if (!prev || prev.healthy || prev.unloaded || elapsed >= 45_000) {
       strikes = 0;
     }
 
-    writeBootWatchdog({ lastBootTs: now, healthy: false, strikes });
+    writeBootWatchdog({ lastBootTs: now, healthy: false, unloaded: false, strikes });
 
-    if (forceSafe || strikes >= 2) {
+    if (forceSafe || strikes >= 3) {
       safeBootActive = true;
       (window as unknown as { __MIMI_SAFE_BOOT__?: boolean }).__MIMI_SAFE_BOOT__ = true;
       void clearBrowserCachesAndServiceWorkers();
@@ -298,10 +315,22 @@ export function installCrashLoopGuard(): boolean {
       }
     }
 
-    // Mark boot healthy once the app stays alive for 10 seconds
+    // Normal reloads and tab closes fire beforeunload (WebKit Jetsam kills do not).
+    const markCleanUnload = () => {
+      const current = readBootWatchdog();
+      if (!current || current.lastBootTs === now) {
+        writeBootWatchdog({ lastBootTs: now, healthy: true, unloaded: true, strikes: 0 });
+      }
+    };
+    window.addEventListener('beforeunload', markCleanUnload, { once: true });
+
+    // Mark boot healthy once the app stays alive for 4 seconds.
     window.setTimeout(() => {
-      writeBootWatchdog({ lastBootTs: now, healthy: true, strikes: 0 });
-    }, 10_000);
+      const current = readBootWatchdog();
+      if (!current || current.lastBootTs === now) {
+        writeBootWatchdog({ lastBootTs: now, healthy: true, unloaded: false, strikes: 0 });
+      }
+    }, 4_000);
   } catch {
     // Ignore restricted storage in private browsing
   }

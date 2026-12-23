@@ -61,6 +61,7 @@ import { DigestComposer } from './DigestComposer';
 import { SeasonalIntelligencePanel } from './SeasonalIntelligencePanel';
 import { ProsceniumRotationReading } from './ProsceniumRotationReading';
 import { CuratedSuiteShowcase } from './CuratedSuiteShowcase';
+import { ProsceniumMintShelf } from './ProsceniumMintShelf';
 import {
   buildPendingContinuumBridgeFromZine,
   stagePendingContinuumBridge,
@@ -1762,6 +1763,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           ===================================================================== */}
       {activeTab === 'field-guide' && (
         <section className="space-y-12" data-testid="proscenium-field-guide">
+          <ProsceniumMintShelf />
           {/* Curated Collection Masthead */}
           <div className="border-b border-nous-border pb-8 grid lg:grid-cols-12 gap-8 items-end">
             <div className="lg:col-span-8 space-y-3">

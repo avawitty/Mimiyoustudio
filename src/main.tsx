@@ -6,7 +6,12 @@ import {
   installMobileRuntimeGuards,
   isConstrainedMobileBrowser,
   isSafeBootMode,
+  resetBootWatchdog,
 } from './utils/mobileRuntime';
+import {
+  revokeAllCachedBlobUrls,
+  runBootStorageHygiene,
+} from './services/mediaBlobVault';
 import './index.css';
 
 installMobileRuntimeGuards({
@@ -14,9 +19,11 @@ installMobileRuntimeGuards({
     void import('./services/controlledOverflow')
       .then((m) => m.clearVerifiedOverflowMemoryCache())
       .catch(() => {});
-    void import('./services/mediaBlobVault')
-      .then((m) => m.revokeAllCachedBlobUrls())
-      .catch(() => {});
+    try {
+      revokeAllCachedBlobUrls();
+    } catch {
+      // Ignore cleanup errors under memory pressure
+    }
   },
 });
 
@@ -40,6 +47,7 @@ if (typeof window !== 'undefined') {
         event.preventDefault();
         window.sessionStorage.setItem('mimi_chunk_reload_ts', String(now));
         window.sessionStorage.setItem('mimi_chunk_reload_count', String(reloadCount + 1));
+        resetBootWatchdog();
         window.location.reload();
       }
     } catch {
@@ -50,9 +58,7 @@ if (typeof window !== 'undefined') {
   if (!isSafeBootMode()) {
     const hygieneDelayMs = isConstrainedMobileBrowser() ? 8000 : 5000;
     window.setTimeout(() => {
-      void import('./services/mediaBlobVault')
-        .then((m) => m.runBootStorageHygiene())
-        .catch(() => {});
+      void runBootStorageHygiene().catch(() => {});
     }, hygieneDelayMs);
   }
 }

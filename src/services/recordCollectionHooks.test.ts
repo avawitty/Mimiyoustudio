@@ -78,3 +78,38 @@ test('a stale manual Edit save rejects before replacing a completed compilation 
   assert.equal((await workspaceRecords.records(uid, 'editCompilations', false)).find(value => value.id === original.id)!.data.title, 'Newer tab compilation');
   assert.equal((await workspaceRecords.records(uid, 'editReports', false))[0].data.title, 'Newer tab report');
 });
+
+test('worktable_active conflict reports errorKind conflict, pauses loop on dismissError, and recovers via saveCurrentOverConflict', async () => {
+  const uid = 'ghost_worktable_conflict';
+  await saveWorkspaceRecord(uid, 'worktable', { id: 'worktable_active', input: 'Initial saved draft' });
+  const hook = renderHook(() => {
+    const [draft, setDraft] = React.useState({ id: 'worktable_active', input: '' });
+    return { draft, setDraft, ...useRecordDraft(uid, 'worktable', draft, setDraft, true, undefined, 25) };
+  });
+  await waitFor(() => assert.equal(hook.result.current.ready, true));
+  await waitFor(() => assert.equal(hook.result.current.draft.input, 'Initial saved draft'));
+
+  // Simulate another tab updating worktable_active.
+  await saveWorkspaceRecord(uid, 'worktable', { id: 'worktable_active', input: 'Other tab update' });
+
+  act(() => hook.result.current.setDraft({ id: 'worktable_active', input: 'My current edits' }));
+  await waitFor(() => assert.equal(hook.result.current.errorKind, 'conflict'));
+  assert.match(hook.result.current.error, /another tab/);
+
+  // Dismissing a conflict banner keeps user edits and stops autosave from immediately re-throwing.
+  act(() => hook.result.current.dismissError());
+  assert.equal(hook.result.current.error, '');
+  assert.equal(hook.result.current.errorKind, null);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(hook.result.current.error, '');
+  assert.equal((await workspaceRecords.records(uid, 'worktable', false)).find(r => r.id === 'worktable_active')!.data.input, 'Other tab update');
+
+  // Explicitly choosing Keep My Edits & Save syncs the latest changeId and commits current edits.
+  await act(async () => {
+    await hook.result.current.saveCurrentOverConflict();
+  });
+  assert.equal(hook.result.current.error, '');
+  assert.equal(hook.result.current.errorKind, null);
+  assert.equal((await workspaceRecords.records(uid, 'worktable', false)).find(r => r.id === 'worktable_active')!.data.input, 'My current edits');
+});
+

@@ -138,8 +138,8 @@ export const AI_CAPABILITY_REGISTRY: Readonly<Record<AiCapabilityId, AiCapabilit
   live_translation: {
     capability: 'live_translation',
     provider: 'google_gemini',
-    defaultModel: 'gemini-3.5-live-translate-preview',
-    allowedModels: ['gemini-3.5-live-translate-preview'],
+    defaultModel: 'gemini-4-live-translate',
+    allowedModels: ['gemini-4-live-translate', 'gemini-3.5-live-translate-preview'],
     modality: 'realtime_audio',
     supportsGroundingSearch: false,
     description: 'Real-time speech-to-speech translation via ticket-gated WebSocket.',
