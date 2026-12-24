@@ -893,3 +893,234 @@ test('HTTP Integration — Public allowlist, JSON-LD, Certificate SVG, auth/owne
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Scenario 8 — Embedded SVG provenance, reviewState gating, character appearances, settable pricing owner isolation, and Stripe 503 safeguard', async () => {
+  const { service, backend } = makeFreshHarness('2026-12-20T10:00:00.000Z');
+  await service.ensureOrchidCameoPilotFixture();
+
+  // 1. Submit a Character Mint in pending_review -> hidden from public list until published
+  const proposedChar = await service.proposeMintEdition({
+    creatorUid: 'creator_celeste',
+    creatorHandle: 'celeste_atelier',
+    creatorDisplayName: 'Celeste Atelier',
+    editionId: 'ed_celeste-doll-001',
+    slug: 'celeste-doll-001',
+    editionLabel: 'Celeste Doll No. 001',
+    title: 'Celeste Doll No. 001',
+    description: 'Original porcelain doll character available for editorial guest appearances.',
+    tags: ['character', 'dolls'],
+    componentId: 'celeste-doll',
+    componentRevision: 'v1',
+    componentLabel: 'Celeste Doll',
+    componentType: 'dolls',
+    assetKind: 'doll_passport_component',
+    mintKind: 'character',
+    category: 'dolls',
+    reviewState: 'pending_review',
+    directLicensePriceMinor: 4500,
+    characterIdentity: {
+      dollId: 'doll_celeste_001',
+      characterName: 'Celeste Doll No. 001',
+      canonicalTraits: ['Emerald brooch', 'Silk ribbon'],
+      restrictedRepresentations: ['Editorial muse character'],
+      adaptationPermissions: {
+        restyle: false,
+        wardrobe: true,
+        environment: true,
+        differentMedium: false,
+        stories: true,
+        collaborations: false,
+        dialogue: false,
+        retainSpecifiedTraits: true,
+        aiAssistedGeneration: false,
+        publishedEditorials: true,
+        commercialCampaigns: false,
+        animation: false,
+        creditRequired: true,
+        linkToOriginal: true,
+        includeInAppearanceHistory: true,
+      },
+      appearanceCount: 0,
+      authorizedAppearances: [],
+      humanLikenessSeparateRelease: false,
+    },
+    svgMarkup:
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><circle cx="100" cy="80" r="36" fill="none" stroke="#141413"/></svg>',
+    contributors: [
+      {
+        contributorId: 'creator_celeste',
+        displayName: 'Celeste Atelier',
+        handle: 'celeste_atelier',
+        role: 'Originator',
+        shareBps: 10000,
+      },
+    ],
+    authorityEvidence: {
+      rightsHolderId: 'creator_celeste',
+      rightsHolderName: 'Celeste Atelier',
+      authorityKind: 'original_creator',
+      subjectReleaseDocumented: false,
+      photographerReleaseDocumented: false,
+      attestedAtIso: '2026-12-20T10:00:00.000Z',
+    },
+    requestedScopes: {
+      publicPreview: true,
+      subscriberComposition: true,
+      directCommercialUse: true,
+    },
+    approvedProviders: ['mimi-foundry-renderer'],
+    acceptedTermsVersion: CURRENT_MINT_TERMS_VERSION,
+    privateSource: {
+      sourceKind: 'doll_passport',
+      sourceRecordId: 'doll_celeste_001',
+      ownerUid: 'creator_celeste',
+    },
+  });
+
+  assert.equal(proposedChar.status, 'issued');
+  assert.equal(proposedChar.publicView?.assetUrn?.startsWith('mimi:character:'), true);
+
+  // Pending review MUST NOT show up in public catalog yet
+  const publicBeforePublish = await service.listPublicEditions();
+  assert.equal(
+    publicBeforePublish.some((e) => e.editionId === 'ed_celeste-doll-001'),
+    false
+  );
+
+  // Owner publishes to circulation -> now visible publicly
+  const published = await service.updateEditionReviewState({
+    editionId: 'ed_celeste-doll-001',
+    actorUid: 'creator_celeste',
+    reviewState: 'in_circulation',
+  });
+  assert.equal(published.reviewState, 'in_circulation');
+
+  const publicAfterPublish = await service.listPublicEditions();
+  assert.equal(
+    publicAfterPublish.some((e) => e.editionId === 'ed_celeste-doll-001'),
+    true
+  );
+
+  // Record an authorized appearance
+  const appearance = await service.recordAuthorizedAppearance({
+    editionId: 'ed_celeste-doll-001',
+    title: 'Orchidelirium — Plate XVII',
+    interpreterHandle: 'orchid_studio',
+    interpreterDisplayName: 'Orchid Studio',
+    roleSummary: 'Guest appearance and art direction',
+    publicationPath: '/p/orchidelirium',
+  });
+  assert.equal(appearance.title, 'Orchidelirium — Plate XVII');
+
+  // Verify embedded SVG provenance manifest
+  const provSvg = await service.getEditionProvenanceSvg('celeste-doll-001', 'https://mimi.you');
+  assert.ok(provSvg);
+  assert.equal(provSvg!.svg.includes('id="mimi-provenance-manifest"'), true);
+  assert.equal(provSvg!.svg.includes('mimi:character:celeste-doll-001'), true);
+  assert.equal(provSvg!.svg.includes('c2pa.ingredient.v3'), true);
+
+  // HTTP route checks (with STRIPE_SECRET_KEY explicitly absent)
+  const app = express();
+  app.use(express.json());
+  registerMimiMintPilotRoutes(app, {
+    backend,
+    mintServiceOverride: service,
+    authenticateCaller: async () => {
+      throw new Error('No token');
+    },
+    resolveRequestAssetOrigin: () => 'http://127.0.0.1:3000',
+    env: {
+      MIMI_MINT_PILOT_ENABLED: 'true',
+      MIMI_MINT_SANDBOX_MODE: 'true',
+      STRIPE_SECRET_KEY: '',
+      STRIPE_LIVE_SECRET_KEY: '',
+      MIMIYOU_STRIPE_SECRET_KEY: '',
+    },
+  });
+  const server = app.listen(0);
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Failed to bind ephemeral HTTP test port.');
+  }
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    // 1. Config exposes stripeConfigured: false
+    const cfgRes = await fetch(`${baseUrl}/api/mint/config`);
+    const cfgJson = (await cfgRes.json()) as { stripeConfigured: boolean; stripeMode: string };
+    assert.equal(cfgJson.stripeConfigured, false);
+    assert.equal(cfgJson.stripeMode, 'unconfigured');
+
+    // 2. Provenance SVG endpoint returns image/svg+xml with manifest
+    const svgRes = await fetch(`${baseUrl}/api/mint/editions/celeste-doll-001/asset.svg`);
+    assert.equal(svgRes.status, 200);
+    assert.equal((svgRes.headers.get('content-type') || '').includes('image/svg+xml'), true);
+    const svgBody = await svgRes.text();
+    assert.equal(svgBody.includes('mimi-provenance-manifest'), true);
+
+    // 3. Lineage endpoint returns character identity & authorized appearance
+    const linRes = await fetch(`${baseUrl}/api/mint/editions/celeste-doll-001/lineage`);
+    assert.equal(linRes.status, 200);
+    const linJson = (await linRes.json()) as {
+      assetUrn: string;
+      characterIdentity: { authorizedAppearances: Array<{ title: string }> };
+    };
+    assert.equal(linJson.assetUrn.startsWith('mimi:character:'), true);
+    assert.equal(linJson.characterIdentity.authorizedAppearances[0]?.title, 'Orchidelirium — Plate XVII');
+
+    // 4. Non-owner CANNOT update creator's license price (403)
+    const badPriceOwner = await fetch(`${baseUrl}/api/mint/editions/ed_celeste-doll-001/pricing`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-mimi-sandbox-actor': 'sandbox_intruder',
+      },
+      body: JSON.stringify({ priceMinor: 100 }),
+    });
+    assert.equal(badPriceOwner.status, 403);
+
+    // 5. Owner can update license price (200)
+    const okPriceOwner = await fetch(`${baseUrl}/api/mint/editions/ed_orchid-cameo-001/pricing`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-mimi-sandbox-actor': 'creator_orchid_studio',
+      },
+      body: JSON.stringify({ priceMinor: 3500 }),
+    });
+    assert.equal(okPriceOwner.status, 200);
+    const updatedJson = (await okPriceOwner.json()) as {
+      edition: { directLicensePriceMinor: number };
+    };
+    assert.equal(updatedJson.edition.directLicensePriceMinor, 3500);
+
+    // 6. Direct pricing validation rejects invalid price (< 100 cents)
+    const invalidPriceRes = await fetch(`${baseUrl}/api/mint/editions/ed_orchid-cameo-001/pricing`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-mimi-sandbox-actor': 'creator_orchid_studio',
+      },
+      body: JSON.stringify({ priceMinor: 25 }),
+    });
+    assert.equal(invalidPriceRes.status, 400);
+
+    // 7. Stripe checkout returns 503 STRIPE_NOT_CONFIGURED when key is unset (no fake checkout!)
+    const checkoutRes = await fetch(`${baseUrl}/api/mint/stripe/checkout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-mimi-sandbox-actor': 'sandbox_buyer',
+      },
+      body: JSON.stringify({
+        editionId: 'ed_celeste-doll-001',
+        grossMinor: 1, // ignored server-side
+      }),
+    });
+    assert.equal(checkoutRes.status, 503);
+    const checkoutJson = (await checkoutRes.json()) as { code: string };
+    assert.equal(checkoutJson.code, 'STRIPE_NOT_CONFIGURED');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

@@ -176,13 +176,131 @@ export interface MimiMintPrivateSourceRef {
   ownerUid: string;
 }
 
+export type MimiMintKind = 'object' | 'character' | 'composition' | 'collection';
+
+export type MimiMintCategory =
+  | 'frames'
+  | 'adornments'
+  | 'textures'
+  | 'illustrations'
+  | 'typography'
+  | 'layouts'
+  | 'wardrobe'
+  | 'dolls'
+  | 'palettes'
+  | 'atmospheres';
+
+export const MIMI_MINT_LAUNCH_CATEGORIES: ReadonlyArray<{
+  id: MimiMintCategory;
+  label: string;
+  examples: string;
+  launchDefault: boolean;
+}> = [
+  { id: 'frames', label: 'Frames', examples: 'Cameos, borders, ornamental enclosures', launchDefault: true },
+  { id: 'adornments', label: 'Adornments', examples: 'Bows, charms, ribbons, jewelry', launchDefault: true },
+  { id: 'textures', label: 'Textures', examples: 'Lace, paper, fabric, grain', launchDefault: true },
+  { id: 'illustrations', label: 'Illustrations', examples: 'Botanical drawings, symbols, objects', launchDefault: true },
+  { id: 'dolls', label: 'Dolls & Characters', examples: 'Authorized characters and likenesses', launchDefault: true },
+  { id: 'typography', label: 'Typography', examples: 'Original lettering, decorative titles', launchDefault: false },
+  { id: 'layouts', label: 'Layouts', examples: 'Zine spreads, editorial templates', launchDefault: false },
+  { id: 'wardrobe', label: 'Wardrobe', examples: 'Garments, accessories, styling elements', launchDefault: false },
+  { id: 'palettes', label: 'Palettes', examples: 'Curated color compositions', launchDefault: false },
+  { id: 'atmospheres', label: 'Atmospheres', examples: 'Creative treatments and visual recipes', launchDefault: false },
+] as const;
+
+export type MimiMintReviewState =
+  | 'pending_review'
+  | 'in_circulation'
+  | 'changes_requested'
+  | 'withdrawn';
+
+export interface MimiMintCharacterAdaptationPermissions {
+  // Appearance
+  restyle: boolean;
+  wardrobe: boolean;
+  environment: boolean;
+  differentMedium: boolean;
+  // Narrative
+  stories: boolean;
+  collaborations: boolean;
+  dialogue: boolean;
+  retainSpecifiedTraits: boolean;
+  // Production
+  aiAssistedGeneration: boolean;
+  publishedEditorials: boolean;
+  commercialCampaigns: boolean;
+  animation: boolean;
+  // Attribution
+  creditRequired: boolean;
+  linkToOriginal: boolean;
+  includeInAppearanceHistory: boolean;
+}
+
+export const DEFAULT_CHARACTER_ADAPTATION_PERMISSIONS: MimiMintCharacterAdaptationPermissions = {
+  restyle: false,
+  wardrobe: false,
+  environment: false,
+  differentMedium: false,
+  stories: false,
+  collaborations: false,
+  dialogue: false,
+  retainSpecifiedTraits: true,
+  aiAssistedGeneration: false,
+  publishedEditorials: false,
+  commercialCampaigns: false,
+  animation: false,
+  creditRequired: true,
+  linkToOriginal: true,
+  includeInAppearanceHistory: false,
+};
+
+export interface MimiMintCompositionIngredient {
+  assetUrn: string;
+  editionId: string;
+  editionLabel: string;
+  componentId: string;
+  componentRevision: string;
+  creatorHandle: string;
+  creatorCredit: string;
+  role: string; // e.g. 'Original character', 'Frame', 'Wardrobe', 'Art direction'
+  mintKind?: MimiMintKind;
+  approvedByteDigest?: string;
+}
+
+export interface MimiMintAuthorizedAppearance {
+  appearanceId: string;
+  title: string; // e.g. 'Orchidelirium — Plate XVII'
+  interpreterHandle: string;
+  interpreterDisplayName: string;
+  roleSummary: string; // e.g. 'Art direction and interpretation'
+  publicationPath?: string;
+  recordedAtIso: string;
+  ingredients: MimiMintCompositionIngredient[];
+}
+
+export interface MimiMintPublicCharacterCard {
+  dollId: string;
+  characterName: string;
+  canonicalTraits: string[];
+  restrictedRepresentations: string[];
+  adaptationPermissions: MimiMintCharacterAdaptationPermissions;
+  appearanceCount: number;
+  authorizedAppearances: MimiMintAuthorizedAppearance[];
+  humanLikenessSeparateRelease: boolean;
+}
+
 export interface MimiMintEditionRecord {
   editionId: string;
+  assetUrn?: string; // Format-independent persistent identity (e.g. mimi:character:duchess-001)
   slug: string;
   editionNumber: number;
   editionLabel: string; // e.g. "Orchid Cameo No. 001"
   title: string;
   description: string;
+  mintKind?: MimiMintKind;
+  category?: MimiMintCategory;
+  reviewState?: MimiMintReviewState;
+  reviewNote?: string;
   creatorUid: string;
   creatorHandle: string;
   creatorDisplayName: string; // e.g. "Orchid Studio"
@@ -195,6 +313,8 @@ export interface MimiMintEditionRecord {
   contributors: MimiMintContributorSplit[];
   splitVersion: number;
   issuancePriceMinor: number; // Always 0 (free minting)
+  /** Creator-settable USD commercial license price in minor units (cents), used by real Stripe Checkout. */
+  directLicensePriceMinor?: number | null;
   currency: 'USD';
   openingEarningsMinor: number; // Always 0
   status: 'active' | 'disputed' | 'revoked';
@@ -202,6 +322,10 @@ export interface MimiMintEditionRecord {
   issuedAtIso: string;
   updatedAtIso: string;
   authorizedEmbedDomains: string[];
+  /** Character-level identity & adaptation rights (linked to Doll Passport without private photos). */
+  characterIdentity?: MimiMintPublicCharacterCard | null;
+  /** Recorded source ingredients if this edition builds on other Mints. */
+  compositionIngredients?: MimiMintCompositionIngredient[];
   /** Strictly private fields — NEVER included in PublicEditionView, HTML, JSON-LD, embed, or print. */
   privateSource: MimiMintPrivateSourceRef;
   privateTasteObservationIds: string[];
@@ -224,11 +348,15 @@ export interface MimiMintEditionRecord {
  */
 export interface MimiMintPublicEditionView {
   editionId: string;
+  assetUrn: string;
   slug: string;
   editionNumber: number;
   editionLabel: string;
   title: string;
   description: string;
+  mintKind: MimiMintKind;
+  category: MimiMintCategory;
+  reviewState: MimiMintReviewState;
   creatorCredit: string;
   creatorHandle: string;
   creatorCatalogPath: string;
@@ -241,9 +369,11 @@ export interface MimiMintPublicEditionView {
   approvedPreviewDataUri: string;
   approvedPreviewSvg?: string;
   approvedByteDigest: string;
+  provenanceSvgPath: string;
   permittedUsesSummary: string[];
   subscriberIncluded: boolean;
   directLicenseAvailable: boolean;
+  directLicensePriceMinor: number | null;
   issuancePriceMinor: 0;
   currency: 'USD';
   termsSummary: string;
@@ -259,6 +389,10 @@ export interface MimiMintPublicEditionView {
   offChainReceiptDigest: string;
   offChainReceiptSignature: string;
   verificationStatusNote: string;
+  characterIdentity?: MimiMintPublicCharacterCard | null;
+  compositionIngredients: MimiMintCompositionIngredient[];
+  collectCount?: number;
+  usageCount?: number;
 }
 
 export interface MimiMintDiscoveryEvent {
@@ -435,7 +569,7 @@ export interface MimiMintDirectLicenseOrder {
   deliverableStatus: 'pending' | 'dispatched' | 'completed' | 'failed';
   entitlementStatus: 'pending' | 'payable' | 'reversed';
   settlementState: MimiMintSettlementState;
-  paymentProvider: 'stripe_sandbox' | 'local_sandbox_simulated';
+  paymentProvider: 'stripe_sandbox' | 'local_sandbox_simulated' | 'stripe_checkout';
   simulatedReceiptLabel?: string;
   paymentIntentId?: string | null;
   settledWebhookEventId?: string | null;

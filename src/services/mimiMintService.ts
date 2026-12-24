@@ -1,10 +1,14 @@
 import { createHash, createHmac } from 'node:crypto';
 import {
   ALL_MIMI_MINT_GRANT_SCOPES,
+  DEFAULT_CHARACTER_ADAPTATION_PERMISSIONS,
   DEFAULT_MIMI_MINT_SCOPE_MAP,
   type MimiMintAssetKind,
+  type MimiMintAuthorizedAppearance,
   type MimiMintAuthorityEvidence,
+  type MimiMintCategory,
   type MimiMintComponentRevision,
+  type MimiMintCompositionIngredient,
   type MimiMintContributorSplit,
   type MimiMintCreatorStatement,
   type MimiMintDependencyFinding,
@@ -17,6 +21,7 @@ import {
   type MimiMintExportReceipt,
   type MimiMintGrantRecord,
   type MimiMintGrantScope,
+  type MimiMintKind,
   type MimiMintLedgerEntry,
   type MimiMintLedgerLine,
   type MimiMintMonthlyPoolAdjustment,
@@ -25,8 +30,10 @@ import {
   type MimiMintPilotFlags,
   type MimiMintPoolAllocationRow,
   type MimiMintPrivateSourceRef,
+  type MimiMintPublicCharacterCard,
   type MimiMintPublicEditionView,
   type MimiMintRendererManifestItem,
+  type MimiMintReviewState,
   type MimiMintStatementLine,
   type MimiMintTasteObservation,
   type MimiMintTransferOutboxRecord,
@@ -136,6 +143,70 @@ function escapeXml(str: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;');
+}
+
+export function buildMintAssetUrn(mintKind: MimiMintKind, slug: string): string {
+  return `mimi:${mintKind}:${normalizeSlug(slug)}`;
+}
+
+/**
+ * Embeds a persistent, format-independent Creative Provenance manifest directly into an
+ * SVG layer's <metadata> element (C2PA-inspired ingredient assertion, strictly allowlisted).
+ * Note: Embedded metadata records authorship and authorized lineage inside Mimi exports;
+ * it does not by itself establish legal ownership or infringement.
+ */
+export function embedSvgProvenanceManifest(
+  svgMarkup: string,
+  manifest: {
+    assetUrn: string;
+    editionId: string;
+    editionLabel: string;
+    mintKind: MimiMintKind;
+    componentId: string;
+    componentRevision: string;
+    creatorCredit: string;
+    creatorHandle: string;
+    licenseType: string;
+    approvedByteDigest: string;
+    canonicalUrl: string;
+    issuedAtIso: string;
+    ingredients?: MimiMintCompositionIngredient[];
+  }
+): string {
+  const cleanSvg = String(svgMarkup || '').trim();
+  if (!cleanSvg || !/<svg\b/i.test(cleanSvg)) return cleanSvg;
+
+  const withoutExisting = cleanSvg.replace(
+    /<metadata\b[^>]*id=["']mimi-provenance-manifest["'][^>]*>[\s\S]*?<\/metadata>/gi,
+    ''
+  );
+  const payload = {
+    '@context': 'https://mimi.you/ns/provenance/v1',
+    standard: 'mimi-ingredient-manifest-v1',
+    c2paCompatibleMapping: 'c2pa.ingredient.v3',
+    assetUrn: manifest.assetUrn,
+    editionId: manifest.editionId,
+    editionLabel: manifest.editionLabel,
+    mintKind: manifest.mintKind,
+    componentId: manifest.componentId,
+    componentRevision: manifest.componentRevision,
+    originalCreator: {
+      handle: manifest.creatorHandle,
+      name: manifest.creatorCredit,
+    },
+    licenseType: manifest.licenseType,
+    approvedByteDigest: manifest.approvedByteDigest,
+    canonicalRecord: manifest.canonicalUrl,
+    issuedAtIso: manifest.issuedAtIso,
+    ingredients: manifest.ingredients || [],
+    attributionNote:
+      'Records registered authorship and authorized ingredients. Embedded metadata does not alone establish legal ownership or infringement.',
+  };
+
+  const escapedJson = escapeXml(JSON.stringify(payload, null, 2));
+  const metadataBlock = `\n  <metadata id="mimi-provenance-manifest" data-mimi-urn="${escapeXml(manifest.assetUrn)}" data-mimi-edition="${escapeXml(manifest.editionId)}" data-mimi-rev="${escapeXml(manifest.componentRevision)}">${escapedJson}</metadata>`;
+
+  return withoutExisting.replace(/(<svg\b[^>]*>)/i, `$1${metadataBlock}`);
 }
 
 export function getUtcPeriodKey(isoTimestamp: string): string {
@@ -436,14 +507,33 @@ export function projectPublicEditionView(
 
   const componentLabel = activeComponent?.label || edition.componentType;
   const componentRevision = activeComponent?.revision || edition.activeComponentRevision;
+  const mintKind: MimiMintKind = edition.mintKind || (edition.componentType === 'character' ? 'character' : 'object');
+  const category: MimiMintCategory =
+    edition.category ||
+    (mintKind === 'character'
+      ? 'dolls'
+      : /frame|cameo|border/i.test(edition.componentType)
+        ? 'frames'
+        : /texture|lace|paper/i.test(edition.componentType)
+          ? 'textures'
+          : /bow|ribbon|charm|adorn/i.test(edition.componentType)
+            ? 'adornments'
+            : 'illustrations');
+  const reviewState: MimiMintReviewState =
+    edition.reviewState || (edition.status === 'revoked' ? 'withdrawn' : 'in_circulation');
+  const assetUrn = edition.assetUrn || buildMintAssetUrn(mintKind, edition.slug);
 
   return {
     editionId: edition.editionId,
+    assetUrn,
     slug: edition.slug,
     editionNumber: edition.editionNumber,
     editionLabel: edition.editionLabel,
     title: edition.title,
     description: edition.description,
+    mintKind,
+    category,
+    reviewState,
     creatorCredit: edition.creatorDisplayName,
     creatorHandle: edition.creatorHandle,
     creatorCatalogPath: `/@${encodeURIComponent(edition.creatorHandle)}?tab=mint`,
@@ -456,12 +546,19 @@ export function projectPublicEditionView(
     approvedPreviewDataUri: activeComponent?.approvedPreviewDataUri || '',
     approvedPreviewSvg: activeComponent?.sanitizedSvgMarkup,
     approvedByteDigest: activeComponent?.approvedByteDigest || '',
+    provenanceSvgPath: `/api/mint/editions/${encodeURIComponent(edition.slug)}/asset.svg`,
     permittedUsesSummary,
     subscriberIncluded,
     directLicenseAvailable,
+    directLicensePriceMinor:
+      typeof edition.directLicensePriceMinor === 'number' && edition.directLicensePriceMinor > 0
+        ? Math.floor(edition.directLicensePriceMinor)
+        : directLicenseAvailable
+          ? 1000
+          : null,
     issuancePriceMinor: 0,
     currency: 'USD',
-    termsSummary: `Issued free of charge under ${edition.acceptedTermsVersion}. Accepted terms govern permitted uses; private assets remain unpublished.`,
+    termsSummary: `Submitted free of charge under ${edition.acceptedTermsVersion}. Accepted terms govern permitted uses; private assets remain unpublished.`,
     acceptedTermsVersion: edition.acceptedTermsVersion,
     issuedAtIso: edition.issuedAtIso,
     canonicalEditionPath: `/editions/${encodeURIComponent(edition.slug)}`,
@@ -474,7 +571,11 @@ export function projectPublicEditionView(
     offChainReceiptDigest: edition.offChainReceipt.contentDigest,
     offChainReceiptSignature: edition.offChainReceipt.signatureHex,
     verificationStatusNote:
-      'Signed off-chain receipt issued. Independent third-party testnet verification is planned; current license status is checked live on this edition record.',
+      'Signed off-chain receipt issued. Embedded provenance records authorship and authorized ingredients; it does not alone establish legal ownership or infringement.',
+    characterIdentity: edition.characterIdentity || null,
+    compositionIngredients: Array.isArray(edition.compositionIngredients)
+      ? edition.compositionIngredients
+      : [],
   };
 }
 
@@ -530,6 +631,21 @@ export function buildPublicEditionJsonLd(
     embedUrl: `${cleanOrigin}${publicView.embedPath}`,
     certificateUrl: `${cleanOrigin}${publicView.certificatePath}`,
     certificateCopy: publicView.certificateCopy,
+    assetUrn: publicView.assetUrn,
+    mintKind: publicView.mintKind,
+    category: publicView.category,
+    provenanceSvgUrl: publicView.provenanceSvgPath
+      ? `${cleanOrigin}${publicView.provenanceSvgPath}`
+      : undefined,
+    directLicensePriceMinor: publicView.directLicensePriceMinor,
+    ...(publicView.characterIdentity
+      ? { characterIdentity: publicView.characterIdentity }
+      : {}),
+    ...(publicView.compositionIngredients && publicView.compositionIngredients.length > 0
+      ? { ingredients: publicView.compositionIngredients }
+      : {}),
+    provenanceNotice:
+      'Embedded provenance records authorship and authorized lineage on Mimi. It does not alone establish legal ownership or infringement.',
     offChainReceipt: {
       contentDigest: publicView.offChainReceiptDigest,
       signature: publicView.offChainReceiptSignature,
@@ -608,6 +724,12 @@ export interface ProposeMintInput {
   editionLabel: string;
   title: string;
   description: string;
+  mintKind?: MimiMintKind;
+  category?: MimiMintCategory;
+  reviewState?: MimiMintReviewState;
+  directLicensePriceMinor?: number | null;
+  characterIdentity?: Partial<MimiMintPublicCharacterCard> | null;
+  compositionIngredients?: MimiMintCompositionIngredient[];
   tags?: string[];
   componentId: string;
   componentRevision?: string;
@@ -700,7 +822,7 @@ export interface CreateDirectLicenseOrderInput {
   grossMinor?: number;
   creatorShareBps?: number;
   acceptedTermsVersion: string;
-  paymentProvider?: 'stripe_sandbox' | 'local_sandbox_simulated';
+  paymentProvider?: 'stripe_sandbox' | 'local_sandbox_simulated' | 'stripe_checkout';
 }
 
 export function createMimiMintService(options: MimiMintServiceOptions) {
@@ -967,13 +1089,54 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
       issuedAtIso: nowIso,
     });
 
+    const mintKind: MimiMintKind = input.mintKind || 'object';
+    const category: MimiMintCategory =
+      input.category || (mintKind === 'character' ? 'dolls' : 'frames');
+    const reviewState: MimiMintReviewState = input.reviewState || 'in_circulation';
+    const assetUrn = buildMintAssetUrn(mintKind, slug);
+    const directLicensePriceMinor =
+      typeof input.directLicensePriceMinor === 'number' && Number.isFinite(input.directLicensePriceMinor) && input.directLicensePriceMinor >= 100
+        ? Math.min(5_000_000, Math.floor(input.directLicensePriceMinor))
+        : input.requestedScopes?.directCommercialUse
+          ? 1000
+          : null;
+
+    const characterIdentity: MimiMintPublicCharacterCard | null =
+      mintKind === 'character' && input.characterIdentity
+        ? {
+            dollId: String(input.characterIdentity.dollId || input.privateSource.sourceRecordId || slug),
+            characterName: String(input.characterIdentity.characterName || input.title || input.editionLabel).trim(),
+            canonicalTraits: Array.isArray(input.characterIdentity.canonicalTraits)
+              ? input.characterIdentity.canonicalTraits.map((t) => String(t).trim()).filter(Boolean)
+              : [],
+            restrictedRepresentations: Array.isArray(input.characterIdentity.restrictedRepresentations)
+              ? input.characterIdentity.restrictedRepresentations.map((t) => String(t).trim()).filter(Boolean)
+              : [],
+            adaptationPermissions: {
+              ...DEFAULT_CHARACTER_ADAPTATION_PERMISSIONS,
+              ...(input.characterIdentity.adaptationPermissions || {}),
+            },
+            appearanceCount: Array.isArray(input.characterIdentity.authorizedAppearances)
+              ? input.characterIdentity.authorizedAppearances.length
+              : 0,
+            authorizedAppearances: Array.isArray(input.characterIdentity.authorizedAppearances)
+              ? input.characterIdentity.authorizedAppearances
+              : [],
+            humanLikenessSeparateRelease: Boolean(input.characterIdentity.humanLikenessSeparateRelease),
+          }
+        : null;
+
     const editionRecord: MimiMintEditionRecord = {
       editionId,
+      assetUrn,
       slug,
       editionNumber,
       editionLabel: input.editionLabel.trim(),
       title: input.title.trim(),
       description: input.description.trim(),
+      mintKind,
+      category,
+      reviewState,
       creatorUid: input.creatorUid.trim(),
       creatorHandle: normalizeHandle(input.creatorHandle),
       creatorDisplayName: input.creatorDisplayName.trim(),
@@ -988,6 +1151,7 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
       contributors,
       splitVersion: 1,
       issuancePriceMinor: 0,
+      directLicensePriceMinor,
       currency: 'USD',
       openingEarningsMinor: 0,
       status: 'active',
@@ -998,6 +1162,10 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
         input.authorizedEmbedDomains && input.authorizedEmbedDomains.length > 0
           ? input.authorizedEmbedDomains
           : ['mimi.you', 'localhost', '127.0.0.1'],
+      characterIdentity,
+      compositionIngredients: Array.isArray(input.compositionIngredients)
+        ? input.compositionIngredients
+        : [],
       privateSource: {
         ...input.privateSource,
         ownerUid: input.creatorUid.trim(),
@@ -1104,6 +1272,7 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
     const results: MimiMintPublicEditionView[] = [];
     for (const edition of all) {
       if (edition.status === 'revoked') continue;
+      if (edition.reviewState === 'pending_review' || edition.reviewState === 'withdrawn') continue;
       const grants = await listGrantsForEdition(edition.editionId);
       const allowsPreview = grants.some(
         (g) => g.status === 'active' && !g.revokedAtIso && g.scopes.publicPreview
@@ -1132,12 +1301,201 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
       if (filters?.permittedUse === 'direct' && !view.directLicenseAvailable) continue;
       if (filters?.query) {
         const q = filters.query.toLowerCase();
-        const hay = `${view.editionLabel} ${view.title} ${view.creatorCredit} ${view.componentLabel} ${view.tags.join(' ')}`.toLowerCase();
+        const hay = `${view.editionLabel} ${view.title} ${view.creatorCredit} ${view.componentLabel} ${view.category} ${view.mintKind} ${view.tags.join(' ')}`.toLowerCase();
         if (!hay.includes(q)) continue;
       }
       results.push(view);
     }
     return results.sort((a, b) => b.issuedAtIso.localeCompare(a.issuedAtIso));
+  }
+
+  /**
+   * Lists editions owned by a creator across review states (for My Mint Tin in Pocket).
+   */
+  async function listEditionsByCreator(creatorUid: string): Promise<MimiMintPublicEditionView[]> {
+    const cleanUid = String(creatorUid || '').trim();
+    if (!cleanUid) return [];
+    const all = await backend.listCollection<MimiMintEditionRecord>(
+      MIMI_MINT_COLLECTIONS.editions,
+      500
+    );
+    const owned = all.filter((ed) => ed.creatorUid === cleanUid);
+    const views = await Promise.all(
+      owned.map(async (edition) => {
+        const grants = await listGrantsForEdition(edition.editionId);
+        return projectPublicEditionView(edition, grants);
+      })
+    );
+    return views.sort((a, b) => b.issuedAtIso.localeCompare(a.issuedAtIso));
+  }
+
+  /**
+   * Updates the creator-settable USD commercial license price (minor units / cents) on an edition.
+   * Only the edition owner may set or clear this price.
+   */
+  async function updateEditionLicensePrice(params: {
+    editionId: string;
+    creatorUid: string;
+    priceMinor: number | null;
+  }): Promise<MimiMintPublicEditionView> {
+    const edition = await findEditionByIdOrSlug(params.editionId);
+    if (!edition) {
+      throw new MimiMintError(404, 'EDITION_NOT_FOUND', `Edition "${params.editionId}" was not found.`);
+    }
+    if (edition.creatorUid !== params.creatorUid) {
+      throw new MimiMintError(403, 'NOT_EDITION_OWNER', 'Only the creator can update this license price.');
+    }
+    let normalizedPrice: number | null = null;
+    if (params.priceMinor !== null) {
+      const value = Math.floor(Number(params.priceMinor));
+      if (!Number.isFinite(value) || value < 100 || value > 5_000_000) {
+        throw new MimiMintError(
+          400,
+          'INVALID_LICENSE_PRICE',
+          'Commercial license price must be between $1.00 and $50,000.00 (or cleared to disable direct purchase).'
+        );
+      }
+      normalizedPrice = value;
+    }
+    const updated: MimiMintEditionRecord = {
+      ...edition,
+      directLicensePriceMinor: normalizedPrice,
+      updatedAtIso: nowFn().toISOString(),
+    };
+    await backend.runTransaction(async (tx) => {
+      await tx.set(MIMI_MINT_COLLECTIONS.editions, updated.editionId, updated);
+    });
+    invalidateEditionCache(updated.editionId);
+    invalidateEditionCache(updated.slug);
+    const grants = await listGrantsForEdition(updated.editionId);
+    return projectPublicEditionView(updated, grants);
+  }
+
+  /**
+   * Updates an edition's publication review state (pending_review -> in_circulation / withdrawn).
+   */
+  async function updateEditionReviewState(params: {
+    editionId: string;
+    actorUid: string;
+    isAdmin?: boolean;
+    reviewState: MimiMintReviewState;
+    reviewNote?: string;
+  }): Promise<MimiMintPublicEditionView> {
+    const edition = await findEditionByIdOrSlug(params.editionId);
+    if (!edition) {
+      throw new MimiMintError(404, 'EDITION_NOT_FOUND', `Edition "${params.editionId}" was not found.`);
+    }
+    if (edition.creatorUid !== params.actorUid && !params.isAdmin) {
+      throw new MimiMintError(403, 'REVIEW_FORBIDDEN', 'Only the edition creator or a reviewer can update this status.');
+    }
+    const updated: MimiMintEditionRecord = {
+      ...edition,
+      reviewState: params.reviewState,
+      reviewNote: params.reviewNote ? String(params.reviewNote).slice(0, 400) : edition.reviewNote,
+      status: params.reviewState === 'withdrawn' ? 'revoked' : edition.status === 'revoked' ? 'active' : edition.status,
+      updatedAtIso: nowFn().toISOString(),
+    };
+    await backend.runTransaction(async (tx) => {
+      await tx.set(MIMI_MINT_COLLECTIONS.editions, updated.editionId, updated);
+    });
+    invalidateEditionCache(updated.editionId);
+    invalidateEditionCache(updated.slug);
+    const grants = await listGrantsForEdition(updated.editionId);
+    return projectPublicEditionView(updated, grants);
+  }
+
+  /**
+   * Records an authorized creative appearance for a Character or Object Mint (Creative Lineage).
+   */
+  async function recordAuthorizedAppearance(params: {
+    editionId: string;
+    title: string;
+    interpreterHandle: string;
+    interpreterDisplayName: string;
+    roleSummary: string;
+    publicationPath?: string;
+    ingredients?: MimiMintCompositionIngredient[];
+  }): Promise<MimiMintAuthorizedAppearance> {
+    const edition = await findEditionByIdOrSlug(params.editionId);
+    if (!edition) {
+      throw new MimiMintError(404, 'EDITION_NOT_FOUND', `Edition "${params.editionId}" was not found.`);
+    }
+    const nowIso = nowFn().toISOString();
+    const appearance: MimiMintAuthorizedAppearance = {
+      appearanceId: `app_${sha256Hex(`${edition.editionId}:${params.title}:${params.interpreterHandle}:${nowIso}`).slice(0, 12)}`,
+      title: String(params.title || 'Untitled Editorial').trim().slice(0, 140),
+      interpreterHandle: normalizeHandle(params.interpreterHandle),
+      interpreterDisplayName: String(params.interpreterDisplayName || params.interpreterHandle).trim().slice(0, 80),
+      roleSummary: String(params.roleSummary || 'Art direction and interpretation').trim().slice(0, 180),
+      publicationPath: params.publicationPath ? String(params.publicationPath).trim().slice(0, 200) : undefined,
+      recordedAtIso: nowIso,
+      ingredients: Array.isArray(params.ingredients) ? params.ingredients : [],
+    };
+    const currentCharacter: MimiMintPublicCharacterCard = edition.characterIdentity || {
+      dollId: edition.privateSource.sourceRecordId || edition.editionId,
+      characterName: edition.title,
+      canonicalTraits: [],
+      restrictedRepresentations: [],
+      adaptationPermissions: { ...DEFAULT_CHARACTER_ADAPTATION_PERMISSIONS },
+      appearanceCount: 0,
+      authorizedAppearances: [],
+      humanLikenessSeparateRelease: false,
+    };
+    const nextAppearances = [appearance, ...(currentCharacter.authorizedAppearances || [])].slice(0, 50);
+    const updated: MimiMintEditionRecord = {
+      ...edition,
+      characterIdentity: {
+        ...currentCharacter,
+        appearanceCount: nextAppearances.length,
+        authorizedAppearances: nextAppearances,
+      },
+      updatedAtIso: nowIso,
+    };
+    await backend.runTransaction(async (tx) => {
+      await tx.set(MIMI_MINT_COLLECTIONS.editions, updated.editionId, updated);
+    });
+    invalidateEditionCache(updated.editionId);
+    invalidateEditionCache(updated.slug);
+    return appearance;
+  }
+
+  /**
+   * Returns the approved SVG bytes with an embedded, allowlisted provenance <metadata> manifest.
+   */
+  async function getEditionProvenanceSvg(
+    editionIdOrSlug: string,
+    origin?: string
+  ): Promise<{ svg: string; filename: string; view: MimiMintPublicEditionView } | null> {
+    const view = await getPublicEdition(editionIdOrSlug);
+    if (!view || !view.approvedPreviewSvg) return null;
+    const cleanOrigin = (origin || defaultOrigin).replace(/\/+$/, '');
+    const licenseType = view.directLicenseAvailable && view.subscriberIncluded
+      ? 'subscriber-included+direct-commercial'
+      : view.subscriberIncluded
+        ? 'subscriber-included'
+        : view.directLicenseAvailable
+          ? 'direct-commercial'
+          : 'display-only';
+    const embeddedSvg = embedSvgProvenanceManifest(view.approvedPreviewSvg, {
+      assetUrn: view.assetUrn,
+      editionId: view.editionId,
+      editionLabel: view.editionLabel,
+      mintKind: view.mintKind,
+      componentId: view.componentId,
+      componentRevision: view.componentRevision,
+      creatorCredit: view.creatorCredit,
+      creatorHandle: view.creatorHandle,
+      licenseType,
+      approvedByteDigest: view.approvedByteDigest,
+      canonicalUrl: `${cleanOrigin}${view.canonicalEditionPath}`,
+      issuedAtIso: view.issuedAtIso,
+      ingredients: view.compositionIngredients,
+    });
+    return {
+      svg: embeddedSvg,
+      filename: `${view.slug}-${view.componentRevision}-provenance.svg`,
+      view,
+    };
   }
 
   /**
@@ -3012,6 +3370,10 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
       componentLabel: 'Oval frame',
       componentType: 'oval-frame',
       assetKind: 'doll_passport_component',
+      mintKind: 'object',
+      category: 'frames',
+      reviewState: 'in_circulation',
+      directLicensePriceMinor: 1000,
       svgMarkup: ORCHID_CAMEO_OVAL_FRAME_V2_SVG,
       contributors: [
         {
@@ -3088,6 +3450,11 @@ export function createMimiMintService(options: MimiMintServiceOptions) {
     proposeMintEdition,
     getPublicEdition,
     listPublicEditions,
+    listEditionsByCreator,
+    updateEditionLicensePrice,
+    updateEditionReviewState,
+    recordAuthorizedAppearance,
+    getEditionProvenanceSvg,
     findEditionByIdOrSlug,
     listGrantsForEdition,
     updateOrRevokeGrantScope,

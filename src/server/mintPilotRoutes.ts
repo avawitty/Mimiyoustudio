@@ -1,4 +1,5 @@
 import type express from 'express';
+import Stripe from 'stripe';
 import {
   buildPublicCertificateSvg,
   buildPublicEditionJsonLd,
@@ -7,9 +8,17 @@ import {
   MimiMintError,
   type MimiMintService,
 } from '../services/mimiMintService';
+import {
+  resolveConfiguredStripeSecretKey,
+  resolveConfiguredStripeWebhookSecret,
+} from '../services/stripeCommerceService';
 import type { DistributedAiUsageBackend } from '../services/distributedAiUsageStore';
 import type { VerifiedFirebaseCaller } from '../services/firestoreV2AuthPoC';
-import { ALL_MIMI_MINT_GRANT_SCOPES, type MimiMintGrantScope } from '../types/mimiMint';
+import {
+  ALL_MIMI_MINT_GRANT_SCOPES,
+  type MimiMintGrantScope,
+  type MimiMintReviewState,
+} from '../types/mimiMint';
 
 export interface RegisterMimiMintRoutesOptions {
   backend: DistributedAiUsageBackend;
@@ -124,12 +133,29 @@ export function registerMimiMintPilotRoutes(
   // 1. PUBLIC ALLOWLISTED EDITION, EMBED, JSON-LD, CERTIFICATE & CATALOG ROUTES
   // =========================================================================
 
+  const getStripeStatus = () => {
+    const key = resolveConfiguredStripeSecretKey(env);
+    if (!key) {
+      return { configured: false, mode: 'unconfigured' as const, key: '' };
+    }
+    if (key.startsWith('sk_live_') || key.startsWith('rk_live_')) {
+      return { configured: true, mode: 'live' as const, key };
+    }
+    if (key.startsWith('sk_test_') || key.startsWith('rk_test_')) {
+      return { configured: true, mode: 'test' as const, key };
+    }
+    return { configured: false, mode: 'unconfigured' as const, key: '' };
+  };
+
   app.get('/api/mint/config', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const stripeStatus = getStripeStatus();
     return res.json({
       flags: mintService.flags,
       termsVersion: CURRENT_MINT_TERMS_VERSION,
       sandboxMode: sandboxAllowed,
+      stripeConfigured: stripeStatus.configured,
+      stripeMode: stripeStatus.mode,
     });
   });
 
@@ -204,6 +230,64 @@ export function registerMimiMintPilotRoutes(
       return res.send(svg);
     } catch (error) {
       return sendMintError(res, error, 'Failed to generate Certificate of Edition.');
+    }
+  });
+
+  app.get('/api/mint/editions/:editionIdOrSlug/asset.svg', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const origin = options.resolveRequestAssetOrigin(req);
+      const result = await mintService.getEditionProvenanceSvg(
+        String(req.params.editionIdOrSlug || ''),
+        origin
+      );
+      if (!result) {
+        return res.status(404).send('Approved Mint SVG asset not found.');
+      }
+      res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Content-Disposition', `inline; filename="${result.filename}"`);
+      return res.send(result.svg);
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to generate provenance-embedded SVG.');
+    }
+  });
+
+  app.get('/api/mint/editions/:editionIdOrSlug/lineage', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const view = await mintService.getPublicEdition(String(req.params.editionIdOrSlug || ''));
+      if (!view) {
+        return res.status(404).json({ error: 'Public edition not found.', code: 'EDITION_NOT_FOUND' });
+      }
+      return res.json({
+        editionId: view.editionId,
+        slug: view.slug,
+        assetUrn: view.assetUrn,
+        mintKind: view.mintKind,
+        creatorCredit: view.creatorCredit,
+        creatorHandle: view.creatorHandle,
+        compositionIngredients: view.compositionIngredients || [],
+        characterIdentity: view.characterIdentity || null,
+        provenanceSvgPath: view.provenanceSvgPath || null,
+        attributionNote:
+          'Embedded provenance records authorship and authorized lineage on Mimi. It does not alone establish legal ownership or infringement.',
+      });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to load edition lineage.');
+    }
+  });
+
+  app.get('/api/mint/my-editions', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const actor = await resolveActor(req);
+      const editions = await mintService.listEditionsByCreator(actor.uid);
+      return res.json({ editions, count: editions.length });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to load your Mint Tin editions.');
     }
   });
 
@@ -300,6 +384,25 @@ export function registerMimiMintPilotRoutes(
         componentType:
           typeof body.componentType === 'string' ? body.componentType : 'component',
         assetKind: body.assetKind || 'doll_passport_component',
+        mintKind: typeof body.mintKind === 'string' ? body.mintKind : undefined,
+        category: typeof body.category === 'string' ? body.category : undefined,
+        reviewState:
+          body.reviewState === 'pending_review' || body.reviewState === 'in_circulation'
+            ? body.reviewState
+            : undefined,
+        directLicensePriceMinor:
+          body.directLicensePriceMinor === null
+            ? null
+            : typeof body.directLicensePriceMinor === 'number'
+              ? Math.round(body.directLicensePriceMinor)
+              : undefined,
+        characterIdentity:
+          body.characterIdentity && typeof body.characterIdentity === 'object'
+            ? body.characterIdentity
+            : undefined,
+        compositionIngredients: Array.isArray(body.compositionIngredients)
+          ? body.compositionIngredients
+          : undefined,
         svgMarkup: String(body.svgMarkup || ''),
         isDerivedReconstruction: Boolean(body.isDerivedReconstruction),
         parentComponentId: body.parentComponentId || null,
@@ -376,6 +479,94 @@ export function registerMimiMintPilotRoutes(
       return res.json({ grant });
     } catch (error) {
       return sendMintError(res, error, 'Failed to update edition grant scope.');
+    }
+  });
+
+  app.post('/api/mint/editions/:editionId/pricing', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const actor = await resolveActor(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const rawPrice = body.priceMinor;
+      let priceMinor: number | null;
+      if (rawPrice === null || rawPrice === undefined || rawPrice === '') {
+        priceMinor = null;
+      } else {
+        const parsed = Number(rawPrice);
+        if (!Number.isFinite(parsed) || !Number.isInteger(parsed) || parsed < 100 || parsed > 5_000_000) {
+          return res.status(400).json({
+            error: 'Commercial license price must be between $1.00 and $50,000.00 (100 to 5,000,000 cents).',
+            code: 'INVALID_PRICE',
+          });
+        }
+        priceMinor = parsed;
+      }
+      const edition = await mintService.updateEditionLicensePrice({
+        editionId: String(req.params.editionId || ''),
+        creatorUid: actor.uid,
+        priceMinor,
+      });
+      return res.json({ edition });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to update edition license price.');
+    }
+  });
+
+  app.post('/api/mint/editions/:editionId/review', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const actor = await resolveActor(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const allowedStates = new Set<MimiMintReviewState>([
+        'pending_review',
+        'in_circulation',
+        'changes_requested',
+        'withdrawn',
+      ]);
+      const nextState = String(body.reviewState || '') as MimiMintReviewState;
+      if (!allowedStates.has(nextState)) {
+        return res.status(400).json({ error: 'Invalid reviewState value.', code: 'INVALID_REVIEW_STATE' });
+      }
+      const edition = await mintService.updateEditionReviewState({
+        editionId: String(req.params.editionId || ''),
+        actorUid: actor.uid,
+        isAdmin: actor.isAdmin,
+        reviewState: nextState,
+        reviewNote: typeof body.reviewNote === 'string' ? body.reviewNote.slice(0, 500) : undefined,
+      });
+      return res.json({ edition });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to update Mint review state.');
+    }
+  });
+
+  app.post('/api/mint/editions/:editionId/appearances', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const actor = await resolveActor(req);
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const title = String(body.title || '').trim().slice(0, 140);
+      if (!title) {
+        return res.status(400).json({ error: 'Appearance title is required.', code: 'MISSING_TITLE' });
+      }
+      const appearance = await mintService.recordAuthorizedAppearance({
+        editionId: String(req.params.editionId || ''),
+        title,
+        interpreterHandle: String(body.interpreterHandle || actor.handle).trim().slice(0, 64),
+        interpreterDisplayName: String(body.interpreterDisplayName || actor.handle).trim().slice(0, 100),
+        roleSummary: String(body.roleSummary || 'Authorized appearance and interpretation').trim().slice(0, 200),
+        publicationPath:
+          typeof body.publicationPath === 'string' && body.publicationPath.startsWith('/')
+            ? body.publicationPath.slice(0, 200)
+            : undefined,
+        ingredients: Array.isArray(body.ingredients) ? body.ingredients : undefined,
+      });
+      return res.status(201).json({ appearance });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to record authorized appearance.');
     }
   });
 
@@ -652,6 +843,186 @@ export function registerMimiMintPilotRoutes(
       return res.json({ transfers, livePayoutsEnabled: false });
     } catch (error) {
       return sendMintError(res, error, 'Failed to process sandbox transfer outbox.');
+    }
+  });
+
+  // =========================================================================
+  // 4b. REAL STRIPE CHECKOUT & WEBHOOK FOR SETTABLE COMMERCIAL LICENSES
+  // =========================================================================
+
+  app.post('/api/mint/stripe/checkout', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const actor = await resolveActor(req);
+      const stripeStatus = getStripeStatus();
+      if (!stripeStatus.configured) {
+        return res.status(503).json({
+          code: 'STRIPE_NOT_CONFIGURED',
+          error:
+            'Stripe checkout is not configured yet. Add STRIPE_SECRET_KEY (and STRIPE_WEBHOOK_SECRET) in your environment to accept live or test license payments.',
+        });
+      }
+
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const editionIdOrSlug = String(body.editionId || '').trim();
+      const view = await mintService.getPublicEdition(editionIdOrSlug);
+      if (!view) {
+        return res.status(404).json({ error: 'Public edition not found.', code: 'EDITION_NOT_FOUND' });
+      }
+      if (!view.directLicenseAvailable) {
+        return res.status(403).json({
+          error: 'Direct commercial licensing is not enabled for this edition.',
+          code: 'DIRECT_LICENSE_UNAVAILABLE',
+        });
+      }
+
+      // Server-authoritative pricing: NEVER trust a client-supplied price.
+      const authoritativePriceMinor = view.directLicensePriceMinor;
+      if (
+        typeof authoritativePriceMinor !== 'number' ||
+        !Number.isInteger(authoritativePriceMinor) ||
+        authoritativePriceMinor < 100
+      ) {
+        return res.status(400).json({
+          error: 'The creator has not set a commercial license price for this edition yet.',
+          code: 'PRICE_NOT_SET',
+        });
+      }
+
+      const buyerOrganization = String(body.buyerOrganization || actor.handle).trim().slice(0, 120);
+      const projectName = String(body.projectName || `${view.editionLabel} License`).trim().slice(0, 140);
+      const commercialScope = String(
+        body.commercialScope || 'Commercial single-project license (non-exclusive)'
+      )
+        .trim()
+        .slice(0, 240);
+
+      const order = await mintService.createDirectLicenseOrder({
+        editionId: view.editionId,
+        componentRevision: view.componentRevision,
+        buyerUid: actor.uid,
+        buyerOrganization,
+        buyerIdentityDisclosure: 'named_organization',
+        commercialScope,
+        projectName,
+        approvedProvider: String(body.approvedProvider || 'gemini-managed'),
+        grossMinor: authoritativePriceMinor,
+        creatorShareBps: defaultDirectSplitCreatorBps,
+        acceptedTermsVersion: CURRENT_MINT_TERMS_VERSION,
+        paymentProvider: 'stripe_checkout',
+      });
+
+      const origin = options.resolveRequestAssetOrigin(req).replace(/\/+$/, '');
+      const returnPath = view.canonicalEditionPath || `/mints/${encodeURIComponent(view.slug)}`;
+      const stripe = new Stripe(stripeStatus.key);
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        line_items: [
+          {
+            quantity: 1,
+            price_data: {
+              currency: 'usd',
+              unit_amount: authoritativePriceMinor,
+              product_data: {
+                name: `${view.editionLabel} — Commercial License`,
+                description: `${commercialScope} (${view.assetUrn || view.editionId})`,
+              },
+            },
+          },
+        ],
+        metadata: {
+          mimiKind: 'mint_direct_license',
+          orderId: order.orderId,
+          editionId: view.editionId,
+          buyerUid: actor.uid,
+          assetUrn: view.assetUrn || '',
+        },
+        success_url: `${origin}${returnPath}?license=success&orderId=${encodeURIComponent(order.orderId)}`,
+        cancel_url: `${origin}${returnPath}?license=cancelled`,
+      });
+
+      return res.status(201).json({
+        mode: 'stripe_checkout',
+        stripeMode: stripeStatus.mode,
+        orderId: order.orderId,
+        sessionId: session.id,
+        checkoutUrl: session.url,
+        amountMinor: authoritativePriceMinor,
+        currency: 'usd',
+      });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to initiate Stripe checkout for this Mint license.');
+    }
+  });
+
+  app.post('/api/mint/stripe/webhook', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      await ensureSeededOnce();
+      const stripeStatus = getStripeStatus();
+      const webhookSecret = resolveConfiguredStripeWebhookSecret(env, stripeStatus.mode === 'live' ? 'live' : 'test');
+      if (!stripeStatus.configured || !webhookSecret) {
+        return res.status(503).json({
+          code: 'STRIPE_WEBHOOK_NOT_CONFIGURED',
+          error: 'Stripe webhook secret is not configured.',
+        });
+      }
+
+      const signature = req.headers['stripe-signature'];
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.isBuffer((req as any).rawBody)
+          ? (req as any).rawBody
+          : typeof req.body === 'string'
+            ? Buffer.from(req.body, 'utf8')
+            : null;
+
+      if (!signature || typeof signature !== 'string' || !rawBody) {
+        return res.status(400).json({ error: 'Missing Stripe signature or raw webhook body.', code: 'BAD_WEBHOOK' });
+      }
+
+      const stripe = new Stripe(stripeStatus.key);
+      let event: Stripe.Event;
+      try {
+        event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
+      } catch {
+        return res.status(400).json({ error: 'Invalid Stripe webhook signature.', code: 'INVALID_SIGNATURE' });
+      }
+
+      if (event.type === 'checkout.session.completed') {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const orderId = session.metadata?.orderId;
+        if (orderId && session.metadata?.mimiKind === 'mint_direct_license') {
+          const result = await mintService.processDirectLicenseWebhook({
+            webhookEventId: event.id,
+            orderId,
+            eventType: 'payment_intent.succeeded',
+            paymentIntentId:
+              typeof session.payment_intent === 'string' ? session.payment_intent : undefined,
+            verifiedSignature: true,
+          });
+          return res.json({ received: true, ...result });
+        }
+      } else if (event.type === 'charge.refunded') {
+        const charge = event.data.object as Stripe.Charge;
+        const orderId = charge.metadata?.orderId;
+        if (orderId) {
+          const result = await mintService.processDirectLicenseWebhook({
+            webhookEventId: event.id,
+            orderId,
+            eventType: 'charge.refunded',
+            paymentIntentId:
+              typeof charge.payment_intent === 'string' ? charge.payment_intent : undefined,
+            verifiedSignature: true,
+          });
+          return res.json({ received: true, ...result });
+        }
+      }
+
+      return res.json({ received: true, ignoredEventType: event.type });
+    } catch (error) {
+      return sendMintError(res, error, 'Failed to process Stripe Mint webhook.');
     }
   });
 

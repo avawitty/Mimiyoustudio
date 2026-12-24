@@ -309,6 +309,10 @@ export const recordLocalStore: RecordLocalStore = {
           const current = byId.get(record.id);
           if (!current || record.createdAt > current.createdAt) byId.set(record.id, record);
         } catch (itemErr) {
+          const msg = itemErr instanceof Error ? itemErr.message : String(itemErr || '');
+          if (/identity/i.test(msg)) {
+            throw itemErr;
+          }
           console.warn(`[recordLocalStore] Skipping corrupted localStorage key ${key}:`, itemErr);
         }
       }

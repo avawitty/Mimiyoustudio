@@ -552,6 +552,20 @@ export interface ZineLinkedEditCard {
   linkedAt: string;
 }
 
+export interface ZineReadAloudRecording {
+  id: string;
+  audioUrl: string;
+  voiceName: string;
+  voiceLabel: string;
+  languageCode: string;
+  sectionLabel?: string;
+  excerpt?: string;
+  fileName?: string;
+  mimeType?: string;
+  savedAt: number;
+  pocketItemId?: string;
+}
+
 export interface ZineContent {
   editorialBaton?: import('./utils/editorialBaton').EditorialBatonPacket;
   usedContextReceipt?: import('./utils/editorialBaton').UsedContextReceipt;
@@ -583,6 +597,7 @@ export interface ZineContent {
   ambientDirection: string;
   soundtrackUrl?: string;
   soundtrackLyrics?: string;
+  readAloudAudio?: ZineReadAloudRecording[];
   sourceArtifacts?: {
     url: string;
     type: 'image' | 'video' | 'audio';

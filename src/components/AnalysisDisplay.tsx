@@ -151,7 +151,12 @@ import {
   getLocalFoundryMotifs,
   resolveActiveFoundryPresetSync,
 } from '../services/foundryStore';
-import { ZineReadAloudPlayer } from './ZineReadAloudPlayer';
+import {
+  ZineReadAloudPlayer,
+  type ReadAloudControllerHandle,
+  type ReadAloudControllerState,
+} from './ZineReadAloudPlayer';
+import { UnifiedReaderActionPill } from './UnifiedReaderActionPill';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
@@ -1314,6 +1319,8 @@ export const AnalysisDisplay: React.FC<{
   const [isLoadingVoiceover, setIsLoadingVoiceover] = useState(false);
   const voiceAudioRef = useRef<HTMLAudioElement | null>(null);
   const [isReadAloudOpen, setIsReadAloudOpen] = useState(false);
+  const [readAloudSnapshot, setReadAloudSnapshot] = useState<ReadAloudControllerState | null>(null);
+  const readAloudControllerRef = useRef<ReadAloudControllerHandle | null>(null);
 
   const [isGeneratingMusic, setIsGeneratingMusic] = useState(false);
   const [isUploadingMp3, setIsUploadingMp3] = useState(false);
@@ -7592,135 +7599,36 @@ export const AnalysisDisplay: React.FC<{
         )}
       </div>
 
-      {/* PERSISTENT BOTTOM FLOATING ACTION PILL (READ · ORACLE · SCROLL · OUTPUTS · TRAILER · CONTINUUM) */}
-      <nav
-        aria-label="Zine Reader Quick Actions"
-        data-testid="reader-floating-action-pill"
-        className="no-print fixed bottom-4 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)]"
-      >
-        <div className="flex items-center gap-0.5 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 rounded-full bg-[#141413]/94 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl">
-          {/* Condensed Audio / Read Cluster */}
-          <div className="inline-flex items-center rounded-full">
-            <button
-              type="button"
-              data-testid="dock-read-aloud-btn"
-              title="Open Read Aloud player"
-              onClick={() => {
-                if (isPlayingVoiceover) {
-                  void toggleVoiceover();
-                }
-                setIsReadAloudOpen((prev) => !prev);
-              }}
-              className={`px-2 sm:px-2.5 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                isReadAloudOpen
-                  ? 'bg-[#0D7A53] text-white'
-                  : 'hover:bg-white/12'
-              }`}
-            >
-              <BookAudio size={11} />
-              <span>{isReadAloudOpen ? 'Reading' : 'Read'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleVoiceover}
-              disabled={isLoadingVoiceover}
-              aria-label={isPlayingVoiceover ? 'Stop voiceover' : 'Play quick voiceover'}
-              title={isPlayingVoiceover ? 'Stop voiceover' : 'Quick voiceover'}
-              className={`hidden sm:inline-flex w-7 h-7 rounded-full items-center justify-center transition-colors cursor-pointer ${
-                isPlayingVoiceover ? 'bg-red-500/20 text-red-300' : 'hover:bg-white/12 text-white/80 hover:text-white'
-              }`}
-            >
-              {isLoadingVoiceover ? (
-                <Loader2 size={11} className="animate-spin" />
-              ) : isPlayingVoiceover ? (
-                <Square size={9} className="text-red-400" />
-              ) : (
-                <Volume2 size={11} />
-              )}
-            </button>
-          </div>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          {/* The Archivist & The Oracle Salon (Asterism Insignia) */}
-          <button
-            type="button"
-            data-testid="dock-archivist-oracle-btn"
-            onClick={() => setShowArchivistOracleModal(true)}
-            aria-label="Open The Archivist & The Oracle Salon"
-            title="The Archivist & The Oracle Salon"
-            className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-              showArchivistOracleModal
-                ? 'bg-[#FAF8F5] text-[#141413]'
-                : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
-            }`}
-          >
-            <AsterismIcon size={14} />
-          </button>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
-            title={
-              activePresentation.readingMode === 'spread'
-                ? 'Switch to continuous Scroll view'
-                : 'Switch to editorial Spread view'
-            }
-            onClick={() =>
-              handleNonDestructiveRestyle({
-                ...activePresentation,
-                readingMode: activePresentation.readingMode === 'spread' ? 'scroll' : 'spread',
-              })
-            }
-            className="px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span>{activePresentation.readingMode === 'spread' ? 'Spread' : 'Scroll'}</span>
-          </button>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
-            data-testid="dock-outputs-btn"
-            title="Export PDF, Print, Poster, Trailer & Share Outputs"
-            onClick={() => setShowOutputsSheet(true)}
-            className="px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Download size={11} />
-            <span>Outputs</span>
-          </button>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
-            data-testid="dock-trailer-btn"
-            onClick={() => setShowTrailerModal(true)}
-            title="Direct Cinematic Edition Trailer"
-            className={`px-2.5 sm:px-3 py-1.5 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-              showTrailerModal
-                ? 'bg-[#FAF8F5] text-[#141413]'
-                : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
-            }`}
-          >
-            <Film size={11} />
-            <span>Trailer</span>
-          </button>
-
-          <span className="h-3.5 w-px bg-white/15" />
-
-          <button
-            type="button"
-            onClick={handleTriggerContinuum}
-            className="px-2.5 sm:px-3.5 py-1.5 rounded-full bg-[#5C3A52] hover:bg-[#724966] text-white font-mono text-[9px] sm:text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.16em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <GitBranch size={10} />
-            <span>Continuum</span>
-          </button>
-        </div>
-      </nav>
+      {/* UNIFIED BOTTOM FLOATING PILL (1-TAP PLAY MIMI · AOEDE + SLIDE TO REVEAL TRANSLATION & READER TOOLBAR) */}
+      <UnifiedReaderActionPill
+        activeZine={metadata}
+        uid={user?.uid}
+        isReadAloudOpen={isReadAloudOpen}
+        readAloudState={readAloudSnapshot}
+        readAloudControllerRef={readAloudControllerRef}
+        onToggleReadAloud={() => {
+          if (isPlayingVoiceover) {
+            void toggleVoiceover();
+          }
+          setIsReadAloudOpen((prev) => !prev);
+        }}
+        isPlayingVoiceover={isPlayingVoiceover}
+        isLoadingVoiceover={isLoadingVoiceover}
+        onToggleVoiceover={() => void toggleVoiceover()}
+        showArchivistOracleModal={showArchivistOracleModal}
+        onOpenArchivistOracle={() => setShowArchivistOracleModal(true)}
+        readingMode={activePresentation.readingMode}
+        onToggleReadingMode={() =>
+          handleNonDestructiveRestyle({
+            ...activePresentation,
+            readingMode: activePresentation.readingMode === 'spread' ? 'scroll' : 'spread',
+          })
+        }
+        onOpenOutputs={() => setShowOutputsSheet(true)}
+        showTrailerModal={showTrailerModal}
+        onOpenTrailer={() => setShowTrailerModal(true)}
+        onTriggerContinuum={handleTriggerContinuum}
+      />
 
       {/* Circulate Modal (Audience Permissions: Proscenium Public, Searchable Unlisted Link, Private Takedown) */}
       <CirculateModal
@@ -8033,6 +7941,9 @@ export const AnalysisDisplay: React.FC<{
           },
         }}
         isOpen={isReadAloudOpen}
+        headless
+        controllerRef={readAloudControllerRef}
+        onStateChange={setReadAloudSnapshot}
         onClose={() => setIsReadAloudOpen(false)}
         onActiveChapterChange={(chapter) => {
           if (readerTab === 'continuum') return;

@@ -52,6 +52,7 @@ import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
 import type { ProsceniumTab } from './components/ProsceniumView';
 import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { FooterProvenanceIndicator } from './components/FooterProvenanceIndicator';
+import { FooterVoiceTranslatorToggle } from './components/FooterVoiceTranslatorToggle';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
 import {
@@ -111,6 +112,28 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   initialDevViteHashPromise = readServerDevViteHash();
 }
 
+const MODULE_FETCH_ERROR_REGEX =
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk [\w-]+ failed/i;
+
+const MODULE_RECOVERY_RELOAD_KEY = 'mimi_module_recovery_reload_ts';
+
+function tryThrottledModuleReload(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const lastReload = Number(window.sessionStorage.getItem(MODULE_RECOVERY_RELOAD_KEY) || '0');
+    const now = Date.now();
+    if (now - lastReload > 10_000) {
+      window.sessionStorage.setItem(MODULE_RECOVERY_RELOAD_KEY, String(now));
+      resetBootWatchdog();
+      window.location.reload();
+      return true;
+    }
+  } catch {
+    // Ignore storage errors in restricted browsing contexts
+  }
+  return false;
+}
+
 function lazyWithRetry<T extends React.ComponentType<any>>(
   loader: () => Promise<{ default: T }>
 ): React.LazyExoticComponent<T> {
@@ -121,16 +144,32 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
         readServerDevViteHash(),
       ]);
       if (bootHash && currentHash && bootHash !== currentHash) {
-        resetBootWatchdog();
-        window.location.reload();
-        return new Promise<{ default: T }>(() => {});
+        if (tryThrottledModuleReload()) {
+          return new Promise<{ default: T }>(() => {});
+        }
       }
     }
     return loader().catch(async (firstError) => {
+      const message = firstError instanceof Error ? firstError.message : String(firstError || '');
+      if (import.meta.env.DEV && MODULE_FETCH_ERROR_REGEX.test(message)) {
+        const currentHash = await readServerDevViteHash();
+        const bootHash = initialDevViteHashPromise ? await initialDevViteHashPromise : '';
+        if (currentHash && (!bootHash || bootHash !== currentHash)) {
+          if (tryThrottledModuleReload()) {
+            return new Promise<{ default: T }>(() => {});
+          }
+        }
+      }
       await new Promise((resolve) => setTimeout(resolve, 350));
       try {
         return await loader();
-      } catch {
+      } catch (retryError) {
+        const retryMsg = retryError instanceof Error ? retryError.message : String(retryError || '');
+        if (MODULE_FETCH_ERROR_REGEX.test(message) || MODULE_FETCH_ERROR_REGEX.test(retryMsg)) {
+          if (tryThrottledModuleReload()) {
+            return new Promise<{ default: T }>(() => {});
+          }
+        }
         throw firstError;
       }
     });
@@ -2475,6 +2514,11 @@ const MainApp: React.FC<MainAppProps> = ({
 
       {/* Corner Bug Report & Correspondence Mark ("The Corps" · Spider / Ghost / Swan) */}
       {!isZenMode && <CorpsCornerWidget currentChamber={viewMode} />}
+
+      {/* Floating Expandable Live Voice & Caption Translator Pill (hidden inside Zine Reader where UnifiedReaderActionPill combines both toolbars) */}
+      {!(isZenMode || isFocusMode) && !(appState === AppState.REVEALED && zineMetadata) && (
+        <FooterVoiceTranslatorToggle />
+      )}
 
       {/* Calm offline notice reassuring creators that drafts continue saving locally */}
       <OfflineDraftBanner />

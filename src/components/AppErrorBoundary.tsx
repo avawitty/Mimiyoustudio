@@ -51,9 +51,15 @@ export class AppErrorBoundary extends React.Component<
       /Invalid hook call|Cannot read properties of null \(reading 'use(?:State|Effect|Memo|Ref|Context|Callback|Reducer|LayoutEffect|Id|Transition|DeferredValue)?'\)/i.test(
         message
       );
-    if (isStaleReactDispatcherError && typeof window !== 'undefined') {
+    const isModuleFetchError =
+      /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk [\w-]+ failed/i.test(
+        message
+      );
+    if ((isStaleReactDispatcherError || isModuleFetchError) && typeof window !== 'undefined') {
       try {
-        const key = 'mimi_react_dedupe_reload_ts';
+        const key = isModuleFetchError
+          ? 'mimi_module_recovery_reload_ts'
+          : 'mimi_react_dedupe_reload_ts';
         const lastReload = Number(window.sessionStorage.getItem(key) || '0');
         const now = Date.now();
         if (now - lastReload > 10_000) {
@@ -70,6 +76,15 @@ export class AppErrorBoundary extends React.Component<
   }
 
   private handleSoftRetry = () => {
+    const isModuleFetchError =
+      /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk [\w-]+ failed/i.test(
+        this.state.errorMessage || ''
+      );
+    if (isModuleFetchError && typeof window !== 'undefined') {
+      resetBootWatchdog();
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, errorMessage: '', isRecovering: false });
   };
 

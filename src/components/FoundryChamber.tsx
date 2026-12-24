@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -78,10 +78,10 @@ import {
 import { getLocalPocket, getLocalZines, saveZineLocally } from '../services/localArchive';
 import { saveCompleteIssue } from '../services/workspaceRecords';
 import type { CustomChromaticTheme } from '../types';
-import {
-  EditableLayerStudio,
-  type EditableLayerArchiveDefaultPayload,
-} from './EditableLayerStudio';
+import type { EditableLayerArchiveDefaultPayload } from './EditableLayerStudio';
+const EditableLayerStudio = lazy(() =>
+  import('./EditableLayerStudio').then((m) => ({ default: m.EditableLayerStudio }))
+);
 import {
   isInteractiveCardClick,
   PorcelainProvenanceDrawer,
@@ -1529,23 +1529,32 @@ export const FoundryChamber: React.FC<FoundryChamberProps> = ({
 
           {/* WORKSPACE 05: EDITABLE LAYERS STUDIO (NANO BANANA 3) */}
           {activeTab === 'layers' && (
-            <EditableLayerStudio
-              chromaticThemes={chromaticThemes}
-              activeArchiveDefaultPlate={
-                draft.customLayeredPlate ||
-                presets.find((p) => p.isDefault)?.customLayeredPlate ||
-                null
+            <Suspense
+              fallback={
+                <div className="porcelain-card rounded-3xl p-8 flex items-center justify-center gap-2 text-xs font-mono text-nous-subtle">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Opening Editable Layers Studio…</span>
+                </div>
               }
-              activeArchiveDefaultName={
-                draft.customLayeredPlate
-                  ? draft.name
-                  : presets.find((p) => p.isDefault)?.name
-              }
-              archiveRestylableCount={archiveRestyleStats.plates}
-              onSaveSvgToMotifCabinet={handleSaveEditableSvgMotif}
-              onLoadAsArchiveDefault={handleLoadEditableLayerAsArchiveDefault}
-              onOpenMembership={onOpenMembership}
-            />
+            >
+              <EditableLayerStudio
+                chromaticThemes={chromaticThemes}
+                activeArchiveDefaultPlate={
+                  draft.customLayeredPlate ||
+                  presets.find((p) => p.isDefault)?.customLayeredPlate ||
+                  null
+                }
+                activeArchiveDefaultName={
+                  draft.customLayeredPlate
+                    ? draft.name
+                    : presets.find((p) => p.isDefault)?.name
+                }
+                archiveRestylableCount={archiveRestyleStats.plates}
+                onSaveSvgToMotifCabinet={handleSaveEditableSvgMotif}
+                onLoadAsArchiveDefault={handleLoadEditableLayerAsArchiveDefault}
+                onOpenMembership={onOpenMembership}
+              />
+            </Suspense>
           )}
 
           {/* WORKSPACE 01: REPERTOIRE */}

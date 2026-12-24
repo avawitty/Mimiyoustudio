@@ -512,6 +512,58 @@ body > #root {
   }
 }
 
+/* Floating Read-Aloud Pill — Active Audio Waveform Visualizer */
+@keyframes readAloudWavePulse {
+  0%, 100% {
+    transform: scaleY(0.26);
+    opacity: 0.72;
+  }
+  28% {
+    transform: scaleY(var(--wave-peak, 0.92));
+    opacity: 1;
+  }
+  56% {
+    transform: scaleY(var(--wave-mid, 0.48));
+    opacity: 0.86;
+  }
+  78% {
+    transform: scaleY(var(--wave-high, 0.8));
+    opacity: 0.96;
+  }
+}
+
+@keyframes readAloudWavePrep {
+  0%, 100% {
+    transform: scaleY(0.22);
+    opacity: 0.4;
+  }
+  50% {
+    transform: scaleY(0.46);
+    opacity: 0.82;
+  }
+}
+
+.read-aloud-wave-bar {
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: readAloudWavePulse var(--wave-dur, 0.76s) cubic-bezier(0.42, 0, 0.58, 1) var(--wave-delay, 0s) infinite;
+}
+
+.read-aloud-wave-bar--loading {
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: readAloudWavePrep 0.9s ease-in-out var(--wave-delay, 0s) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .read-aloud-wave-bar,
+  .read-aloud-wave-bar--loading {
+    animation: none !important;
+    transform: scaleY(var(--wave-static, 0.62)) !important;
+    opacity: 0.9 !important;
+  }
+}
+
 
 /* Architecture of the Interior: spatial inheritance, never a replacement palette. */
 .chamber-interior {

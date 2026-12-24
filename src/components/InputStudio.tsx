@@ -1,4 +1,7 @@
 import { ChamberInterior, ChamberInstruments, MobileBottomSheet } from './ChamberInterior';
+import { StudioMintBar } from './StudioMintBar';
+import type { MimiMintCompositionIngredient } from '../types/mimiMint';
+import { recordMintAppearanceApi } from '../services/mimiMintClient';
 import { describeStudioContinuity } from '../utils/interiorContinuity';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { fetchCompleteDrafts, fetchCompleteIdiolect, fetchCompleteTreatmentRecipes, saveCompleteDraft, saveCompleteIdiolect, workspaceRecords } from '../services/workspaceRecords';
@@ -1375,6 +1378,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [inspectingReferenceId, setInspectingReferenceId] = useState<string | null>(null);
   const [activeMaterialReferences, setActiveMaterialReferences] = useState<MaterialReference[]>([]);
   const [activeConcordanceReferences, setActiveConcordanceReferences] = useState<UniversalReference[]>([]);
+  const [attachedMints, setAttachedMints] = useState<MimiMintCompositionIngredient[]>([]);
   const [isMaterialRefDrawerOpen, setIsMaterialRefDrawerOpen] = useState(false);
   const [wardrobeLibrary, setWardrobeLibrary] = useState<WardrobeItem[]>(() =>
     getLocalWardrobeItems(uid)
@@ -5160,6 +5164,31 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       window.dispatchEvent(new CustomEvent('mimi:meaningful-creation'));
     }
 
+    if (attachedMints.length > 0) {
+      const appearanceTitle = (
+        liveCoverTitle?.trim() ||
+        liveInput.trim().slice(0, 80) ||
+        'Studio Composition'
+      );
+      const interpreterHandle = (profile?.handle || 'orchid_studio').trim();
+      const interpreterDisplayName = (profile?.displayName || interpreterHandle).trim();
+      for (const mint of attachedMints) {
+        void recordMintAppearanceApi(
+          mint.editionId,
+          {
+            title: appearanceTitle,
+            interpreterHandle,
+            interpreterDisplayName,
+            roleSummary: `Used ${mint.editionLabel} (${mint.role}) in Studio composition`,
+            ingredients: attachedMints,
+          },
+          uid
+        ).catch(() => {
+          // Non-blocking lineage attribution
+        });
+      }
+    }
+
     const creatorExternalLinks = extractStudioCreatorLinks({
       promptText: liveInput,
       referenceMediaItems,
@@ -8236,6 +8265,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
+
+          <StudioMintBar attached={attachedMints} onChange={setAttachedMints} />
 
           <AnimatePresence initial={false}>
             {activeValidatedInquiry && (

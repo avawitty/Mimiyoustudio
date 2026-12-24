@@ -1052,6 +1052,18 @@ export async function createMimiServer({
     }
   );
 
+  // Preserve exact raw bytes for Mint direct-license Stripe webhook signature verification.
+  app.post(
+    "/api/mint/stripe/webhook",
+    express.raw({ type: "*/*", limit: "2mb" }),
+    (req, _res, next) => {
+      if (Buffer.isBuffer(req.body)) {
+        (req as any).rawBody = req.body;
+      }
+      next();
+    }
+  );
+
   app.use("/api/mailing-list", createMailingListRouter(mailingListOptions));
   app.use("/api/corps", createCorpsDispatchRouter());
 

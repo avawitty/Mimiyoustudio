@@ -4,7 +4,7 @@ import {
   validateGeminiApiKey,
   isGeminiConfigured,
   configureServerGeminiClient,
-} from './geminiService';
+} from '../server/geminiServerClient';
 import { GoogleGenAI } from '@google/genai';
 
 test('Gemini API Key Validation & SDK Configuration Utilities', async (t) => {

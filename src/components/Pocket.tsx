@@ -3386,6 +3386,13 @@ export const Pocket: React.FC<{
                       >
                         Open Doll Cabinet
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeTab('mint_tin')}
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-nous-border bg-nous-panel text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer"
+                      >
+                        Would you care for a Mint? · Open the Tin
+                      </button>
                     </>
                   )}
                 </div>

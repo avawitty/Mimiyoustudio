@@ -10,7 +10,7 @@ import { createPublicationFixtureServer as createMimiServer, publishFixture } fr
 import {
   configureServerGeminiClient,
   validateGeminiApiKey,
-} from '../src/services/geminiService';
+} from '../src/server/geminiServerClient';
 import { createStripeCommerceService } from '../src/services/stripeCommerceService';
 import type { TokenVerificationResult } from '../src/services/firestoreV2AuthPoC';
 import {

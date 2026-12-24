@@ -21,8 +21,14 @@ import {
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { getActiveByokRequestHeaders } from '../utils/byokVault';
 import { getAuthenticatedBearerHeaders } from '../services/commerceClient';
+import {
+  getPreferredVoiceProfile,
+  setPreferredVoiceProfile,
+  VOICE_PROFILE_CHANGED_EVENT,
+  type ReadAloudVoiceProfile,
+} from '../utils/readAloudProfiles';
 
-const NARRATION_VOICES = [
+export const NARRATION_VOICES = [
   { id: 'Aoede', label: 'Mimi (Aoede)' },
   { id: 'Kore', label: 'Kore' },
   { id: 'Zephyr', label: 'Zephyr' },
@@ -31,12 +37,44 @@ const NARRATION_VOICES = [
   { id: 'Fenrir', label: 'Fenrir' },
 ] as const;
 
-const PLAYBACK_SPEEDS = [0.85, 1.0, 1.15, 1.35] as const;
+export const PLAYBACK_SPEEDS = [0.85, 1.0, 1.15, 1.35] as const;
+
+export interface ReadAloudControllerState {
+  isPlaying: boolean;
+  isLoadingChunk: boolean;
+  isTranslatingChunk: boolean;
+  currentChunkIndex: number;
+  totalChunks: number;
+  progressPercent: number;
+  currentChapter: NarrationChapter | null;
+  chapters: NarrationChapter[];
+  totalEstimatedSeconds: number;
+  activeSpokenExcerpt: string;
+  activeAudioDataUrl: string | null;
+  activeLanguageCode: string;
+  voiceName: string;
+  playbackRate: number;
+  engineMode: 'studio' | 'browser';
+  statusMessage: string | null;
+}
+
+export interface ReadAloudControllerHandle {
+  togglePlayPause: () => void;
+  prevChapter: () => void;
+  nextChapter: () => void;
+  jumpToChapter: (chapterIndex: number) => void;
+  setVoiceName: (voice: string) => void;
+  setPlaybackRate: (rate: number) => void;
+  stopAndClose: () => void;
+}
 
 interface ZineReadAloudPlayerProps {
   zine: ZineMetadata;
   isOpen: boolean;
   autoStart?: boolean;
+  headless?: boolean;
+  onStateChange?: (state: ReadAloudControllerState) => void;
+  controllerRef?: React.MutableRefObject<ReadAloudControllerHandle | null>;
   onClose: () => void;
   onActiveChapterChange?: (chapter: NarrationChapter) => void;
 }
@@ -45,6 +83,9 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   zine,
   isOpen,
   autoStart = true,
+  headless = false,
+  onStateChange,
+  controllerRef,
   onClose,
   onActiveChapterChange,
 }) => {
@@ -57,10 +98,11 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingChunk, setIsLoadingChunk] = useState(false);
   const [isTranslatingChunk, setIsTranslatingChunk] = useState(false);
-  const [voiceName, setVoiceName] = useState<string>('Aoede');
+  const [voiceName, setVoiceName] = useState<string>(() => getPreferredVoiceProfile().voiceName);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
   const [showChapters, setShowChapters] = useState(false);
   const [activeSpokenExcerpt, setActiveSpokenExcerpt] = useState<string>('');
+  const [activeAudioDataUrl, setActiveAudioDataUrl] = useState<string | null>(null);
   const [engineMode, setEngineMode] = useState<'studio' | 'browser'>('studio');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -74,7 +116,12 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   const playbackRateRef = useRef(playbackRate);
   const voiceNameRef = useRef(voiceName);
   const targetLangRef = useRef(targetLanguage);
+  const currentChunkIndexRef = useRef(currentChunkIndex);
   const lastAutoStartedOpenRef = useRef(false);
+
+  useEffect(() => {
+    currentChunkIndexRef.current = currentChunkIndex;
+  }, [currentChunkIndex]);
 
   useEffect(() => {
     playbackRateRef.current = playbackRate;
@@ -86,6 +133,17 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   useEffect(() => {
     voiceNameRef.current = voiceName;
   }, [voiceName]);
+
+  useEffect(() => {
+    const onVoiceChanged = (e: Event) => {
+      const detail = (e as CustomEvent<ReadAloudVoiceProfile>).detail;
+      if (detail?.voiceName && detail.voiceName !== voiceNameRef.current) {
+        setVoiceName(detail.voiceName);
+      }
+    };
+    window.addEventListener(VOICE_PROFILE_CHANGED_EVENT, onVoiceChanged);
+    return () => window.removeEventListener(VOICE_PROFILE_CHANGED_EVENT, onVoiceChanged);
+  }, []);
 
   useEffect(() => {
     targetLangRef.current = targetLanguage;
@@ -239,6 +297,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       setIsLoadingChunk(false);
 
       if (audioUrl) {
+        setActiveAudioDataUrl(audioUrl);
         setEngineMode('studio');
         try {
           const audio = audioRef.current || new Audio();
@@ -321,7 +380,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   useEffect(() => {
     if (isOpen && autoStart && !lastAutoStartedOpenRef.current) {
       lastAutoStartedOpenRef.current = true;
-      void playChunkAtIndex(currentChunkIndex);
+      void playChunkAtIndex(currentChunkIndexRef.current);
     }
     if (!isOpen) {
       lastAutoStartedOpenRef.current = false;
@@ -330,7 +389,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       setIsPlaying(false);
       setIsLoadingChunk(false);
     }
-  }, [isOpen, autoStart, currentChunkIndex, playChunkAtIndex, stopActiveAudio]);
+  }, [isOpen, autoStart, playChunkAtIndex, stopActiveAudio]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -385,12 +444,75 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
     onClose();
   };
 
-  if (!isOpen) return null;
-
   const progressPercent =
     compiled.chunks.length > 0
       ? Math.round(((currentChunkIndex + 1) / compiled.chunks.length) * 100)
       : 0;
+
+  const handleSelectVoiceName = useCallback((nextVoice: string) => {
+    setVoiceName(nextVoice);
+    setPreferredVoiceProfile(nextVoice);
+  }, []);
+
+  // Expose live imperative handle & snapshot so the unified floating pill controls playback directly
+  useEffect(() => {
+    if (!controllerRef) return;
+    controllerRef.current = {
+      togglePlayPause: handleTogglePlayPause,
+      prevChapter: handlePrevChapter,
+      nextChapter: handleNextChapter,
+      jumpToChapter: handleJumpToChapter,
+      setVoiceName: handleSelectVoiceName,
+      setPlaybackRate,
+      stopAndClose: handleClose,
+    };
+    return () => {
+      controllerRef.current = null;
+    };
+  });
+
+  useEffect(() => {
+    if (!onStateChange) return;
+    onStateChange({
+      isPlaying,
+      isLoadingChunk,
+      isTranslatingChunk,
+      currentChunkIndex,
+      totalChunks: compiled.chunks.length,
+      progressPercent,
+      currentChapter: currentChapter || null,
+      chapters: compiled.chapters,
+      totalEstimatedSeconds: compiled.totalEstimatedSeconds,
+      activeSpokenExcerpt: activeSpokenExcerpt || currentChunk?.text || '',
+      activeAudioDataUrl,
+      activeLanguageCode: targetLanguage,
+      voiceName,
+      playbackRate,
+      engineMode,
+      statusMessage,
+    });
+  }, [
+    onStateChange,
+    isPlaying,
+    isLoadingChunk,
+    isTranslatingChunk,
+    currentChunkIndex,
+    compiled.chunks.length,
+    progressPercent,
+    currentChapter,
+    compiled.chapters,
+    compiled.totalEstimatedSeconds,
+    activeSpokenExcerpt,
+    activeAudioDataUrl,
+    targetLanguage,
+    currentChunk?.text,
+    voiceName,
+    playbackRate,
+    engineMode,
+    statusMessage,
+  ]);
+
+  if (headless || !isOpen) return null;
 
   return (
     <div

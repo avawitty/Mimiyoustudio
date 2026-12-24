@@ -2,6 +2,9 @@ import { getAuthenticatedBearerHeaders } from './commerceClient';
 import type {
   MimiMintAssetKind,
   MimiMintAuthorityEvidence,
+  MimiMintAuthorizedAppearance,
+  MimiMintCategory,
+  MimiMintCompositionIngredient,
   MimiMintContributorSplit,
   MimiMintCreatorStatement,
   MimiMintDependencyScanResult,
@@ -9,10 +12,13 @@ import type {
   MimiMintExportReceipt,
   MimiMintGrantRecord,
   MimiMintGrantScope,
+  MimiMintKind,
   MimiMintMonthlyPoolPeriod,
   MimiMintPilotFlags,
+  MimiMintPublicCharacterCard,
   MimiMintPublicEditionView,
   MimiMintRendererManifestItem,
+  MimiMintReviewState,
   MimiMintTransferOutboxRecord,
 } from '../types/mimiMint';
 
@@ -56,6 +62,8 @@ export async function fetchMintPilotConfig(): Promise<{
   flags: MimiMintPilotFlags;
   termsVersion: string;
   sandboxMode: boolean;
+  stripeConfigured?: boolean;
+  stripeMode?: 'live' | 'test' | 'unconfigured';
 }> {
   const res = await fetch('/api/mint/config');
   return parseJsonOrThrow(res);
@@ -134,6 +142,12 @@ export async function proposeMintEditionApi(
     componentLabel: string;
     componentType: string;
     assetKind: MimiMintAssetKind;
+    mintKind?: MimiMintKind;
+    category?: MimiMintCategory;
+    reviewState?: MimiMintReviewState;
+    directLicensePriceMinor?: number | null;
+    characterIdentity?: MimiMintPublicCharacterCard;
+    compositionIngredients?: MimiMintCompositionIngredient[];
     svgMarkup: string;
     isDerivedReconstruction?: boolean;
     parentComponentId?: string | null;
@@ -341,6 +355,111 @@ export async function processSandboxTransfersApi(
     method: 'POST',
     headers,
     body: JSON.stringify(payload || {}),
+  });
+  return parseJsonOrThrow(res);
+}
+
+export async function fetchMyMintEditionsApi(
+  sandboxActorUid?: string
+): Promise<MimiMintPublicEditionView[]> {
+  const headers = await buildMintHeaders(sandboxActorUid);
+  const res = await fetch('/api/mint/my-editions', { headers });
+  const data = await parseJsonOrThrow<{ editions: MimiMintPublicEditionView[] }>(res);
+  return data.editions || [];
+}
+
+export async function updateEditionLicensePriceApi(
+  editionId: string,
+  priceMinor: number | null,
+  sandboxActorUid?: string
+): Promise<MimiMintPublicEditionView> {
+  const headers = await buildMintHeaders(sandboxActorUid);
+  const res = await fetch(`/api/mint/editions/${encodeURIComponent(editionId)}/pricing`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ priceMinor }),
+  });
+  const data = await parseJsonOrThrow<{ edition: MimiMintPublicEditionView }>(res);
+  return data.edition;
+}
+
+export async function updateEditionReviewStateApi(
+  editionId: string,
+  reviewState: MimiMintReviewState,
+  reviewNote?: string,
+  sandboxActorUid?: string
+): Promise<MimiMintPublicEditionView> {
+  const headers = await buildMintHeaders(sandboxActorUid);
+  const res = await fetch(`/api/mint/editions/${encodeURIComponent(editionId)}/review`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ reviewState, reviewNote }),
+  });
+  const data = await parseJsonOrThrow<{ edition: MimiMintPublicEditionView }>(res);
+  return data.edition;
+}
+
+export async function fetchMintLineageApi(editionIdOrSlug: string): Promise<{
+  editionId: string;
+  slug: string;
+  assetUrn?: string;
+  mintKind?: MimiMintKind;
+  creatorCredit: string;
+  creatorHandle: string;
+  compositionIngredients: MimiMintCompositionIngredient[];
+  characterIdentity: MimiMintPublicCharacterCard | null;
+  provenanceSvgPath: string | null;
+  attributionNote: string;
+}> {
+  const res = await fetch(`/api/mint/editions/${encodeURIComponent(editionIdOrSlug)}/lineage`);
+  return parseJsonOrThrow(res);
+}
+
+export async function recordMintAppearanceApi(
+  editionId: string,
+  payload: {
+    title: string;
+    interpreterHandle?: string;
+    interpreterDisplayName?: string;
+    roleSummary?: string;
+    publicationPath?: string;
+    ingredients?: MimiMintCompositionIngredient[];
+  },
+  sandboxActorUid?: string
+): Promise<MimiMintAuthorizedAppearance> {
+  const headers = await buildMintHeaders(sandboxActorUid);
+  const res = await fetch(`/api/mint/editions/${encodeURIComponent(editionId)}/appearances`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonOrThrow<{ appearance: MimiMintAuthorizedAppearance }>(res);
+  return data.appearance;
+}
+
+export async function startMintStripeCheckoutApi(
+  payload: {
+    editionId: string;
+    buyerOrganization?: string;
+    projectName?: string;
+    commercialScope?: string;
+    approvedProvider?: string;
+  },
+  sandboxActorUid?: string
+): Promise<{
+  mode: 'stripe_checkout';
+  stripeMode: 'live' | 'test';
+  orderId: string;
+  sessionId: string;
+  checkoutUrl: string | null;
+  amountMinor: number;
+  currency: string;
+}> {
+  const headers = await buildMintHeaders(sandboxActorUid);
+  const res = await fetch('/api/mint/stripe/checkout', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
   });
   return parseJsonOrThrow(res);
 }

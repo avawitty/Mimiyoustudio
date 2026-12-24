@@ -4050,14 +4050,6 @@ function getBrowserGeminiApiKey(): string {
   }
 }
 
-export {
-  type GeminiKeyValidationResult,
-  validateGeminiApiKey,
-  isGeminiConfigured,
-  configureServerGeminiClient,
-  getValidatedGeminiClient,
-} from '../server/geminiServerClient';
-
 // ============================================================================
 // APP-WIDE GEMINI CAPABILITY CLIENTS (Decisions, Docs, Multimodal Match, Deep Research)
 // ============================================================================

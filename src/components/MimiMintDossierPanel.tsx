@@ -8,6 +8,7 @@ import {
   closeMintPoolApi,
   createDirectLicenseOrderApi,
   fetchCreatorMintStatement,
+  fetchMintPilotConfig,
   fulfillDirectLicenseUseApi,
   processSandboxTransfersApi,
   recordFoundryMintExportApi,
@@ -37,12 +38,23 @@ export const MimiMintDossierPanel: React.FC<MimiMintDossierPanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [stripeMode, setStripeMode] = useState<'live' | 'test' | 'unconfigured'>('unconfigured');
+  const [showDevTools, setShowDevTools] = useState(false);
+
+  const isDevToolsAvailable =
+    Boolean(import.meta.env.DEV) ||
+    (typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('mimi_dev_sandbox') === '1');
 
   const loadStatement = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchCreatorMintStatement(viewedCreatorUid, viewedCreatorUid);
+      const [data, cfg] = await Promise.all([
+        fetchCreatorMintStatement(viewedCreatorUid, viewedCreatorUid),
+        fetchMintPilotConfig().catch(() => null),
+      ]);
       setStatement(data);
+      if (cfg?.stripeMode) setStripeMode(cfg.stripeMode);
     } catch (err: any) {
       setNotice(err?.message || 'Unable to load Mimi Mint creator statement.');
     } finally {
@@ -196,7 +208,12 @@ export const MimiMintDossierPanel: React.FC<MimiMintDossierPanelProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#D8D3CA] pb-4">
         <div className="space-y-1">
           <div className="text-xs font-mono text-[#6E6A63]">
-            Mimi Mint Creator Statement · Sandbox Pilot · Live Payouts Disabled
+            Mimi Mint Creator Statement · Stripe{' '}
+            {stripeMode === 'live'
+              ? 'Live'
+              : stripeMode === 'test'
+                ? 'Test Mode'
+                : 'Setup Needed'}
           </div>
           <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413]">
             Distribution, Usage & Reconciled Earnings
@@ -236,7 +253,7 @@ export const MimiMintDossierPanel: React.FC<MimiMintDossierPanelProps> = ({
               onClick={onOpenProposeMint}
               className="px-3.5 py-2 bg-[#0D7A53] text-white text-xs font-medium hover:opacity-90 cursor-pointer whitespace-nowrap"
             >
-              Propose a Mint
+              Submit a Mint
             </button>
           )}
           <button
@@ -297,47 +314,61 @@ export const MimiMintDossierPanel: React.FC<MimiMintDossierPanelProps> = ({
                 {formatUsd(statement.totals.bankPayoutConfirmedMinor)}
               </div>
               <div className="text-[11px] text-[#6E6A63] mt-0.5">
-                Sandbox simulated · Live bank disabled
+                {stripeMode === 'live'
+                  ? 'Live bank payouts via Stripe'
+                  : 'Connect Stripe key for live checkout'}
               </div>
             </div>
           </div>
 
-          {/* Interactive Sandbox Pilot Actions */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-[#6E6A63] mr-1">Sandbox Pilot Flow:</span>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleRunSandboxWalkthroughStep('subscriber_export')}
-              className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              Simulate Subscriber Foundry Export
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleRunSandboxWalkthroughStep('close_pool')}
-              className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              Close Monthly Pool ($300)
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleRunSandboxWalkthroughStep('direct_order')}
-              className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              Run $10 Direct License Order
-            </button>
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleRunSandboxWalkthroughStep('process_transfers')}
-              className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              Process Sandbox Transfer Outbox
-            </button>
-          </div>
+          {/* Dev-Only Simulation Controls (hidden from ordinary visitors) */}
+          {isDevToolsAvailable && (
+            <div className="border-t border-[#E5E0D7] pt-3 space-y-2.5">
+              <button
+                type="button"
+                onClick={() => setShowDevTools((v) => !v)}
+                className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6A63] hover:text-[#141413] cursor-pointer"
+              >
+                {showDevTools ? 'Hide Dev-Only Simulation Controls' : 'Dev-Only Simulation Controls'}
+              </button>
+              {showDevTools && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleRunSandboxWalkthroughStep('subscriber_export')}
+                    className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Simulate Subscriber Foundry Export
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleRunSandboxWalkthroughStep('close_pool')}
+                    className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Close Monthly Pool ($300)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleRunSandboxWalkthroughStep('direct_order')}
+                    className="px-3 py-1.5 border border-[#141413] bg-white hover:bg-[#141413] hover:text-[#F7F4ED] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Run $10 Test License Order
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() => void handleRunSandboxWalkthroughStep('process_transfers')}
+                    className="px-3 py-1.5 border border-[#D8D3CA] bg-white hover:border-[#141413] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    Process Test Transfer Outbox
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Reconciled Statement Lines */}
           <div className="space-y-2">

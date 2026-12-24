@@ -2,6 +2,7 @@ import { ChamberInterior } from './ChamberInterior';
 import React, { useState, useEffect, useRef } from 'react';
 import { Shelf } from './Shelf';
 import { Pocket } from './Pocket';
+import { MintTinPanel } from './MintTinPanel';
 import {
   ZineMetadata,
   Anchor,
@@ -96,7 +97,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const { currentPalette } = useTheme();
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const [activeTab, setActiveTab] = useState<
-    'pocket' | 'issues' | 'anchors' | 'specimens' | 'dolls'
+    'pocket' | 'issues' | 'anchors' | 'specimens' | 'dolls' | 'mint_tin'
   >('pocket');
 
   const [copiedStarTag, setCopiedStarTag] = useState<string | null>(null);
@@ -640,6 +641,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     { id: 'pocket', label: 'The Pocket', shortLabel: 'Pocket', icon: Folder },
     { id: 'issues', label: 'Stands', shortLabel: 'Stands', icon: BookOpen },
     { id: 'dolls', label: 'Doll Cabinet', shortLabel: 'Dolls', icon: User },
+    { id: 'mint_tin', label: 'Mint Tin', shortLabel: 'Mints', icon: Sparkles },
     { id: 'anchors', label: 'Semantic Markers', shortLabel: 'Markers', icon: AnchorIcon },
     { id: 'specimens', label: 'Specimen Cabinet', shortLabel: 'Specimens', icon: Box },
   ] as const;
@@ -718,6 +720,25 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
         <Shelf
           variant="personal"
           onSelectZine={onSelectZine}
+        />
+      )}
+
+      {/* TAB MINT TIN: MY MINT TIN */}
+      {activeTab === 'mint_tin' && (
+        <MintTinPanel
+          dolls={dolls}
+          specimens={specimens}
+          onUseInStudio={(editionId, componentRevision) => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState(
+                {},
+                '',
+                `/?chamber=studio&mintEdition=${encodeURIComponent(editionId)}&componentRev=${encodeURIComponent(componentRevision)}`
+              );
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+            onComposeInStudio?.();
+          }}
         />
       )}
 
