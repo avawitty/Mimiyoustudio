@@ -157,6 +157,7 @@ import {
   type ReadAloudControllerState,
 } from './ZineReadAloudPlayer';
 import { UnifiedReaderActionPill } from './UnifiedReaderActionPill';
+import { SavedReadAloudClipsList } from './SavedReadAloudClipsList';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
 import { exportZineAsPrintReadyPdf } from '../utils/exportUtils';
 import {
@@ -7597,6 +7598,31 @@ export const AnalysisDisplay: React.FC<{
             <ZineCommentSection zineMetadata={metadata} variant="inline" />
           </div>
         )}
+        {/* Saved Read-Aloud Recitations Shelf (renders only when clips exist on this Zine) */}
+        {Array.isArray(metadata.content?.readAloudAudio) &&
+          metadata.content.readAloudAudio.length > 0 && (
+            <section
+              aria-label="Saved read-aloud recitations"
+              data-testid="reader-saved-read-aloud-shelf"
+              className="no-print mt-10 pt-6 border-t border-nous-border space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 block">
+                    Saved Read-Aloud Recitations · {metadata.content.readAloudAudio.length}
+                  </span>
+                  <p className="text-xs text-nous-subtle">
+                    Cached locally in this edition and your Pocket archive.
+                  </p>
+                </div>
+              </div>
+              <SavedReadAloudClipsList
+                uid={user?.uid}
+                activeZine={metadata}
+                variant="adaptive"
+              />
+            </section>
+          )}
       </div>
 
       {/* UNIFIED BOTTOM FLOATING PILL (1-TAP PLAY MIMI · AOEDE + SLIDE TO REVEAL TRANSLATION & READER TOOLBAR) */}

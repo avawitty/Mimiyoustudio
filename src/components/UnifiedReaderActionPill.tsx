@@ -30,6 +30,18 @@ import {
   type ReadAloudControllerState,
 } from './ZineReadAloudPlayer';
 import { ReadAloudVoiceDrawer } from './ReadAloudVoiceDrawer';
+import { ReadAloudPresetPopover } from './ReadAloudPresetPopover';
+import { ReadAloudFrequencyRings, ReadAloudVisualizerToggle } from './ReadAloudVisualizer';
+import {
+  AUDIO_UI_SYNC_EVENT,
+  getPairedAestheticForVoice,
+  readAudioUiPreferences,
+  writeAudioUiPreferences,
+  type AudioAestheticPresetId,
+  type AudioUiPreferences,
+  type VisualizerMotionMode,
+} from '../utils/audioAesthetics';
+import { useLiveAudioSpectrum } from '../utils/audioReactivity';
 import { formatNarrationDuration } from '../utils/zineNarration';
 import {
   getPreferredVoiceProfile,
@@ -123,6 +135,8 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
 
   const [showSectionsPopover, setShowSectionsPopover] = useState(false);
   const [showVoiceDrawer, setShowVoiceDrawer] = useState(false);
+  const [showPresetMenu, setShowPresetMenu] = useState(false);
+  const [audioPrefs, setAudioPrefs] = useState<AudioUiPreferences>(() => readAudioUiPreferences());
   const [isSavingAudio, setIsSavingAudio] = useState(false);
   const [saveAudioStatus, setSaveAudioStatus] = useState<string | null>(null);
   const [dragProgress, setDragProgress] = useState<number | null>(null);
@@ -153,6 +167,48 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
     readAloudState?.voiceName || getPreferredVoiceProfile().voiceName
   );
   const activeAudioDataUrl = readAloudState?.activeAudioDataUrl || null;
+  const readerAudioEl =
+    isPlaying && readAloudControllerRef?.current
+      ? readAloudControllerRef.current.getAudioElement()
+      : null;
+
+  const liveSpectrum = useLiveAudioSpectrum(
+    readerAudioEl,
+    isPlaying && !isLoadingAudio,
+    audioPrefs.motionMode
+  );
+
+  useEffect(() => {
+    const onUiSync = (e: Event) => {
+      const detail = (e as CustomEvent<AudioUiPreferences>).detail;
+      if (detail) setAudioPrefs(detail);
+    };
+    window.addEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
+    return () => window.removeEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
+  }, []);
+
+  const handleAestheticChange = useCallback((nextId: AudioAestheticPresetId) => {
+    setAudioPrefs(writeAudioUiPreferences({ aestheticPreset: nextId }));
+    setShowPresetMenu(false);
+  }, []);
+
+  const toggleVisualizerMode = useCallback(() => {
+    const next = audioPrefs.visualizerMode === 'waveform' ? 'rings' : 'waveform';
+    setAudioPrefs(writeAudioUiPreferences({ visualizerMode: next }));
+  }, [audioPrefs.visualizerMode]);
+
+  const handleChangeMotionMode = useCallback((mode: VisualizerMotionMode) => {
+    setAudioPrefs(writeAudioUiPreferences({ motionMode: mode }));
+  }, []);
+
+  const handleToggleLinkVoice = useCallback(() => {
+    const nextLink = !audioPrefs.linkVoiceToAesthetic;
+    const patch: Partial<AudioUiPreferences> = { linkVoiceToAesthetic: nextLink };
+    if (nextLink) {
+      patch.aestheticPreset = getPairedAestheticForVoice(activeVoiceProfile.id);
+    }
+    setAudioPrefs(writeAudioUiPreferences(patch));
+  }, [audioPrefs.linkVoiceToAesthetic, activeVoiceProfile.id]);
 
   const measureControlsWidth = useCallback(() => {
     const el = controlsInnerRef.current;
@@ -239,9 +295,14 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
     (profile: ReadAloudVoiceProfile) => {
       setPreferredVoiceProfile(profile.voiceName);
       readAloudControllerRef?.current?.setVoiceName(profile.voiceName);
+      if (audioPrefs.linkVoiceToAesthetic) {
+        setAudioPrefs(
+          writeAudioUiPreferences({ aestheticPreset: getPairedAestheticForVoice(profile.id) })
+        );
+      }
       setSaveAudioStatus(`Switched to ${profile.label}.`);
     },
-    [readAloudControllerRef]
+    [audioPrefs.linkVoiceToAesthetic, readAloudControllerRef]
   );
 
   const handleSaveAudioToArchive = useCallback(async () => {
@@ -402,18 +463,21 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
       data-no-translate="true"
       className="no-print fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-1rem)] flex flex-col items-center gap-2"
     >
-      {/* Floating Voice Selection & Save/Download Drawer */}
+      {/* Floating Voice Selection, Saved Clips & Save/Download Drawer */}
       {showVoiceDrawer && (
         <ReadAloudVoiceDrawer
           selectedVoiceName={activeVoiceProfile.voiceName}
           onSelectProfile={handleSelectVoiceProfile}
           onClose={() => setShowVoiceDrawer(false)}
+          uid={uid}
+          activeZine={activeZine}
           hasActiveZine={Boolean(activeZine)}
           hasAudioReady={Boolean(activeAudioDataUrl)}
           isSaving={isSavingAudio}
           saveStatus={saveAudioStatus}
           onSaveToArchive={() => void handleSaveAudioToArchive()}
           onDownloadAudio={handleDownloadAudio}
+          onStatus={setSaveAudioStatus}
         />
       )}
 
@@ -483,9 +547,10 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
 
       {/* Main Unified Dark Floating Pill */}
       <div
-        className={`relative overflow-hidden flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_38px_rgba(0,0,0,0.34)] transition-[border-color,gap] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        data-aesthetic={audioPrefs.aestheticPreset}
+        className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_38px_rgba(0,0,0,0.34)] ${
           isAudioActive || isVoiceOpen || isTranslated
-            ? 'border-[#0D7A53]/70'
+            ? 'border-[var(--ae-border-active)]'
             : 'border-white/15'
         } ${isTrackOpen ? 'gap-1 sm:gap-1.5' : 'gap-1'}`}
       >
@@ -493,72 +558,108 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
         {isReadAloudOpen && (
           <div className="pointer-events-none absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-white/10 overflow-hidden">
             <div
-              className="h-full bg-[#109E6C] transition-[width] duration-300"
+              className="read-aloud-hairline h-full transition-[width] duration-300"
               style={{ width: `${progressPercent}%` }}
             />
           </div>
         )}
 
-        {/* 1-Tap Play Mimi (Aoede) Read Aloud Pill — plays directly inside this toolbar */}
-        <button
-          type="button"
-          data-testid="dock-read-aloud-btn"
-          aria-pressed={isReadAloudOpen && isPlaying}
-          title={
-            isReadAloudOpen && isPlaying
-              ? `Pause Mimi (Aoede) Read Aloud${currentChapter ? ` · ${currentChapter.title}` : ''}`
-              : '1-tap play Mimi (Aoede) Read Aloud'
-          }
-          onClick={handlePrimaryPlayClick}
-          className={`h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-3.5 font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
-            isReadAloudOpen && isPlaying
-              ? 'bg-[#0D7A53] text-white border border-[#109E6C]/80'
-              : isReadAloudOpen
-              ? 'bg-[#0D7A53]/40 text-emerald-100 border border-[#109E6C]/60'
-              : 'bg-white/12 hover:bg-[#0D7A53] text-[#F9F8F6] border border-white/15 hover:border-[#109E6C]/70'
-          }`}
-        >
-          {isLoadingAudio ? (
-            <Loader2 size={12} className="animate-spin shrink-0" />
-          ) : isReadAloudOpen && isPlaying ? (
-            <Pause size={12} fill="currentColor" className="shrink-0" />
-          ) : (
-            <Play size={12} fill="currentColor" className="shrink-0 ml-0.5" />
-          )}
-          <span>
-            {isReadAloudOpen && isPlaying
-              ? 'Playing'
-              : isReadAloudOpen
-              ? 'Paused'
-              : activeVoiceProfile.label}
-          </span>
-          {!isExpanded && isReadAloudOpen && chapters.length > 0 && (
-            <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.06em] tabular-nums">
-              {String((currentChapter?.index ?? 0) + 1).padStart(2, '0')}/
-              {String(chapters.length).padStart(2, '0')}
+        {/* 1-Tap Play Read Aloud Pill with Radiating Circular Frequency Rings */}
+        <div className="relative inline-flex items-center justify-center shrink-0">
+          <ReadAloudFrequencyRings
+            isActive={isReadAloudOpen && isPlaying}
+            isLoading={isLoadingAudio}
+            visualizerMode={audioPrefs.visualizerMode}
+            spectrum={liveSpectrum}
+          />
+          <button
+            type="button"
+            data-testid="dock-read-aloud-btn"
+            aria-pressed={isReadAloudOpen && isPlaying}
+            title={
+              isReadAloudOpen && isPlaying
+                ? `Pause ${activeVoiceProfile.label} Read Aloud${currentChapter ? ` · ${currentChapter.title}` : ''}`
+                : `1-tap play ${activeVoiceProfile.label} Read Aloud`
+            }
+            onClick={handlePrimaryPlayClick}
+            className={`relative z-10 h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-3.5 font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+              isReadAloudOpen && isPlaying
+                ? 'read-aloud-play-btn--active text-white border'
+                : isReadAloudOpen
+                ? 'bg-[#0D7A53]/40 text-emerald-100 border border-[#109E6C]/60'
+                : 'bg-white/12 hover:bg-[#0D7A53] text-[#F9F8F6] border border-white/15 hover:border-[#109E6C]/70'
+            }`}
+          >
+            {isLoadingAudio ? (
+              <Loader2 size={12} className="animate-spin shrink-0" />
+            ) : isReadAloudOpen && isPlaying ? (
+              <Pause size={12} fill="currentColor" className="shrink-0" />
+            ) : (
+              <Play size={12} fill="currentColor" className="shrink-0 ml-0.5" />
+            )}
+            <span>
+              {isReadAloudOpen && isPlaying
+                ? 'Playing'
+                : isReadAloudOpen
+                ? 'Paused'
+                : activeVoiceProfile.label}
             </span>
-          )}
-          {!isExpanded && !isReadAloudOpen && isTranslated && (
-            <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.08em]">
-              {targetLanguage.toUpperCase()}
-            </span>
-          )}
-        </button>
+            {!isExpanded && isReadAloudOpen && chapters.length > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.06em] tabular-nums">
+                {String((currentChapter?.index ?? 0) + 1).padStart(2, '0')}/
+                {String(chapters.length).padStart(2, '0')}
+              </span>
+            )}
+            {!isExpanded && !isReadAloudOpen && isTranslated && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.08em]">
+                {targetLanguage.toUpperCase()}
+              </span>
+            )}
+          </button>
+        </div>
 
-        {/* Compact Voice Profile Drawer Trigger */}
+        {/* Shared Live Waveform / Circular Rings Visualizer Switcher */}
+        <ReadAloudVisualizerToggle
+          isActive={isReadAloudOpen && (isPlaying || isLoadingAudio)}
+          isLoading={isLoadingAudio}
+          visualizerMode={audioPrefs.visualizerMode}
+          onToggleMode={toggleVisualizerMode}
+          spectrum={liveSpectrum}
+        />
+
+        {/* Shared Audio Aesthetic Preset Popover */}
+        <ReadAloudPresetPopover
+          isOpen={showPresetMenu}
+          onToggleOpen={() => {
+            setShowPresetMenu((prev) => !prev);
+            setShowVoiceDrawer(false);
+            setShowSectionsPopover(false);
+          }}
+          onClose={() => setShowPresetMenu(false)}
+          aestheticPreset={audioPrefs.aestheticPreset}
+          onSelectAesthetic={handleAestheticChange}
+          motionMode={audioPrefs.motionMode}
+          onChangeMotionMode={handleChangeMotionMode}
+          linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
+          onToggleLinkVoice={handleToggleLinkVoice}
+          align="center"
+        />
+
+        {/* Compact Voice Profile & Saved Clips Drawer Trigger */}
         <button
           type="button"
           data-testid="pill-voice-drawer-toggle"
           aria-expanded={showVoiceDrawer}
-          title="Choose voice profile (Mimi Aoede, Archival Muse, Nocturne Voice) & save audio"
+          title="Choose voice profile, replay saved clips & export audio"
           onClick={() => {
             setShowVoiceDrawer((prev) => !prev);
             setShowSectionsPopover(false);
+            setShowPresetMenu(false);
           }}
           className={`h-9 w-9 shrink-0 rounded-full inline-flex items-center justify-center border transition-colors cursor-pointer ${
             showVoiceDrawer
-              ? 'bg-[#0D7A53] text-white border-[#109E6C]/80'
-              : 'bg-white/8 text-emerald-200 border-white/15 hover:bg-white/16 hover:text-white'
+              ? 'read-aloud-play-btn--active text-white'
+              : 'bg-white/8 text-white/85 border-white/15 hover:bg-white/16 hover:text-white'
           }`}
         >
           <Sparkles size={13} />
@@ -569,7 +670,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
           aria-hidden={!isExpanded}
           style={{
             width: computedTrackWidth,
-            maxWidth: 'calc(100vw - 11rem)',
+            maxWidth: isReadAloudOpen ? 'calc(100vw - 17rem)' : 'calc(100vw - 14rem)',
             opacity: openFraction,
             transition: isDragging
               ? 'none'

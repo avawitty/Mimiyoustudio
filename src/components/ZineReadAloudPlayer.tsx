@@ -66,6 +66,7 @@ export interface ReadAloudControllerHandle {
   setVoiceName: (voice: string) => void;
   setPlaybackRate: (rate: number) => void;
   stopAndClose: () => void;
+  getAudioElement: () => HTMLAudioElement | null;
 }
 
 interface ZineReadAloudPlayerProps {
@@ -465,6 +466,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       setVoiceName: handleSelectVoiceName,
       setPlaybackRate,
       stopAndClose: handleClose,
+      getAudioElement: () => audioRef.current,
     };
     return () => {
       controllerRef.current = null;

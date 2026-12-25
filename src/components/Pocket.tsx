@@ -42,6 +42,8 @@ import {
   getStickyNotesForPocketItem,
 } from '../utils/stickyNotesPocketLink';
 import { PocketStickyNotesSection } from './PocketStickyNotesSection';
+import { SavedReadAloudClipsList } from './SavedReadAloudClipsList';
+import { resolveMediaBlobUrl } from '../services/mediaBlobVault';
 import {
   generateClinicalAudit,
   runCalibratedDecisions,
@@ -1547,14 +1549,14 @@ export const Pocket: React.FC<{
             {item.content.audioUrl ? (
               <>
                 <audio
-                  src={item.content.audioUrl}
+                  src={resolveMediaBlobUrl(item.content.audioUrl)}
                   controls
                   preload="metadata"
                   className="w-full"
                 />
                 <div className="flex justify-end">
                   <a
-                    href={item.content.audioUrl}
+                    href={resolveMediaBlobUrl(item.content.audioUrl)}
                     download={item.content.fileName || `${desc.title}.mp3`}
                     className="inline-flex items-center gap-1 font-sans text-xs font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline whitespace-nowrap shrink-0"
                   >
@@ -3319,6 +3321,27 @@ export const Pocket: React.FC<{
             )}
           </section>
 
+          {/* Saved Read-Aloud Recitation Clips Shelf (visible in Audio view) */}
+          {filter === 'audio' && (
+            <section
+              aria-label="Saved read-aloud clips"
+              data-testid="pocket-saved-read-aloud-shelf"
+              className="mb-6 rounded-3xl border border-nous-border bg-nous-surface p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 block">
+                    Read-Aloud Library
+                  </span>
+                  <p className="text-xs text-nous-subtle">
+                    Replay, download, or remove recitations saved from the floating audio pill.
+                  </p>
+                </div>
+              </div>
+              <SavedReadAloudClipsList uid={user?.uid} variant="adaptive" />
+            </section>
+          )}
+
           {/* Dominant Artifact Collection (4-Col Desktop Grid) + Contextual Desktop Inspector */}
           <section aria-label="Pocket artifacts">
             {filter === 'sticky_notes' ? (
@@ -3604,7 +3627,7 @@ export const Pocket: React.FC<{
                               </div>
                               {item.content.audioUrl ? (
                                 <audio
-                                  src={item.content.audioUrl}
+                                  src={resolveMediaBlobUrl(item.content.audioUrl)}
                                   controls
                                   preload="metadata"
                                   className="w-full h-9"

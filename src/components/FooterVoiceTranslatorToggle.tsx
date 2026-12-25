@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Check,
-  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   Globe,
@@ -21,6 +19,18 @@ import {
 import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { useOptionalUser } from '../contexts/UserContext';
 import { ReadAloudVoiceDrawer } from './ReadAloudVoiceDrawer';
+import { ReadAloudPresetPopover } from './ReadAloudPresetPopover';
+import { ReadAloudFrequencyRings, ReadAloudVisualizerToggle } from './ReadAloudVisualizer';
+import {
+  AUDIO_UI_SYNC_EVENT,
+  getPairedAestheticForVoice,
+  readAudioUiPreferences,
+  writeAudioUiPreferences,
+  type AudioAestheticPresetId,
+  type AudioUiPreferences,
+  type VisualizerMotionMode,
+} from '../utils/audioAesthetics';
+import { useLiveAudioSpectrum } from '../utils/audioReactivity';
 import {
   getPreferredVoiceProfile,
   setPreferredVoiceProfile,
@@ -42,76 +52,6 @@ import {
 } from '../utils/translatorPillGesture';
 
 const STORAGE_EXPANDED_KEY = 'mimi_translator_toolbar_expanded';
-const STORAGE_VISUALIZER_MODE_KEY = 'mimi_read_aloud_visualizer_mode';
-const STORAGE_AESTHETIC_PRESET_KEY = 'mimi_read_aloud_aesthetic_preset';
-
-type VisualizerMode = 'waveform' | 'rings';
-type AudioAestheticPresetId = 'emerald_amber' | 'noir_ivory' | 'velvet_rose' | 'cobalt_gold';
-
-const AUDIO_AESTHETIC_PRESETS: ReadonlyArray<{
-  id: AudioAestheticPresetId;
-  label: string;
-  shortLabel: string;
-  mood: string;
-  swatchClass: string;
-}> = [
-  {
-    id: 'emerald_amber',
-    label: 'Emerald · Amber',
-    shortLabel: 'Emerald',
-    mood: 'Warm candlelit studio glow',
-    swatchClass: 'bg-gradient-to-tr from-[#109E6C] to-[#FBBF24]',
-  },
-  {
-    id: 'noir_ivory',
-    label: 'Noir · Ivory',
-    shortLabel: 'Noir',
-    mood: '35mm archival monochrome calm',
-    swatchClass: 'bg-gradient-to-tr from-[#78716C] to-[#FAFAF9]',
-  },
-  {
-    id: 'velvet_rose',
-    label: 'Velvet · Rose',
-    shortLabel: 'Velvet',
-    mood: 'Late-night plum & blush salon',
-    swatchClass: 'bg-gradient-to-tr from-[#7C3A5E] to-[#FBCFE8]',
-  },
-  {
-    id: 'cobalt_gold',
-    label: 'Cobalt · Gold',
-    shortLabel: 'Cobalt',
-    mood: 'Crisp midnight broadcast poise',
-    swatchClass: 'bg-gradient-to-tr from-[#2563EB] to-[#FDE68A]',
-  },
-];
-
-const FREQUENCY_RINGS: ReadonlyArray<{
-  delay: string;
-  staticScale: string;
-  amber?: boolean;
-}> = [
-  { delay: '0s', staticScale: '1.28' },
-  { delay: '0.75s', staticScale: '1.62', amber: true },
-  { delay: '1.5s', staticScale: '1.96' },
-];
-
-const WAVEFORM_BARS: ReadonlyArray<{
-  dur: string;
-  delay: string;
-  tintDelay: string;
-  peak: string;
-  mid: string;
-  high: string;
-  rest: string;
-}> = [
-  { dur: '0.82s', delay: '0.00s', tintDelay: '0.00s', peak: '0.68', mid: '0.32', high: '0.56', rest: '0.42' },
-  { dur: '0.66s', delay: '0.14s', tintDelay: '-0.38s', peak: '0.96', mid: '0.44', high: '0.82', rest: '0.70' },
-  { dur: '0.78s', delay: '0.06s', tintDelay: '-0.76s', peak: '0.82', mid: '0.50', high: '0.94', rest: '0.88' },
-  { dur: '0.62s', delay: '0.22s', tintDelay: '-1.14s', peak: '1.00', mid: '0.38', high: '0.78', rest: '0.96' },
-  { dur: '0.86s', delay: '0.10s', tintDelay: '-1.52s', peak: '0.88', mid: '0.54', high: '0.72', rest: '0.76' },
-  { dur: '0.70s', delay: '0.28s', tintDelay: '-1.90s', peak: '0.92', mid: '0.40', high: '0.86', rest: '0.58' },
-  { dur: '0.84s', delay: '0.18s', tintDelay: '-2.28s', peak: '0.64', mid: '0.30', high: '0.52', rest: '0.38' },
-];
 
 /**
  * Extracts a concise, natural spoken excerpt of the current visible page
@@ -196,78 +136,50 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
   const [saveAudioStatus, setSaveAudioStatus] = useState<string | null>(null);
   const [isReadAloudActive, setIsReadAloudActive] = useState(false);
   const [isReadAloudLoading, setIsReadAloudLoading] = useState(false);
-  const [visualizerMode, setVisualizerMode] = useState<VisualizerMode>(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_VISUALIZER_MODE_KEY);
-      if (saved === 'rings' || saved === 'waveform') return saved;
-    } catch {
-      // Ignore storage access errors in restricted browsing contexts
-    }
-    return 'waveform';
-  });
-  const [aestheticPreset, setAestheticPreset] = useState<AudioAestheticPresetId>(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_AESTHETIC_PRESET_KEY);
-      if (AUDIO_AESTHETIC_PRESETS.some((p) => p.id === saved)) {
-        return saved as AudioAestheticPresetId;
-      }
-    } catch {
-      // Ignore storage access errors in restricted browsing contexts
-    }
-    return 'emerald_amber';
-  });
+  const [audioPrefs, setAudioPrefs] = useState<AudioUiPreferences>(() => readAudioUiPreferences());
   const [showPresetMenu, setShowPresetMenu] = useState(false);
-  const presetMenuRef = useRef<HTMLDivElement | null>(null);
-  const presetTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [activeAudioElement, setActiveAudioElement] = useState<HTMLAudioElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
   const readTokenRef = useRef(0);
 
-  const activeAesthetic =
-    AUDIO_AESTHETIC_PRESETS.find((p) => p.id === aestheticPreset) || AUDIO_AESTHETIC_PRESETS[0];
-
-  const handleAestheticChange = useCallback((nextId: AudioAestheticPresetId) => {
-    setAestheticPreset(nextId);
-    setShowPresetMenu(false);
-    try {
-      window.localStorage.setItem(STORAGE_AESTHETIC_PRESET_KEY, nextId);
-    } catch {
-      // Ignore storage access errors
-    }
-  }, []);
+  const liveSpectrum = useLiveAudioSpectrum(
+    activeAudioElement,
+    isReadAloudActive && !isReadAloudLoading,
+    audioPrefs.motionMode
+  );
 
   useEffect(() => {
-    if (!showPresetMenu) return;
-    const handlePointerOutside = (e: MouseEvent) => {
-      if (presetMenuRef.current && !presetMenuRef.current.contains(e.target as Node)) {
-        setShowPresetMenu(false);
-      }
+    const onUiSync = (e: Event) => {
+      const detail = (e as CustomEvent<AudioUiPreferences>).detail;
+      if (detail) setAudioPrefs(detail);
     };
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowPresetMenu(false);
-        presetTriggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', handlePointerOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [showPresetMenu]);
+    window.addEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
+    return () => window.removeEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
+  }, []);
+
+  const handleAestheticChange = useCallback((nextId: AudioAestheticPresetId) => {
+    setAudioPrefs(writeAudioUiPreferences({ aestheticPreset: nextId }));
+    setShowPresetMenu(false);
+  }, []);
 
   const toggleVisualizerMode = useCallback(() => {
-    setVisualizerMode((prev) => {
-      const next: VisualizerMode = prev === 'waveform' ? 'rings' : 'waveform';
-      try {
-        window.localStorage.setItem(STORAGE_VISUALIZER_MODE_KEY, next);
-      } catch {
-        // Ignore storage access errors
-      }
-      return next;
-    });
+    const next = audioPrefs.visualizerMode === 'waveform' ? 'rings' : 'waveform';
+    setAudioPrefs(writeAudioUiPreferences({ visualizerMode: next }));
+  }, [audioPrefs.visualizerMode]);
+
+  const handleChangeMotionMode = useCallback((mode: VisualizerMotionMode) => {
+    setAudioPrefs(writeAudioUiPreferences({ motionMode: mode }));
   }, []);
+
+  const handleToggleLinkVoice = useCallback(() => {
+    const nextLink = !audioPrefs.linkVoiceToAesthetic;
+    const patch: Partial<AudioUiPreferences> = { linkVoiceToAesthetic: nextLink };
+    if (nextLink) {
+      patch.aestheticPreset = getPairedAestheticForVoice(voiceProfile.id);
+    }
+    setAudioPrefs(writeAudioUiPreferences(patch));
+  }, [audioPrefs.linkVoiceToAesthetic, voiceProfile.id]);
 
   useEffect(() => {
     const onVoiceChanged = (e: Event) => {
@@ -321,6 +233,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
       }
       audioElRef.current = null;
     }
+    setActiveAudioElement(null);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -438,11 +351,18 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
       try {
         const audio = new Audio(audioUrl);
         audioElRef.current = audio;
+        setActiveAudioElement(audio);
         audio.onended = () => {
-          if (readTokenRef.current === token) setIsReadAloudActive(false);
+          if (readTokenRef.current === token) {
+            setActiveAudioElement(null);
+            setIsReadAloudActive(false);
+          }
         };
         audio.onerror = () => {
-          if (readTokenRef.current === token) speakWithBrowserFallback(spokenText, token);
+          if (readTokenRef.current === token) {
+            setActiveAudioElement(null);
+            speakWithBrowserFallback(spokenText, token);
+          }
         };
         await audio.play();
         return;
@@ -466,12 +386,17 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     (profile: ReadAloudVoiceProfile) => {
       const updated = setPreferredVoiceProfile(profile.voiceName);
       setVoiceProfile(updated);
+      if (audioPrefs.linkVoiceToAesthetic) {
+        setAudioPrefs(
+          writeAudioUiPreferences({ aestheticPreset: getPairedAestheticForVoice(updated.id) })
+        );
+      }
       setSaveAudioStatus(`Switched to ${updated.label}.`);
       if (isReadAloudActive || isReadAloudLoading) {
         stopReadAloud();
       }
     },
-    [isReadAloudActive, isReadAloudLoading, stopReadAloud]
+    [audioPrefs.linkVoiceToAesthetic, isReadAloudActive, isReadAloudLoading, stopReadAloud]
   );
 
   const handleSaveAudioToPocket = useCallback(async () => {
@@ -725,23 +650,25 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
       data-reciting={isReadAloudActive ? 'true' : 'false'}
       className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 left-[4.5rem] sm:left-[4.75rem] z-30 max-w-[calc(100vw-5.5rem)] flex flex-col items-start gap-2 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] [[data-mimi-nav-hidden='true']_&]:translate-y-12 sm:[[data-mimi-nav-hidden='true']_&]:translate-y-0"
     >
-      {/* Floating Voice Profile & Pocket Cache Drawer */}
+      {/* Floating Voice Profile & Saved Clips Drawer */}
       {showVoiceDrawer && (
         <ReadAloudVoiceDrawer
           selectedVoiceName={voiceProfile.voiceName}
           onSelectProfile={handleSelectVoiceProfile}
           onClose={() => setShowVoiceDrawer(false)}
+          uid={userCtx?.user?.uid || 'ghost_user'}
           hasActiveZine={false}
           hasAudioReady={Boolean(lastAudioDataUrl)}
           isSaving={isSavingAudio}
           saveStatus={saveAudioStatus}
           onSaveToArchive={() => void handleSaveAudioToPocket()}
           onDownloadAudio={handleDownloadAudio}
+          onStatus={setSaveAudioStatus}
         />
       )}
 
       <div
-        data-aesthetic={aestheticPreset}
+        data-aesthetic={audioPrefs.aestheticPreset}
         className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_34px_rgba(0,0,0,0.28)] ${
           isAnyActive ? 'border-[var(--ae-border-active)]' : 'border-white/15'
         } ${isTrackOpen ? 'gap-1 sm:gap-1.5' : 'gap-1'}`}
@@ -756,35 +683,12 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
 
         {/* 1-Tap Play Primary Pill (defaults to Mimi (Aoede)) with optional Circular Frequency Rings */}
         <div className="relative inline-flex items-center justify-center shrink-0">
-          {isReadAloudActive && visualizerMode === 'rings' && (
-            <div
-              aria-hidden="true"
-              data-testid="read-aloud-frequency-rings"
-              data-state={isReadAloudLoading ? 'loading' : 'playing'}
-              className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center"
-            >
-              {(isReadAloudLoading ? FREQUENCY_RINGS.slice(0, 1) : FREQUENCY_RINGS).map(
-                (ring, idx) => (
-                  <span
-                    key={idx}
-                    style={
-                      {
-                        '--ring-delay': ring.delay,
-                        '--ring-static-scale': ring.staticScale,
-                      } as React.CSSProperties
-                    }
-                    className={`read-aloud-freq-ring ${
-                      isReadAloudLoading
-                        ? 'read-aloud-freq-ring--loading'
-                        : ring.amber
-                        ? 'read-aloud-freq-ring--amber'
-                        : ''
-                    }`}
-                  />
-                )
-              )}
-            </div>
-          )}
+          <ReadAloudFrequencyRings
+            isActive={isReadAloudActive}
+            isLoading={isReadAloudLoading}
+            visualizerMode={audioPrefs.visualizerMode}
+            spectrum={liveSpectrum}
+          />
           <button
             type="button"
             data-testid="footer-read-aloud-play-btn"
@@ -821,164 +725,36 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
         </div>
 
         {/* Visualizer Capsule & 1-Tap Frequency Spectrum Mode Switcher */}
-        {isReadAloudActive && (
-          <button
-            type="button"
-            data-testid="read-aloud-waveform"
-            data-mode={visualizerMode}
-            data-state={isReadAloudLoading ? 'loading' : 'playing'}
-            aria-label={
-              visualizerMode === 'waveform'
-                ? 'Switch visualizer to circular frequency rings'
-                : 'Switch visualizer to waveform bars'
-            }
-            title={
-              visualizerMode === 'waveform'
-                ? 'Click to switch to circular frequency rings'
-                : 'Click to switch to waveform bars'
-            }
-            onClick={toggleVisualizerMode}
-            className={`read-aloud-waveform-hover-target h-9 shrink-0 rounded-full inline-flex items-center justify-center border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
-              visualizerMode === 'rings' ? 'w-9' : 'px-2.5 gap-[2.5px]'
-            } ${isReadAloudLoading ? '' : 'read-aloud-waveform--playing'}`}
-          >
-            {visualizerMode === 'waveform' ? (
-              WAVEFORM_BARS.map((bar, idx) => (
-                <span
-                  key={idx}
-                  aria-hidden="true"
-                  style={
-                    {
-                      '--wave-dur': bar.dur,
-                      '--wave-delay': bar.delay,
-                      '--wave-tint-delay': bar.tintDelay,
-                      '--wave-peak': bar.peak,
-                      '--wave-mid': bar.mid,
-                      '--wave-high': bar.high,
-                      '--wave-static': bar.rest,
-                    } as React.CSSProperties
-                  }
-                  className={`block w-[2px] h-4 rounded-full ${
-                    isReadAloudLoading
-                      ? 'read-aloud-wave-bar--loading'
-                      : 'read-aloud-wave-bar'
-                  }`}
-                />
-              ))
-            ) : (
-              <span
-                aria-hidden="true"
-                className="relative w-5 h-5 flex items-center justify-center"
-              >
-                <span
-                  style={{ '--ring-delay': '0s' } as React.CSSProperties}
-                  className="read-aloud-reticle-ring read-aloud-reticle-outer absolute inset-0 rounded-full border"
-                />
-                <span
-                  style={{ '--ring-delay': '0.35s' } as React.CSSProperties}
-                  className="read-aloud-reticle-ring read-aloud-reticle-inner absolute inset-[4px] rounded-full border"
-                />
-                <span className="read-aloud-reticle-core w-1.5 h-1.5 rounded-full" />
-              </span>
-            )}
-          </button>
-        )}
+        <ReadAloudVisualizerToggle
+          isActive={isReadAloudActive}
+          isLoading={isReadAloudLoading}
+          visualizerMode={audioPrefs.visualizerMode}
+          onToggleMode={toggleVisualizerMode}
+          spectrum={liveSpectrum}
+        />
 
-        {/* Audio Aesthetic Preset Selector Dropdown with Mood Descriptions */}
-        <div ref={presetMenuRef} className="relative shrink-0">
-          <button
-            ref={presetTriggerRef}
-            type="button"
-            id="audio-aesthetic-preset-select"
-            data-testid="audio-aesthetic-preset-select"
-            aria-haspopup="listbox"
-            aria-expanded={showPresetMenu}
-            aria-label={`Audio aesthetic style: ${activeAesthetic.label}`}
-            title={`${activeAesthetic.label} — ${activeAesthetic.mood}`}
-            onClick={() => {
-              setShowPresetMenu((prev) => !prev);
-              setShowVoiceDrawer(false);
-            }}
-            className={`h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-2.5 border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/45 focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
-              showPresetMenu
-                ? 'border-white/35 bg-white/18 text-white'
-                : 'border-white/15 bg-white/8 hover:bg-white/15 text-white/90'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25 ${activeAesthetic.swatchClass}`}
-            />
-            <span
-              aria-hidden="true"
-              className="hidden sm:inline font-mono text-[9px] uppercase tracking-[0.1em] whitespace-nowrap"
-            >
-              {activeAesthetic.shortLabel}
-            </span>
-            <ChevronDown
-              size={11}
-              aria-hidden="true"
-              className={`text-white/65 shrink-0 transition-transform duration-200 ${
-                showPresetMenu ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-
-          {showPresetMenu && (
-            <div
-              role="listbox"
-              aria-label="Audio aesthetic style presets"
-              data-testid="audio-aesthetic-preset-menu"
-              className="absolute bottom-full left-0 mb-2.5 z-40 w-[min(264px,calc(100vw-6rem))] rounded-2xl bg-[#141413]/96 dark:bg-zinc-900/96 text-[#F9F8F6] backdrop-blur-xl border border-white/15 shadow-2xl p-1.5 space-y-0.5"
-            >
-              <div className="px-2.5 pt-1 pb-1.5 font-mono text-[8.5px] uppercase tracking-[0.16em] text-white/50">
-                Audio Aesthetic Style
-              </div>
-              {AUDIO_AESTHETIC_PRESETS.map((preset) => {
-                const isSelected = preset.id === aestheticPreset;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    data-testid={`audio-aesthetic-option-${preset.id}`}
-                    title={`${preset.label} — ${preset.mood}`}
-                    onClick={() => handleAestheticChange(preset.id)}
-                    className={`w-full px-2.5 py-2 rounded-xl text-left flex items-start gap-2.5 transition-colors cursor-pointer border ${
-                      isSelected
-                        ? 'bg-white/12 border-white/20 text-white'
-                        : 'bg-transparent border-transparent hover:bg-white/8 text-white/85 hover:text-white'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`mt-1 w-2.5 h-2.5 rounded-full shrink-0 ring-1 ring-white/25 ${preset.swatchClass}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-mono text-[9.5px] uppercase tracking-[0.1em] leading-snug">
-                        {preset.label}
-                      </div>
-                      <div className="text-[10.5px] leading-snug text-white/55">
-                        {preset.mood}
-                      </div>
-                    </div>
-                    {isSelected && (
-                      <Check size={12} aria-hidden="true" className="mt-1 text-white/85 shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {/* Shared Audio Aesthetic Preset Selector Popover */}
+        <ReadAloudPresetPopover
+          isOpen={showPresetMenu}
+          onToggleOpen={() => {
+            setShowPresetMenu((prev) => !prev);
+            setShowVoiceDrawer(false);
+          }}
+          onClose={() => setShowPresetMenu(false)}
+          aestheticPreset={audioPrefs.aestheticPreset}
+          onSelectAesthetic={handleAestheticChange}
+          motionMode={audioPrefs.motionMode}
+          onChangeMotionMode={handleChangeMotionMode}
+          linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
+          onToggleLinkVoice={handleToggleLinkVoice}
+        />
 
         {/* Voice Profile Drawer Trigger */}
         <button
           type="button"
           data-testid="pill-voice-drawer-toggle"
           aria-expanded={showVoiceDrawer}
-          title="Choose voice profile (Mimi Aoede, Archival Muse, Nocturne Voice) & save audio"
+          title="Choose voice profile, replay saved clips & export audio"
           onClick={() => {
             setShowVoiceDrawer((prev) => !prev);
             setShowPresetMenu(false);
