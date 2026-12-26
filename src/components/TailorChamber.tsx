@@ -14,6 +14,8 @@ import {
   TasteProfileVersion,
   ToneTag,
   VisualDirective,
+  WorktableDraft,
+  ZineMetadata,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -87,11 +89,18 @@ import {
 import {
   getLocalTasteVersions,
   getLocalScryFindings,
+  getLocalWorktableDrafts,
+  getLocalZines,
   recordLocalTasteDecision,
   saveLocalTasteVersions,
   getActiveStudioPalette,
   saveActiveStudioPalette,
 } from '../services/localArchive';
+import { fetchUserZines } from '../services/firebase';
+import {
+  extractJournalTouchpointsFromZines,
+  populateCalibrationFromJournalTouchpoints,
+} from '../utils/tailorJournalIntake';
 import {
   consumePendingTailorLineage,
   deriveScryLineageSuggestions,
@@ -864,14 +873,66 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     }
   }, [uid]);
 
+  const [recentZines, setRecentZines] = useState<ZineMetadata[]>(() => {
+    try {
+      return getLocalZines(uid);
+    } catch {
+      return [];
+    }
+  });
+  const [recentDrafts, setRecentDrafts] = useState<WorktableDraft[]>(() => {
+    try {
+      return getLocalWorktableDrafts(uid);
+    } catch {
+      return [];
+    }
+  });
+  const [selectedJournalSourceIds, setSelectedJournalSourceIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    try {
+      setRecentZines(getLocalZines(uid));
+      setRecentDrafts(getLocalWorktableDrafts(uid));
+    } catch {
+      // Ignore archive read failures
+    }
+    if (uid) {
+      void fetchUserZines(uid)
+        .then((hydrated) => {
+          if (!cancelled && Array.isArray(hydrated) && hydrated.length > 0) {
+            setRecentZines(hydrated);
+          }
+        })
+        .catch(() => {
+          // Local archive remains active fallback
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
+
+  const journalExtraction = useMemo(
+    () =>
+      extractJournalTouchpointsFromZines({
+        zines: recentZines,
+        drafts: recentDrafts,
+        calibration: effectiveCalibration,
+        selectedSourceIds: selectedJournalSourceIds,
+      }),
+    [recentZines, recentDrafts, effectiveCalibration, selectedJournalSourceIds]
+  );
+
   const inquiryQuestions = useMemo(
     () =>
       generateTailorInquiryQuestions({
         calibration: effectiveCalibration,
         commencerSlots,
         responses: inquiryResponses,
+        journalExtraction,
       }),
-    [effectiveCalibration, commencerSlots, inquiryResponses]
+    [effectiveCalibration, commencerSlots, inquiryResponses, journalExtraction]
   );
 
   const rejectedInquiryIds = useMemo(
@@ -889,8 +950,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         commencerSlots,
         rejectedQuestionIds: rejectedInquiryIds,
         recentFeedback: refineFeedback,
+        journalExtraction,
       }),
-    [effectiveCalibration, commencerSlots, rejectedInquiryIds, refineFeedback]
+    [effectiveCalibration, commencerSlots, rejectedInquiryIds, refineFeedback, journalExtraction]
   );
 
   const compiledThreeReps = useMemo(
@@ -901,6 +963,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         themes: savedChromaticThemes,
         includeBrandOverlay: includeBrandOverlayInDossier,
         includeCelestialSymbolic: includeCelestialInDossier,
+        journalExtraction,
       }),
     [
       effectiveCalibration,
@@ -908,6 +971,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       savedChromaticThemes,
       includeBrandOverlayInDossier,
       includeCelestialInDossier,
+      journalExtraction,
     ]
   );
 
@@ -1019,6 +1083,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       },
     }));
     setStatusBanner(`Rejected Mimi's reading for "${question.title}". Your canonical fields were not modified.`);
+  };
+
+  const handleToggleJournalSource = (sourceId: string) => {
+    setSelectedJournalSourceIds((prev) => {
+      if (prev.length === 0) {
+        return [sourceId];
+      }
+      if (prev.includes(sourceId)) {
+        return prev.filter((id) => id !== sourceId);
+      }
+      return [...prev, sourceId];
+    });
+  };
+
+  const handlePopulateFromJournals = (onlyTouchpointIds?: string[]) => {
+    const result = populateCalibrationFromJournalTouchpoints({
+      calibration,
+      extraction: journalExtraction,
+      onlyTouchpointIds,
+    });
+    if (result.addedCount > 0) {
+      setCalibration(result.nextCalibration);
+      setApprovalStatus('draft');
+    }
+    setStatusBanner(result.summary);
   };
 
   const openContextualRefinement = (targetAxisId: string) => {
@@ -2121,6 +2210,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               }}
               onProceedToDossier={() => setGuidedStage('dossier')}
               onJumpToCommencer={() => setGuidedStage('commencer')}
+              journalExtraction={journalExtraction}
+              selectedJournalIds={selectedJournalSourceIds}
+              onToggleJournalSource={handleToggleJournalSource}
+              onClearJournalFilter={() => setSelectedJournalSourceIds([])}
+              onPopulateFromJournals={handlePopulateFromJournals}
             />
           )}
 

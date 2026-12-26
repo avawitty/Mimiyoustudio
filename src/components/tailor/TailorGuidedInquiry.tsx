@@ -2,9 +2,11 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
+  BookOpen,
   Check,
   ChevronLeft,
   Compass,
+  Plus,
   RefreshCw,
   RotateCcw,
   SkipForward,
@@ -19,6 +21,7 @@ import {
   type TailorInquiryQuestion,
   type TailorInquiryResponseRecord,
 } from '../../utils/tailorInquiryEngine';
+import type { JournalExtractionResult } from '../../utils/tailorJournalIntake';
 
 interface TailorGuidedInquiryProps {
   calibration: TailorCalibrationInput;
@@ -40,6 +43,11 @@ interface TailorGuidedInquiryProps {
   onResetInquiryProgress: () => void;
   onProceedToDossier: () => void;
   onJumpToCommencer: () => void;
+  journalExtraction?: JournalExtractionResult | null;
+  selectedJournalIds?: string[];
+  onToggleJournalSource?: (sourceId: string) => void;
+  onClearJournalFilter?: () => void;
+  onPopulateFromJournals?: (onlyTouchpointIds?: string[]) => void;
 }
 
 const ORIGIN_META: Record<
@@ -49,6 +57,10 @@ const ORIGIN_META: Record<
   observed: {
     label: 'Observed Evidence',
     className: 'text-[#0D7A53] dark:text-emerald-400 border-[#0D7A53]/30 bg-[#E6F7F0]/60 dark:bg-emerald-950/40',
+  },
+  journal: {
+    label: 'From Recent Zines',
+    className: 'text-[#8C4A27] dark:text-orange-300 border-[#8C4A27]/35 bg-[#FDF3EC] dark:bg-orange-950/35',
   },
   contradiction: {
     label: 'Tension Detected',
@@ -79,6 +91,11 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
   onResetInquiryProgress,
   onProceedToDossier,
   onJumpToCommencer,
+  journalExtraction,
+  selectedJournalIds = [],
+  onToggleJournalSource,
+  onClearJournalFilter,
+  onPopulateFromJournals,
 }) => {
   const activePool = isRefineMode ? refineQuestions : questions;
   const [cursorIndex, setCursorIndex] = useState(0);
@@ -292,6 +309,139 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
         </div>
       )}
 
+      {/* Recent Journals Signal Strip (Self-Population + Source Filter) */}
+      {journalExtraction && (
+        <div
+          data-testid="tailor-journal-intake-strip"
+          className="rounded-2xl border border-[#8C4A27]/20 dark:border-orange-400/20 bg-[#FDF9F5] dark:bg-zinc-900/75 p-4 sm:p-5 space-y-3.5"
+        >
+          {journalExtraction.sources.length > 0 ? (
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[#8C4A27] dark:text-orange-300">
+                    <BookOpen size={11} />
+                    <span>Journal Signal Intake</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {journalExtraction.sources.length} recent{' '}
+                      {journalExtraction.sources.length === 1 ? 'journal' : 'journals'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {journalExtraction.newTouchpoints.length} new{' '}
+                      {journalExtraction.newTouchpoints.length === 1 ? 'touchpoint' : 'touchpoints'}
+                    </span>
+                  </div>
+                  <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400">
+                    Mimi scans your recent zines and drafts for materials, palettes, objects, and atmosphere — surfacing questions below or staging them into a provisional draft.
+                  </p>
+                </div>
+
+                {onPopulateFromJournals && (
+                  <button
+                    type="button"
+                    data-testid="tailor-populate-from-journals-btn"
+                    disabled={journalExtraction.newTouchpoints.length === 0}
+                    onClick={() => onPopulateFromJournals()}
+                    className="shrink-0 px-3.5 py-2 rounded-lg bg-[#8C4A27] hover:bg-[#733B1E] dark:bg-orange-500/90 dark:hover:bg-orange-400 text-white dark:text-zinc-950 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    <Sparkles size={12} />
+                    <span>
+                      {journalExtraction.newTouchpoints.length > 0
+                        ? `Populate Draft (${journalExtraction.newTouchpoints.length})`
+                        : 'Journals Synced'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Source Journals Filter Rail */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedJournalIds.length > 0 && onClearJournalFilter && (
+                  <button
+                    type="button"
+                    onClick={onClearJournalFilter}
+                    className="px-2.5 py-1 rounded-md border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-950 font-mono text-[10px] uppercase tracking-wider text-zinc-600 dark:text-zinc-300 hover:border-[#8C4A27] cursor-pointer"
+                  >
+                    All journals
+                  </button>
+                )}
+                {journalExtraction.sources.slice(0, 6).map((src) => {
+                  const isIncluded =
+                    selectedJournalIds.length === 0 || selectedJournalIds.includes(src.id);
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      data-testid={`tailor-journal-source-${src.id}`}
+                      onClick={() => onToggleJournalSource?.(src.id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-sans transition-colors cursor-pointer ${
+                        isIncluded
+                          ? 'border-[#8C4A27]/35 bg-white dark:bg-zinc-950 text-[#141413] dark:text-zinc-100'
+                          : 'border-black/10 dark:border-white/10 bg-transparent text-zinc-400 dark:text-zinc-500 opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      {src.coverImageUrl && src.coverImageUrl.trim() ? (
+                        <img
+                          src={src.coverImageUrl}
+                          alt={src.title}
+                          className="w-4 h-4 rounded-xs object-cover border border-black/10 shrink-0"
+                        />
+                      ) : (
+                        <BookOpen size={11} className="shrink-0 opacity-60" />
+                      )}
+                      <span className="max-w-[140px] truncate">{src.title}</span>
+                      <span className="font-mono text-[9.5px] text-zinc-400">
+                        {src.kind === 'draft' ? 'draft' : src.touchpointCount}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Newly Discovered Touchpoints (Click to Stage Individual Touchpoint) */}
+              {journalExtraction.newTouchpoints.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-black/8 dark:border-white/8">
+                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1">
+                    Stage single:
+                  </span>
+                  {journalExtraction.newTouchpoints.slice(0, 8).map((tp) => (
+                    <button
+                      key={tp.id}
+                      type="button"
+                      data-testid={`tailor-journal-chip-${tp.id}`}
+                      title={`From “${tp.sourceZineTitle}”${tp.detail ? ` — ${tp.detail}` : ''}. Click to add to provisional Tailor draft.`}
+                      onClick={() => onPopulateFromJournals?.([tp.id])}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-950 hover:border-[#0D7A53] text-[11px] font-sans text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
+                    >
+                      {tp.kind === 'palette' ? (
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs border border-black/20 shrink-0"
+                          style={{ backgroundColor: tp.label }}
+                        />
+                      ) : (
+                        <Plus size={10} className="text-[#0D7A53] shrink-0" />
+                      )}
+                      <span className="max-w-[150px] truncate">{tp.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex items-center justify-between gap-3 text-xs font-sans text-zinc-500 dark:text-zinc-400">
+              <div className="flex items-center gap-2">
+                <BookOpen size={13} className="text-[#8C4A27] shrink-0" />
+                <span>
+                  Publish a zine or save a Studio journal draft to automatically surface recurring materials, palettes, and motifs here.
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Single Meaningful Question Focus Card */}
       {activeQuestion ? (
         <div
@@ -336,24 +486,61 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
             )}
           </div>
 
-          {/* Grounded Observation citing submitted references */}
+          {/* Grounded Observation citing submitted references or recent zines */}
           <div className="rounded-xl border border-black/8 dark:border-white/10 bg-[#FAF8F5] dark:bg-zinc-950 p-4 flex flex-col sm:flex-row gap-4 items-start">
-            {previewFrames.length > 0 && (
-              <div className="grid grid-cols-2 gap-1 shrink-0 w-20">
-                {previewFrames.map((frame) => (
-                  <img
-                    key={frame.id}
-                    src={frame.imageUrl}
-                    alt={frame.roleTag || `Frame ${frame.slotIndex + 1}`}
-                    className="w-9 h-9 rounded object-cover border border-black/10"
-                  />
-                ))}
+            {activeQuestion.sourceZines && activeQuestion.sourceZines.length > 0 ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activeQuestion.sourceZines.slice(0, 3).map((sz) =>
+                  sz.coverImageUrl && sz.coverImageUrl.trim() ? (
+                    <img
+                      key={sz.id}
+                      src={sz.coverImageUrl}
+                      alt={sz.title}
+                      title={sz.title}
+                      className="w-11 h-14 rounded object-cover border border-black/15 shadow-xs"
+                    />
+                  ) : (
+                    <div
+                      key={sz.id}
+                      title={sz.title}
+                      className="w-11 h-14 rounded border border-[#8C4A27]/30 bg-[#FDF3EC] dark:bg-orange-950/35 flex flex-col items-center justify-center p-1 text-center"
+                    >
+                      <BookOpen size={12} className="text-[#8C4A27] dark:text-orange-300" />
+                      <span className="font-serif text-[8px] leading-tight text-[#8C4A27] dark:text-orange-200 line-clamp-2 mt-0.5">
+                        {sz.title}
+                      </span>
+                    </div>
+                  )
+                )}
               </div>
+            ) : (
+              previewFrames.length > 0 && (
+                <div className="grid grid-cols-2 gap-1 shrink-0 w-20">
+                  {previewFrames.map((frame) => (
+                    <img
+                      key={frame.id}
+                      src={frame.imageUrl}
+                      alt={frame.roleTag || `Frame ${frame.slotIndex + 1}`}
+                      className="w-9 h-9 rounded object-cover border border-black/10"
+                    />
+                  ))}
+                </div>
+              )
             )}
             <div className="space-y-1.5 min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400">
-                <Compass size={11} />
-                <span>Mimi Observation</span>
+              <div
+                className={`flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] ${
+                  activeQuestion.origin === 'journal'
+                    ? 'text-[#8C4A27] dark:text-orange-300'
+                    : 'text-[#0D7A53] dark:text-emerald-400'
+                }`}
+              >
+                {activeQuestion.origin === 'journal' ? <BookOpen size={11} /> : <Compass size={11} />}
+                <span>
+                  {activeQuestion.origin === 'journal'
+                    ? 'Observed in Recent Journals'
+                    : 'Mimi Observation'}
+                </span>
               </div>
               <p className="font-serif text-[15px] leading-relaxed text-[#141413] dark:text-zinc-100">
                 {activeQuestion.observation}

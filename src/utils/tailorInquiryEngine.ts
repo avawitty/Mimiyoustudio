@@ -7,6 +7,7 @@ import type {
   TailorCreativeLaw,
   TailorExpressiveOntologyV2,
   TailorInfluencePreset,
+  ToneTag,
 } from '../types';
 import {
   cleanMeaningfulList,
@@ -16,6 +17,7 @@ import {
   isMeaningfulCreatorValue,
   normalizeExpressiveOntology,
 } from './tailorExpressiveOntology';
+import type { JournalExtractionResult } from './tailorJournalIntake';
 
 export type TailorInquiryChapterId =
   | 'attraction'
@@ -101,6 +103,11 @@ export interface InquiryFieldMapping {
   reduce?: string[];
   experiment?: string[];
   refuse?: string[];
+  addVisualVocabulary?: string[];
+  addMateriality?: string[];
+  addFavoriteColors?: string[];
+  addNarrativeRegisters?: string[];
+  addRecurringThemes?: string[];
   influencePreset?: TailorInfluencePreset;
   pruneNarrativeRegisters?: string[];
   proposeCreativeLaw?: Omit<TailorCreativeLaw, 'id' | 'creatorConfirmed'>;
@@ -123,7 +130,8 @@ export interface TailorInquiryQuestion {
   evidenceRefs: string[];
   question: string;
   whyItMatters: string;
-  origin: 'observed' | 'contradiction' | 'gap' | 'evolution';
+  origin: 'observed' | 'contradiction' | 'gap' | 'evolution' | 'journal';
+  sourceZines?: Array<{ id: string; title: string; coverImageUrl?: string | null }>;
   targetPaths: string[];
   options: TailorInquiryOption[];
   placeholder: string;
@@ -357,13 +365,281 @@ function hasDomainStatement(
   );
 }
 
+function buildJournalInquiryQuestions(
+  journalExtraction?: JournalExtractionResult | null
+): TailorInquiryQuestion[] {
+  if (!journalExtraction || journalExtraction.sources.length === 0) return [];
+  const results: TailorInquiryQuestion[] = [];
+
+  const sourceListFor = (ids: string[]) => {
+    const idSet = new Set(ids);
+    return journalExtraction.sources
+      .filter((s) => idSet.has(s.id))
+      .slice(0, 3)
+      .map((s) => ({ id: s.id, title: s.title, coverImageUrl: s.coverImageUrl }));
+  };
+
+  // 1. Attraction: New visual objects / semiotic touchpoints from recent zines
+  const newVisuals = [
+    ...journalExtraction.byKind.visual_object,
+    ...journalExtraction.byKind.treatment,
+  ].filter((t) => !t.alreadyInProfile);
+
+  if (newVisuals.length > 0) {
+    const top = newVisuals.slice(0, 4);
+    const labels = top.map((t) => t.label);
+    const zineTitles = Array.from(new Set(top.map((t) => t.sourceZineTitle))).slice(0, 3);
+    const sourceZines = sourceListFor(top.map((t) => t.sourceZineId));
+
+    results.push({
+      id: 'inq_journal_visual_touchpoints',
+      chapter: 'attraction',
+      title: 'Aesthetic touchpoints from recent zines',
+      observation: `In your recent journal${zineTitles.length === 1 ? '' : 's'} (${zineTitles
+        .map((t) => `“${t}”`)
+        .join(', ')}), you gravitated toward ${labels.join(', ')}.`,
+      evidenceRefs: zineTitles.map((t) => `Zine: ${t}`),
+      sourceZines,
+      question:
+        'Should these recurring zine touchpoints enter your Personal Tailor vocabulary, or stay tied to those specific issues?',
+      whyItMatters:
+        'Turns living journal obsessions into structured Tailor visual vocabulary and symbolic motifs without losing what was issue-specific.',
+      origin: 'journal',
+      targetPaths: ['visualVocabulary', 'culturalPositioning.symbolicMotifs', 'aestheticAura.conceptualAssociations'],
+      placeholder: 'Name which touchpoints belong in your enduring profile and why...',
+      options: [
+        {
+          id: 'jvis_adopt_vocab',
+          label: 'Add to Visual Vocabulary & Motifs',
+          summary: `Stage ${labels.slice(0, 3).join(', ')} into your personal visual shelf.`,
+          mapping: {
+            addVisualVocabulary: labels,
+            symbolicMotifs: labels.slice(0, 3),
+            conceptualAssociations: journalExtraction.candidateThemes.slice(0, 3),
+            statementDomain: 'semioticRepertoire',
+            statementText: `Recurring aesthetic touchpoints surfaced from recent zines (${zineTitles.join(', ')}): ${labels.join(', ')}.`,
+          },
+        },
+        {
+          id: 'jvis_motifs_only',
+          label: 'Keep as loose conceptual motifs',
+          summary: 'Capture the underlying thematic energy without pinning exact visual objects.',
+          mapping: {
+            conceptualAssociations: labels.slice(0, 3),
+            addRecurringThemes: journalExtraction.candidateThemes.slice(0, 3),
+            statementDomain: 'aestheticAura',
+            statementText: `Carry the conceptual atmosphere behind ${labels.slice(0, 2).join(' and ')} from recent journals without literal repetition.`,
+          },
+        },
+        {
+          id: 'jvis_experiment_edge',
+          label: 'Stage as Exploratory direction',
+          summary: 'Track under Creative Evolution → Experiment while testing if it endures.',
+          mapping: {
+            experiment: labels.slice(0, 3),
+            statementDomain: 'creativeEvolution',
+            statementText: `Test ${labels.slice(0, 2).join(', ')} as an emerging aesthetic direction from recent journals.`,
+          },
+        },
+      ],
+    });
+  }
+
+  // 2. Atmosphere: New palettes & emotional moods from recent zines
+  const newPalettes = journalExtraction.byKind.palette.filter((t) => !t.alreadyInProfile);
+  const newAtmospheres = journalExtraction.byKind.atmosphere.filter((t) => !t.alreadyInProfile);
+  if (newPalettes.length > 0 || newAtmospheres.length > 0) {
+    const hexes = newPalettes.slice(0, 4).map((t) => t.label);
+    const moods = newAtmospheres.slice(0, 3).map((t) => t.label);
+    const sourceItems = [...newPalettes.slice(0, 2), ...newAtmospheres.slice(0, 2)];
+    const zineTitles = Array.from(new Set(sourceItems.map((t) => t.sourceZineTitle))).slice(0, 3);
+    const sourceZines = sourceListFor(sourceItems.map((t) => t.sourceZineId));
+
+    const obsBits: string[] = [];
+    if (moods.length > 0) obsBits.push(`atmospheres like ${moods.join(', ')}`);
+    if (hexes.length > 0) obsBits.push(`palette tones (${hexes.join(', ')})`);
+
+    results.push({
+      id: 'inq_journal_atmosphere_palette',
+      chapter: 'atmosphere',
+      title: 'Mood & palette emerging in your journals',
+      observation: `Across ${zineTitles.map((t) => `“${t}”`).join(', ')}, Mimi noticed ${obsBits.join(' paired with ')}.`,
+      evidenceRefs: [...zineTitles.map((t) => `Zine: ${t}`), ...hexes.slice(0, 3)],
+      sourceZines,
+      question:
+        'Does this emotional temperature and color lean belong in your enduring Personal Tailor atmosphere?',
+      whyItMatters:
+        'Allows recent chromatic and tonal discoveries from your zines to evolve your baseline rather than remaining siloed per issue.',
+      origin: 'journal',
+      targetPaths: ['aestheticAura.emotionalAtmosphere', 'chromatics.favoriteColors'],
+      placeholder: 'Describe how these recent moods or colors should influence future zines...',
+      options: [
+        {
+          id: 'jatm_adopt_both',
+          label: 'Fold mood & swatches into Tailor',
+          summary: `Stage ${moods[0] || hexes[0] || 'these tones'} into your personal atmosphere & palette.`,
+          mapping: {
+            ...(moods.length > 0
+              ? { emotionalAtmosphere: `Emotional atmosphere echoed across recent journals: ${moods.join(', ')}` }
+              : {}),
+            ...(hexes.length > 0 ? { addFavoriteColors: hexes } : {}),
+            statementDomain: 'aestheticAura',
+            statementText: `Adopt journal atmospheric register (${[...moods, ...hexes].slice(0, 4).join(', ')}) into personal baseline.`,
+          },
+        },
+        {
+          id: 'jatm_mood_only',
+          label: 'Keep the mood, hold back the colors',
+          summary: 'Adopt the emotional air while keeping your existing chromatic palette untouched.',
+          mapping: {
+            ...(moods.length > 0
+              ? { emotionalAtmosphere: `Emotional cadence from recent journals: ${moods.join(', ')}` }
+              : { conceptualAssociations: zineTitles }),
+            statementDomain: 'aestheticAura',
+            statementText: `Carry emotional tone from ${zineTitles[0] || 'recent journals'} without altering anchor swatches.`,
+          },
+        },
+        {
+          id: 'jatm_seasonal_exp',
+          label: 'Log as exploratory phase',
+          summary: 'Keep under Experiment so it informs inspiration without overwriting defaults.',
+          mapping: {
+            experiment: [...moods.slice(0, 2), ...hexes.slice(0, 2)],
+            statementDomain: 'creativeEvolution',
+            statementText: `Explore ${moods[0] || hexes[0] || 'recent journal mood'} as a provisional phase.`,
+          },
+        },
+      ],
+    });
+  }
+
+  // 3. Perception: Physical materials surfaced from zine tombstones & plate prompts
+  const newMaterials = journalExtraction.byKind.material.filter((t) => !t.alreadyInProfile);
+  if (newMaterials.length > 0) {
+    const topMats = newMaterials.slice(0, 4);
+    const matLabels = topMats.map((t) => t.label);
+    const zineTitles = Array.from(new Set(topMats.map((t) => t.sourceZineTitle))).slice(0, 3);
+    const sourceZines = sourceListFor(topMats.map((t) => t.sourceZineId));
+
+    results.push({
+      id: 'inq_journal_materials',
+      chapter: 'perception',
+      title: 'Tactile surfaces recurring in recent plates',
+      observation: `Your recent zine colophons and plate prompts (${zineTitles
+        .map((t) => `“${t}”`)
+        .join(', ')}) repeatedly call for ${matLabels.join(', ')}.`,
+      evidenceRefs: [...zineTitles.map((t) => `Zine: ${t}`), ...matLabels.slice(0, 3)],
+      sourceZines,
+      question:
+        'Should these tactile substrates join your core Material & Sensory shelf in Tailor?',
+      whyItMatters:
+        'Grounds future Studio plate prompts in materials you actually reach for when writing journals.',
+      origin: 'journal',
+      targetPaths: ['materiality', 'sensoryLanguageWriteIn'],
+      placeholder: 'Clarify how these materials should appear or be textured...',
+      options: [
+        {
+          id: 'jmat_add_shelf',
+          label: 'Add to Materiality & Sensory Language',
+          summary: `Stage ${matLabels.slice(0, 3).join(', ')} into your personal materiality list.`,
+          mapping: {
+            addMateriality: matLabels,
+            sensoryLanguageWriteIn: `Tactile substrates drawn from recent journals: ${matLabels.join(', ')}.`,
+            statementDomain: 'sensoryLanguage',
+            statementText: `Include ${matLabels.join(', ')} as recurring physical textures observed in recent zines.`,
+          },
+        },
+        {
+          id: 'jmat_deepen',
+          label: 'Mark to Deepen in next issues',
+          summary: 'Add materials and emphasize them in Creative Evolution → Deepen.',
+          mapping: {
+            addMateriality: matLabels.slice(0, 3),
+            deepen: matLabels.slice(0, 2),
+            statementDomain: 'creativeEvolution',
+            statementText: `Deepen tactile presence of ${matLabels.slice(0, 2).join(' and ')} in upcoming editions.`,
+          },
+        },
+      ],
+    });
+  }
+
+  // 4. Expression: Semiotic lexicon & recurring editorial tones from recent zines
+  const newLexicon = journalExtraction.byKind.lexicon.filter((t) => !t.alreadyInProfile);
+  const newTones = journalExtraction.byKind.tone.filter((t) => !t.alreadyInProfile);
+  if (newLexicon.length > 0 || newTones.length > 0) {
+    const terms = newLexicon.slice(0, 3).map((t) => t.label);
+    const tones = newTones.slice(0, 3).map((t) => t.label);
+    const sourceItems = [...newLexicon.slice(0, 2), ...newTones.slice(0, 2)];
+    const zineTitles = Array.from(new Set(sourceItems.map((t) => t.sourceZineTitle))).slice(0, 3);
+    const sourceZines = sourceListFor(sourceItems.map((t) => t.sourceZineId));
+
+    const obsPieces: string[] = [];
+    if (tones.length > 0) obsPieces.push(`editorial tone “${tones.join(' / ')}”`);
+    if (terms.length > 0) obsPieces.push(`semiotic lexicon terms (${terms.join(', ')})`);
+
+    results.push({
+      id: 'inq_journal_voice_lexicon',
+      chapter: 'expression',
+      title: 'Voice & lexicon surfacing from journals',
+      observation: `Recent journals (${zineTitles
+        .map((t) => `“${t}”`)
+        .join(', ')}) lean into ${obsPieces.join(' and ')}.`,
+      evidenceRefs: [...zineTitles.map((t) => `Zine: ${t}`), ...terms, ...tones],
+      sourceZines,
+      question:
+        'Should this voice cadence and vocabulary inform how Mimi writes across your future editions?',
+      whyItMatters:
+        'Aligns your Tailor narrative intelligence with the actual register and language you gravitate toward in practice.',
+      origin: 'journal',
+      targetPaths: ['narrativeIntelligenceWriteIn', 'narrativeRegister', 'aestheticAura.conceptualAssociations'],
+      placeholder: 'Describe what to keep or soften from your recent journal voice...',
+      options: [
+        {
+          id: 'jlex_adopt',
+          label: 'Adopt cadence & lexicon signals',
+          summary: `Fold ${[...tones, ...terms].slice(0, 3).join(', ')} into Narrative Intelligence.`,
+          mapping: {
+            ...(tones.length > 0 ? { addNarrativeRegisters: tones } : {}),
+            ...(terms.length > 0 ? { conceptualAssociations: terms } : {}),
+            narrativeIntelligenceWriteIn: `Voice grounded in recent journal practice${
+              tones.length ? ` (${tones.join(', ')} register)` : ''
+            }${terms.length ? `, resonating with terms like ${terms.join(', ')}` : ''}.`,
+            statementDomain: 'narrativeIntelligence',
+            statementText: `Carry journal voice cues (${[...tones, ...terms].slice(0, 3).join(', ')}) into future writing.`,
+          },
+        },
+        {
+          id: 'jlex_nuance_only',
+          label: 'Keep vocabulary subtle, skip register change',
+          summary: 'Record lexicon terms as conceptual inspiration without adding new register tags.',
+          mapping: {
+            conceptualAssociations: terms.length > 0 ? terms : tones,
+            statementDomain: 'narrativeIntelligence',
+            statementText: `Hold ${terms.join(', ') || tones.join(', ')} as subtle conceptual undertones rather than overt register labels.`,
+          },
+        },
+      ],
+    });
+  }
+
+  return results;
+}
+
 export function generateTailorInquiryQuestions(params: {
   calibration: TailorCalibrationInput;
   commencerSlots?: CommencerGridSlot[];
+  journalExtraction?: JournalExtractionResult | null;
   responses?: Record<string, TailorInquiryResponseRecord>;
   includeResolved?: boolean;
 }): TailorInquiryQuestion[] {
-  const { calibration, commencerSlots, responses = {}, includeResolved = false } = params;
+  const {
+    calibration,
+    commencerSlots,
+    journalExtraction = null,
+    responses = {},
+    includeResolved = false,
+  } = params;
   const ontology = normalizeExpressiveOntology(calibration.expressiveOntology);
   const aura = ontology.aestheticAura;
   const evidence = extractTailorEvidenceSummary(calibration, commencerSlots);
@@ -387,6 +663,11 @@ export function generateTailorInquiryQuestions(params: {
     }
     allQuestions.push(q);
   };
+
+  // Surface journal-derived aesthetic touchpoint questions first when recent zines contain unabsorbed patterns
+  for (const jq of buildJournalInquiryQuestions(journalExtraction)) {
+    maybePush(jq);
+  }
 
   // --- CHAPTER 1: ATTRACTION ---
   if (!isMeaningfulCreatorValue(aura?.ambientIdentity) && !hasDomainStatement(ontology, 'aestheticAura', true)) {
@@ -915,13 +1196,45 @@ export function applyInquiryAnswerToCalibration(params: {
     ? appendUniqueList(calibration.creativeBoundaries, mapping.creativeBoundaries)
     : calibration.creativeBoundaries;
 
+  const nextVisualVocabulary = mapping.addVisualVocabulary
+    ? appendUniqueList(calibration.visualVocabulary, mapping.addVisualVocabulary)
+    : calibration.visualVocabulary;
+
+  const nextMateriality = mapping.addMateriality
+    ? appendUniqueList(calibration.materiality, mapping.addMateriality)
+    : calibration.materiality;
+
+  const nextFavoriteColors = mapping.addFavoriteColors
+    ? appendUniqueList(calibration.chromatics?.favoriteColors, mapping.addFavoriteColors)
+    : calibration.chromatics?.favoriteColors;
+
   let nextNarrativeRegister = calibration.narrativeRegister;
   if (mapping.pruneNarrativeRegisters && mapping.pruneNarrativeRegisters.length > 0) {
     const pruneSet = new Set(mapping.pruneNarrativeRegisters.map((s) => s.toLowerCase()));
     nextNarrativeRegister = (calibration.narrativeRegister || []).filter(
       (r) => !pruneSet.has(String(r).toLowerCase())
-    ) as TailorCalibrationInput['narrativeRegister'];
+    ) as ToneTag[];
   }
+  if (mapping.addNarrativeRegisters && mapping.addNarrativeRegisters.length > 0) {
+    nextNarrativeRegister = appendUniqueList(
+      (nextNarrativeRegister || []).map(String),
+      mapping.addNarrativeRegisters
+    ) as ToneTag[];
+  }
+
+  const nextCulturalPositioning = {
+    ...ontology.culturalPositioning,
+    ...(mapping.culturalSynthesis ? { culturalSynthesis: mapping.culturalSynthesis } : {}),
+    ...(mapping.eraBias ? { eraBias: mapping.eraBias } : {}),
+    symbolicMotifs: appendUniqueList(
+      ontology.culturalPositioning?.symbolicMotifs,
+      mapping.symbolicMotifs
+    ),
+    recurringThemes: appendUniqueList(
+      ontology.culturalPositioning?.recurringThemes,
+      mapping.addRecurringThemes
+    ),
+  };
 
   let nextInfluence = ontology.influenceCalibration;
   if (mapping.influencePreset) {
@@ -986,14 +1299,21 @@ export function applyInquiryAnswerToCalibration(params: {
 
   return {
     ...calibration,
+    visualVocabulary: nextVisualVocabulary,
+    materiality: nextMateriality,
     narrativeRegister: nextNarrativeRegister,
     creativeBoundaries: nextBoundaries,
+    chromatics: {
+      ...calibration.chromatics,
+      ...(nextFavoriteColors ? { favoriteColors: nextFavoriteColors } : {}),
+    },
     expressiveOntology: {
       ...ontology,
       aestheticAura: aura,
       sensoryLanguageWriteIn: nextSensory,
       perceptualGrammarWriteIn: nextPerceptual,
       narrativeIntelligenceWriteIn: nextNarrative,
+      culturalPositioning: nextCulturalPositioning,
       nearMisses: nextNearMisses,
       costumeTriggers: nextCostumeTriggers,
       antiLogic: nextAntiLogic,
@@ -1012,10 +1332,17 @@ export function applyInquiryAnswerToCalibration(params: {
 export function generateRefineTasteInquiries(params: {
   calibration: TailorCalibrationInput;
   commencerSlots?: CommencerGridSlot[];
+  journalExtraction?: JournalExtractionResult | null;
   rejectedQuestionIds?: string[];
   recentFeedback?: string;
 }): TailorInquiryQuestion[] {
-  const { calibration, commencerSlots, rejectedQuestionIds = [], recentFeedback = '' } = params;
+  const {
+    calibration,
+    commencerSlots,
+    journalExtraction = null,
+    rejectedQuestionIds = [],
+    recentFeedback = '',
+  } = params;
   const ontology = normalizeExpressiveOntology(calibration.expressiveOntology);
   const contradictions = detectTailorContradictions(calibration, commencerSlots);
   const evidence = extractTailorEvidenceSummary(calibration, commencerSlots);
@@ -1063,6 +1390,14 @@ export function generateRefineTasteInquiries(params: {
           },
         },
       ],
+    });
+  }
+
+  // Pull newly discovered aesthetic touchpoints from recent journals into Refine Your Taste
+  for (const jq of buildJournalInquiryQuestions(journalExtraction).slice(0, 2)) {
+    questions.push({
+      ...jq,
+      id: `refine_${jq.id}`,
     });
   }
 
@@ -1185,6 +1520,7 @@ export function generateRefineTasteInquiries(params: {
 export function compileTailorThreeRepresentations(params: {
   calibration: TailorCalibrationInput;
   commencerSlots?: CommencerGridSlot[];
+  journalExtraction?: JournalExtractionResult | null;
   themes?: CustomChromaticTheme[];
   includeBrandOverlay?: boolean;
   includeCelestialSymbolic?: boolean;
@@ -1192,6 +1528,7 @@ export function compileTailorThreeRepresentations(params: {
   const {
     calibration,
     commencerSlots,
+    journalExtraction = null,
     themes = [],
     includeBrandOverlay = false,
     includeCelestialSymbolic = false,
@@ -1235,6 +1572,7 @@ export function compileTailorThreeRepresentations(params: {
 
   const confirmedLaws = (ontology.creativeLaws || []).filter((l) => l.creatorConfirmed);
   const pendingLaws = (ontology.creativeLaws || []).filter((l) => !l.creatorConfirmed);
+  const journalCount = journalExtraction?.sources.length || 0;
 
   const sections: TailorDossierSection[] = [
     {
@@ -1242,14 +1580,28 @@ export function compileTailorThreeRepresentations(params: {
       chapter: 'attraction',
       title: 'Observed Reference Evidence',
       epistemicStatus: 'observed',
-      summary:
+      summary: [
         evidence.slotCount > 0
-          ? `${evidence.slotCount} contact-sheet frames establishing visual grounding.`
-          : 'No Commencer contact-sheet frames submitted yet.',
-      items: evidence.activeSlots.slice(0, 6).map((s) =>
-        s.visionNote ? `${slotLabel(s)} — ${s.visionNote}` : slotLabel(s)
-      ),
-      evidenceRefs: evidence.roles,
+          ? `${evidence.slotCount} contact-sheet frames`
+          : 'No Commencer frames yet',
+        journalCount > 0
+          ? `${journalCount} recent journal${journalCount === 1 ? '' : 's'} scanned (${journalExtraction?.newTouchpoints.length || 0} new touchpoints)`
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      items: [
+        ...(journalExtraction?.sources.slice(0, 3).map(
+          (s) => `Journal: “${s.title}” (${s.touchpointCount} touchpoints)`
+        ) || []),
+        ...evidence.activeSlots.slice(0, 4).map((s) =>
+          s.visionNote ? `${slotLabel(s)} — ${s.visionNote}` : slotLabel(s)
+        ),
+      ],
+      evidenceRefs: [
+        ...(journalExtraction?.sources.slice(0, 2).map((s) => `Zine: ${s.title}`) || []),
+        ...evidence.roles.slice(0, 3),
+      ],
       fieldKey: 'commencerSlots',
       canApprove: false,
     },
