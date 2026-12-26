@@ -572,6 +572,24 @@ export interface AdaptiveContractOutput {
   sessionOverrideDirective: string;
   negativeNuanceDirective: string;
   combinedExpressiveBlock: string;
+  // Additional rich compiled signals for Tailor V2 Dossier & model-agnostic prompt block
+  chromaticsDirective?: string;
+  sensoryLanguageDirective?: string;
+  perceptualGrammarDirective?: string;
+  narrativeIntelligenceDirective?: string;
+  compiledFieldSummary?: {
+    hasAura: boolean;
+    hasSensory: boolean;
+    hasPerceptual: boolean;
+    hasNarrative: boolean;
+    hasChromatics: boolean;
+    confirmedLawCount: number;
+    pendingLawCount: number;
+    hasNegativeTaste: boolean;
+    hasInfluence: boolean;
+    brandLayerSeparated: boolean;
+    celestialLayerSeparated: boolean;
+  };
 }
 
 /**
@@ -614,67 +632,177 @@ export function compileAdaptiveTailorContract(params: {
     : '';
 
   const domainParts: string[] = [];
-  if (personalEnabled && ontology) {
-    if (isMeaningfulCreatorValue(ontology.sensoryLanguageWriteIn)) {
-      domainParts.push(`Material & Sensory Language: ${ontology.sensoryLanguageWriteIn.trim()}`);
-    }
-    if (isMeaningfulCreatorValue(ontology.perceptualGrammarWriteIn)) {
-      domainParts.push(`Visual & Perceptual Grammar: ${ontology.perceptualGrammarWriteIn.trim()}`);
-    }
-    if (isMeaningfulCreatorValue(ontology.narrativeIntelligenceWriteIn)) {
-      domainParts.push(
-        `Language & Narrative Intelligence: ${ontology.narrativeIntelligenceWriteIn.trim()}`
-      );
-    }
-    if (isMeaningfulCreatorValue(ontology.culturalPositioning?.culturalSynthesis)) {
-      domainParts.push(
-        `Cultural Synthesis: ${ontology.culturalPositioning.culturalSynthesis.trim()}`
-      );
-    }
-    if (isMeaningfulCreatorValue(ontology.culturalPositioning?.ideologicalPositioning)) {
-      domainParts.push(
-        `Ideological Positioning: ${ontology.culturalPositioning.ideologicalPositioning.trim()}`
-      );
-    }
-    if (isMeaningfulCreatorValue(ontology.culturalPositioning?.eraBias)) {
-      domainParts.push(`Era Bias: ${ontology.culturalPositioning.eraBias.trim()}`);
-    }
-    const motifs = cleanMeaningfulList(ontology.culturalPositioning?.symbolicMotifs);
-    if (motifs.length > 0) domainParts.push(`Symbolic Motifs: ${motifs.join(', ')}`);
+  const sensoryParts: string[] = [];
+  const perceptualParts: string[] = [];
+  const narrativeParts: string[] = [];
+  const chromaticParts: string[] = [];
 
-    const evo = ontology.creativeEvolution;
-    if (evo) {
-      const evoBits = [
-        cleanMeaningfulList(evo.deepen).length
-          ? `Deepen (${cleanMeaningfulList(evo.deepen).join(', ')})`
-          : '',
-        cleanMeaningfulList(evo.reduce).length
-          ? `Reduce (${cleanMeaningfulList(evo.reduce).join(', ')})`
-          : '',
-        cleanMeaningfulList(evo.experiment).length
-          ? `Experiment (${cleanMeaningfulList(evo.experiment).join(', ')})`
-          : '',
-        cleanMeaningfulList(evo.refuse).length
-          ? `Refuse (${cleanMeaningfulList(evo.refuse).join(', ')})`
-          : '',
-      ].filter(Boolean);
-      if (evoBits.length > 0) domainParts.push(`Creative Evolution: ${evoBits.join('; ')}`);
+  if (personalEnabled) {
+    // 1. Chromatics (active theme already captured above; supplement with personal palette calibration)
+    const ch = cal?.chromatics;
+    if (ch) {
+      if (isMeaningfulCreatorValue(ch.paletteAssociation)) {
+        chromaticParts.push(`Palette: ${ch.paletteAssociation.trim()}`);
+      }
+      const favs = cleanMeaningfulList(ch.favoriteColors).slice(0, 8);
+      if (favs.length > 0 && !activeTheme) {
+        chromaticParts.push(`Anchor Swatches: ${favs.join(', ')}`);
+      }
+      const rej = cleanMeaningfulList(ch.rejectedColors).slice(0, 6);
+      if (rej.length > 0) {
+        chromaticParts.push(`Rejected Colors: ${rej.join(', ')}`);
+      }
+      const tonal: string[] = [];
+      if (typeof ch.contrast === 'number') tonal.push(`Contrast ${ch.contrast}/100`);
+      if (typeof ch.warmth === 'number') tonal.push(`Warmth ${ch.warmth}/100`);
+      if (typeof ch.saturation === 'number') tonal.push(`Saturation ${ch.saturation}/100`);
+      if (tonal.length > 0) {
+        chromaticParts.push(`Tonal Balance: ${tonal.join(', ')}`);
+      }
     }
 
-    const customStatements = (ontology.statements || []).filter(
-      (s) => s.scope === 'personal' && isMeaningfulCreatorValue(s.statement)
-    );
-    for (const stmt of customStatements) {
-      const lbl =
-        stmt.domain === 'custom' && isMeaningfulCreatorValue(stmt.customDomainLabel)
-          ? stmt.customDomainLabel.trim()
-          : EXPRESSIVE_DOMAIN_LABELS[stmt.domain];
-      domainParts.push(`${lbl}: ${stmt.statement.trim()}`);
+    // 2. Material & Sensory Language (ontology write-in + materiality + visual vocabulary)
+    if (ontology && isMeaningfulCreatorValue(ontology.sensoryLanguageWriteIn)) {
+      sensoryParts.push(ontology.sensoryLanguageWriteIn.trim());
+    }
+    const mats = cleanMeaningfulList(cal?.materiality).slice(0, 10);
+    if (mats.length > 0) {
+      sensoryParts.push(`Materials: ${mats.join(', ')}`);
+    }
+    const vocab = cleanMeaningfulList(cal?.visualVocabulary).slice(0, 10);
+    if (vocab.length > 0) {
+      sensoryParts.push(`Visual References: ${vocab.join(', ')}`);
+    }
+
+    // 3. Visual & Perceptual Grammar (ontology write-in + composition structure)
+    if (ontology && isMeaningfulCreatorValue(ontology.perceptualGrammarWriteIn)) {
+      perceptualParts.push(ontology.perceptualGrammarWriteIn.trim());
+    }
+    const comp = cal?.composition;
+    if (comp) {
+      const compBits: string[] = [];
+      if (isMeaningfulCreatorValue(comp.layoutPreset)) compBits.push(`Layout ${comp.layoutPreset}`);
+      if (isMeaningfulCreatorValue(comp.spacing)) compBits.push(`${comp.spacing} spacing`);
+      if (isMeaningfulCreatorValue(comp.imageCadence)) compBits.push(`${comp.imageCadence} cadence`);
+      if (typeof comp.symmetry === 'number') compBits.push(`Symmetry ${comp.symmetry}/100`);
+      if (typeof comp.density === 'number') compBits.push(`Density ${comp.density}/100`);
+      if (typeof comp.imageToTextRatio === 'number') compBits.push(`Image/Text ${comp.imageToTextRatio}%`);
+      if (compBits.length > 0) {
+        perceptualParts.push(`Spatial Structure: ${compBits.join(' · ')}`);
+      }
+    }
+
+    // 4. Language & Narrative Intelligence (ontology write-in + register + voice + cultural lineage)
+    if (ontology && isMeaningfulCreatorValue(ontology.narrativeIntelligenceWriteIn)) {
+      narrativeParts.push(ontology.narrativeIntelligenceWriteIn.trim());
+    }
+    const regs = cleanMeaningfulList(cal?.narrativeRegister).slice(0, 8);
+    if (regs.length > 0) {
+      narrativeParts.push(`Registers: ${regs.join(', ')}`);
+    }
+    const voice = cal?.narrativeVoice;
+    if (voice) {
+      const voiceBits: string[] = [];
+      if (isMeaningfulCreatorValue(voice.archetypePreset)) voiceBits.push(`Archetype: ${voice.archetypePreset}`);
+      if (isMeaningfulCreatorValue(voice.perspective)) voiceBits.push(`Perspective: ${voice.perspective.replace(/_/g, ' ')}`);
+      if (typeof voice.cadence === 'number') voiceBits.push(`Cadence ${voice.cadence}/100`);
+      if (typeof voice.stance === 'number') voiceBits.push(`Stance ${voice.stance}/100`);
+      if (typeof voice.lexicalDensity === 'number') voiceBits.push(`Lexical Density ${voice.lexicalDensity}/100`);
+      if (typeof voice.rhetoricalHeat === 'number') voiceBits.push(`Rhetorical Heat ${voice.rhetoricalHeat}/100`);
+      if (voiceBits.length > 0) {
+        narrativeParts.push(`Voice Mechanics: ${voiceBits.join(' · ')}`);
+      }
+    }
+    const lineage = cleanMeaningfulList(cal?.culturalLineage).slice(0, 8);
+    if (lineage.length > 0) {
+      narrativeParts.push(`Cultural Lineage: ${lineage.join(', ')}`);
+    }
+    // Only include personal editorialIntent lines that are NOT embedded Brand Apparatus manifests
+    if (isMeaningfulCreatorValue(cal?.editorialIntent)) {
+      const rawIntent = cal!.editorialIntent!.trim();
+      const apparatusSplit = rawIntent.split(/APPARATUS DOSSIER|--- \[MIMI APPARATUS/i)[0]?.trim();
+      if (isMeaningfulCreatorValue(apparatusSplit)) {
+        narrativeParts.push(`Editorial Intent: ${apparatusSplit}`);
+      }
+    }
+
+    if (sensoryParts.length > 0) {
+      domainParts.push(`Material & Sensory Language: ${sensoryParts.join(' · ')}`);
+    }
+    if (perceptualParts.length > 0) {
+      domainParts.push(`Visual & Perceptual Grammar: ${perceptualParts.join(' · ')}`);
+    }
+    if (narrativeParts.length > 0) {
+      domainParts.push(`Language & Narrative Intelligence: ${narrativeParts.join(' · ')}`);
+    }
+
+    if (ontology) {
+      if (isMeaningfulCreatorValue(ontology.culturalPositioning?.culturalSynthesis)) {
+        domainParts.push(
+          `Cultural Synthesis: ${ontology.culturalPositioning.culturalSynthesis.trim()}`
+        );
+      }
+      if (isMeaningfulCreatorValue(ontology.culturalPositioning?.ideologicalPositioning)) {
+        domainParts.push(
+          `Ideological Positioning: ${ontology.culturalPositioning.ideologicalPositioning.trim()}`
+        );
+      }
+      if (isMeaningfulCreatorValue(ontology.culturalPositioning?.eraBias)) {
+        domainParts.push(`Era Bias: ${ontology.culturalPositioning.eraBias.trim()}`);
+      }
+      const motifs = cleanMeaningfulList(ontology.culturalPositioning?.symbolicMotifs);
+      if (motifs.length > 0) domainParts.push(`Symbolic Motifs: ${motifs.join(', ')}`);
+
+      const evo = ontology.creativeEvolution;
+      if (evo) {
+        const evoBits = [
+          cleanMeaningfulList(evo.deepen).length
+            ? `Deepen (${cleanMeaningfulList(evo.deepen).join(', ')})`
+            : '',
+          cleanMeaningfulList(evo.reduce).length
+            ? `Reduce (${cleanMeaningfulList(evo.reduce).join(', ')})`
+            : '',
+          cleanMeaningfulList(evo.experiment).length
+            ? `Experiment (${cleanMeaningfulList(evo.experiment).join(', ')})`
+            : '',
+          cleanMeaningfulList(evo.refuse).length
+            ? `Refuse (${cleanMeaningfulList(evo.refuse).join(', ')})`
+            : '',
+        ].filter(Boolean);
+        if (evoBits.length > 0) domainParts.push(`Creative Evolution: ${evoBits.join('; ')}`);
+      }
+
+      // Only compile explicitly confirmed personal statements into the active contract
+      const customStatements = (ontology.statements || []).filter(
+        (s) => s.scope === 'personal' && s.creatorConfirmed !== false && isMeaningfulCreatorValue(s.statement)
+      );
+      for (const stmt of customStatements) {
+        const lbl =
+          stmt.domain === 'custom' && isMeaningfulCreatorValue(stmt.customDomainLabel)
+            ? stmt.customDomainLabel.trim()
+            : EXPRESSIVE_DOMAIN_LABELS[stmt.domain];
+        domainParts.push(`${lbl}: ${stmt.statement.trim()}`);
+      }
     }
   }
 
+  const chromaticsDirective =
+    chromaticParts.length > 0 ? `[CHROMATIC PROFILE]: ${chromaticParts.join(' · ')}.` : '';
+  const sensoryLanguageDirective =
+    sensoryParts.length > 0 ? `[MATERIAL & SENSORY]: ${sensoryParts.join(' · ')}.` : '';
+  const perceptualGrammarDirective =
+    perceptualParts.length > 0 ? `[PERCEPTUAL GRAMMAR]: ${perceptualParts.join(' · ')}.` : '';
+  const narrativeIntelligenceDirective =
+    narrativeParts.length > 0 ? `[NARRATIVE INTELLIGENCE]: ${narrativeParts.join(' · ')}.` : '';
+
   const expressiveDomainsDirective =
     domainParts.length > 0 ? `[EXPRESSIVE ONTOLOGY]: ${domainParts.join(' · ')}.` : '';
+
+  const allPersonalLaws = (ontology?.creativeLaws || []).filter(
+    (l) => (!l.scope || l.scope === 'personal') && isMeaningfulCreatorValue(l.interpretation)
+  );
+  const confirmedLawCount = allPersonalLaws.filter((l) => l.creatorConfirmed).length;
+  const pendingLawCount = allPersonalLaws.filter((l) => !l.creatorConfirmed).length;
 
   const creativeLawsDirective = personalEnabled
     ? compileCreativeLawsDirective(ontology?.creativeLaws, {
@@ -690,16 +818,22 @@ export function compileAdaptiveTailorContract(params: {
       : '';
 
   const negParts: string[] = [];
-  if (personalEnabled && ontology) {
-    const nearMisses = cleanMeaningfulList(ontology.nearMisses);
-    if (nearMisses.length > 0) negParts.push(`Near Misses (almost right, but avoid): ${nearMisses.join('; ')}`);
-    const costumes = cleanMeaningfulList(ontology.costumeTriggers);
-    if (costumes.length > 0) negParts.push(`Costume Triggers (avoid pastiche): ${costumes.join('; ')}`);
-    const antiLogic = cleanMeaningfulList(ontology.antiLogic);
-    if (antiLogic.length > 0) negParts.push(`Anti-Logic: ${antiLogic.join('; ')}`);
+  if (personalEnabled) {
+    const boundaries = cleanMeaningfulList(cal?.creativeBoundaries);
+    if (boundaries.length > 0) {
+      negParts.push(`Creative Boundaries: ${boundaries.join('; ')}`);
+    }
+    if (ontology) {
+      const nearMisses = cleanMeaningfulList(ontology.nearMisses);
+      if (nearMisses.length > 0) negParts.push(`Near Misses (almost right, but avoid): ${nearMisses.join('; ')}`);
+      const costumes = cleanMeaningfulList(ontology.costumeTriggers);
+      if (costumes.length > 0) negParts.push(`Costume Triggers (avoid pastiche): ${costumes.join('; ')}`);
+      const antiLogic = cleanMeaningfulList(ontology.antiLogic);
+      if (antiLogic.length > 0) negParts.push(`Anti-Logic: ${antiLogic.join('; ')}`);
+    }
   }
   const negativeNuanceDirective =
-    negParts.length > 0 ? `[NEGATIVE TASTE NUANCE]: ${negParts.join(' · ')}.` : '';
+    negParts.length > 0 ? `[NEGATIVE TASTE]: ${negParts.join(' · ')}.` : '';
 
   const sessionAuraText = isMeaningfulCreatorValue(sessionOverrides?.sessionAura)
     ? sessionOverrides.sessionAura.trim()
@@ -708,14 +842,15 @@ export function compileAdaptiveTailorContract(params: {
     ? `[SESSION AURA OVERRIDE — TEMPORARY FOR THIS WORK ONLY]: ${sessionAuraText}. Honor this session direction even where it intentionally departs from the persistent Tailor baseline.`
     : '';
 
+  // Note: Brand Likeness, Brand Kit assets, and Celestial Calibration are STRICTLY kept out of the Personal Tailor contract
   const combinedExpressiveBlock = [
     auraDirective,
     sessionOverrideDirective,
-    chromaticThemeDirective,
+    chromaticThemeDirective || chromaticsDirective,
     expressiveDomainsDirective,
     creativeLawsDirective,
-    influenceDirective,
     negativeNuanceDirective,
+    influenceDirective,
   ]
     .filter(Boolean)
     .join('\n');
@@ -729,6 +864,23 @@ export function compileAdaptiveTailorContract(params: {
     sessionOverrideDirective,
     negativeNuanceDirective,
     combinedExpressiveBlock,
+    chromaticsDirective,
+    sensoryLanguageDirective,
+    perceptualGrammarDirective,
+    narrativeIntelligenceDirective,
+    compiledFieldSummary: {
+      hasAura: Boolean(auraDirective),
+      hasSensory: sensoryParts.length > 0,
+      hasPerceptual: perceptualParts.length > 0,
+      hasNarrative: narrativeParts.length > 0,
+      hasChromatics: Boolean(chromaticThemeDirective || chromaticsDirective),
+      confirmedLawCount,
+      pendingLawCount,
+      hasNegativeTaste: negParts.length > 0,
+      hasInfluence: Boolean(influenceDirective),
+      brandLayerSeparated: true,
+      celestialLayerSeparated: true,
+    },
   };
 }
 

@@ -105,6 +105,8 @@ interface VisualizerProps {
     headline?: string;
     subhead?: string;
     bodyCopy?: string;
+    references?: PlateReference[];
+    treatmentOverride?: TreatmentRecipe | null;
     promptHistory: PlatePromptVersion[];
   }) => void;
   readerModeCollapsed?: boolean;
@@ -198,6 +200,10 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     initialImageTreatmentOverride || null
   );
   const [forceUntreated, setForceUntreated] = useState(false);
+  const treatmentDirtyRef = useRef(false);
+  const [draftReferences, setDraftReferences] = useState<PlateReference[]>(
+    () => plateReferences || []
+  );
 
   const [isEditing, setIsEditing] = useState(false);
   const [editPrompt, setEditPrompt] = useState('');
@@ -231,6 +237,10 @@ export const Visualizer: React.FC<VisualizerProps> = ({
   React.useEffect(() => {
     setImageOverride(initialImageTreatmentOverride || null);
   }, [initialImageTreatmentOverride]);
+
+  React.useEffect(() => {
+    setDraftReferences(plateReferences || []);
+  }, [plateReferences]);
 
   React.useEffect(() => {
     setAspectRatio(defaultAspectRatio);
@@ -311,9 +321,9 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     onProvenanceRecorded?.(rec, params.outputUrl, imageOverride);
   };
 
-  const activeVisualPlateRefs = useMemo(() => {
-    if (!plateReferences || plateReferences.length === 0) return [];
-    return plateReferences
+  const resolveVisualRefsForList = (refs: PlateReference[]) => {
+    if (!refs || refs.length === 0) return [];
+    return refs
       .filter((ref) => ref.activeForGeneration !== false && ref.allowGeneration !== false)
       .map((ref) => {
         const resolved = resolveCanonicalAssetById(
@@ -344,7 +354,44 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       excludeDirectives?: string[];
       allowGeneration?: boolean;
     }>;
-  }, [plateReferences, uid]);
+  };
+
+  const activeVisualPlateRefs = useMemo(
+    () => resolveVisualRefsForList(draftReferences),
+    [draftReferences, uid]
+  );
+
+  const selectedTreatmentValue = forceUntreated
+    ? '__untreated__'
+    : imageOverride?.id || '__inherit__';
+
+  const inheritedTreatmentLabel = plateTreatmentOverride
+    ? plateTreatmentOverride.name
+    : treatment
+    ? treatment.name
+    : accountDefaultTreatment
+    ? `Default: ${accountDefaultTreatment.name}`
+    : 'None';
+
+  const resolveTreatmentValue = (
+    val: string
+  ): { forceUntreated: boolean; override: TreatmentRecipe | null } => {
+    if (val === '__untreated__') {
+      return { forceUntreated: true, override: null };
+    }
+    if (val === '__inherit__') {
+      return { forceUntreated: false, override: null };
+    }
+    const found = availableTreatments.find((t) => t.id === val) || null;
+    return { forceUntreated: false, override: found };
+  };
+
+  const handleTreatmentSelect = (val: string) => {
+    treatmentDirtyRef.current = true;
+    const resolved = resolveTreatmentValue(val);
+    setForceUntreated(resolved.forceUntreated);
+    setImageOverride(resolved.override);
+  };
 
   const effectivePrompt = draftPrompt.trim() || prompt;
 
@@ -363,6 +410,8 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       headline?: string;
       subhead?: string;
       bodyCopy?: string;
+      references?: PlateReference[];
+      treatmentValue?: string;
     },
     source: PlatePromptVersion['source'],
     label?: string
@@ -379,14 +428,29 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     });
     setPromptVersions(nextVersions);
     savePlatePromptHistory(promptHistoryStorageKey, nextVersions);
+    const resolvedTreatment =
+      treatmentDirtyRef.current && payload.treatmentValue !== undefined
+        ? resolveTreatmentValue(payload.treatmentValue)
+        : null;
     if (onSavePlateTailor) {
       onSavePlateTailor({
         prompt: trimmed,
         headline: payload.headline,
         subhead: payload.subhead,
         bodyCopy: payload.bodyCopy,
+        references: payload.references ?? draftReferences,
+        ...(resolvedTreatment
+          ? {
+              treatmentOverride: resolvedTreatment.forceUntreated
+                ? null
+                : resolvedTreatment.override,
+            }
+          : {}),
         promptHistory: nextVersions,
       });
+      if (resolvedTreatment) {
+        treatmentDirtyRef.current = false;
+      }
     } else if (trimmed !== prompt.trim()) {
       onPromptChange?.(trimmed);
     }
@@ -449,15 +513,47 @@ export const Visualizer: React.FC<VisualizerProps> = ({
 
   const handleDevelop = async (
     promptOverride?: string,
-    writeUpOverride?: { headline?: string; subhead?: string; bodyCopy?: string }
+    writeUpOverride?: { headline?: string; subhead?: string; bodyCopy?: string },
+    optionsOverride?: { references?: PlateReference[]; treatmentValue?: string }
   ) => {
     const runPrompt = (promptOverride ?? effectivePrompt).trim() || prompt;
+    const runReferences = optionsOverride?.references ?? draftReferences;
+    const runVisualRefs = optionsOverride?.references
+      ? resolveVisualRefsForList(runReferences)
+      : activeVisualPlateRefs;
+    const runTreatmentResolution = optionsOverride?.treatmentValue
+      ? (() => {
+          const parsed = resolveTreatmentValue(optionsOverride.treatmentValue);
+          if (parsed.forceUntreated) {
+            return {
+              treatment: null,
+              source: 'none' as const,
+              appliesToTarget: false,
+              executionMode: treatmentExecutionMode || 'generate_then_treat',
+              compiledSpec: null,
+            };
+          }
+          return resolveEffectiveTreatment({
+            imageOverride: parsed.override,
+            plateOverride: plateTreatmentOverride,
+            zineTreatment: treatment,
+            accountDefault: accountDefaultTreatment,
+            targetPlateNumber: plateNumber,
+            isNewGeneration: true,
+            scope: treatmentScope,
+            selectedPlateNumbers: treatmentSelectedPlates,
+            executionMode: treatmentExecutionMode,
+          });
+        })()
+      : effectiveResolution;
     commitTailorSnapshot(
       {
         prompt: runPrompt,
         headline: writeUpOverride?.headline,
         subhead: writeUpOverride?.subhead,
         bodyCopy: writeUpOverride?.bodyCopy,
+        references: runReferences,
+        treatmentValue: optionsOverride?.treatmentValue,
       },
       'render',
       'Before render'
@@ -482,23 +578,23 @@ export const Visualizer: React.FC<VisualizerProps> = ({
       }
 
       // Multimodal Reference-Conditioned Translation path when authorized visual refs are bound
-      if (activeVisualPlateRefs.length > 0 && translationMode !== 'interpretation') {
+      if (runVisualRefs.length > 0 && translationMode !== 'interpretation') {
         const translated = await translateVisualAssetWithProvider({
           prompt: runPrompt,
           aspectRatio,
           size,
           studioQuality: studioPro,
           translationMode: 'translation',
-          referenceImages: activeVisualPlateRefs,
+          referenceImages: runVisualRefs,
           allowFallbackToInterpretation: false,
         });
         let finalUrl = translated.imageUrl;
         let appliedTreat = false;
-        if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
+        if (runTreatmentResolution.appliesToTarget && runTreatmentResolution.treatment) {
           try {
             const treated = await editImageWithTreatmentSpec({
               imageUrl: translated.imageUrl,
-              treatment: effectiveResolution.treatment,
+              treatment: runTreatmentResolution.treatment,
               intensity: treatmentIntensity,
               aspectRatio,
             });
@@ -507,7 +603,7 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             recordProvenance({
               outputUrl: treated.imageUrl,
               sourceUrl: translated.imageUrl,
-              usedTreatment: effectiveResolution.treatment,
+              usedTreatment: runTreatmentResolution.treatment,
               model: treated.model,
               latencyMs: treated.latencyMs,
               status: 'completed',
@@ -529,15 +625,15 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         return;
       }
 
-      if (effectiveResolution.appliesToTarget && effectiveResolution.treatment) {
+      if (runTreatmentResolution.appliesToTarget && runTreatmentResolution.treatment) {
         const res = await generateAndTreatZineImage({
           prompt: runPrompt,
           aspectRatio,
           size,
           studioQuality: studioPro,
-          treatment: effectiveResolution.treatment,
+          treatment: runTreatmentResolution.treatment,
           intensity: treatmentIntensity,
-          executionMode: effectiveResolution.executionMode,
+          executionMode: runTreatmentResolution.executionMode,
         });
         setImageSrc(res.imageUrl);
         onImageChange?.(res.imageUrl);
@@ -547,12 +643,12 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         if (res.treatmentError) {
           setTreatmentPassError(res.treatmentError);
           setStatusMsg(
-            `Base plate generated, but "${effectiveResolution.treatment.name}" treatment pass failed: ${res.treatmentError}`
+            `Base plate generated, but "${runTreatmentResolution.treatment.name}" treatment pass failed: ${res.treatmentError}`
           );
           recordProvenance({
             outputUrl: res.baseImageUrl,
             sourceUrl: res.baseImageUrl,
-            usedTreatment: effectiveResolution.treatment,
+            usedTreatment: runTreatmentResolution.treatment,
             model: res.model,
             latencyMs: res.latencyMs,
             status: 'failed',
@@ -560,14 +656,14 @@ export const Visualizer: React.FC<VisualizerProps> = ({
           });
         } else {
           setStatusMsg(
-            `Developed plate with "${effectiveResolution.treatment.name}" (v${
-              effectiveResolution.treatment.version || 1
+            `Developed plate with "${runTreatmentResolution.treatment.name}" (v${
+              runTreatmentResolution.treatment.version || 1
             }) via ${res.model || 'Nano Banana'}.`
           );
           recordProvenance({
             outputUrl: res.imageUrl,
             sourceUrl: res.baseImageUrl,
-            usedTreatment: effectiveResolution.treatment,
+            usedTreatment: runTreatmentResolution.treatment,
             model: res.model,
             latencyMs: res.latencyMs,
             status: 'completed',
@@ -1230,10 +1326,12 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         </div>
       </div>
 
-      {/* Floating Plate-Level Tailor Popover (Prompt, Write-Up & Localized Version History) */}
+      {/* Floating Plate-Level Tailor Popover (Prompt, Specimens/Dolls/Treatments, Write-Up & Version History) */}
       <PlateTailorPopover
         isOpen={isTailorPopoverOpen}
         anchorEl={tailorAnchorEl}
+        uid={uid}
+        zineTone={zineTone}
         plateTitle={
           plateHeadline ||
           plateCaptionFooter ||
@@ -1248,6 +1346,15 @@ export const Visualizer: React.FC<VisualizerProps> = ({
             ? effectiveResolution.treatment.name
             : null
         }
+        activeTreatment={
+          effectiveResolution.appliesToTarget ? effectiveResolution.treatment : null
+        }
+        availableTreatments={availableTreatments}
+        selectedTreatmentValue={selectedTreatmentValue}
+        inheritedTreatmentLabel={inheritedTreatmentLabel}
+        onTreatmentChange={handleTreatmentSelect}
+        references={draftReferences}
+        onReferencesChange={setDraftReferences}
         draftPrompt={draftPrompt}
         onDraftPromptChange={setDraftPrompt}
         writeUp={plateWriteUp}
@@ -1257,11 +1364,18 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         onSnapshotCurrent={handleSnapshotCurrentPrompt}
         onSaveDraft={(payload) => commitTailorSnapshot(payload, 'tailor_popover', 'Tailor draft')}
         onRenderWithPrompt={(payload) =>
-          void handleDevelop(payload.prompt, {
-            headline: payload.headline,
-            subhead: payload.subhead,
-            bodyCopy: payload.bodyCopy,
-          })
+          void handleDevelop(
+            payload.prompt,
+            {
+              headline: payload.headline,
+              subhead: payload.subhead,
+              bodyCopy: payload.bodyCopy,
+            },
+            {
+              references: payload.references,
+              treatmentValue: payload.treatmentValue,
+            }
+          )
         }
         onOpenFullStudio={openFullPlateStudio}
         onClose={() => setIsTailorPopoverOpen(false)}
@@ -1321,36 +1435,12 @@ export const Visualizer: React.FC<VisualizerProps> = ({
         <select
           aria-label="Per-Image Treatment Override"
           data-testid={`visualizer-treatment-override-${plateNumber || 'cover'}`}
-          value={
-            forceUntreated
-              ? '__untreated__'
-              : imageOverride?.id || '__inherit__'
-          }
-          onChange={(e) => {
-            const val = e.target.value;
-            if (val === '__untreated__') {
-              setForceUntreated(true);
-              setImageOverride(null);
-            } else if (val === '__inherit__') {
-              setForceUntreated(false);
-              setImageOverride(null);
-            } else {
-              setForceUntreated(false);
-              const found = availableTreatments.find((t) => t.id === val) || null;
-              setImageOverride(found);
-            }
-          }}
+          value={selectedTreatmentValue}
+          onChange={(e) => handleTreatmentSelect(e.target.value)}
           className="px-3 py-1.5 rounded-full bg-white/75 dark:bg-white/5 border border-nous-border font-mono text-[10px] text-nous-text max-w-[180px]"
         >
           <option value="__inherit__">
-            Look: Inherit
-            {plateTreatmentOverride
-              ? ` (${plateTreatmentOverride.name})`
-              : treatment
-              ? ` (${treatment.name})`
-              : accountDefaultTreatment
-              ? ` (Default: ${accountDefaultTreatment.name})`
-              : ' (None)'}
+            Look: Inherit ({inheritedTreatmentLabel})
           </option>
           <option value="__untreated__">Look: Untreated</option>
           {availableTreatments.map((t) => (

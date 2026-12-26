@@ -45,7 +45,21 @@ import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
 import { AestheticAuraAndOntologyPanel } from './tailor/AestheticAuraAndOntologyPanel';
 import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
+import { TailorGuidedInquiry } from './tailor/TailorGuidedInquiry';
+import { TailorCompiledDossier } from './tailor/TailorCompiledDossier';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
+import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
+import {
+  applyInquiryAnswerToCalibration,
+  approveDossierSection,
+  compileTailorThreeRepresentations,
+  generateRefineTasteInquiries,
+  generateTailorInquiryQuestions,
+  stripEmbeddedBrandApparatusFromIntent,
+  type TailorInquiryOption,
+  type TailorInquiryQuestion,
+  type TailorInquiryResponseRecord,
+} from '../utils/tailorInquiryEngine';
 import {
   isInteractiveCardClick,
   PorcelainProvenanceDrawer,
@@ -812,6 +826,208 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     if (approvedCalibration.current !== calibrationKey) setApprovalStatus('draft');
   }, [calibrationKey]);
   const previousVersion = versions[0] || null;
+
+  // --- Tailor V2 Guided Formulation & Inquiry Engine state ---
+  const [tailorExperienceMode, setTailorExperienceMode] = useState<'guided' | 'advanced'>('guided');
+  const [guidedStage, setGuidedStage] = useState<'commencer' | 'inquiry' | 'dossier'>('inquiry');
+  const [isRefineMode, setIsRefineMode] = useState(false);
+  const [refineFeedback, setRefineFeedback] = useState('');
+  const [includeBrandOverlayInDossier, setIncludeBrandOverlayInDossier] = useState(false);
+  const [includeBrandKitInDossier, setIncludeBrandKitInDossier] = useState(
+    calibration.brandIdentity?.applyBrandKitAssets !== false
+  );
+  const [includeCelestialInDossier, setIncludeCelestialInDossier] = useState(false);
+
+  const inquiryStorageKey = `mimi_tailor_v2_inquiry_${uid}`;
+  const [inquiryResponses, setInquiryResponses] = useState<Record<string, TailorInquiryResponseRecord>>(() => {
+    try {
+      const saved = localStorage.getItem(inquiryStorageKey);
+      return saved ? (JSON.parse(saved) as Record<string, TailorInquiryResponseRecord>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(inquiryStorageKey, JSON.stringify(inquiryResponses));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [inquiryResponses, inquiryStorageKey]);
+
+  const savedChromaticThemes = useMemo(() => {
+    try {
+      return listCustomChromaticThemes(uid);
+    } catch {
+      return [];
+    }
+  }, [uid]);
+
+  const inquiryQuestions = useMemo(
+    () =>
+      generateTailorInquiryQuestions({
+        calibration: effectiveCalibration,
+        commencerSlots,
+        responses: inquiryResponses,
+      }),
+    [effectiveCalibration, commencerSlots, inquiryResponses]
+  );
+
+  const rejectedInquiryIds = useMemo(
+    () =>
+      (Object.values(inquiryResponses) as TailorInquiryResponseRecord[])
+        .filter((r) => r.status === 'rejected')
+        .map((r) => r.questionId),
+    [inquiryResponses]
+  );
+
+  const refineQuestions = useMemo(
+    () =>
+      generateRefineTasteInquiries({
+        calibration: effectiveCalibration,
+        commencerSlots,
+        rejectedQuestionIds: rejectedInquiryIds,
+        recentFeedback: refineFeedback,
+      }),
+    [effectiveCalibration, commencerSlots, rejectedInquiryIds, refineFeedback]
+  );
+
+  const compiledThreeReps = useMemo(
+    () =>
+      compileTailorThreeRepresentations({
+        calibration: effectiveCalibration,
+        commencerSlots,
+        themes: savedChromaticThemes,
+        includeBrandOverlay: includeBrandOverlayInDossier,
+        includeCelestialSymbolic: includeCelestialInDossier,
+      }),
+    [
+      effectiveCalibration,
+      commencerSlots,
+      savedChromaticThemes,
+      includeBrandOverlayInDossier,
+      includeCelestialInDossier,
+    ]
+  );
+
+  const previousProofSummary = useMemo(() => {
+    if (!previousVersion) return null;
+    const prev = previousVersion.calibration;
+    const changedFields: string[] = [];
+    if (
+      JSON.stringify(prev.expressiveOntology?.aestheticAura || {}) !==
+      JSON.stringify(effectiveCalibration.expressiveOntology?.aestheticAura || {})
+    ) {
+      changedFields.push('Aesthetic Aura');
+    }
+    if (
+      (prev.expressiveOntology?.sensoryLanguageWriteIn || '') !==
+      (effectiveCalibration.expressiveOntology?.sensoryLanguageWriteIn || '')
+    ) {
+      changedFields.push('Sensory Language');
+    }
+    if (
+      (prev.expressiveOntology?.perceptualGrammarWriteIn || '') !==
+      (effectiveCalibration.expressiveOntology?.perceptualGrammarWriteIn || '')
+    ) {
+      changedFields.push('Perceptual Grammar');
+    }
+    if (
+      (prev.expressiveOntology?.narrativeIntelligenceWriteIn || '') !==
+      (effectiveCalibration.expressiveOntology?.narrativeIntelligenceWriteIn || '')
+    ) {
+      changedFields.push('Narrative Intelligence');
+    }
+    if (
+      JSON.stringify(prev.expressiveOntology?.creativeLaws || []) !==
+      JSON.stringify(effectiveCalibration.expressiveOntology?.creativeLaws || [])
+    ) {
+      changedFields.push('Creative Laws');
+    }
+    if (
+      JSON.stringify(prev.narrativeRegister || []) !==
+      JSON.stringify(effectiveCalibration.narrativeRegister || [])
+    ) {
+      changedFields.push('Narrative Register');
+    }
+    if (
+      JSON.stringify(prev.creativeBoundaries || []) !==
+      JSON.stringify(effectiveCalibration.creativeBoundaries || [])
+    ) {
+      changedFields.push('Boundaries');
+    }
+    if (changedFields.length === 0) return null;
+    return {
+      proofCode: previousVersion.proofCode || formatProofCode(previousVersion.versionNumber) || `V${previousVersion.versionNumber}`,
+      label: previousVersion.label,
+      changedFields,
+    };
+  }, [previousVersion, effectiveCalibration]);
+
+  const handleAnswerInquiry = (params: {
+    question: TailorInquiryQuestion;
+    option?: TailorInquiryOption | null;
+    freeformText?: string;
+  }) => {
+    const nextCal = applyInquiryAnswerToCalibration({
+      calibration,
+      question: params.question,
+      option: params.option,
+      freeformText: params.freeformText,
+    });
+    setCalibration(nextCal);
+    setApprovalStatus('draft');
+    setInquiryResponses((prev) => ({
+      ...prev,
+      [params.question.id]: {
+        questionId: params.question.id,
+        chapter: params.question.chapter,
+        status: 'answered',
+        selectedOptionId: params.option?.id,
+        freeformText: params.freeformText,
+        epistemicStatus: 'inferred',
+        updatedAt: Date.now(),
+      },
+    }));
+    setStatusBanner(`Staged provisional answer for "${params.question.title}". Review in Compiled Dossier before approving.`);
+  };
+
+  const handleSkipInquiry = (question: TailorInquiryQuestion) => {
+    setInquiryResponses((prev) => ({
+      ...prev,
+      [question.id]: {
+        questionId: question.id,
+        chapter: question.chapter,
+        status: 'skipped',
+        epistemicStatus: 'observed',
+        updatedAt: Date.now(),
+      },
+    }));
+  };
+
+  const handleRejectInquiry = (question: TailorInquiryQuestion, reason: string) => {
+    setInquiryResponses((prev) => ({
+      ...prev,
+      [question.id]: {
+        questionId: question.id,
+        chapter: question.chapter,
+        status: 'rejected',
+        rejectionReason: reason,
+        epistemicStatus: 'observed',
+        updatedAt: Date.now(),
+      },
+    }));
+    setStatusBanner(`Rejected Mimi's reading for "${question.title}". Your canonical fields were not modified.`);
+  };
+
+  const openContextualRefinement = (targetAxisId: string) => {
+    setTailorExperienceMode('advanced');
+    setActiveAxisId(targetAxisId);
+    window.setTimeout(() => {
+      document.getElementById(targetAxisId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
 
   const handleCelestialProfileChange = (nextCelestial: CelestialProfile | null) => {
     setCalibration((prev) => ({
@@ -1631,51 +1847,119 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         </div>
       </header>
 
-      {/* Quick-Jump Axis Index Strip */}
-      <nav
-        data-testid="tailor-axis-nav"
-        aria-label="Calibration Axes Quick Jump"
-        className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"
-      >
-        <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle shrink-0 pr-1">
-          JUMP TO AXIS:
-        </span>
-        {[
-          { id: 'tailor-commencer', label: '00 Commencer' },
-          { id: 'tailor-axis-aura', label: '00.5 Aura & Laws' },
-          { id: 'tailor-axis-01', label: '01 Vocabulary' },
-          { id: 'tailor-axis-02', label: '02 Chromatics' },
-          { id: 'tailor-axis-03', label: '03 Material & Sensory' },
-          { id: 'tailor-axis-04', label: '04 Composition' },
-          { id: 'tailor-axis-05', label: '05 Register' },
-          { id: 'tailor-axis-06', label: '06 Lineage' },
-          { id: 'tailor-axis-07', label: '07 Boundaries' },
-          { id: 'tailor-axis-08', label: '08 Intent' },
-          { id: 'tailor-axis-08b', label: '08.5 Frequency' },
-          { id: 'tailor-axis-09', label: '09 Celestial' },
-          { id: 'tailor-apparatus', label: '10 Brand Likeness' },
-        ].map((ax) => {
-          const isActiveAxis = activeAxisId === ax.id;
-          return (
-            <button
-              key={ax.id}
-              type="button"
-              aria-current={isActiveAxis ? 'location' : undefined}
-              onClick={() => {
-                setActiveAxisId(ax.id);
-                document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                isActiveAxis
-                  ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                  : 'bg-nous-surface border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] text-nous-text'
-              }`}
-            >
-              {ax.label}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Mode Switch + Progressive Flow Rail / Quick-Jump Axis Index */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div
+          data-testid="tailor-mode-switch"
+          className="inline-flex p-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.07] shrink-0 self-start"
+        >
+          <button
+            type="button"
+            data-testid="tailor-mode-guided-btn"
+            onClick={() => setTailorExperienceMode('guided')}
+            className={`px-3.5 py-1.5 rounded-md font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              tailorExperienceMode === 'guided'
+                ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+            }`}
+          >
+            Guided Formulation
+          </button>
+          <button
+            type="button"
+            data-testid="tailor-mode-advanced-btn"
+            onClick={() => setTailorExperienceMode('advanced')}
+            className={`px-3.5 py-1.5 rounded-md font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              tailorExperienceMode === 'advanced'
+                ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+            }`}
+          >
+            Advanced Calibration
+          </button>
+        </div>
+
+        {tailorExperienceMode === 'guided' ? (
+          <nav
+            data-testid="tailor-guided-stage-rail"
+            aria-label="Tailor Guided Workflow"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+          >
+            {[
+              { id: 'commencer', label: '01 Commencer', onClick: () => setGuidedStage('commencer'), active: guidedStage === 'commencer' },
+              { id: 'inquiry', label: `02 Guided Inquiry${inquiryQuestions.length > 0 ? ` (${inquiryQuestions.length})` : ''}`, onClick: () => { setIsRefineMode(false); setGuidedStage('inquiry'); }, active: guidedStage === 'inquiry' },
+              { id: 'dossier', label: '03 Compiled Dossier', onClick: () => setGuidedStage('dossier'), active: guidedStage === 'dossier' },
+              { id: 'approve', label: '04 Review & Approve', onClick: () => setGuidedStage('dossier'), active: false },
+              { id: 'studio', label: '05 Studio', onClick: () => { void handleApplyToStudio(); }, active: false },
+            ].map((step, idx) => (
+              <React.Fragment key={step.id}>
+                <button
+                  type="button"
+                  data-testid={`tailor-stage-${step.id}`}
+                  onClick={step.onClick}
+                  className={`px-3 py-1.5 rounded-md border font-mono text-[10px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    step.active
+                      ? 'bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] border-[#141413] dark:border-[#FAF8F5] font-semibold'
+                      : 'bg-nous-surface border-nous-border text-nous-subtle hover:border-[#0D7A53] hover:text-[#0D7A53]'
+                  }`}
+                >
+                  {step.label}
+                </button>
+                {idx < 4 && (
+                  <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700 text-xs shrink-0">
+                    →
+                  </span>
+                )}
+              </React.Fragment>
+            ))}
+          </nav>
+        ) : (
+          <nav
+            data-testid="tailor-axis-nav"
+            aria-label="Calibration Axes Quick Jump"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1"
+          >
+            <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle shrink-0 pr-1">
+              JUMP TO AXIS:
+            </span>
+            {[
+              { id: 'tailor-commencer', label: '00 Commencer' },
+              { id: 'tailor-axis-aura', label: '00.5 Aura & Laws' },
+              { id: 'tailor-axis-01', label: '01 Vocabulary' },
+              { id: 'tailor-axis-02', label: '02 Chromatics' },
+              { id: 'tailor-axis-03', label: '03 Material & Sensory' },
+              { id: 'tailor-axis-04', label: '04 Composition' },
+              { id: 'tailor-axis-05', label: '05 Register' },
+              { id: 'tailor-axis-06', label: '06 Lineage' },
+              { id: 'tailor-axis-07', label: '07 Boundaries' },
+              { id: 'tailor-axis-08', label: '08 Intent' },
+              { id: 'tailor-axis-08b', label: '08.5 Frequency' },
+              { id: 'tailor-axis-09', label: '09 Celestial' },
+              { id: 'tailor-apparatus', label: '10 Brand Likeness' },
+            ].map((ax) => {
+              const isActiveAxis = activeAxisId === ax.id;
+              return (
+                <button
+                  key={ax.id}
+                  type="button"
+                  aria-current={isActiveAxis ? 'location' : undefined}
+                  onClick={() => {
+                    setActiveAxisId(ax.id);
+                    document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActiveAxis
+                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                      : 'bg-nous-surface border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] text-nous-text'
+                  }`}
+                >
+                  {ax.label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </div>
 
       {/* Pocket Reference Context Banner (Non-Mutating until Explicit Draft Action) */}
       {validPocketHandoff && suggestedTailorAxis && (
@@ -1813,9 +2097,123 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         </div>
       )}
 
-      {/* 00. THE CONTACT SHEET — 3×3 Photographic Negative Film Proof Board */}
+      {/* GUIDED FORMULATION FLOW (Progressive Disclosure Default) */}
+      {tailorExperienceMode === 'guided' && (
+        <div className="space-y-6">
+          {guidedStage === 'inquiry' && (
+            <TailorGuidedInquiry
+              calibration={effectiveCalibration}
+              commencerSlots={commencerSlots}
+              questions={inquiryQuestions}
+              refineQuestions={refineQuestions}
+              responses={inquiryResponses}
+              isRefineMode={isRefineMode}
+              recentFeedback={refineFeedback}
+              onRecentFeedbackChange={setRefineFeedback}
+              onToggleRefineMode={setIsRefineMode}
+              onAnswerQuestion={handleAnswerInquiry}
+              onSkipQuestion={handleSkipInquiry}
+              onRejectInterpretation={handleRejectInquiry}
+              onResetInquiryProgress={() => {
+                setInquiryResponses({});
+                setIsRefineMode(false);
+                setStatusBanner('Inquiry progress reset. Your existing canonical fields remain intact.');
+              }}
+              onProceedToDossier={() => setGuidedStage('dossier')}
+              onJumpToCommencer={() => setGuidedStage('commencer')}
+            />
+          )}
+
+          {guidedStage === 'dossier' && (
+            <TailorCompiledDossier
+              compiled={compiledThreeReps}
+              includeBrandOverlay={includeBrandOverlayInDossier}
+              onToggleBrandOverlay={setIncludeBrandOverlayInDossier}
+              includeBrandKitAssets={includeBrandKitInDossier}
+              onToggleBrandKitAssets={(next) => {
+                setIncludeBrandKitInDossier(next);
+                setCalibration((prev) => ({
+                  ...prev,
+                  brandIdentity: {
+                    ...prev.brandIdentity,
+                    brandName,
+                    applyBrandKitAssets: next,
+                  },
+                }));
+              }}
+              includeCelestialSymbolic={includeCelestialInDossier}
+              onToggleCelestialSymbolic={setIncludeCelestialInDossier}
+              onApproveSection={(fieldKey) => {
+                setCalibration((prev) => approveDossierSection(prev, fieldKey));
+                setApprovalStatus('draft');
+                setStatusBanner('Section promoted to Approved Law in your working draft. Lock proof to persist.');
+              }}
+              onSeparateBrandFromPersonalIntent={() => {
+                setCalibration((prev) => stripEmbeddedBrandApparatusFromIntent(prev));
+                setApprovalStatus('draft');
+                setStatusBanner('Separated Apparatus Dossier block from Personal Editorial Intent. Brand Identity remains intact.');
+              }}
+              onApproveAndLockProof={() => {
+                void handleApproveVersion();
+              }}
+              onApplyToStudio={() => {
+                void handleApplyToStudio();
+              }}
+              onOpenAdvancedCalibration={() => setTailorExperienceMode('advanced')}
+              onOpenRefineTaste={() => {
+                setIsRefineMode(true);
+                setGuidedStage('inquiry');
+              }}
+              previousProofSummary={previousProofSummary}
+            />
+          )}
+
+          {/* Contextual Refinement Modules (Progressive Disclosure — never cluttering initial onboarding) */}
+          <div
+            data-testid="tailor-contextual-refinements"
+            className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-zinc-900/50 px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+          >
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
+              Contextual Refinement Modules
+            </span>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-sans">
+              <button
+                type="button"
+                onClick={() => openContextualRefinement('tailor-axis-04')}
+                className="px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Technical Production Mechanics
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsFontModalOpen(true)}
+                className="px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Foundry Typography
+              </button>
+              <button
+                type="button"
+                onClick={() => openContextualRefinement('tailor-axis-09')}
+                className="px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Celestial Calibration
+              </button>
+              <button
+                type="button"
+                onClick={() => openContextualRefinement('tailor-apparatus')}
+                className="px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
+              >
+                Brand Likeness &amp; Publication
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 00. THE CONTACT SHEET — Shown in Advanced Calibration or Guided Commencer stage */}
       <section
         id="tailor-commencer"
+        hidden={tailorExperienceMode === 'guided' && guidedStage !== 'commencer'}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDraggingOverGrid(true);
@@ -2873,9 +3271,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         )}
       </section>
 
-      {/* Split-Screen Tailor Layout: Left = Calibration Fields + Detailing + Celestial; Right = Living Visual Manifestation */}
+      {/* Split-Screen Tailor Layout: Retained in full under Advanced Calibration */}
       <div
         data-testid="tailor-desktop-workspace"
+        hidden={tailorExperienceMode === 'guided'}
         className="grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start"
       >
         {/* LEFT COLUMN: 8 Calibration Sections + Celestial Calibration */}

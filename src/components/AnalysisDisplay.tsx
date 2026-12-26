@@ -24,6 +24,7 @@ import {
   PublicationStatus,
   PublicationVisibility,
   PlatePromptVersion,
+  PlateReference,
   AttractionCuriositySynthesis,
   MarketResearchBriefPlate,
 } from '../types';
@@ -365,6 +366,8 @@ const ActSpread: React.FC<{
       headline?: string;
       subhead?: string;
       bodyCopy?: string;
+      references?: PlateReference[];
+      treatmentOverride?: TreatmentRecipe | null;
       promptHistory: PlatePromptVersion[];
     }
   ) => void;
@@ -2761,6 +2764,8 @@ export const AnalysisDisplay: React.FC<{
       headline?: string;
       subhead?: string;
       bodyCopy?: string;
+      references?: PlateReference[];
+      treatmentOverride?: TreatmentRecipe | null;
       promptHistory: PlatePromptVersion[];
     }
   ) => {
@@ -2780,6 +2785,12 @@ export const AnalysisDisplay: React.FC<{
             coverImagePrompt: trimmedPrompt,
             ...(updates.subhead !== undefined ? { oracular_mirror: updates.subhead } : {}),
             ...(updates.bodyCopy !== undefined ? { expanded_reflection: updates.bodyCopy } : {}),
+            ...(updates.references !== undefined
+              ? { coverConditioningReferences: updates.references }
+              : {}),
+            ...(updates.treatmentOverride !== undefined
+              ? { activeTreatment: updates.treatmentOverride }
+              : {}),
             coverPromptHistory: updates.promptHistory,
           },
         };
@@ -2795,6 +2806,7 @@ export const AnalysisDisplay: React.FC<{
               ...(updates.headline?.trim() ? { sceneHeading: updates.headline.trim() } : {}),
               ...(updates.subhead !== undefined ? { setting: updates.subhead } : {}),
               ...(updates.bodyCopy !== undefined ? { action: updates.bodyCopy } : {}),
+              ...(updates.references !== undefined ? { references: updates.references } : {}),
               promptHistory: updates.promptHistory,
             },
           },
@@ -2808,6 +2820,10 @@ export const AnalysisDisplay: React.FC<{
             ...(updates.headline !== undefined ? { headline: updates.headline } : {}),
             ...(updates.subhead !== undefined ? { subhead: updates.subhead } : {}),
             ...(updates.bodyCopy !== undefined ? { bodyCopy: updates.bodyCopy } : {}),
+            ...(updates.references !== undefined ? { references: updates.references } : {}),
+            ...(updates.treatmentOverride !== undefined
+              ? { imageTreatmentOverride: updates.treatmentOverride }
+              : {}),
             promptHistory: updates.promptHistory,
           };
         }
