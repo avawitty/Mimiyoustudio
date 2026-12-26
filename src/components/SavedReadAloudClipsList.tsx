@@ -35,13 +35,32 @@ export const SavedReadAloudClipsList: React.FC<SavedReadAloudClipsListProps> = (
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  const activeZineRef = useRef(activeZine);
+  activeZineRef.current = activeZine;
+  const activeZineId = activeZine?.id ?? null;
+  const activeZineAudioCount = activeZine?.content?.readAloudAudio?.length ?? 0;
+
   const refresh = useCallback(() => {
-    setClips(listSavedReadAloudClips(uid, activeZine));
-  }, [uid, activeZine]);
+    const next = listSavedReadAloudClips(uid, activeZineRef.current);
+    setClips((prev) => {
+      if (
+        prev.length === next.length &&
+        prev.every(
+          (clip, i) =>
+            clip.id === next[i].id &&
+            clip.savedAt === next[i].savedAt &&
+            clip.source === next[i].source
+        )
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [uid]);
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, activeZineId, activeZineAudioCount]);
 
   useEffect(() => {
     const onArchiveChanged = () => refresh();

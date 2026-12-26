@@ -229,11 +229,17 @@ export const StudioMintBar: React.FC<StudioMintBarProps> = ({ attached, onChange
                         : 'border-nous-border bg-nous-base/60'
                     }`}
                   >
-                    <img
-                      src={ed.approvedPreviewDataUri}
-                      alt={ed.editionLabel}
-                      className="w-12 h-14 object-contain bg-[#F7F4ED] border border-nous-border shrink-0"
-                    />
+                    {ed.approvedPreviewDataUri?.trim() ? (
+                      <img
+                        src={ed.approvedPreviewDataUri.trim()}
+                        alt={ed.editionLabel}
+                        className="w-12 h-14 object-contain bg-[#F7F4ED] border border-nous-border shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-14 bg-[#F7F4ED] border border-nous-border shrink-0 flex items-center justify-center font-mono text-[9px] text-nous-subtle uppercase">
+                        Mint
+                      </div>
+                    )}
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="font-serif text-sm leading-tight truncate">{ed.editionLabel}</p>
                       <p className="font-mono text-[10px] text-nous-subtle truncate">

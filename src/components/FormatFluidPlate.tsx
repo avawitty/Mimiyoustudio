@@ -138,7 +138,9 @@ export const FormatFluidPlate: React.FC<FormatFluidPlateProps> = ({
       <div className="grid md:grid-cols-12 gap-5">
         <div className="md:col-span-7 space-y-3">
           <div className="aspect-square rounded-2xl bg-black border border-nous-border overflow-hidden relative group">
-            <img src={activeImageUrl} alt={title} className="w-full h-full object-cover" />
+            {activeImageUrl?.trim() && (
+              <img src={activeImageUrl.trim()} alt={title} className="w-full h-full object-cover" />
+            )}
             <DestinationControls
               canonicalObjectId={plateId}
               sourceType="pocket_item"

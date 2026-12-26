@@ -485,11 +485,13 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
                     }
                     className="p-2 rounded-xl border border-black/10 hover:border-[#109E6C] bg-[#FAF8F5] flex items-center gap-2 text-left transition-colors cursor-pointer"
                   >
-                    <img
-                      src={w.assetDataUrl || w.imageUrl}
-                      alt={w.title}
-                      className="w-8 h-8 rounded-lg object-cover shrink-0"
-                    />
+                    {(w.assetDataUrl || w.imageUrl)?.trim() && (
+                      <img
+                        src={(w.assetDataUrl || w.imageUrl)!.trim()}
+                        alt={w.title}
+                        className="w-8 h-8 rounded-lg object-cover shrink-0"
+                      />
+                    )}
                     <div className="min-w-0">
                       <span className="block font-serif italic text-xs text-zinc-900 truncate">
                         {w.title}
@@ -700,18 +702,18 @@ export const MediaManagerDrawer: React.FC<MediaManagerDrawerProps> = ({
                         </div>
                       )}
 
-                      {item.type === 'audio' && (
+                      {item.type === 'audio' && item.url?.trim() && (
                         <div className="p-3 rounded-xl bg-white border border-black/10 space-y-2">
                           <span className="font-mono text-[8.5px] uppercase tracking-wider text-amber-700 block">
                             SPOKEN MEMO MEDIA STREAM
                           </span>
-                          <audio src={item.url} controls className="w-full h-8" />
+                          <audio src={item.url.trim()} controls className="w-full h-8" />
                         </div>
                       )}
 
-                      {item.type === 'video' && (
+                      {item.type === 'video' && item.url?.trim() && (
                         <video
-                          src={item.url}
+                          src={item.url.trim()}
                           controls
                           className="w-full max-h-40 rounded-xl border border-black/10 bg-black"
                         />

@@ -1014,13 +1014,15 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                                   className={`overflow-hidden border ${radiusClass}`}
                                   style={{ borderColor: theme.borderColor }}
                                 >
-                                  <img
-                                    src={resolveCdnMediaUrl(plateUrl, { width: 480, quality: 78 })}
-                                    alt={`${ed.title} specimen plate ${pIdx + 1}`}
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="aspect-[3/4] w-full object-cover"
-                                  />
+                                  {resolveCdnMediaUrl(plateUrl, { width: 480, quality: 78 }) && (
+                                    <img
+                                      src={resolveCdnMediaUrl(plateUrl, { width: 480, quality: 78 }) || undefined}
+                                      alt={`${ed.title} specimen plate ${pIdx + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="aspect-[3/4] w-full object-cover"
+                                    />
+                                  )}
                                 </a>
                               ))}
                             </div>
@@ -1238,11 +1240,13 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
                   Live Open Graph Social Card (1200×630)
                 </div>
                 <div className="overflow-hidden rounded-md border border-[#CFC7B8] bg-white">
-                  <img
-                    src={ogImageUrl}
-                    alt={`${stand.publicationTitle} Open Graph social card`}
-                    className="aspect-[1200/630] w-full object-cover"
-                  />
+                  {ogImageUrl?.trim() && (
+                    <img
+                      src={ogImageUrl.trim()}
+                      alt={`${stand.publicationTitle} Open Graph social card`}
+                      className="aspect-[1200/630] w-full object-cover"
+                    />
+                  )}
                   <div className="border-t border-[#E6E0D5] px-3.5 py-2.5">
                     <div className="truncate text-xs font-semibold text-[#171614]">
                       {stand.publicationTitle}

@@ -499,11 +499,13 @@ export const MimiMintProposalModal: React.FC<MimiMintProposalModalProps> = ({
           {submittedEdition && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row gap-5 items-start">
-                <img
-                  src={submittedEdition.approvedPreviewDataUri || previewDataUri}
-                  alt={submittedEdition.editionLabel}
-                  className="w-36 h-44 object-contain border border-[#D8D3CA] bg-[#FAF8F5] shrink-0"
-                />
+                {(submittedEdition.approvedPreviewDataUri || previewDataUri)?.trim() && (
+                  <img
+                    src={(submittedEdition.approvedPreviewDataUri || previewDataUri).trim()}
+                    alt={submittedEdition.editionLabel}
+                    className="w-36 h-44 object-contain border border-[#D8D3CA] bg-[#FAF8F5] shrink-0"
+                  />
+                )}
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-[#0D7A53]">
                     <Check className="w-4 h-4" />
@@ -679,11 +681,13 @@ export const MimiMintProposalModal: React.FC<MimiMintProposalModalProps> = ({
                 </div>
 
                 <div className="border border-[#D8D3CA] bg-[#FAF8F5] p-3 text-center">
-                  <img
-                    src={previewDataUri}
-                    alt={sourceLabel}
-                    className="w-full h-44 object-contain"
-                  />
+                  {previewDataUri?.trim() && (
+                    <img
+                      src={previewDataUri.trim()}
+                      alt={sourceLabel}
+                      className="w-full h-44 object-contain"
+                    />
+                  )}
                   <p className="font-mono text-[10px] text-[#524E48] mt-2 truncate">
                     {sourceLabel}
                   </p>
@@ -981,11 +985,13 @@ export const MimiMintProposalModal: React.FC<MimiMintProposalModalProps> = ({
           {!submittedEdition && step === 3 && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row gap-5 items-start">
-                <img
-                  src={isolatedWarning?.isolatedPreviewDataUri || previewDataUri}
-                  alt={editionLabel || sourceLabel}
-                  className="w-36 h-44 object-contain border border-[#D8D3CA] bg-[#FAF8F5] shrink-0"
-                />
+                {(isolatedWarning?.isolatedPreviewDataUri || previewDataUri)?.trim() && (
+                  <img
+                    src={(isolatedWarning?.isolatedPreviewDataUri || previewDataUri).trim()}
+                    alt={editionLabel || sourceLabel}
+                    className="w-36 h-44 object-contain border border-[#D8D3CA] bg-[#FAF8F5] shrink-0"
+                  />
+                )}
                 <div className="space-y-2 flex-1">
                   <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53]">
                     {mintKind} · {category}

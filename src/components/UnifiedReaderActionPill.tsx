@@ -33,6 +33,7 @@ import { ReadAloudVoiceDrawer } from './ReadAloudVoiceDrawer';
 import { ReadAloudPresetPopover } from './ReadAloudPresetPopover';
 import { ReadAloudFrequencyRings, ReadAloudVisualizerToggle } from './ReadAloudVisualizer';
 import {
+  areAudioUiPreferencesEqual,
   AUDIO_UI_SYNC_EVENT,
   getPairedAestheticForVoice,
   readAudioUiPreferences,
@@ -181,7 +182,8 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
   useEffect(() => {
     const onUiSync = (e: Event) => {
       const detail = (e as CustomEvent<AudioUiPreferences>).detail;
-      if (detail) setAudioPrefs(detail);
+      if (!detail) return;
+      setAudioPrefs((prev) => (areAudioUiPreferencesEqual(prev, detail) ? prev : detail));
     };
     window.addEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
     return () => window.removeEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
@@ -545,18 +547,18 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
         </div>
       )}
 
-      {/* Main Unified Dark Floating Pill */}
+      {/* Main Unified White Floating Pill */}
       <div
         data-aesthetic={audioPrefs.aestheticPreset}
-        className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_38px_rgba(0,0,0,0.34)] ${
+        className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-white/95 text-[#141413] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_14px_36px_rgba(20,20,19,0.14)] ${
           isAudioActive || isVoiceOpen || isTranslated
             ? 'border-[var(--ae-border-active)]'
-            : 'border-white/15'
+            : 'border-[#141413]/15'
         } ${isTrackOpen ? 'gap-1 sm:gap-1.5' : 'gap-1'}`}
       >
         {/* Subtle bottom progress hairline when Read Aloud is active */}
         {isReadAloudOpen && (
-          <div className="pointer-events-none absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-white/10 overflow-hidden">
+          <div className="pointer-events-none absolute bottom-0 inset-x-3 h-[2px] rounded-full bg-[#141413]/10 overflow-hidden">
             <div
               className="read-aloud-hairline h-full transition-[width] duration-300"
               style={{ width: `${progressPercent}%` }}
@@ -582,12 +584,12 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                 : `1-tap play ${activeVoiceProfile.label} Read Aloud`
             }
             onClick={handlePrimaryPlayClick}
-            className={`relative z-10 h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-3.5 font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+            className={`relative z-10 h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-3.5 font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-white ${
               isReadAloudOpen && isPlaying
                 ? 'read-aloud-play-btn--active text-white border'
                 : isReadAloudOpen
-                ? 'bg-[#0D7A53]/40 text-emerald-100 border border-[#109E6C]/60'
-                : 'bg-white/12 hover:bg-[#0D7A53] text-[#F9F8F6] border border-white/15 hover:border-[#109E6C]/70'
+                ? 'bg-[#0D7A53]/12 text-[#0D7A53] border border-[#0D7A53]/35'
+                : 'bg-[#141413]/[0.06] hover:bg-[#0D7A53] text-[#141413] hover:text-white border border-[#141413]/12 hover:border-[#0D7A53]'
             }`}
           >
             {isLoadingAudio ? (
@@ -605,13 +607,17 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                 : activeVoiceProfile.label}
             </span>
             {!isExpanded && isReadAloudOpen && chapters.length > 0 && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.06em] tabular-nums">
+              <span
+                className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[8.5px] leading-none tracking-[0.06em] tabular-nums ${
+                  isReadAloudOpen && isPlaying ? 'bg-white/20' : 'bg-[#141413]/10'
+                }`}
+              >
                 {String((currentChapter?.index ?? 0) + 1).padStart(2, '0')}/
                 {String(chapters.length).padStart(2, '0')}
               </span>
             )}
             {!isExpanded && !isReadAloudOpen && isTranslated && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.08em]">
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#141413]/10 text-[8.5px] leading-none tracking-[0.08em]">
                 {targetLanguage.toUpperCase()}
               </span>
             )}
@@ -643,6 +649,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
           linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
           onToggleLinkVoice={handleToggleLinkVoice}
           align="center"
+          triggerSurface="light"
         />
 
         {/* Compact Voice Profile & Saved Clips Drawer Trigger */}
@@ -659,7 +666,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
           className={`h-9 w-9 shrink-0 rounded-full inline-flex items-center justify-center border transition-colors cursor-pointer ${
             showVoiceDrawer
               ? 'read-aloud-play-btn--active text-white'
-              : 'bg-white/8 text-white/85 border-white/15 hover:bg-white/16 hover:text-white'
+              : 'bg-[#141413]/[0.04] text-[#141413]/80 border-[#141413]/12 hover:bg-[#141413]/[0.09] hover:text-[#141413]'
           }`}
         >
           <Sparkles size={13} />
@@ -691,7 +698,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
             {/* Inline Read Aloud Controls (replaces the old full-width cream bottom bar) */}
             {isReadAloudOpen && (
               <>
-                <div className="inline-flex items-center gap-0.5 rounded-full bg-white/6 border border-white/12 px-1 py-0.5 shrink-0">
+                <div className="inline-flex items-center gap-0.5 rounded-full bg-[#141413]/[0.04] border border-[#141413]/12 px-1 py-0.5 shrink-0">
                   <button
                     type="button"
                     tabIndex={isExpanded ? 0 : -1}
@@ -699,7 +706,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     onClick={() => readAloudControllerRef?.current?.prevChapter()}
                     aria-label="Previous section"
                     title="Previous section"
-                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white hover:bg-white/12 disabled:opacity-30 cursor-pointer"
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#141413]/70 hover:text-[#141413] hover:bg-[#141413]/[0.08] disabled:opacity-30 cursor-pointer"
                   >
                     <SkipBack size={11} />
                   </button>
@@ -712,7 +719,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     className={`h-7 px-2 rounded-full inline-flex items-center gap-1 font-mono text-[8.5px] uppercase tracking-[0.08em] tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
                       showSectionsPopover
                         ? 'bg-[#0D7A53] text-white'
-                        : 'text-white/90 hover:bg-white/12'
+                        : 'text-[#141413]/85 hover:bg-[#141413]/[0.08]'
                     }`}
                   >
                     <List size={10} />
@@ -728,7 +735,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     onClick={() => readAloudControllerRef?.current?.nextChapter()}
                     aria-label="Next section"
                     title="Next section"
-                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-white/75 hover:text-white hover:bg-white/12 disabled:opacity-30 cursor-pointer"
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#141413]/70 hover:text-[#141413] hover:bg-[#141413]/[0.08] disabled:opacity-30 cursor-pointer"
                   >
                     <SkipForward size={11} />
                   </button>
@@ -740,10 +747,10 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     onChange={(e) =>
                       readAloudControllerRef?.current?.setPlaybackRate(Number(e.target.value))
                     }
-                    className="h-7 px-1.5 rounded-full bg-transparent font-mono text-[8.5px] text-white/85 focus:outline-none cursor-pointer"
+                    className="h-7 px-1.5 rounded-full bg-transparent font-mono text-[8.5px] text-[#141413]/85 focus:outline-none cursor-pointer"
                   >
                     {PLAYBACK_SPEEDS.map((spd) => (
-                      <option key={spd} value={spd} className="bg-[#141413] text-[#F9F8F6]">
+                      <option key={spd} value={spd} className="bg-white text-[#141413]">
                         {spd.toFixed(2).replace(/\.00$/, '.0')}×
                       </option>
                     ))}
@@ -756,10 +763,10 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     onChange={(e) =>
                       readAloudControllerRef?.current?.setVoiceName(e.target.value)
                     }
-                    className="h-7 px-1.5 rounded-full bg-transparent font-mono text-[8.5px] text-white/85 focus:outline-none cursor-pointer max-w-[92px]"
+                    className="h-7 px-1.5 rounded-full bg-transparent font-mono text-[8.5px] text-[#141413]/85 focus:outline-none cursor-pointer max-w-[92px]"
                   >
                     {NARRATION_VOICES.map((v) => (
-                      <option key={v.id} value={v.id} className="bg-[#141413] text-[#F9F8F6]">
+                      <option key={v.id} value={v.id} className="bg-white text-[#141413]">
                         {v.label}
                       </option>
                     ))}
@@ -771,12 +778,12 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                     onClick={() => readAloudControllerRef?.current?.stopAndClose()}
                     aria-label="Stop and close Read Aloud"
                     title="Stop Read Aloud"
-                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-white/65 hover:text-white hover:bg-white/12 cursor-pointer"
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#141413]/60 hover:text-[#141413] hover:bg-[#141413]/[0.08] cursor-pointer"
                   >
                     <X size={11} />
                   </button>
                 </div>
-                <span className="h-3.5 w-px bg-white/15 shrink-0" />
+                <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
               </>
             )}
 
@@ -790,20 +797,20 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               title={isPlayingVoiceover ? 'Stop voiceover' : 'Quick voiceover'}
               className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                 isPlayingVoiceover
-                  ? 'bg-red-500/25 text-red-300'
-                  : 'hover:bg-white/12 text-white/80 hover:text-white'
+                  ? 'bg-red-500/15 text-red-600'
+                  : 'hover:bg-[#141413]/[0.08] text-[#141413]/75 hover:text-[#141413]'
               }`}
             >
               {isLoadingVoiceover ? (
                 <Loader2 size={12} className="animate-spin" />
               ) : isPlayingVoiceover ? (
-                <Square size={10} className="text-red-300" />
+                <Square size={10} className="text-red-600" />
               ) : (
                 <Volume2 size={12} />
               )}
             </button>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* Live Voice Translation Pill */}
             <button
@@ -815,8 +822,8 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               title="Open real-time voice translation interpreter"
               className={`h-8 px-2.5 sm:px-3 rounded-full border font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 isVoiceOpen
-                  ? 'border-[#109E6C] bg-[#0D7A53] text-white'
-                  : 'border-white/15 bg-white/8 text-white/90 hover:bg-white/16 hover:border-[#109E6C]/70'
+                  ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
+                  : 'border-[#141413]/12 bg-[#141413]/[0.04] text-[#141413]/85 hover:bg-[#141413]/[0.09] hover:border-[#0D7A53]/50'
               }`}
             >
               <Mic size={11} />
@@ -825,17 +832,17 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
 
             {/* Instant Caption Language Picker Pill */}
             <div
-              className={`h-8 inline-flex items-center rounded-full border px-2 transition-colors shrink-0 focus-within:border-[#109E6C] ${
+              className={`h-8 inline-flex items-center rounded-full border px-2 transition-colors shrink-0 focus-within:border-[#0D7A53] ${
                 isTranslated
-                  ? 'border-[#109E6C]/80 bg-[#0D7A53]/30'
-                  : 'border-white/15 bg-white/8 hover:bg-white/14'
+                  ? 'border-[#0D7A53]/45 bg-[#0D7A53]/10'
+                  : 'border-[#141413]/12 bg-[#141413]/[0.04] hover:bg-[#141413]/[0.08]'
               }`}
             >
-              <span className="pr-1 text-white/75 flex items-center" aria-hidden="true">
+              <span className="pr-1 text-[#141413]/65 flex items-center" aria-hidden="true">
                 {isTranslating ? (
-                  <Loader2 size={11} className="animate-spin text-emerald-300" />
+                  <Loader2 size={11} className="animate-spin text-[#0D7A53]" />
                 ) : (
-                  <Globe size={11} className={isTranslated ? 'text-emerald-300' : ''} />
+                  <Globe size={11} className={isTranslated ? 'text-[#0D7A53]' : ''} />
                 )}
               </span>
               <label className="sr-only" htmlFor="reader-caption-lang-select">
@@ -850,14 +857,14 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                 aria-label="Translate zine captions language"
                 title={`Translate captions & UI (current: ${languageMeta.name})`}
                 className={`bg-transparent pr-1 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.1em] focus:outline-none cursor-pointer ${
-                  isTranslated ? 'text-emerald-200 font-semibold' : 'text-white/90'
+                  isTranslated ? 'text-[#0D7A53] font-semibold' : 'text-[#141413]/85'
                 }`}
               >
                 {supportedLanguages.map((lang) => (
                   <option
                     key={lang.code}
                     value={lang.code}
-                    className="bg-[#141413] text-[#F9F8F6]"
+                    className="bg-white text-[#141413]"
                   >
                     {lang.code.toUpperCase()} · {lang.nativeName}
                   </option>
@@ -869,7 +876,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
             {isTranslated && (
               <>
                 {!isTranslating && translatedNodeCount > 0 && (
-                  <span className="px-2 py-1 rounded-full bg-[#0D7A53]/30 text-emerald-200 font-mono text-[8.5px] tracking-[0.08em] tabular-nums whitespace-nowrap shrink-0">
+                  <span className="px-2 py-1 rounded-full bg-[#0D7A53]/12 text-[#0D7A53] font-mono text-[8.5px] tracking-[0.08em] tabular-nums whitespace-nowrap shrink-0">
                     {translatedNodeCount}
                   </span>
                 )}
@@ -880,7 +887,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                   onClick={restoreOriginalLanguage}
                   title="Restore original English captions"
                   aria-label="Restore original English captions"
-                  className="h-8 px-2.5 rounded-full border border-white/15 bg-white/8 hover:bg-white/18 text-white/85 hover:text-white inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.11em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-8 px-2.5 rounded-full border border-[#141413]/15 bg-[#141413]/[0.04] hover:bg-[#141413]/[0.1] text-[#141413]/80 hover:text-[#141413] inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.11em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <RotateCcw size={10} />
                   <span>EN</span>
@@ -888,7 +895,7 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               </>
             )}
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* The Archivist & The Oracle Salon */}
             <button
@@ -900,14 +907,14 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               title="The Archivist & The Oracle Salon"
               className={`w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                 showArchivistOracleModal
-                  ? 'bg-[#FAF8F5] text-[#141413]'
-                  : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
+                  ? 'bg-[#141413] text-white'
+                  : 'hover:bg-[#141413]/[0.08] text-[#6E3B5E] hover:text-[#4B1D3F]'
               }`}
             >
               <AsterismIcon size={14} />
             </button>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* Reading Mode */}
             <button
@@ -919,12 +926,12 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
                   : 'Switch to editorial Spread view'
               }
               onClick={onToggleReadingMode}
-              className="h-8 px-2.5 sm:px-3 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-full text-[#141413]/85 hover:text-[#141413] hover:bg-[#141413]/[0.08] font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{readingMode === 'spread' ? 'Spread' : 'Scroll'}</span>
             </button>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* Outputs */}
             <button
@@ -933,13 +940,13 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               data-testid="dock-outputs-btn"
               title="Export PDF, Print, Poster, Trailer & Share Outputs"
               onClick={onOpenOutputs}
-              className="h-8 px-2.5 sm:px-3 rounded-full hover:bg-white/12 font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="h-8 px-2.5 sm:px-3 rounded-full text-[#141413]/85 hover:text-[#141413] hover:bg-[#141413]/[0.08] font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Download size={11} />
               <span>Outputs</span>
             </button>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* Trailer */}
             <button
@@ -950,15 +957,15 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               title="Direct Cinematic Edition Trailer"
               className={`h-8 px-2.5 sm:px-3 rounded-full font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] sm:tracking-[0.14em] inline-flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 showTrailerModal
-                  ? 'bg-[#FAF8F5] text-[#141413]'
-                  : 'hover:bg-white/12 text-[#E5C6DC] hover:text-white'
+                  ? 'bg-[#141413] text-white'
+                  : 'hover:bg-[#141413]/[0.08] text-[#6E3B5E] hover:text-[#4B1D3F]'
               }`}
             >
               <Film size={11} />
               <span>Trailer</span>
             </button>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span className="h-3.5 w-px bg-[#141413]/12 shrink-0" />
 
             {/* Continuum */}
             <button
@@ -1000,12 +1007,12 @@ export const UnifiedReaderActionPill: React.FC<UnifiedReaderActionPillProps> = (
               ? 'background-color 150ms ease, color 150ms ease, border-color 150ms ease'
               : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, color 200ms ease, border-color 200ms ease',
           }}
-          className={`h-9 shrink-0 rounded-full inline-flex items-center justify-center border touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+          className={`h-9 shrink-0 rounded-full inline-flex items-center justify-center border touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-white ${
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           } ${
             isExpanded
-              ? 'w-9 bg-[#FAF8F5] text-[#141413] border-[#FAF8F5] hover:opacity-90'
-              : 'px-2.5 gap-0.5 bg-white/10 text-white/90 border-white/15 hover:bg-white/18 hover:text-white'
+              ? 'w-9 bg-[#141413] text-white border-[#141413] hover:opacity-90'
+              : 'px-2.5 gap-0.5 bg-[#141413]/[0.06] text-[#141413]/80 border-[#141413]/12 hover:bg-[#141413]/[0.12] hover:text-[#141413]'
           }`}
         >
           {isExpanded ? (

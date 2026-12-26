@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookAudio,
   ChevronDown,
@@ -93,7 +93,23 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   const { targetLanguage, languageMeta, translateStrings, openTranslationModal } =
     useLiveTranslation();
 
-  const compiled = useMemo(() => compileFullZineNarration(zine), [zine]);
+  const compiledCacheRef = useRef<{ sig: string; value: ReturnType<typeof compileFullZineNarration> } | null>(null);
+  const compiledCandidate = compileFullZineNarration(zine);
+  const compiledSig = `${compiledCandidate.zineId}|${compiledCandidate.zineTitle}|${compiledCandidate.totalWords}|${compiledCandidate.totalEstimatedSeconds}|${compiledCandidate.chapters.map((c) => `${c.id}:${c.chunkStartIndex}:${c.chunkCount}:${c.title}`).join(',')}|${compiledCandidate.chunks.map((ch) => `${ch.id}:${ch.text.length}`).join(',')}`;
+  if (!compiledCacheRef.current || compiledCacheRef.current.sig !== compiledSig) {
+    compiledCacheRef.current = { sig: compiledSig, value: compiledCandidate };
+  }
+  const compiled = compiledCacheRef.current.value;
+
+  const onStateChangeRef = useRef(onStateChange);
+  const onActiveChapterChangeRef = useRef(onActiveChapterChange);
+  onStateChangeRef.current = onStateChange;
+  onActiveChapterChangeRef.current = onActiveChapterChange;
+
+  const compiledRef = useRef(compiled);
+  compiledRef.current = compiled;
+
+  const lastEmittedSnapshotSigRef = useRef<string | null>(null);
 
   const [currentChunkIndex, setCurrentChunkIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -155,17 +171,26 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
     compiled.chapters[currentChunk?.chapterIndex ?? 0] || compiled.chapters[0];
 
   // Notify host zine reader when active chapter changes so it can track/scroll to the active plate
+  const currentChapterId = currentChapter?.id;
+  const currentChapterRef = useRef(currentChapter);
+  currentChapterRef.current = currentChapter;
   useEffect(() => {
-    if (isOpen && currentChapter && onActiveChapterChange) {
-      onActiveChapterChange(currentChapter);
+    if (isOpen && currentChapterRef.current && onActiveChapterChangeRef.current) {
+      onActiveChapterChangeRef.current(currentChapterRef.current);
     }
-  }, [isOpen, currentChapter?.id, onActiveChapterChange, currentChapter]);
+  }, [isOpen, currentChapterId]);
 
-  // Reset position when switching to a different zine
+  // Reset position only when switching to a different zine
+  const prevZineIdRef = useRef(zine.id);
   useEffect(() => {
-    setCurrentChunkIndex(0);
-    setActiveSpokenExcerpt(compiled.chunks[0]?.text || '');
-  }, [zine.id, compiled.chunks]);
+    if (prevZineIdRef.current !== zine.id) {
+      prevZineIdRef.current = zine.id;
+      setCurrentChunkIndex(0);
+      setActiveSpokenExcerpt(compiledRef.current.chunks[0]?.text || '');
+    } else if (!activeSpokenExcerpt && compiledRef.current.chunks[0]?.text) {
+      setActiveSpokenExcerpt(compiledRef.current.chunks[0].text);
+    }
+  }, [zine.id, activeSpokenExcerpt]);
 
   const stopActiveAudio = useCallback(() => {
     playTokenRef.current += 1;
@@ -474,8 +499,30 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
   });
 
   useEffect(() => {
-    if (!onStateChange) return;
-    onStateChange({
+    if (!onStateChangeRef.current) return;
+    const excerpt = activeSpokenExcerpt || currentChunk?.text || '';
+    const sig = [
+      compiledSig,
+      isPlaying ? 1 : 0,
+      isLoadingChunk ? 1 : 0,
+      isTranslatingChunk ? 1 : 0,
+      currentChunkIndex,
+      compiled.chunks.length,
+      progressPercent,
+      currentChapter?.id || '',
+      compiled.totalEstimatedSeconds,
+      excerpt,
+      activeAudioDataUrl ? activeAudioDataUrl.length : 0,
+      activeAudioDataUrl ? activeAudioDataUrl.slice(-24) : '',
+      targetLanguage,
+      voiceName,
+      playbackRate,
+      engineMode,
+      statusMessage || '',
+    ].join('|');
+    if (lastEmittedSnapshotSigRef.current === sig) return;
+    lastEmittedSnapshotSigRef.current = sig;
+    onStateChangeRef.current({
       isPlaying,
       isLoadingChunk,
       isTranslatingChunk,
@@ -485,7 +532,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       currentChapter: currentChapter || null,
       chapters: compiled.chapters,
       totalEstimatedSeconds: compiled.totalEstimatedSeconds,
-      activeSpokenExcerpt: activeSpokenExcerpt || currentChunk?.text || '',
+      activeSpokenExcerpt: excerpt,
       activeAudioDataUrl,
       activeLanguageCode: targetLanguage,
       voiceName,
@@ -494,7 +541,7 @@ export const ZineReadAloudPlayer: React.FC<ZineReadAloudPlayerProps> = ({
       statusMessage,
     });
   }, [
-    onStateChange,
+    compiledSig,
     isPlaying,
     isLoadingChunk,
     isTranslatingChunk,

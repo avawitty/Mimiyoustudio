@@ -332,15 +332,17 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                 </div>
 
                 <div className="aspect-video w-full bg-[#111111] border border-nous-border overflow-hidden">
-                  <video
-                    key={activeFilm.assetUrl}
-                    src={activeFilm.assetUrl}
-                    controls
-                    playsInline
-                    loop
-                    preload="metadata"
-                    className="w-full h-full object-contain bg-black"
-                  />
+                  {activeFilm.assetUrl?.trim() && (
+                    <video
+                      key={activeFilm.assetUrl}
+                      src={activeFilm.assetUrl.trim()}
+                      controls
+                      playsInline
+                      loop
+                      preload="metadata"
+                      className="w-full h-full object-contain bg-black"
+                    />
+                  )}
                 </div>
                 <div className="space-y-0.5">
                   <div className="font-serif italic text-base text-nous-text">
@@ -368,22 +370,24 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                         key={rec.id}
                         className="p-2.5 border border-nous-border bg-nous-base flex items-center gap-3"
                       >
-                        <img
-                          src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 75 })}
-                          alt={rec.title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            const fallback = getDirectFallbackMediaUrl(rec.resultImageUrl);
-                            if (fallback && img.dataset.cdnFallbackApplied !== '1' && img.src !== fallback) {
-                              img.dataset.cdnFallbackApplied = '1';
-                              img.src = fallback;
-                            }
-                          }}
-                          className="w-11 h-11 object-cover border border-nous-border shrink-0"
-                        />
+                        {resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 75 }) && (
+                          <img
+                            src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 75 }) || undefined}
+                            alt={rec.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              const fallback = getDirectFallbackMediaUrl(rec.resultImageUrl);
+                              if (fallback && img.dataset.cdnFallbackApplied !== '1' && img.src !== fallback) {
+                                img.dataset.cdnFallbackApplied = '1';
+                                img.src = fallback;
+                              }
+                            }}
+                            className="w-11 h-11 object-cover border border-nous-border shrink-0"
+                          />
+                        )}
                         <div className="min-w-0 flex-1">
                           <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300 tabular-nums">
                             {rec.accessionCode} · @{rec.creatorHandle}
@@ -607,22 +611,24 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                                   : 'border-nous-border opacity-75 hover:opacity-100 hover:border-nous-text'
                               }`}
                             >
-                              <img
-                                src={resolveCdnMediaUrl(plate.assetUrl, { width: 240, quality: 76 })}
-                                alt={plate.label}
-                                loading="lazy"
-                                decoding="async"
-                                referrerPolicy="no-referrer"
-                                onError={(e) => {
-                                  const img = e.currentTarget;
-                                  const raw = getDirectFallbackMediaUrl(plate.assetUrl);
-                                  if (raw && img.dataset.cdnFallback !== '1') {
-                                    img.dataset.cdnFallback = '1';
-                                    img.src = raw;
-                                  }
-                                }}
-                                className="w-full h-full object-cover"
-                              />
+                              {resolveCdnMediaUrl(plate.assetUrl, { width: 240, quality: 76 }) && (
+                                <img
+                                  src={resolveCdnMediaUrl(plate.assetUrl, { width: 240, quality: 76 }) || undefined}
+                                  alt={plate.label}
+                                  loading="lazy"
+                                  decoding="async"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    const img = e.currentTarget;
+                                    const raw = getDirectFallbackMediaUrl(plate.assetUrl);
+                                    if (raw && img.dataset.cdnFallback !== '1') {
+                                      img.dataset.cdnFallback = '1';
+                                      img.src = raw;
+                                    }
+                                  }}
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
                             </button>
                           );
                         })}

@@ -687,22 +687,24 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       }`}
                     >
                       <div className="aspect-square bg-[#141413] overflow-hidden">
-                        <img
-                          src={resolveCdnMediaUrl(plate.assetUrl, { width: 280, quality: 76 })}
-                          alt={plate.label}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            const raw = getDirectFallbackMediaUrl(plate.assetUrl);
-                            if (raw && img.dataset.cdnFallback !== '1') {
-                              img.dataset.cdnFallback = '1';
-                              img.src = raw;
-                            }
-                          }}
-                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-150"
-                        />
+                        {resolveCdnMediaUrl(plate.assetUrl, { width: 280, quality: 76 }) && (
+                          <img
+                            src={resolveCdnMediaUrl(plate.assetUrl, { width: 280, quality: 76 }) || undefined}
+                            alt={plate.label}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              const raw = getDirectFallbackMediaUrl(plate.assetUrl);
+                              if (raw && img.dataset.cdnFallback !== '1') {
+                                img.dataset.cdnFallback = '1';
+                                img.src = raw;
+                              }
+                            }}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-150"
+                          />
+                        )}
                       </div>
                       <div className="px-1.5 py-1 font-mono text-[8.5px] uppercase tracking-[0.12em] text-nous-subtle truncate">
                         {plate.label}
@@ -748,22 +750,24 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       className="p-2.5 border border-nous-border bg-nous-surface flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 76 })}
-                          alt={rec.title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            const raw = getDirectFallbackMediaUrl(rec.resultImageUrl);
-                            if (raw && img.dataset.cdnFallback !== '1') {
-                              img.dataset.cdnFallback = '1';
-                              img.src = raw;
-                            }
-                          }}
-                          className="w-10 h-10 object-cover border border-nous-border shrink-0"
-                        />
+                        {resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 76 }) && (
+                          <img
+                            src={resolveCdnMediaUrl(rec.resultImageUrl, { width: 160, quality: 76 }) || undefined}
+                            alt={rec.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              const raw = getDirectFallbackMediaUrl(rec.resultImageUrl);
+                              if (raw && img.dataset.cdnFallback !== '1') {
+                                img.dataset.cdnFallback = '1';
+                                img.src = raw;
+                              }
+                            }}
+                            className="w-10 h-10 object-cover border border-nous-border shrink-0"
+                          />
+                        )}
                         <div className="min-w-0">
                           <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300 tabular-nums">
                             {rec.accessionCode} · @{rec.creatorHandle}

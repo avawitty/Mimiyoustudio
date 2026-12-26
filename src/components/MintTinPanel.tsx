@@ -246,11 +246,17 @@ export const MintTinPanel: React.FC<MintTinPanelProps> = ({
             publicEditions.map((ed) => (
               <article key={ed.editionId} className="border border-nous-border bg-nous-surface flex flex-col">
                 <div className="bg-[#F7F4ED] border-b border-nous-border p-4 aspect-[4/3] flex items-center justify-center">
-                  <img
-                    src={ed.approvedPreviewDataUri}
-                    alt={ed.editionLabel}
-                    className="max-h-full max-w-full object-contain"
-                  />
+                  {ed.approvedPreviewDataUri?.trim() ? (
+                    <img
+                      src={ed.approvedPreviewDataUri.trim()}
+                      alt={ed.editionLabel}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle text-center">
+                      {ed.editionLabel}
+                    </span>
+                  )}
                 </div>
                 <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
                   <div>
@@ -328,11 +334,17 @@ export const MintTinPanel: React.FC<MintTinPanelProps> = ({
                   key={ed.editionId}
                   className="border border-nous-border bg-nous-surface p-4 flex flex-col md:flex-row gap-4 items-start"
                 >
-                  <img
-                    src={ed.approvedPreviewDataUri}
-                    alt={ed.editionLabel}
-                    className="w-24 h-28 object-contain border border-nous-border bg-[#F7F4ED] shrink-0"
-                  />
+                  {ed.approvedPreviewDataUri?.trim() ? (
+                    <img
+                      src={ed.approvedPreviewDataUri.trim()}
+                      alt={ed.editionLabel}
+                      className="w-24 h-28 object-contain border border-nous-border bg-[#F7F4ED] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-24 h-28 border border-nous-border bg-[#F7F4ED] shrink-0 flex items-center justify-center font-mono text-[10px] uppercase text-nous-subtle">
+                      Mint
+                    </div>
+                  )}
                   <div className="flex-1 min-w-0 space-y-2">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.12em] text-nous-subtle">
                       <span className={isPending ? 'text-[#7A4F10]' : isWithdrawn ? 'text-[#9E2A2B]' : 'text-[#0D7A53]'}>

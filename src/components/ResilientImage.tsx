@@ -121,7 +121,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
     }
   }, [rawSrc, cacheKey, fileName, mimeType]);
 
-  if (!rawSrc || status === 'broken') {
+  if (!rawSrc || !resolvedSrc || status === 'broken') {
     return (
       <div className="w-full h-full p-4 flex flex-col items-center justify-center text-center gap-1.5 text-nous-subtle bg-nous-panel">
         <ImageOff size={18} aria-hidden="true" />
@@ -146,7 +146,7 @@ export const ResilientImage: React.FC<ResilientImageProps> = ({
   return (
     <img
       {...rest}
-      src={resolvedSrc}
+      src={resolvedSrc || undefined}
       alt={alt}
       referrerPolicy={rest.referrerPolicy || 'no-referrer'}
       className={className}

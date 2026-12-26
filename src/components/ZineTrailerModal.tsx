@@ -664,12 +664,12 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                 }`}
               >
                 {/* 1. Rendered Video Playback */}
-                {activeCut && !isBusy ? (
+                {activeCut?.playableUrl?.trim() && !isBusy ? (
                   <>
                     <video
                       ref={videoRef}
                       key={activeCut.id}
-                      src={activeCut.playableUrl}
+                      src={activeCut.playableUrl.trim()}
                       controls
                       playsInline
                       loop

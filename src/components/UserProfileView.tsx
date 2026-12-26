@@ -2293,12 +2293,14 @@ export const UserProfileView: React.FC = () => {
                 {profile.mimiCharacter ? (
                   <div className="flex items-center gap-4 min-w-0">
                     <div className="w-20 h-20 rounded-2xl overflow-hidden bg-nous-base border border-nous-border shrink-0">
-                      <img
-                        src={profile.mimiCharacter.profileImageUrl}
-                        alt={profile.mimiCharacter.displayName || 'Confirmed Doll Likeness'}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
+                      {profile.mimiCharacter.profileImageUrl?.trim() && (
+                        <img
+                          src={profile.mimiCharacter.profileImageUrl.trim()}
+                          alt={profile.mimiCharacter.displayName || 'Confirmed Doll Likeness'}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
                     <div className="space-y-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -2386,12 +2388,14 @@ export const UserProfileView: React.FC = () => {
                                 : 'border-nous-border bg-nous-base'
                             }`}
                           >
-                            <img
-                              src={manif.derivativeAssetUrl}
-                              alt={manif.label}
-                              referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-lg object-cover border border-nous-border shrink-0"
-                            />
+                            {manif.derivativeAssetUrl?.trim() && (
+                              <img
+                                src={manif.derivativeAssetUrl.trim()}
+                                alt={manif.label}
+                                referrerPolicy="no-referrer"
+                                className="w-11 h-11 rounded-lg object-cover border border-nous-border shrink-0"
+                              />
+                            )}
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex items-center justify-between gap-1.5">
                                 <span className="font-serif italic text-xs text-nous-text truncate">

@@ -7373,7 +7373,7 @@ export const AnalysisDisplay: React.FC<{
                                 data-testid="source-notes-upload-card"
                                 className="rounded-[12px] border border-nous-border bg-[#F9F8F6] dark:bg-black/30 overflow-hidden flex flex-col"
                               >
-                                {upload.type === 'image' && (
+                                {upload.type === 'image' && upload.url?.trim() && (
                                   <a
                                     href={upload.url}
                                     target="_blank"
@@ -7381,26 +7381,26 @@ export const AnalysisDisplay: React.FC<{
                                     className="block aspect-[4/3] bg-[#141413] overflow-hidden"
                                   >
                                     <img
-                                      src={upload.url}
+                                      src={upload.url.trim()}
                                       alt={upload.name}
                                       referrerPolicy="no-referrer"
                                       className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
                                     />
                                   </a>
                                 )}
-                                {upload.type === 'video' && (
+                                {upload.type === 'video' && upload.url?.trim() && (
                                   <div className="aspect-[16/10] bg-[#141413]">
                                     <video
-                                      src={upload.url}
+                                      src={upload.url.trim()}
                                       controls
                                       playsInline
                                       className="w-full h-full object-cover"
                                     />
                                   </div>
                                 )}
-                                {upload.type === 'audio' && (
+                                {upload.type === 'audio' && upload.url?.trim() && (
                                   <div className="p-3 bg-[#141413]/5 dark:bg-white/5">
-                                    <audio src={upload.url} controls className="w-full h-9" />
+                                    <audio src={upload.url.trim()} controls className="w-full h-9" />
                                   </div>
                                 )}
                                 <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">

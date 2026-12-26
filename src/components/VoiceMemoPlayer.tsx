@@ -84,7 +84,7 @@ export const VoiceMemoPlayer: React.FC<VoiceMemoPlayerProps> = ({
     <div
       className={`flex items-center gap-2.5 px-3 py-2 rounded-xl bg-black/5 dark:bg-white/10 border border-black/10 dark:border-white/15 ${className}`}
     >
-      <audio ref={audioRef} src={audioUrl} preload="metadata" />
+      <audio ref={audioRef} src={audioUrl?.trim() || undefined} preload="metadata" />
 
       {/* Play/Pause Button */}
       <button

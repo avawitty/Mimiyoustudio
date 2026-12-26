@@ -1445,12 +1445,14 @@ export const PngExportSheet: React.FC = () => {
                           <ChevronLeft size={16} />
                         </button>
                       )}
-                      <img
-                        data-testid="png-export-preview-img"
-                        src={activePreviewUrl}
-                        alt={activeAsset.label}
-                        className="max-h-[42vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border"
-                      />
+                      {activePreviewUrl && (
+                        <img
+                          data-testid="png-export-preview-img"
+                          src={activePreviewUrl}
+                          alt={activeAsset.label}
+                          className="max-h-[42vh] w-auto max-w-full object-contain rounded-lg shadow-md border border-nous-border"
+                        />
+                      )}
                       {isBatch && (
                         <button
                           type="button"
@@ -1513,13 +1515,15 @@ export const PngExportSheet: React.FC = () => {
                               : 'border-nous-border bg-nous-panel text-nous-subtle hover:border-nous-text'
                           }`}
                         >
-                          <img
-                            src={previewUrls[idx]}
-                            alt={asset.label}
-                            className={`${
-                              asset.width > asset.height ? 'w-12 h-9' : 'w-9 h-11'
-                            } object-cover rounded-md border border-nous-border shrink-0`}
-                          />
+                          {previewUrls[idx] && (
+                            <img
+                              src={previewUrls[idx]}
+                              alt={asset.label}
+                              className={`${
+                                asset.width > asset.height ? 'w-12 h-9' : 'w-9 h-11'
+                              } object-cover rounded-md border border-nous-border shrink-0`}
+                            />
+                          )}
                           <div className="text-left">
                             <div className="font-mono text-[9.5px] font-bold uppercase tracking-wider">
                               {String(idx + 1).padStart(2, '0')}

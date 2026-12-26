@@ -1549,7 +1549,7 @@ export const Pocket: React.FC<{
             {item.content.audioUrl ? (
               <>
                 <audio
-                  src={resolveMediaBlobUrl(item.content.audioUrl)}
+                  src={resolveMediaBlobUrl(item.content.audioUrl) || undefined}
                   controls
                   preload="metadata"
                   className="w-full"
@@ -3627,7 +3627,7 @@ export const Pocket: React.FC<{
                               </div>
                               {item.content.audioUrl ? (
                                 <audio
-                                  src={resolveMediaBlobUrl(item.content.audioUrl)}
+                                  src={resolveMediaBlobUrl(item.content.audioUrl) || undefined}
                                   controls
                                   preload="metadata"
                                   className="w-full h-9"

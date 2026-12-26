@@ -1807,9 +1807,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           {featuredFoundational && (
             <article className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-md overflow-hidden grid lg:grid-cols-12">
               <div className="lg:col-span-5 relative bg-[#121214] min-h-[340px] lg:min-h-[480px] overflow-hidden">
-                {featuredFoundational.coverImageUrl ? (
+                {featuredFoundational.coverImageUrl?.trim() ? (
                   <img
-                    src={resolveCdnMediaUrl(featuredFoundational.coverImageUrl, { width: 960, quality: 82 })}
+                    src={resolveCdnMediaUrl(featuredFoundational.coverImageUrl, { width: 960, quality: 82 }) || undefined}
                     alt={featuredFoundational.title}
                     decoding="async"
                     referrerPolicy="no-referrer"
@@ -1969,9 +1969,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 >
                   <div>
                     <div className="relative aspect-[16/10] bg-[#121214] overflow-hidden border-b border-nous-border/80">
-                      {edition.coverImageUrl ? (
+                      {edition.coverImageUrl?.trim() ? (
                         <img
-                          src={resolveCdnMediaUrl(edition.coverImageUrl, { width: 640, quality: 80 })}
+                          src={resolveCdnMediaUrl(edition.coverImageUrl, { width: 640, quality: 80 }) || undefined}
                           alt={edition.title}
                           loading="lazy"
                           decoding="async"
@@ -2142,9 +2142,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
               <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-6 sm:p-8 grid md:grid-cols-12 gap-6 items-center">
                 <div className="md:col-span-3 aspect-[4/3] rounded-2xl bg-[#121214] overflow-hidden border border-nous-border/80">
-                  {fieldGuide.stapleReference.coverImageUrl ? (
+                  {fieldGuide.stapleReference.coverImageUrl?.trim() ? (
                     <img
-                      src={resolveCdnMediaUrl(fieldGuide.stapleReference.coverImageUrl, { width: 480, quality: 80 })}
+                      src={resolveCdnMediaUrl(fieldGuide.stapleReference.coverImageUrl, { width: 480, quality: 80 }) || undefined}
                       alt={fieldGuide.stapleReference.title}
                       loading="lazy"
                       decoding="async"

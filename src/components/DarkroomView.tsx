@@ -1633,11 +1633,13 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
                 aria-label="Upload visual specimen for image reading"
                 className="w-full cursor-pointer rounded-2xl overflow-hidden border border-nous-border bg-nous-surface aspect-square flex items-center justify-center relative group focus:outline-none focus:ring-2 focus:ring-[#109E6C]"
               >
-                <img
-                  src={readingPreviewUrl}
-                  alt={readingFile?.name || 'Illustrative Darkroom Specimen'}
-                  className="w-full h-full object-cover"
-                />
+                {readingPreviewUrl?.trim() && (
+                  <img
+                    src={readingPreviewUrl.trim()}
+                    alt={readingFile?.name || 'Illustrative Darkroom Specimen'}
+                    className="w-full h-full object-cover"
+                  />
+                )}
               </button>
 
               <p className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">

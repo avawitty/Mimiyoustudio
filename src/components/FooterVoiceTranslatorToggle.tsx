@@ -20,14 +20,20 @@ import { useLiveTranslation } from '../contexts/LiveTranslationContext';
 import { useOptionalUser } from '../contexts/UserContext';
 import { ReadAloudVoiceDrawer } from './ReadAloudVoiceDrawer';
 import { ReadAloudPresetPopover } from './ReadAloudPresetPopover';
+import { CustomAudioPaletteModal } from './CustomAudioPaletteModal';
 import { ReadAloudFrequencyRings, ReadAloudVisualizerToggle } from './ReadAloudVisualizer';
 import {
+  areAudioUiPreferencesEqual,
   AUDIO_UI_SYNC_EVENT,
+  buildCustomAestheticCssVars,
   getPairedAestheticForVoice,
   readAudioUiPreferences,
+  toggleFavoritePresetList,
   writeAudioUiPreferences,
+  type AcousticHarmonicEq,
   type AudioAestheticPresetId,
   type AudioUiPreferences,
+  type CustomAudioPalette,
   type VisualizerMotionMode,
 } from '../utils/audioAesthetics';
 import { useLiveAudioSpectrum } from '../utils/audioReactivity';
@@ -138,6 +144,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
   const [isReadAloudLoading, setIsReadAloudLoading] = useState(false);
   const [audioPrefs, setAudioPrefs] = useState<AudioUiPreferences>(() => readAudioUiPreferences());
   const [showPresetMenu, setShowPresetMenu] = useState(false);
+  const [showCustomPaletteModal, setShowCustomPaletteModal] = useState(false);
   const [activeAudioElement, setActiveAudioElement] = useState<HTMLAudioElement | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const ttsCacheRef = useRef<Map<string, string>>(new Map());
@@ -146,13 +153,15 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
   const liveSpectrum = useLiveAudioSpectrum(
     activeAudioElement,
     isReadAloudActive && !isReadAloudLoading,
-    audioPrefs.motionMode
+    audioPrefs.motionMode,
+    audioPrefs.harmonicEq
   );
 
   useEffect(() => {
     const onUiSync = (e: Event) => {
       const detail = (e as CustomEvent<AudioUiPreferences>).detail;
-      if (detail) setAudioPrefs(detail);
+      if (!detail) return;
+      setAudioPrefs((prev) => (areAudioUiPreferencesEqual(prev, detail) ? prev : detail));
     };
     window.addEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
     return () => window.removeEventListener(AUDIO_UI_SYNC_EVENT, onUiSync);
@@ -163,6 +172,23 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     setShowPresetMenu(false);
   }, []);
 
+  const handleApplyCustomPalette = useCallback((palette: CustomAudioPalette) => {
+    setAudioPrefs(
+      writeAudioUiPreferences({
+        customPalette: palette,
+        aestheticPreset: 'custom',
+      })
+    );
+    setShowCustomPaletteModal(false);
+    setSaveAudioStatus(`Applied "${palette.name}" palette.`);
+  }, []);
+
+  const handleToggleFavoritePreset = useCallback((id: AudioAestheticPresetId) => {
+    const nextFavorites = toggleFavoritePresetList(readAudioUiPreferences().favoritePresets, id);
+    const next = writeAudioUiPreferences({ favoritePresets: nextFavorites });
+    setAudioPrefs((prev) => (areAudioUiPreferencesEqual(prev, next) ? prev : next));
+  }, []);
+
   const toggleVisualizerMode = useCallback(() => {
     const next = audioPrefs.visualizerMode === 'waveform' ? 'rings' : 'waveform';
     setAudioPrefs(writeAudioUiPreferences({ visualizerMode: next }));
@@ -170,6 +196,11 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
 
   const handleChangeMotionMode = useCallback((mode: VisualizerMotionMode) => {
     setAudioPrefs(writeAudioUiPreferences({ motionMode: mode }));
+  }, []);
+
+  const handleChangeHarmonicEq = useCallback((eq: AcousticHarmonicEq) => {
+    const next = writeAudioUiPreferences({ harmonicEq: eq });
+    setAudioPrefs((prev) => (areAudioUiPreferencesEqual(prev, next) ? prev : next));
   }, []);
 
   const handleToggleLinkVoice = useCallback(() => {
@@ -669,6 +700,11 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
 
       <div
         data-aesthetic={audioPrefs.aestheticPreset}
+        style={
+          audioPrefs.aestheticPreset === 'custom'
+            ? (buildCustomAestheticCssVars(audioPrefs.customPalette) as React.CSSProperties)
+            : undefined
+        }
         className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_34px_rgba(0,0,0,0.28)] ${
           isAnyActive ? 'border-[var(--ae-border-active)]' : 'border-white/15'
         } ${isTrackOpen ? 'gap-1 sm:gap-1.5' : 'gap-1'}`}
@@ -747,6 +783,24 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
           onChangeMotionMode={handleChangeMotionMode}
           linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
           onToggleLinkVoice={handleToggleLinkVoice}
+          customPalette={audioPrefs.customPalette}
+          onApplyCustomPalette={handleApplyCustomPalette}
+          visualizerMode={audioPrefs.visualizerMode}
+          enableTabs
+          enablePresetSearch
+          favoritePresets={audioPrefs.favoritePresets}
+          onToggleFavoritePreset={handleToggleFavoritePreset}
+          enableSpectrumTest
+          showPresetMoodNotes
+          onToggleVisualizerMode={toggleVisualizerMode}
+          harmonicEq={audioPrefs.harmonicEq}
+          onChangeHarmonicEq={handleChangeHarmonicEq}
+          showExportJson
+          onOpenCustomPalette={() => {
+            setShowPresetMenu(false);
+            setShowVoiceDrawer(false);
+            setShowCustomPaletteModal(true);
+          }}
         />
 
         {/* Voice Profile Drawer Trigger */}
@@ -976,6 +1030,13 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
           )}
         </button>
       </div>
+
+      <CustomAudioPaletteModal
+        isOpen={showCustomPaletteModal}
+        initialPalette={audioPrefs.customPalette}
+        onApply={handleApplyCustomPalette}
+        onClose={() => setShowCustomPaletteModal(false)}
+      />
     </aside>
   );
 };

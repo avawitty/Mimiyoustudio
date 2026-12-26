@@ -576,12 +576,14 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={item.treatedUrl || item.originalUrl}
-                      alt={item.name}
-                      style={!item.treatedUrl ? { filter: cssPreview.filter } : undefined}
-                      className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
-                    />
+                    {(item.treatedUrl || item.originalUrl)?.trim() && (
+                      <img
+                        src={(item.treatedUrl || item.originalUrl)!.trim()}
+                        alt={item.name}
+                        style={!item.treatedUrl ? { filter: cssPreview.filter } : undefined}
+                        className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
+                      />
+                    )}
                     <div className="min-w-0">
                       <div className="font-serif italic text-sm text-nous-text truncate">
                         {item.name}
@@ -876,11 +878,13 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
                       }`}
                     >
                       <div className="aspect-square rounded-xl overflow-hidden bg-nous-base relative">
-                        <img
-                          src={showOriginal ? item.originalUrl : item.treatedUrl}
-                          alt={item.name}
-                          className="w-full h-full object-cover"
-                        />
+                        {(showOriginal ? item.originalUrl : item.treatedUrl)?.trim() && (
+                          <img
+                            src={(showOriginal ? item.originalUrl : item.treatedUrl)!.trim()}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
+                        )}
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 text-white font-mono text-[8.5px] uppercase tracking-wider">
                           {showOriginal ? 'ORIGINAL' : `TREATED · ${item.model || 'NANO BANANA'}`}
                         </span>

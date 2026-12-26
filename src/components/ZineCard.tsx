@@ -21,9 +21,9 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
   const decayFactor = useMemo(() => computeDecayFactor(zine.timestamp), [zine.timestamp]);
 
   const coverSrc = useMemo(() => {
-    if (zine.coverImageUrl) return zine.coverImageUrl;
-    if (zine.content.pages?.[0]?.originalMediaUrl) {
-      return zine.content.pages[0].originalMediaUrl;
+    if (zine.coverImageUrl?.trim()) return zine.coverImageUrl.trim();
+    if (zine.content.pages?.[0]?.originalMediaUrl?.trim()) {
+      return zine.content.pages[0].originalMediaUrl.trim();
     }
     return createEditorialSvgDataUri(
       zine.title,
@@ -39,7 +39,7 @@ export const ZineCard: React.FC<ZineCardProps> = ({ zine, onClick, currentUserId
       resolveCdnMediaUrl(coverSrc, {
         width: isSocialFloor ? 960 : 640,
         quality: 78,
-      }),
+      }) || coverSrc,
     [coverSrc, isSocialFloor]
   );
   const directCoverFallback = useMemo(() => getDirectFallbackMediaUrl(coverSrc), [coverSrc]);

@@ -9550,9 +9550,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   onClick={() => facadeInputRef.current?.click()}
                   className="w-full aspect-[4/3] rounded-xl overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative cursor-pointer"
                 >
-                  {facadeFile ? (
+                  {facadeFile?.url?.trim() ? (
                     <img
-                      src={facadeFile.url}
+                      src={facadeFile.url.trim()}
                       alt="Edition cover preview"
                       className="w-full h-full object-cover"
                     />
@@ -9642,9 +9642,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
                     className="w-28 shrink-0 aspect-[4/3] rounded-xl overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative group cursor-pointer"
                   >
-                    {facadeFile ? (
+                    {facadeFile?.url?.trim() ? (
                       <img
-                        src={facadeFile.url}
+                        src={facadeFile.url.trim()}
                         alt="Edition cover preview"
                         className="w-full h-full object-cover"
                       />
@@ -9706,8 +9706,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     aria-label={facadeFile ? 'Replace Facade Cover Image' : 'Attach Facade Cover Image'}
                     className="lg:hidden relative w-20 h-20 rounded-2xl bg-[#141413] dark:bg-stone-900 flex items-center justify-center shrink-0 border border-nous-border overflow-hidden group cursor-pointer hover:border-[#109E6C] transition-colors"
                   >
-                    {facadeFile ? (
-                      <img src={facadeFile.url} alt="Issue cover facade" className="w-full h-full object-cover" />
+                    {facadeFile?.url?.trim() ? (
+                      <img src={facadeFile.url.trim()} alt="Issue cover facade" className="w-full h-full object-cover" />
                     ) : (
                       <span className="text-white text-2xl font-serif">{mimiIcons.specimens}</span>
                     )}

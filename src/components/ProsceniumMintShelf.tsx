@@ -230,11 +230,17 @@ export const ProsceniumMintShelf: React.FC<ProsceniumMintShelfProps> = ({
                 className="block w-full bg-[#F7F4ED] border-b border-nous-border p-4 cursor-pointer text-left hover:opacity-95 transition-opacity"
               >
                 <div className="aspect-[4/5] max-h-[260px] mx-auto flex items-center justify-center overflow-hidden">
-                  <img
-                    src={edition.approvedPreviewDataUri}
-                    alt={`${edition.editionLabel} preview`}
-                    className="w-full h-full object-contain"
-                  />
+                  {edition.approvedPreviewDataUri?.trim() ? (
+                    <img
+                      src={edition.approvedPreviewDataUri.trim()}
+                      alt={`${edition.editionLabel} preview`}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle px-3 text-center">
+                      {edition.editionLabel}
+                    </span>
+                  )}
                 </div>
               </button>
 

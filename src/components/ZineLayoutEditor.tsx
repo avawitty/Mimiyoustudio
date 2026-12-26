@@ -168,9 +168,9 @@ export const ZineLayoutEditor: React.FC<ZineLayoutEditorProps> = ({
                   opacity: el.style.opacity ?? 1,
                 }}
               >
-                {el.type === 'image' && (
+                {el.type === 'image' && el.content?.trim() && (
                   <img
-                    src={el.content}
+                    src={el.content.trim()}
                     alt="Spread element"
                     className="w-full h-full object-cover"
                   />

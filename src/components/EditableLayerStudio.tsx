@@ -1535,11 +1535,13 @@ export const EditableLayerStudio: React.FC<EditableLayerStudioProps> = ({
                   backgroundPosition: '0 0, 0 10px, 10px -10px, -10px 0px',
                 }}
               >
-                <img
-                  src={cutoutResultUrl}
-                  alt="Generated transparent cutout"
-                  className="max-h-[340px] w-auto object-contain drop-shadow-sm"
-                />
+                {cutoutResultUrl?.trim() && (
+                  <img
+                    src={cutoutResultUrl.trim()}
+                    alt="Generated transparent cutout"
+                    className="max-h-[340px] w-auto object-contain drop-shadow-sm"
+                  />
+                )}
               </div>
             </div>
           )}

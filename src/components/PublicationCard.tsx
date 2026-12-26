@@ -92,13 +92,14 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   };
 
   const coverUrl =
-    zine.coverImageUrl ||
-    zine.content?.pages?.[0]?.originalMediaUrl ||
+    zine.coverImageUrl?.trim() ||
+    zine.content?.pages?.[0]?.originalMediaUrl?.trim() ||
     createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
-  const displayCoverUrl = resolveCdnMediaUrl(coverUrl, {
-    width: isFeatured ? 960 : 640,
-    quality: 78,
-  });
+  const displayCoverUrl =
+    resolveCdnMediaUrl(coverUrl, {
+      width: isFeatured ? 960 : 640,
+      quality: 78,
+    }) || coverUrl;
   const directCoverFallback = getDirectFallbackMediaUrl(coverUrl);
   const handleCoverImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
     const img = e.currentTarget;

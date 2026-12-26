@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookmarkPlus, Check, Download, Library, Loader2, Sparkles, X } from 'lucide-react';
 import type { ZineMetadata } from '../types';
 import {
@@ -49,12 +49,20 @@ export const ReadAloudVoiceDrawer: React.FC<ReadAloudVoiceDrawerProps> = ({
     () => listSavedReadAloudClips(uid, activeZine).length
   );
 
+  const activeZineRef = useRef(activeZine);
+  activeZineRef.current = activeZine;
+  const activeZineId = activeZine?.id ?? null;
+  const activeZineAudioCount = activeZine?.content?.readAloudAudio?.length ?? 0;
+
   useEffect(() => {
-    const refreshCount = () => setClipCount(listSavedReadAloudClips(uid, activeZine).length);
+    const refreshCount = () => {
+      const next = listSavedReadAloudClips(uid, activeZineRef.current).length;
+      setClipCount((prev) => (prev === next ? prev : next));
+    };
     refreshCount();
     window.addEventListener(READ_ALOUD_ARCHIVE_CHANGED_EVENT, refreshCount);
     return () => window.removeEventListener(READ_ALOUD_ARCHIVE_CHANGED_EVENT, refreshCount);
-  }, [uid, activeZine]);
+  }, [uid, activeZineId, activeZineAudioCount]);
 
   return (
     <div

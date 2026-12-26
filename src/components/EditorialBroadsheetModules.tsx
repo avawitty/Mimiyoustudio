@@ -878,12 +878,14 @@ export const DollPassportCastingPlateCard: React.FC<{
         {/* Visual Scene Frame + Active Doll Passport Strip */}
         <div className="lg:col-span-5 space-y-3">
           <div className="overflow-hidden rounded-[12px] border border-[#D8D3CA] bg-[#121214] aspect-[4/5]">
-            <img
-              src={plate.referenceImageUrl}
-              alt={plate.title}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-center"
-            />
+            {plate.referenceImageUrl?.trim() && (
+              <img
+                src={plate.referenceImageUrl.trim()}
+                alt={plate.title}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center"
+              />
+            )}
           </div>
           <div className="rounded-[10px] bg-[#141413] border border-[#2A2927] p-3 flex items-center gap-3 text-[#FAF8F5]">
             {activeOption?.previewUrl ? (

@@ -5223,11 +5223,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     PREVIOUS ({(previousVersion.label || 'Version').slice(0, 14)})
                   </span>
                   <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
-                    <img
-                      src={previousVersion.manifestationImageUrl}
-                      alt="Previous Style DNA"
-                      className="w-full h-full object-cover"
-                    />
+                    {previousVersion.manifestationImageUrl?.trim() && (
+                      <img
+                        src={previousVersion.manifestationImageUrl.trim()}
+                        alt="Previous Style DNA"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
                 </div>
                 <div className="space-y-1.5 min-w-0">
@@ -5235,21 +5237,25 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     CURRENT WORKING DNA
                   </span>
                   <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border-2 border-[#109E6C] bg-[#F7F4EE]">
-                    <img
-                      src={manifestationUrl}
-                      alt="Current Working Style DNA"
-                      className="w-full h-full object-cover"
-                    />
+                    {manifestationUrl?.trim() && (
+                      <img
+                        src={manifestationUrl.trim()}
+                        alt="Current Working Style DNA"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
                   </div>
                 </div>
               </div>
             ) : (
               <div className="relative aspect-[3/4] max-h-[380px] xl:max-h-[430px] w-full rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
-                <img
-                  src={manifestationUrl}
-                  alt="Living Visual Manifestation"
-                  className="w-full h-full object-cover"
-                />
+                {manifestationUrl?.trim() && (
+                  <img
+                    src={manifestationUrl.trim()}
+                    alt="Living Visual Manifestation"
+                    className="w-full h-full object-cover"
+                  />
+                )}
                 <div className="absolute bottom-3 left-3 right-3 p-2.5 rounded-xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-black/10 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 shrink-0">
                     {compiledDna.paletteHexes.slice(0, 5).map((hex, idx) => (
