@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChevronsLeft,
-  ChevronsRight,
   Globe,
-  GripVertical,
   Headphones,
   Loader2,
   Mic,
@@ -101,6 +99,145 @@ function extractVisiblePageExcerpt(): string {
   const combined = collected.join('. ').slice(0, 560).trim();
   return combined || document.title || 'Mimi editorial studio.';
 }
+
+const DIAL_TICK_ANGLES = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+
+interface DialectalVectorDieIconProps {
+  /** 0 = collapsed circular dial, 1 = extended cylinder */
+  openFraction: number;
+  isActive: boolean;
+  isLoading: boolean;
+  isDragging: boolean;
+  /** Optional 4-band energy levels [0..1] driving the four :: pips when reciting */
+  pipEnergies?: [number, number, number, number];
+}
+
+/**
+ * Tactile rotary dial + dice emblem playing on Mimi's `::` dialectal vector joint.
+ * Four chamfered die pips form the `::` vector joint, rotating smoothly as the
+ * circular dial extends rightward into the horizontal cylinder toolbar.
+ */
+const DialectalVectorDieIcon: React.FC<DialectalVectorDieIconProps> = ({
+  openFraction,
+  isActive,
+  isLoading,
+  isDragging,
+  pipEnergies,
+}) => {
+  const dialRotationDeg = Math.round(openFraction * 90);
+  const dieRotationDeg = Math.round(openFraction * 90);
+  const transitionStyle = isDragging
+    ? 'none'
+    : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+
+  const pipScale = (idx: 0 | 1 | 2 | 3) => {
+    if (!isActive || !pipEnergies) return 1;
+    const e = Math.max(0, Math.min(1, pipEnergies[idx] ?? 0));
+    return Number((0.92 + e * 0.34).toFixed(3));
+  };
+
+  return (
+    <span className="relative inline-flex items-center justify-center w-full h-full select-none pointer-events-none">
+      {/* Precision machined radial dial ticks */}
+      <svg
+        viewBox="0 0 40 40"
+        aria-hidden="true"
+        style={{
+          transform: `rotate(${dialRotationDeg}deg)`,
+          transition: transitionStyle,
+        }}
+        className="absolute inset-0 w-full h-full motion-reduce:transition-none"
+      >
+        {DIAL_TICK_ANGLES.map((deg) => {
+          const isCardinal = deg % 90 === 0;
+          return (
+            <line
+              key={deg}
+              x1="20"
+              y1={isCardinal ? '2.2' : '3.0'}
+              x2="20"
+              y2={isCardinal ? '4.8' : '4.6'}
+              stroke="currentColor"
+              strokeWidth={isCardinal ? '1.25' : '0.9'}
+              strokeLinecap="round"
+              strokeOpacity={isActive ? (isCardinal ? 0.9 : 0.45) : isCardinal ? 0.62 : 0.28}
+              transform={`rotate(${deg} 20 20)`}
+            />
+          );
+        })}
+      </svg>
+
+      {/* Center Die Face with :: Dialectal Vector Joint Pips */}
+      {isLoading ? (
+        <Loader2 size={15} className="animate-spin text-current shrink-0" />
+      ) : (
+        <svg
+          viewBox="0 0 22 22"
+          width="19"
+          height="19"
+          aria-hidden="true"
+          style={{
+            transform: `rotate(${dieRotationDeg}deg)`,
+            transition: transitionStyle,
+          }}
+          className="relative z-10 shrink-0 motion-reduce:transition-none"
+        >
+          {/* Chamfered architectural die silhouette */}
+          <rect
+            x="2.25"
+            y="2.25"
+            width="17.5"
+            height="17.5"
+            rx="4.25"
+            fill="currentColor"
+            fillOpacity={isActive ? '0.16' : '0.07'}
+            stroke="currentColor"
+            strokeWidth="1.25"
+            strokeOpacity={isActive ? '0.95' : '0.82'}
+          />
+          {/* Subtle dialectal vector tension bridge connecting the two : axes */}
+          <line
+            x1="8.7"
+            y1="11"
+            x2="13.3"
+            y2="11"
+            stroke="currentColor"
+            strokeWidth="0.85"
+            strokeDasharray="1.1 1.4"
+            strokeLinecap="round"
+            strokeOpacity={isActive ? '0.62' : '0.35'}
+          />
+          {/* Left colon (:) of the :: dialectal vector joint */}
+          <circle
+            cx="7.4"
+            cy="7.6"
+            r={1.55 * pipScale(0)}
+            fill="currentColor"
+          />
+          <circle
+            cx="7.4"
+            cy="14.4"
+            r={1.55 * pipScale(1)}
+            fill="currentColor"
+          />
+          {/* Right colon (:) of the :: dialectal vector joint */}
+          <circle
+            cx="14.6"
+            cy="7.6"
+            r={1.55 * pipScale(2)}
+            fill="currentColor"
+          />
+          <circle
+            cx="14.6"
+            cy="14.4"
+            r={1.55 * pipScale(3)}
+            fill="currentColor"
+          />
+        </svg>
+      )}
+    </span>
+  );
+};
 
 export const FloatingVoiceTranslatorPill: React.FC = () => {
   const {
@@ -529,6 +666,10 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     measureControlsWidth();
   }, [
     measureControlsWidth,
+    isReadAloudActive,
+    isReadAloudLoading,
+    voiceProfile.label,
+    audioPrefs.visualizerMode,
     isTranslated,
     isTranslating,
     translatedNodeCount,
@@ -552,6 +693,10 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     } catch {
       // Ignore storage access errors
     }
+    if (!isExpanded) {
+      setShowPresetMenu(false);
+      setShowVoiceDrawer(false);
+    }
   }, [isExpanded]);
 
   const openFraction = dragProgress !== null ? dragProgress : isExpanded ? 1 : 0;
@@ -566,6 +711,13 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
       : isExpanded
       ? 'auto'
       : '0px';
+
+  const dialPipEnergies: [number, number, number, number] = [
+    liveSpectrum.bands[0] ?? 0.3,
+    liveSpectrum.bands[2] ?? 0.4,
+    liveSpectrum.bands[4] ?? 0.4,
+    liveSpectrum.bands[6] ?? 0.3,
+  ];
 
   const handleVoiceToggle = useCallback(() => {
     if (isVoiceOpen) {
@@ -610,7 +762,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     }
     lastMoveRef.current = { clientX: e.clientX, timeMs: now };
     const distancePx =
-      controlsWidth > 0 ? Math.min(190, Math.max(90, controlsWidth * 0.45)) : undefined;
+      controlsWidth > 0 ? Math.min(220, Math.max(100, controlsWidth * 0.42)) : undefined;
     setDragProgress(computePillDragProgress(start.startExpanded, deltaX, distancePx));
     setHandleOffsetX(computeHandleRubberOffset(start.startExpanded, deltaX));
   };
@@ -630,7 +782,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     const didMove = start.moved;
     const startExpanded = start.startExpanded;
     const distancePx =
-      controlsWidth > 0 ? Math.min(190, Math.max(90, controlsWidth * 0.45)) : undefined;
+      controlsWidth > 0 ? Math.min(220, Math.max(100, controlsWidth * 0.42)) : undefined;
 
     dragStartRef.current = null;
     prevMoveRef.current = null;
@@ -665,7 +817,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
     if (e.key === 'ArrowRight') {
       e.preventDefault();
       setIsExpanded(true);
-    } else if (e.key === 'ArrowLeft') {
+    } else if (e.key === 'ArrowLeft' || e.key === 'Escape') {
       e.preventDefault();
       setIsExpanded(false);
     }
@@ -674,15 +826,15 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
   return (
     <aside
       id="footer-voice-translator-toggle"
-      aria-label="Mimi (Aoede) Read Aloud, audio playback, and live translation toolbar"
+      aria-label="Mimi dialectal vector dial — Read Aloud, audio playback, and live translation toolbar"
       data-no-translate="true"
       data-testid="floating-translator-toolbar"
       data-expanded={isExpanded ? 'true' : 'false'}
       data-reciting={isReadAloudActive ? 'true' : 'false'}
-      className="no-print fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-5 left-[4.5rem] sm:left-[4.75rem] z-30 max-w-[calc(100vw-5.5rem)] flex flex-col items-start gap-2 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] [[data-mimi-nav-hidden='true']_&]:translate-y-12 sm:[[data-mimi-nav-hidden='true']_&]:translate-y-0"
+      className="no-print fixed bottom-[calc(8.125rem+env(safe-area-inset-bottom,0px))] sm:bottom-[4.625rem] left-4 sm:left-5 z-[35] max-w-[calc(100vw-2rem)] sm:max-w-[calc(100vw-2.5rem)] flex flex-col items-start gap-2 transition-transform duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] [[data-mimi-nav-hidden='true']_&]:translate-y-12 sm:[[data-mimi-nav-hidden='true']_&]:translate-y-0"
     >
       {/* Floating Voice Profile & Saved Clips Drawer */}
-      {showVoiceDrawer && (
+      {showVoiceDrawer && isExpanded && (
         <ReadAloudVoiceDrawer
           selectedVoiceName={voiceProfile.voiceName}
           onSelectProfile={handleSelectVoiceProfile}
@@ -698,26 +850,28 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
         />
       )}
 
+      {/* Circle-to-Cylinder Housing: 44x44 pure circle when collapsed, smooth horizontal cylinder when expanded */}
       <div
         data-aesthetic={audioPrefs.aestheticPreset}
+        data-shape={isTrackOpen ? 'cylinder' : 'circle'}
         style={
           audioPrefs.aestheticPreset === 'custom'
             ? (buildCustomAestheticCssVars(audioPrefs.customPalette) as React.CSSProperties)
             : undefined
         }
-        className={`read-aloud-floating-shell relative flex items-center rounded-full p-1 bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_12px_34px_rgba(0,0,0,0.28)] ${
+        className={`read-aloud-floating-shell relative h-11 inline-flex items-center rounded-full p-[3px] bg-[#141413]/95 dark:bg-zinc-900/95 text-[#F9F8F6] backdrop-blur-xl border shadow-[inset_0_1px_0_rgba(255,255,255,0.16),inset_0_-1px_0_rgba(0,0,0,0.35),0_12px_32px_rgba(0,0,0,0.28)] transition-[border-color,box-shadow] duration-200 ${
           isAnyActive ? 'border-[var(--ae-border-active)]' : 'border-white/15'
-        } ${isTrackOpen ? 'gap-1 sm:gap-1.5' : 'gap-1'}`}
+        }`}
       >
-        {/* Subtle bottom accent hairline while Read Aloud recitation is active */}
-        {isReadAloudActive && (
+        {/* Subtle bottom accent hairline along the cylinder while Read Aloud recitation is active */}
+        {isReadAloudActive && isTrackOpen && (
           <div
             aria-hidden="true"
-            className="read-aloud-hairline pointer-events-none absolute bottom-0 inset-x-4 h-[2px] rounded-full"
+            className="read-aloud-hairline pointer-events-none absolute bottom-0 inset-x-5 h-[2px] rounded-full"
           />
         )}
 
-        {/* 1-Tap Play Primary Pill (defaults to Mimi (Aoede)) with optional Circular Frequency Rings */}
+        {/* Rotary Dial Cap & Dialectal Vector Joint (::) Die Trigger (36x36 inside 44x44 circle) */}
         <div className="relative inline-flex items-center justify-center shrink-0">
           <ReadAloudFrequencyRings
             isActive={isReadAloudActive}
@@ -727,124 +881,184 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
           />
           <button
             type="button"
-            data-testid="footer-read-aloud-play-btn"
-            aria-pressed={isReadAloudActive}
-            title={
-              isReadAloudActive
-                ? `Stop ${voiceProfile.label} Read Aloud`
-                : `1-tap play ${voiceProfile.label} Read Aloud`
+            data-testid="mimi-dial-trigger"
+            aria-expanded={isExpanded}
+            aria-label={
+              isExpanded
+                ? 'Collapse Mimi screen reader cylinder back into dial'
+                : 'Open Mimi screen reader dial into toolbar'
             }
-            onClick={() => void handleToggleReadAloud()}
-            className={`relative z-10 h-9 shrink-0 rounded-full inline-flex items-center gap-1.5 px-3 sm:px-3.5 border font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+            title={
+              isExpanded
+                ? 'Tap or drag left to retract into :: dial'
+                : `Mimi :: Screen Reader Dial · Tap or pull right to extend toolbar`
+            }
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onClick={handleHandleClick}
+            onKeyDown={handleHandleKeyDown}
+            className={`relative z-10 w-9 h-9 shrink-0 rounded-full inline-flex items-center justify-center touch-none select-none transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+              isDragging ? 'cursor-grabbing' : 'cursor-pointer'
+            } ${
               isReadAloudActive
                 ? 'read-aloud-play-btn--active text-white'
-                : 'bg-white/12 hover:bg-[#0D7A53] text-[#F9F8F6] border-white/15 hover:border-[#109E6C]/80'
+                : isTrackOpen
+                ? 'bg-white/10 text-[#F9F8F6] hover:bg-white/16 ring-1 ring-inset ring-white/15'
+                : 'bg-transparent text-[#F9F8F6] hover:bg-white/10'
             }`}
           >
-            {isReadAloudLoading ? (
-              <Loader2 size={12} className="animate-spin shrink-0" />
-            ) : isReadAloudActive ? (
-              <Pause size={12} fill="currentColor" className="shrink-0" />
-            ) : (
-              <Play size={12} fill="currentColor" className="shrink-0 ml-0.5" />
-            )}
-            <span className="sm:hidden">{isReadAloudActive ? 'Playing' : 'Play'}</span>
-            <span className="hidden sm:inline">
-              {isReadAloudActive ? 'Playing' : voiceProfile.label}
-            </span>
-            {!isExpanded && isTranslated && (
-              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-white/15 text-[8.5px] leading-none tracking-[0.08em]">
-                {targetLanguage.toUpperCase()}
-              </span>
-            )}
+            <DialectalVectorDieIcon
+              openFraction={openFraction}
+              isActive={isReadAloudActive}
+              isLoading={isReadAloudLoading}
+              isDragging={isDragging}
+              pipEnergies={dialPipEnergies}
+            />
           </button>
+
+          {/* Compact language indicator tucked on the dial rim when collapsed & translated */}
+          {!isTrackOpen && isTranslated && (
+            <span
+              aria-label={`Translated to ${languageMeta.name}`}
+              className="pointer-events-none absolute -top-1.5 -right-1.5 z-20 px-1 py-[1px] rounded-full bg-[#0D7A53] text-white border border-[#141413] font-mono text-[7.5px] font-semibold leading-none tracking-[0.06em]"
+            >
+              {targetLanguage.toUpperCase()}
+            </span>
+          )}
         </div>
 
-        {/* Visualizer Capsule & 1-Tap Frequency Spectrum Mode Switcher */}
-        <ReadAloudVisualizerToggle
-          isActive={isReadAloudActive}
-          isLoading={isReadAloudLoading}
-          visualizerMode={audioPrefs.visualizerMode}
-          onToggleMode={toggleVisualizerMode}
-          spectrum={liveSpectrum}
-        />
-
-        {/* Shared Audio Aesthetic Preset Selector Popover */}
-        <ReadAloudPresetPopover
-          isOpen={showPresetMenu}
-          onToggleOpen={() => {
-            setShowPresetMenu((prev) => !prev);
-            setShowVoiceDrawer(false);
-          }}
-          onClose={() => setShowPresetMenu(false)}
-          aestheticPreset={audioPrefs.aestheticPreset}
-          onSelectAesthetic={handleAestheticChange}
-          motionMode={audioPrefs.motionMode}
-          onChangeMotionMode={handleChangeMotionMode}
-          linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
-          onToggleLinkVoice={handleToggleLinkVoice}
-          customPalette={audioPrefs.customPalette}
-          onApplyCustomPalette={handleApplyCustomPalette}
-          visualizerMode={audioPrefs.visualizerMode}
-          enableTabs
-          enablePresetSearch
-          favoritePresets={audioPrefs.favoritePresets}
-          onToggleFavoritePreset={handleToggleFavoritePreset}
-          enableSpectrumTest
-          showPresetMoodNotes
-          onToggleVisualizerMode={toggleVisualizerMode}
-          harmonicEq={audioPrefs.harmonicEq}
-          onChangeHarmonicEq={handleChangeHarmonicEq}
-          showExportJson
-          onOpenCustomPalette={() => {
-            setShowPresetMenu(false);
-            setShowVoiceDrawer(false);
-            setShowCustomPaletteModal(true);
-          }}
-        />
-
-        {/* Voice Profile Drawer Trigger */}
-        <button
-          type="button"
-          data-testid="pill-voice-drawer-toggle"
-          aria-expanded={showVoiceDrawer}
-          title="Choose voice profile, replay saved clips & export audio"
-          onClick={() => {
-            setShowVoiceDrawer((prev) => !prev);
-            setShowPresetMenu(false);
-          }}
-          className={`h-9 w-9 shrink-0 rounded-full inline-flex items-center justify-center border transition-colors cursor-pointer ${
-            showVoiceDrawer
-              ? 'read-aloud-play-btn--active text-white'
-              : 'bg-white/8 text-white/85 border-white/15 hover:bg-white/16 hover:text-white'
-          }`}
-        >
-          <Sparkles size={13} />
-        </button>
-
-        {/* Cross-browser pixel-interpolated track: Audio Playback + Live Translation */}
+        {/* Extruding Cylinder Barrel: Smooth pixel-interpolated expansion rightward from the circle */}
         <div
           aria-hidden={!isExpanded}
           style={{
             width: computedTrackWidth,
-            maxWidth: isReadAloudActive ? 'calc(100vw - 18.75rem)' : 'calc(100vw - 15.25rem)',
+            maxWidth: 'calc(100vw - 5.25rem)',
             opacity: openFraction,
             transition: isDragging
               ? 'none'
-              : 'width 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+              : 'width 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
           }}
-          className={`shrink-0 ${
-            isSettledOpen ? 'overflow-visible pointer-events-auto' : 'overflow-hidden pointer-events-none'
+          className={`shrink-0 h-9 flex items-center ${
+            isSettledOpen
+              ? 'overflow-visible pointer-events-auto'
+              : 'overflow-hidden pointer-events-none'
           }`}
         >
           <div
             ref={controlsInnerRef}
             style={{
-              transform: `translateX(${(1 - openFraction) * -10}px)`,
-              transition: isDragging ? 'none' : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+              transform: `translateX(${(1 - openFraction) * -12}px)`,
+              transition: isDragging
+                ? 'none'
+                : 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
-            className="w-max max-w-full flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar py-0.5 px-0.5"
+            className={`w-max max-w-full flex items-center gap-1 sm:gap-1.5 pl-1 pr-1 ${
+              isSettledOpen && showPresetMenu
+                ? 'overflow-visible'
+                : 'overflow-x-auto sm:overflow-visible no-scrollbar'
+            }`}
           >
+            {/* Machined cylinder seam separating the rotary dial cap from the barrel */}
+            <span aria-hidden="true" className="h-5 w-px bg-white/15 mr-0.5 shrink-0" />
+
+            {/* 1-Tap Play / Pause Mimi Read Aloud */}
+            <button
+              type="button"
+              tabIndex={isExpanded ? 0 : -1}
+              data-testid="footer-read-aloud-play-btn"
+              aria-pressed={isReadAloudActive}
+              title={
+                isReadAloudActive
+                  ? `Stop ${voiceProfile.label} Read Aloud`
+                  : `1-tap play ${voiceProfile.label} Read Aloud`
+              }
+              onClick={() => void handleToggleReadAloud()}
+              className={`h-8 shrink-0 rounded-full inline-flex items-center gap-1.5 px-2.5 sm:px-3 border font-mono text-[9.5px] uppercase tracking-[0.13em] transition-all duration-150 cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+                isReadAloudActive
+                  ? 'read-aloud-play-btn--active text-white'
+                  : 'bg-white/12 hover:bg-[#0D7A53] text-[#F9F8F6] border-white/15 hover:border-[#109E6C]/80'
+              }`}
+            >
+              {isReadAloudLoading ? (
+                <Loader2 size={11} className="animate-spin shrink-0" />
+              ) : isReadAloudActive ? (
+                <Pause size={11} fill="currentColor" className="shrink-0" />
+              ) : (
+                <Play size={11} fill="currentColor" className="shrink-0 ml-0.5" />
+              )}
+              <span className="sm:hidden">{isReadAloudActive ? 'Playing' : 'Read'}</span>
+              <span className="hidden sm:inline">
+                {isReadAloudActive ? 'Playing' : voiceProfile.label}
+              </span>
+            </button>
+
+            {/* Visualizer Capsule & 1-Tap Frequency Spectrum Mode Switcher */}
+            <ReadAloudVisualizerToggle
+              isActive={isReadAloudActive}
+              isLoading={isReadAloudLoading}
+              visualizerMode={audioPrefs.visualizerMode}
+              onToggleMode={toggleVisualizerMode}
+              spectrum={liveSpectrum}
+            />
+
+            {/* Shared Audio Aesthetic Preset Selector Popover */}
+            <ReadAloudPresetPopover
+              isOpen={showPresetMenu}
+              onToggleOpen={() => {
+                setShowPresetMenu((prev) => !prev);
+                setShowVoiceDrawer(false);
+              }}
+              onClose={() => setShowPresetMenu(false)}
+              aestheticPreset={audioPrefs.aestheticPreset}
+              onSelectAesthetic={handleAestheticChange}
+              motionMode={audioPrefs.motionMode}
+              onChangeMotionMode={handleChangeMotionMode}
+              linkVoiceToAesthetic={audioPrefs.linkVoiceToAesthetic}
+              onToggleLinkVoice={handleToggleLinkVoice}
+              customPalette={audioPrefs.customPalette}
+              onApplyCustomPalette={handleApplyCustomPalette}
+              visualizerMode={audioPrefs.visualizerMode}
+              enableTabs
+              enablePresetSearch
+              favoritePresets={audioPrefs.favoritePresets}
+              onToggleFavoritePreset={handleToggleFavoritePreset}
+              enableSpectrumTest
+              showPresetMoodNotes
+              onToggleVisualizerMode={toggleVisualizerMode}
+              harmonicEq={audioPrefs.harmonicEq}
+              onChangeHarmonicEq={handleChangeHarmonicEq}
+              showExportJson
+              onOpenCustomPalette={() => {
+                setShowPresetMenu(false);
+                setShowVoiceDrawer(false);
+                setShowCustomPaletteModal(true);
+              }}
+            />
+
+            {/* Voice Profile Drawer Trigger */}
+            <button
+              type="button"
+              tabIndex={isExpanded ? 0 : -1}
+              data-testid="pill-voice-drawer-toggle"
+              aria-expanded={showVoiceDrawer}
+              title="Choose voice profile, replay saved clips & export audio"
+              onClick={() => {
+                setShowVoiceDrawer((prev) => !prev);
+                setShowPresetMenu(false);
+              }}
+              className={`h-8 w-8 shrink-0 rounded-full inline-flex items-center justify-center border transition-colors cursor-pointer ${
+                showVoiceDrawer
+                  ? 'read-aloud-play-btn--active text-white'
+                  : 'bg-white/8 text-white/85 border-white/15 hover:bg-white/16 hover:text-white'
+              }`}
+            >
+              <Sparkles size={12} />
+            </button>
+
+            <span aria-hidden="true" className="h-3.5 w-px bg-white/15 shrink-0" />
+
             {/* Audio Playback Cluster */}
             <div className="inline-flex items-center gap-0.5 rounded-full bg-white/6 border border-white/10 px-1 py-0.5 shrink-0">
               <button
@@ -898,7 +1112,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
               </button>
             </div>
 
-            <span className="h-3.5 w-px bg-white/15 shrink-0" />
+            <span aria-hidden="true" className="h-3.5 w-px bg-white/15 shrink-0" />
 
             {/* Live Voice Translation Pill */}
             <button
@@ -908,7 +1122,7 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
               aria-pressed={isVoiceOpen}
               onClick={handleVoiceToggle}
               title="Open real-time voice translation interpreter"
-              className={`h-8 px-2.5 sm:px-3 rounded-full border font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${
+              className={`h-8 px-2.5 rounded-full border font-mono text-[9px] sm:text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] ${
                 isVoiceOpen
                   ? 'border-[#109E6C] bg-[#0D7A53] text-white'
                   : 'border-white/15 bg-white/8 text-white/90 hover:bg-white/16 hover:border-[#109E6C]/70'
@@ -982,53 +1196,35 @@ export const FloatingVoiceTranslatorPill: React.FC = () => {
                 </button>
               </div>
             )}
+
+            {/* Right Cylinder Retract Cap (Drag left or click to fold cylinder back into :: circle dial) */}
+            <button
+              type="button"
+              tabIndex={isExpanded ? 0 : -1}
+              data-testid="floating-translator-slide-handle"
+              aria-expanded={isExpanded}
+              aria-label="Slide left or click to retract cylinder back into dial"
+              title="Slide left or tap to retract into :: dial (← key)"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={finishDrag}
+              onPointerCancel={finishDrag}
+              onClick={handleHandleClick}
+              onKeyDown={handleHandleKeyDown}
+              style={{
+                transform: handleOffsetX ? `translateX(${handleOffsetX}px)` : undefined,
+                transition: isDragging
+                  ? 'background-color 150ms ease, color 150ms ease'
+                  : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, color 200ms ease',
+              }}
+              className={`h-8 w-8 shrink-0 rounded-full inline-flex items-center justify-center border bg-[#FAF8F5] text-[#141413] border-[#FAF8F5] hover:opacity-90 touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
+                isDragging ? 'cursor-grabbing' : 'cursor-grab'
+              }`}
+            >
+              <ChevronsLeft size={13} />
+            </button>
           </div>
         </div>
-
-        {/* Interactive Slide Handle Pill on the Right */}
-        <button
-          type="button"
-          data-testid="floating-translator-slide-handle"
-          aria-expanded={isExpanded}
-          aria-label={
-            isExpanded
-              ? 'Slide left or click to collapse playback and translation toolbar'
-              : 'Slide right or click to reveal full playback and translation toolbar'
-          }
-          title={
-            isExpanded
-              ? 'Slide left or tap to collapse (← key)'
-              : 'Slide right or tap to reveal full toolbar (→ key)'
-          }
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
-          onClick={handleHandleClick}
-          onKeyDown={handleHandleKeyDown}
-          style={{
-            transform: handleOffsetX ? `translateX(${handleOffsetX}px)` : undefined,
-            transition: isDragging
-              ? 'background-color 150ms ease, color 150ms ease, border-color 150ms ease'
-              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, color 200ms ease, border-color 200ms ease',
-          }}
-          className={`h-9 shrink-0 rounded-full inline-flex items-center justify-center border touch-none select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 focus-visible:ring-offset-[#141413] ${
-            isDragging ? 'cursor-grabbing' : 'cursor-grab'
-          } ${
-            isExpanded
-              ? 'w-9 bg-[#FAF8F5] text-[#141413] border-[#FAF8F5] hover:opacity-90'
-              : 'px-2.5 gap-0.5 bg-white/10 text-white/90 border-white/15 hover:bg-white/18 hover:text-white'
-          }`}
-        >
-          {isExpanded ? (
-            <ChevronsLeft size={14} />
-          ) : (
-            <>
-              <GripVertical size={11} className="opacity-60 -ml-0.5 shrink-0" />
-              <ChevronsRight size={13} className="shrink-0" />
-            </>
-          )}
-        </button>
       </div>
 
       <CustomAudioPaletteModal
