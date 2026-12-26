@@ -79,6 +79,11 @@ import {
   isPublishedOrStandalonePath,
   resolveChamberFromLocation,
 } from './utils/chamberRoutes';
+import {
+  parsePrefilledStudioParams,
+  recordStudioRemixMilestone,
+  stageStudioZineAttribution,
+} from './utils/zineFeedPrompt';
 import { FolioHeader } from './components/FolioHeader';
 import { RibbonIndex } from './components/RibbonIndex';
 import {
@@ -527,6 +532,43 @@ const MainApp: React.FC<MainAppProps> = ({
     window.addEventListener('popstate', syncMintDeepLink);
     return () => window.removeEventListener('popstate', syncMintDeepLink);
   }, []);
+
+  const hasPrefilledStudioArrivalRef = useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncPrefilledStudioDeepLink = () => {
+      const parsed = parsePrefilledStudioParams(window.location.search);
+      if (!parsed) return;
+      hasPrefilledStudioArrivalRef.current = true;
+      try {
+        window.localStorage.setItem('mimi_pending_studio_prompt', parsed.prefilledPrompt);
+      } catch {
+        // Ignore storage errors
+      }
+      stageStudioZineAttribution(parsed);
+      recordStudioRemixMilestone(parsed, 'opened');
+      setIsFirstVisitOpen(false);
+      setViewMode('studio');
+      setAppState(AppState.IDLE);
+      window.dispatchEvent(
+        new CustomEvent('mimi:bridge-to-studio', {
+          detail: {
+            promptText: parsed.prefilledPrompt,
+            sourceAttribution: parsed,
+          },
+        })
+      );
+      requestFocusStudioPrompt();
+      try {
+        window.history.replaceState({}, '', '/studio');
+      } catch {
+        // Ignore history errors
+      }
+    };
+    syncPrefilledStudioDeepLink();
+    window.addEventListener('popstate', syncPrefilledStudioDeepLink);
+    return () => window.removeEventListener('popstate', syncPrefilledStudioDeepLink);
+  }, []);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isArchivistOracleOpen, setIsArchivistOracleOpen] = useState(false);
@@ -687,6 +729,8 @@ const MainApp: React.FC<MainAppProps> = ({
     };
     const handleBridgeToStudio = () => {
       setViewMode('studio');
+      setAppState(AppState.IDLE);
+      requestFocusStudioPrompt();
     };
     const handleOpenDossierTab = (ev: Event) => {
       const tab = (ev as CustomEvent<{ tab?: string }>).detail?.tab;
@@ -715,10 +759,11 @@ const MainApp: React.FC<MainAppProps> = ({
     }
   }, []);
 
-  // Section 6 Launch Readiness: Lightweight editorial First-Visit Invitation (suppressed on ?autostart=1, /z/, /s/, /embed/, or returning users)
+  // Section 6 Launch Readiness: Lightweight editorial First-Visit Invitation (suppressed on ?autostart=1, ?try_zine=, /z/, /s/, /embed/, or returning users)
   useEffect(() => {
     if (hasCheckedFirstVisit || !user?.uid) return;
     setHasCheckedFirstVisit(true);
+    if (hasPrefilledStudioArrivalRef.current) return;
     const shouldShow = shouldShowFirstVisitInvitation({
       pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
       search: typeof window !== 'undefined' ? window.location.search : '',

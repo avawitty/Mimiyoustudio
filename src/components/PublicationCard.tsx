@@ -1,17 +1,44 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ZineMetadata } from '../types';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
-import { Check, Share2, Heart, ArrowUpRight, Lock, Users, Globe, Building, Code2, MessageSquare, Loader2, GitBranch, Award, Pin, EyeOff, Eye } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  ChevronDown,
+  ChevronUp,
+  Share2,
+  Heart,
+  ArrowUpRight,
+  Lock,
+  Users,
+  Globe,
+  Building,
+  Code2,
+  MessageSquare,
+  Loader2,
+  GitBranch,
+  Award,
+  Pin,
+  EyeOff,
+  Eye,
+  Sparkles,
+} from 'lucide-react';
 import { buildCanonicalZineUrl } from '../services/localArchive';
 import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 import { formatBridgedVersionLabel, resolveZineContinuumBridge } from '../utils/continuumBridge';
 import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import {
+  buildPublicCompiledPromptBlock,
+  extractZineDossierSummary,
+  launchZineInStudio,
+} from '../utils/zineFeedPrompt';
 
 interface PublicationCardProps {
   zine: ZineMetadata;
   onOpen: () => void;
+  onTryInStudio?: (zine: ZineMetadata) => void;
   onOpenEmbed?: (zine: ZineMetadata) => void;
   onOpenComments?: (zine: ZineMetadata) => void;
   onShareToFriends?: (zine: ZineMetadata) => void;
@@ -34,6 +61,7 @@ interface PublicationCardProps {
 export const PublicationCard: React.FC<PublicationCardProps> = ({
   zine,
   onOpen,
+  onTryInStudio,
   onOpenEmbed,
   onOpenComments,
   onShareToFriends,
@@ -55,9 +83,23 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   const { user } = useUser();
   const uid = user?.uid || 'ghost_user';
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [mesopicLensActive, setMesopicLensActive] = useState(false);
+  const [dossierExpanded, setDossierExpanded] = useState(false);
   const [likesCount, setLikesCount] = useState(zine.likes || 12);
   const [hasLiked, setHasLiked] = useState(false);
   const [confirmingPrivate, setConfirmingPrivate] = useState(false);
+  const mesopicTimerRef = useRef<number | null>(null);
+  const copyLabelTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (mesopicTimerRef.current !== null) window.clearTimeout(mesopicTimerRef.current);
+      if (copyLabelTimerRef.current !== null) window.clearTimeout(copyLabelTimerRef.current);
+    };
+  }, []);
+
+  const dossierSummary = useMemo(() => extractZineDossierSummary(zine), [zine]);
 
   const canMakePrivate = Boolean(
     isOwnZine &&
@@ -147,6 +189,60 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const handleCopyCompiledPrompt = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const { clipboardBlock } = buildPublicCompiledPromptBlock(zine);
+
+    const copyFallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = clipboardBlock;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // Clipboard unavailable
+      }
+    };
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(clipboardBlock).catch(copyFallback);
+    } else {
+      copyFallback();
+    }
+
+    setCopiedPrompt(true);
+    setMesopicLensActive(true);
+
+    if (mesopicTimerRef.current !== null) window.clearTimeout(mesopicTimerRef.current);
+    if (copyLabelTimerRef.current !== null) window.clearTimeout(copyLabelTimerRef.current);
+
+    mesopicTimerRef.current = window.setTimeout(() => {
+      setMesopicLensActive(false);
+    }, 1650);
+    copyLabelTimerRef.current = window.setTimeout(() => {
+      setCopiedPrompt(false);
+    }, 2200);
+  };
+
+  const handleTryInStudio = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (onTryInStudio) {
+      onTryInStudio(zine);
+      return;
+    }
+    launchZineInStudio(zine);
+  };
+
+  const handleToggleDossier = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDossierExpanded((prev) => !prev);
+  };
+
   const handleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!hasLiked) {
@@ -164,6 +260,140 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
 
   const AudienceIcon = audienceBadge.icon;
 
+  const renderDossierPreview = (compact: boolean) => (
+    <div
+      onClick={(e) => e.stopPropagation()}
+      data-testid={compact ? 'proscenium-card-dossier' : 'proscenium-featured-dossier'}
+      className={`rounded-2xl border transition-colors ${
+        dossierExpanded
+          ? 'border-white/20 bg-white/[0.04]'
+          : 'border-white/10 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
+      }`}
+    >
+      <button
+        type="button"
+        aria-expanded={dossierExpanded}
+        data-testid={compact ? 'proscenium-card-dossier-toggle' : 'proscenium-featured-dossier-toggle'}
+        onClick={handleToggleDossier}
+        className={`w-full text-left flex items-center justify-between gap-3 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/60 rounded-2xl ${
+          compact ? 'px-3.5 py-2.5' : 'px-4 py-3'
+        }`}
+      >
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-zinc-100">
+              {dossierExpanded ? 'Hide notes' : 'Notes & provenance'}
+            </span>
+            {!dossierExpanded && (
+              <span className="hidden sm:inline font-mono text-[9.5px] text-zinc-400 truncate">
+                · {dossierSummary.previewLine}
+              </span>
+            )}
+          </div>
+          {!dossierExpanded && (
+            <p className="font-serif italic text-[12px] text-zinc-400 truncate">
+              {dossierSummary.notes[0]?.text}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1" aria-hidden="true">
+            {dossierSummary.chromaticRegister.slice(0, 4).map((swatch) => (
+              <span
+                key={swatch.hex}
+                title={`${swatch.label} ${swatch.hex}`}
+                className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                style={{ backgroundColor: swatch.hex }}
+              />
+            ))}
+          </div>
+          {dossierExpanded ? (
+            <ChevronUp size={14} className="text-zinc-300" aria-hidden="true" />
+          ) : (
+            <ChevronDown size={14} className="text-zinc-400" aria-hidden="true" />
+          )}
+        </div>
+      </button>
+
+      {dossierExpanded && (
+        <div
+          data-testid={compact ? 'proscenium-card-dossier-body' : 'proscenium-featured-dossier-body'}
+          className={`border-t border-white/10 space-y-3.5 ${compact ? 'px-3.5 py-3' : 'px-4 py-4'}`}
+        >
+          {/* Editorial Notes */}
+          <div className="space-y-2">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-400">
+              Editorial Notes
+            </span>
+            <div className="space-y-2">
+              {dossierSummary.notes.map((note, idx) => (
+                <div key={`${note.label}-${idx}`} className="space-y-0.5">
+                  <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-[#C48B92]">
+                    {note.label}
+                  </span>
+                  <p className="font-sans text-[12px] text-zinc-200 leading-relaxed">
+                    {note.text}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Chromatic Register (cover stays in full color for inspection) */}
+          <div className="pt-2.5 border-t border-white/10 space-y-2">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-400">
+              Chromatic Register
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              {dossierSummary.chromaticRegister.map((swatch) => (
+                <div
+                  key={swatch.hex}
+                  className="flex items-center gap-2 min-w-0 rounded-lg border border-white/10 bg-black/40 px-2 py-1.5"
+                >
+                  <span
+                    className="w-4 h-4 rounded-sm border border-white/25 shrink-0"
+                    style={{ backgroundColor: swatch.hex }}
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 leading-tight">
+                    <span className="block font-sans text-[11px] text-zinc-100 truncate">
+                      {swatch.label}
+                    </span>
+                    <span className="block font-mono text-[9px] text-zinc-400 tabular-nums">
+                      {swatch.hex}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Provenance & Credits */}
+          <div className="pt-2.5 border-t border-white/10 space-y-1.5">
+            <span className="block font-mono text-[9px] uppercase tracking-[0.2em] text-zinc-400">
+              Credits &amp; Provenance
+            </span>
+            <dl className="divide-y divide-white/10">
+              {dossierSummary.credits.map((credit, idx) => (
+                <div
+                  key={`${credit.label}-${idx}`}
+                  className="py-1 flex items-baseline justify-between gap-3 text-[11px]"
+                >
+                  <dt className="font-mono text-[9px] uppercase tracking-[0.12em] text-zinc-400 shrink-0">
+                    {credit.label}
+                  </dt>
+                  <dd className="font-mono text-[10px] text-zinc-200 text-right truncate">
+                    {credit.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   if (isFeatured) {
     return (
       <article
@@ -179,7 +409,9 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 posterUrl={coverUrl}
                 alt={zine.title}
                 enabled={true}
-                imgClassName="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                imgClassName={`w-full h-full object-cover transition-[filter,transform] duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 ${
+                  mesopicLensActive ? 'grayscale contrast-[1.08] brightness-[0.94]' : ''
+                }`}
               />
             ) : (
               <img
@@ -189,8 +421,21 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 decoding="async"
                 referrerPolicy="no-referrer"
                 onError={handleCoverImgError}
-                className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                className={`w-full h-full object-cover transition-[filter,transform] duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 ${
+                  mesopicLensActive ? 'grayscale contrast-[1.08] brightness-[0.94]' : ''
+                }`}
               />
+            )}
+            {mesopicLensActive && (
+              <div
+                aria-live="polite"
+                data-testid="proscenium-featured-mesopic-overlay"
+                className="pointer-events-none absolute inset-0 bg-black/15 flex items-end justify-start p-5 transition-opacity duration-300 motion-reduce:transition-none"
+              >
+                <span className="px-3 py-1 rounded-full bg-black/80 text-zinc-100 border border-white/25 backdrop-blur-md font-mono text-[9.5px] uppercase tracking-[0.2em]">
+                  Mesopic · Prompt Copied
+                </span>
+              </div>
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent lg:hidden" />
             <div className="absolute top-5 left-5 flex flex-wrap items-center gap-2">
@@ -295,11 +540,52 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   </span>
                 )}
               </div>
+              {renderDossierPreview(false)}
             </div>
 
             {/* Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-white/10">
+            <div className="space-y-3 pt-5 border-t border-white/10">
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="proscenium-featured-try-studio-btn"
+                  onClick={handleTryInStudio}
+                  className="px-4 py-2.5 rounded-full bg-[#FBF9F5] text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 hover:bg-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>Try in Studio</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="proscenium-featured-copy-prompt-btn"
+                  onClick={handleCopyCompiledPrompt}
+                  className={`px-3.5 py-2.5 rounded-full border font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+                    copiedPrompt
+                      ? 'border-white/70 bg-white/15 text-white'
+                      : 'border-white/20 bg-white/5 text-zinc-200 hover:border-white/45 hover:text-white'
+                  }`}
+                  title="Copy compiled prompt block with prefilled Studio link"
+                >
+                  {copiedPrompt ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+                  <span>{copiedPrompt ? 'Copied' : 'Copy prompt'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpen();
+                  }}
+                  className="px-3.5 py-2.5 rounded-full border border-white/15 bg-transparent text-zinc-200 font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-1.5 hover:border-white/40 hover:text-white transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Open Issue</span>
+                  <ArrowUpRight size={12} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleLike}
@@ -477,16 +763,8 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                     </button>
                   )
                 )}
+                </div>
               </div>
-
-              <button
-                type="button"
-                onClick={onOpen}
-                className="px-5 py-2.5 rounded-full bg-white text-black font-mono text-[10px] font-semibold uppercase tracking-[0.2em] flex items-center gap-2 hover:bg-rose-100 hover:text-[#6E1E24] transition-all shrink-0"
-              >
-                <span>OPEN ISSUE</span>
-                <ArrowUpRight size={13} />
-              </button>
             </div>
           </div>
         </div>
@@ -511,7 +789,9 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               enabled={true}
               compact={true}
               controlPosition="bottom-right"
-              imgClassName="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+              imgClassName={`w-full h-full object-cover transition-[filter,transform] duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 ${
+                mesopicLensActive ? 'grayscale contrast-[1.08] brightness-[0.94]' : ''
+              }`}
             />
           ) : (
             <img
@@ -521,8 +801,21 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               decoding="async"
               referrerPolicy="no-referrer"
               onError={handleCoverImgError}
-              className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+              className={`w-full h-full object-cover transition-[filter,transform] duration-500 ease-out motion-reduce:transition-none group-hover:scale-105 ${
+                mesopicLensActive ? 'grayscale contrast-[1.08] brightness-[0.94]' : ''
+              }`}
             />
+          )}
+          {mesopicLensActive && (
+            <div
+              aria-live="polite"
+              data-testid="proscenium-card-mesopic-overlay"
+              className="pointer-events-none absolute inset-0 bg-black/15 flex items-center justify-center p-4 transition-opacity duration-300 motion-reduce:transition-none"
+            >
+              <span className="px-3 py-1 rounded-full bg-black/80 text-zinc-100 border border-white/25 backdrop-blur-md font-mono text-[9px] uppercase tracking-[0.2em]">
+                Mesopic · Copied
+              </span>
+            </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/20" />
           <div className="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-1.5">
@@ -598,10 +891,39 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
           <p className="font-serif italic text-sm text-zinc-300 leading-relaxed line-clamp-2">
             {zine.content?.oracular_mirror || zine.tone || 'Curated collective specimen'}
           </p>
+          <div className="pt-1.5">{renderDossierPreview(true)}</div>
         </div>
       </div>
 
-      <div className="px-5 py-4 flex items-center justify-between border-t border-white/10 bg-[#0A0A0A]">
+      <div className="px-5 py-3.5 space-y-3 border-t border-white/10 bg-[#0A0A0A]">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="proscenium-card-try-studio-btn"
+            onClick={handleTryInStudio}
+            className="flex-1 min-h-[38px] px-3.5 py-2 rounded-full bg-[#FBF9F5] text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.16em] hover:bg-white transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles size={11} aria-hidden="true" />
+            <span>Try in Studio</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="proscenium-card-copy-prompt-btn"
+            onClick={handleCopyCompiledPrompt}
+            title="Copy compiled prompt block with prefilled Studio link"
+            className={`min-h-[38px] px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              copiedPrompt
+                ? 'border-white/70 bg-white/15 text-white'
+                : 'border-white/20 bg-white/5 text-zinc-200 hover:border-white/45 hover:text-white'
+            }`}
+          >
+            {copiedPrompt ? <Check size={11} aria-hidden="true" /> : <Copy size={11} aria-hidden="true" />}
+            <span>{copiedPrompt ? 'Copied' : 'Copy prompt'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -787,12 +1109,16 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
           )}
           <button
             type="button"
-            onClick={onOpen}
-            className="px-3.5 py-1.5 rounded-full border border-white/25 bg-white/10 font-mono text-[9.5px] uppercase tracking-widest text-white group-hover:bg-[#6E1E24] group-hover:border-[#6E1E24] group-hover:text-white transition-all flex items-center gap-1 cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen();
+            }}
+            className="px-3 py-1.5 rounded-full border border-white/20 bg-white/5 font-mono text-[9.5px] uppercase tracking-widest text-zinc-200 hover:border-white/50 hover:text-white transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap"
           >
             <span>VIEW</span>
             <ArrowUpRight size={11} />
           </button>
+        </div>
         </div>
       </div>
     </article>
