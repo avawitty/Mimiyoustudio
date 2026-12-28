@@ -8,6 +8,122 @@ import { EditorialHapticCue, triggerEditorialHaptic } from '../utils/editorialHa
  */
 export const ARCHIVAL_EASE = [0.22, 1, 0.36, 1] as const;
 
+/**
+ * Damped museum-grade spring for rearranging Tailor profile cards, active rings,
+ * and switching layout modes with crisp tactile settle and zero rubbery overshoot.
+ */
+export const TAILOR_SPRING = {
+  type: 'spring',
+  stiffness: 380,
+  damping: 32,
+  mass: 0.88,
+} as const;
+
+/**
+ * Slightly softer damped spring for multi-column workspace reflows and large mode changes.
+ */
+export const TAILOR_LAYOUT_SPRING = {
+  type: 'spring',
+  stiffness: 320,
+  damping: 30,
+  mass: 0.94,
+} as const;
+
+/**
+ * Silky damped transition dedicated to Framer Motion `layout="position"` projections
+ * and smooth bidirectional elevation/shadow settling on `.tailor-chamber-grid` cards.
+ */
+export const TAILOR_REORDER_TRANSITION = {
+  layout: {
+    type: 'spring' as const,
+    stiffness: 300,
+    damping: 28,
+    mass: 0.86,
+  },
+  y: {
+    type: 'spring' as const,
+    stiffness: 340,
+    damping: 26,
+    mass: 0.8,
+  },
+  scale: {
+    type: 'spring' as const,
+    stiffness: 340,
+    damping: 26,
+    mass: 0.8,
+  },
+  boxShadow: {
+    duration: 0.3,
+    ease: ARCHIVAL_EASE,
+  },
+  opacity: {
+    duration: 0.2,
+    ease: ARCHIVAL_EASE,
+  },
+};
+
+/**
+ * Silky damped spring tuned specifically for card hover depth scaling, lift,
+ * and elevation inside `.tailor-chamber-grid`.
+ */
+export const TAILOR_HOVER_SPRING = {
+  type: 'spring',
+  stiffness: 340,
+  damping: 25,
+  mass: 0.8,
+} as const;
+
+/**
+ * Matching four-layer resting shadow so Framer Motion smoothly interpolates
+ * ambient depth, directional lift, contact edge, and emerald rim glow both
+ * on hover-in and hover-out with zero snap.
+ */
+export const TAILOR_CARD_REST_SHADOW =
+  '0 1px 2px 0 rgba(20, 20, 19, 0.04), 0 0 0 0 rgba(20, 20, 19, 0), 0 0 0 0 rgba(20, 20, 19, 0), 0 0 0 0 rgba(16, 158, 108, 0)';
+
+/**
+ * Tactile spring hover elevation and smooth depth scaling for individual profile
+ * cards within `.tailor-chamber-grid`, pairing lift + scale with a luminous rim halo.
+ */
+export const TAILOR_CARD_HOVER = {
+  y: -8,
+  scale: 1.032,
+  zIndex: 30,
+  boxShadow:
+    '0 30px 58px -18px rgba(15, 14, 13, 0.28), 0 14px 28px -8px rgba(15, 14, 13, 0.14), 0 3px 10px -2px rgba(16, 158, 108, 0.12), 0 0 22px -4px rgba(16, 158, 108, 0.22)',
+  transition: {
+    ...TAILOR_HOVER_SPRING,
+    boxShadow: { duration: 0.28, ease: ARCHIVAL_EASE },
+  },
+} as const;
+
+/**
+ * Gentler spring hover lift and depth scaling for dense list cards inside scrollable
+ * `.tailor-chamber-grid` containers.
+ */
+export const TAILOR_ROW_HOVER = {
+  y: -4,
+  scale: 1.018,
+  zIndex: 24,
+  boxShadow:
+    '0 20px 38px -12px rgba(15, 14, 13, 0.24), 0 9px 18px -6px rgba(15, 14, 13, 0.12), 0 2px 8px -2px rgba(16, 158, 108, 0.10), 0 0 16px -4px rgba(16, 158, 108, 0.18)',
+  transition: {
+    ...TAILOR_HOVER_SPRING,
+    boxShadow: { duration: 0.24, ease: ARCHIVAL_EASE },
+  },
+} as const;
+
+/**
+ * Grounded press feedback when clicking a card inside `.tailor-chamber-grid`.
+ */
+export const TAILOR_CARD_TAP = {
+  y: -1.5,
+  scale: 0.986,
+  boxShadow:
+    '0 10px 22px -10px rgba(15, 14, 13, 0.20), 0 4px 10px -4px rgba(15, 14, 13, 0.10), 0 1px 4px 0 rgba(16, 158, 108, 0.08), 0 0 10px -3px rgba(16, 158, 108, 0.16)',
+  transition: { type: 'spring', stiffness: 480, damping: 30, mass: 0.68 },
+} as const;
+
 export type SpreadTransitionStyle = 'book' | 'slide';
 
 interface AnimatedSpreadStageProps {

@@ -37,6 +37,8 @@ export interface ZineSourceAttribution {
   prefilledPrompt: string;
   entryOrigin: 'feed' | 'shared_link';
   stagedAtIso: string;
+  /** Set when a guest taps "Save your version" before completing sign-in */
+  pendingSyncAfterAuth?: boolean;
 }
 
 export interface CompiledPublicPromptResult {
@@ -496,9 +498,20 @@ export function consumeStudioZineAttribution(): ZineSourceAttribution | null {
       prefilledPrompt: parsed.prefilledPrompt,
       entryOrigin: parsed.entryOrigin === 'shared_link' ? 'shared_link' : 'feed',
       stagedAtIso: parsed.stagedAtIso || new Date().toISOString(),
+      pendingSyncAfterAuth: Boolean(parsed.pendingSyncAfterAuth),
     };
   } catch {
     return null;
+  }
+}
+
+export function clearPendingStudioAttribution(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_STUDIO_ATTRIBUTION_STORAGE_KEY);
+    window.localStorage.removeItem('mimi_pending_studio_prompt');
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -511,6 +524,38 @@ export function hasEditedPrefilledPrompt(
   const initial = attribution.prefilledPrompt.replace(/\s+/g, ' ').trim();
   if (!current) return false;
   return current !== initial;
+}
+
+export interface PromptCustomizationSummary {
+  isCustomized: boolean;
+  wordDelta: number;
+  label: string;
+}
+
+export function describePromptCustomization(
+  currentInput: string,
+  attribution: ZineSourceAttribution | null
+): PromptCustomizationSummary {
+  if (!attribution || !hasEditedPrefilledPrompt(currentInput, attribution)) {
+    return {
+      isCustomized: false,
+      wordDelta: 0,
+      label: 'Change a detail below to make it yours',
+    };
+  }
+  const countWords = (text: string) =>
+    text.trim().split(/\s+/).filter(Boolean).length;
+  const wordDelta = countWords(currentInput) - countWords(attribution.prefilledPrompt);
+  if (wordDelta === 0) {
+    return { isCustomized: true, wordDelta: 0, label: 'Customized' };
+  }
+  const abs = Math.abs(wordDelta);
+  const unit = abs === 1 ? 'word' : 'words';
+  return {
+    isCustomized: true,
+    wordDelta,
+    label: wordDelta > 0 ? `Customized · +${abs} ${unit}` : `Customized · −${abs} ${unit}`,
+  };
 }
 
 export function recordStudioRemixMilestone(

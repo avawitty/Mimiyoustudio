@@ -222,10 +222,13 @@ export function extractTailorEvidenceSummary(
   calibration: TailorCalibrationInput,
   commencerSlots?: CommencerGridSlot[]
 ): TailorEvidenceSummary {
-  const slots = Array.isArray(commencerSlots) && commencerSlots.length > 0
-    ? commencerSlots
-    : calibration.commencerSlots || [];
-  const activeSlots = slots.filter((s) => Boolean(s && (s.imageUrl || s.visionNote || s.roleTag)));
+  const rawSlots =
+    Array.isArray(commencerSlots) && commencerSlots.length > 0
+      ? commencerSlots
+      : Array.isArray(calibration?.commencerSlots)
+      ? calibration.commencerSlots
+      : [];
+  const activeSlots = rawSlots.filter((s) => Boolean(s && (s.imageUrl || s.visionNote || s.roleTag)));
   const roles = Array.from(
     new Set(activeSlots.map((s) => s.roleTag).filter((r): r is string => isMeaningfulCreatorValue(r)))
   );
@@ -237,10 +240,16 @@ export function extractTailorEvidenceSummary(
     )
   );
   const visionNotes = activeSlots
-    .map((s) => (s.visionNote || s.justification || '').trim())
+    .map((s) =>
+      typeof s.visionNote === 'string'
+        ? s.visionNote.trim()
+        : typeof s.justification === 'string'
+        ? s.justification.trim()
+        : ''
+    )
     .filter((n) => isMeaningfulCreatorValue(n));
 
-  const rawIntent = (calibration.editorialIntent || '').trim();
+  const rawIntent = typeof calibration?.editorialIntent === 'string' ? calibration.editorialIntent.trim() : '';
   const hasBrandInEditorialIntent = /APPARATUS DOSSIER|\[MIMI APPARATUS|HOUSE:\s*\S+/i.test(rawIntent);
   const personalIntentExcerpt =
     rawIntent.split(/APPARATUS DOSSIER|--- \[MIMI APPARATUS/i)[0]?.trim() || '';
@@ -1018,9 +1027,12 @@ export function generateTailorInquiryQuestions(params: {
   const hasConfirmedLaw = (ontology.creativeLaws || []).some((l) => l.creatorConfirmed);
 
   if (brandContra || !hasConfirmedLaw) {
+    const activePresetMeta =
+      INFLUENCE_PRESET_CONFIGS[ontology.influenceCalibration?.preset || 'adaptive'] ||
+      INFLUENCE_PRESET_CONFIGS.adaptive;
     const observation = brandContra
       ? `${brandContra.detail}`
-      : `Your current influence posture is "${INFLUENCE_PRESET_CONFIGS[ontology.influenceCalibration?.preset || 'adaptive'].label}" with zero confirmed Creative Laws.`;
+      : `Your current influence posture is "${activePresetMeta.label}" with zero confirmed Creative Laws.`;
 
     maybePush({
       id: brandContra ? 'inq_authorship_separate_layers' : 'inq_authorship_law',
@@ -1238,7 +1250,8 @@ export function applyInquiryAnswerToCalibration(params: {
 
   let nextInfluence = ontology.influenceCalibration;
   if (mapping.influencePreset) {
-    const presetCfg = INFLUENCE_PRESET_CONFIGS[mapping.influencePreset];
+    const presetCfg =
+      INFLUENCE_PRESET_CONFIGS[mapping.influencePreset] || INFLUENCE_PRESET_CONFIGS.adaptive;
     nextInfluence = {
       ...nextInfluence!,
       preset: mapping.influencePreset,
@@ -1731,7 +1744,7 @@ export function compileTailorThreeRepresentations(params: {
       chapter: 'authorship',
       title: 'Creative Laws & Influence Posture',
       epistemicStatus: confirmedLaws.length > 0 ? 'approved' : pendingLaws.length > 0 ? 'inferred' : 'observed',
-      summary: `Posture: ${INFLUENCE_PRESET_CONFIGS[ontology.influenceCalibration?.preset || 'adaptive'].label} · ${confirmedLaws.length} approved law${confirmedLaws.length === 1 ? '' : 's'}${pendingLaws.length > 0 ? ` · ${pendingLaws.length} provisional` : ''}.`,
+      summary: `Posture: ${(INFLUENCE_PRESET_CONFIGS[ontology.influenceCalibration?.preset || 'adaptive'] || INFLUENCE_PRESET_CONFIGS.adaptive).label} · ${confirmedLaws.length} approved law${confirmedLaws.length === 1 ? '' : 's'}${pendingLaws.length > 0 ? ` · ${pendingLaws.length} provisional` : ''}.`,
       items: [
         ...confirmedLaws.map((l) => `[Approved · ${l.enforcement}] ${l.interpretation}`),
         ...pendingLaws.map((l) => `[Provisional · ${l.enforcement}] ${l.interpretation}`),

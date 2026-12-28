@@ -97,11 +97,11 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
   return (
     <section
       data-testid="tailor-compiled-dossier"
-      className="porcelain-card rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 p-5 sm:p-8 space-y-6"
+      className="porcelain-card rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 p-4 sm:p-8 space-y-6 min-w-0 max-w-full overflow-hidden"
     >
       {/* Header & Three Synchronized View Switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-5">
-        <div className="space-y-1.5">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-5 min-w-0">
+        <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
             <span className="text-zinc-600 dark:text-zinc-400">
               {compiled.dossier.observedCount} Observed
@@ -115,15 +115,15 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
               {compiled.dossier.approvedCount} Approved
             </span>
           </div>
-          <h2 className="font-serif italic text-3xl sm:text-4xl text-[#141413] dark:text-zinc-50 tracking-tight">
+          <h2 className="font-serif italic text-[1.65rem] sm:text-3xl lg:text-4xl leading-[1.15] text-[#141413] dark:text-zinc-50 tracking-tight break-words [text-wrap:balance]">
             {compiled.dossier.title}
           </h2>
-          <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl">
+          <p className="font-sans text-[13px] sm:text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl leading-relaxed break-words">
             {compiled.dossier.subtitle}
           </p>
         </div>
 
-        <div className="inline-flex p-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.06] shrink-0">
+        <div className="flex w-full sm:w-auto sm:inline-flex p-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.06] shrink-0 max-w-full overflow-x-auto no-scrollbar">
           {[
             { id: 'dossier' as const, label: 'Aesthetic Dossier', icon: BookOpen },
             { id: 'prompt' as const, label: 'Prompt Block', icon: Sparkles },
@@ -137,13 +137,13 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
                 type="button"
                 data-testid={`tailor-dossier-tab-${tab.id}`}
                 onClick={() => setView(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`flex-1 sm:flex-none justify-center min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-md text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-white dark:bg-zinc-900 text-[#141413] dark:text-white shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
                 }`}
               >
-                <Icon size={12} />
+                <Icon size={12} className="shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -154,11 +154,11 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
       {/* Explicit Identity Separation Strip */}
       <div
         data-testid="tailor-identity-separation"
-        className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-4 space-y-3"
+        className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-3.5 sm:p-4 space-y-3 min-w-0 max-w-full overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-sans font-medium text-[#141413] dark:text-zinc-100">
-            <ShieldCheck size={14} className="text-[#0D7A53]" />
+            <ShieldCheck size={14} className="text-[#0D7A53] shrink-0" />
             <span>Identity Layer Separation</span>
           </div>
           <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-500">
@@ -166,8 +166,8 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-          <div className="rounded-lg border border-[#0D7A53]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/25 px-3 py-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 min-w-0">
+          <div className="min-w-0 min-h-[44px] rounded-lg border border-[#0D7A53]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/25 px-3 py-2">
             <span className="block text-[11px] font-sans font-semibold text-[#0D7A53] dark:text-emerald-300">
               Personal Tailor
             </span>
@@ -180,18 +180,18 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             type="button"
             aria-pressed={includeBrandOverlay}
             onClick={() => onToggleBrandOverlay(!includeBrandOverlay)}
-            className={`text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer ${
+            className={`min-w-0 min-h-[44px] text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer ${
               includeBrandOverlay
                 ? 'border-[#141413] dark:border-[#FAF8F5] bg-[#141413]/5 dark:bg-white/10'
                 : 'border-black/12 dark:border-white/12 bg-transparent hover:border-black/25'
             }`}
           >
-            <span className="flex items-center justify-between text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100">
-              <span className="inline-flex items-center gap-1 truncate">
-                <Building2 size={11} />
-                {identityLayers.brandName || 'Brand Likeness'}
+            <span className="flex items-center justify-between gap-2 text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100 min-w-0">
+              <span className="inline-flex items-center gap-1 truncate min-w-0">
+                <Building2 size={11} className="shrink-0" />
+                <span className="truncate">{identityLayers.brandName || 'Brand Likeness'}</span>
               </span>
-              <span className="font-mono text-[9.5px] uppercase text-zinc-500">
+              <span className="font-mono text-[9.5px] uppercase text-zinc-500 shrink-0">
                 {includeBrandOverlay ? 'On' : 'Off'}
               </span>
             </span>
@@ -205,15 +205,15 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             disabled={!includeBrandOverlay}
             aria-pressed={includeBrandKitAssets}
             onClick={() => onToggleBrandKitAssets(!includeBrandKitAssets)}
-            className={`text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer disabled:opacity-45 ${
+            className={`min-w-0 min-h-[44px] text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer disabled:opacity-45 ${
               includeBrandOverlay && includeBrandKitAssets
                 ? 'border-[#141413] dark:border-[#FAF8F5] bg-[#141413]/5 dark:bg-white/10'
                 : 'border-black/12 dark:border-white/12 bg-transparent'
             }`}
           >
-            <span className="flex items-center justify-between text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100">
-              <span>Exact Brand Assets</span>
-              <span className="font-mono text-[9.5px] uppercase text-zinc-500">
+            <span className="flex items-center justify-between gap-2 text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100">
+              <span className="truncate">Exact Brand Assets</span>
+              <span className="font-mono text-[9.5px] uppercase text-zinc-500 shrink-0">
                 {includeBrandOverlay && includeBrandKitAssets ? 'On' : 'Off'}
               </span>
             </span>
@@ -227,15 +227,15 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             disabled={!identityLayers.celestialEnabled}
             aria-pressed={includeCelestialSymbolic}
             onClick={() => onToggleCelestialSymbolic(!includeCelestialSymbolic)}
-            className={`text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer disabled:opacity-45 ${
+            className={`min-w-0 min-h-[44px] text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer disabled:opacity-45 ${
               includeCelestialSymbolic
                 ? 'border-indigo-500/50 bg-indigo-50/70 dark:bg-indigo-950/30'
                 : 'border-black/12 dark:border-white/12 bg-transparent'
             }`}
           >
-            <span className="flex items-center justify-between text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100">
-              <span>Celestial Layer</span>
-              <span className="font-mono text-[9.5px] uppercase text-zinc-500">
+            <span className="flex items-center justify-between gap-2 text-[11px] font-sans font-medium text-[#141413] dark:text-zinc-100">
+              <span className="truncate">Celestial Layer</span>
+              <span className="font-mono text-[9.5px] uppercase text-zinc-500 shrink-0">
                 {includeCelestialSymbolic ? 'On' : 'Off'}
               </span>
             </span>
@@ -247,9 +247,9 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
 
         {/* Proactive cleanup when house rules are embedded in personal intent */}
         {identityLayers.brandEmbeddedInIntentDetected && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/25 px-3 py-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 text-amber-900 dark:text-amber-200 font-sans">
-              <AlertTriangle size={13} className="shrink-0" />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-amber-500/35 bg-amber-50/75 dark:bg-amber-950/25 px-3 py-2.5 text-xs min-w-0">
+            <span className="flex items-start gap-1.5 text-amber-900 dark:text-amber-200 font-sans min-w-0 flex-1 leading-relaxed break-words">
+              <AlertTriangle size={13} className="shrink-0 mt-0.5" />
               <span>
                 An Apparatus Dossier block was detected inside Personal Editorial Intent. It is excluded from your personal prompt contract automatically.
               </span>
@@ -258,7 +258,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
               type="button"
               data-testid="tailor-separate-brand-intent-btn"
               onClick={onSeparateBrandFromPersonalIntent}
-              className="px-2.5 py-1 rounded bg-amber-900 dark:bg-amber-200 text-white dark:text-amber-950 text-[11px] font-sans font-medium cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[40px] sm:min-h-[30px] px-3 py-1.5 rounded bg-amber-900 dark:bg-amber-200 text-white dark:text-amber-950 text-[11px] font-sans font-medium cursor-pointer whitespace-nowrap shrink-0"
             >
               Clean Personal Intent
             </button>
@@ -270,11 +270,11 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
       {previousProofSummary && previousProofSummary.changedFields.length > 0 && (
         <div
           data-testid="tailor-dossier-proof-diff"
-          className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F4F0E8]/70 dark:bg-zinc-900/60 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          className="rounded-xl border border-black/10 dark:border-white/10 bg-[#F4F0E8]/70 dark:bg-zinc-900/60 px-3.5 sm:px-4 py-3 text-xs min-w-0 max-w-full"
         >
-          <div className="inline-flex items-center gap-2 text-zinc-700 dark:text-zinc-300 font-sans">
-            <Layers size={13} className="text-[#0D7A53]" />
-            <span>
+          <div className="flex items-start gap-2 text-zinc-700 dark:text-zinc-300 font-sans min-w-0 leading-relaxed break-words">
+            <Layers size={13} className="text-[#0D7A53] shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">
               Comparing provisional working draft against{' '}
               <strong className="font-mono">{previousProofSummary.proofCode}</strong>:{' '}
               {previousProofSummary.changedFields.join(', ')}. Prior proof stays immutable.
@@ -292,11 +292,11 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
               <article
                 key={section.id}
                 data-testid={`tailor-dossier-section-${section.fieldKey}`}
-                className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-4 flex flex-col justify-between gap-3"
+                className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-4 flex flex-col justify-between gap-3 min-w-0 overflow-hidden"
               >
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="font-serif text-lg text-[#141413] dark:text-zinc-100 leading-snug">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                    <h3 className="font-serif text-lg text-[#141413] dark:text-zinc-100 leading-snug break-words">
                       {section.title}
                     </h3>
                     <span
@@ -305,15 +305,15 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
                       {style.label}
                     </span>
                   </div>
-                  <p className="font-serif text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">
+                  <p className="font-serif text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed break-words">
                     {section.summary}
                   </p>
                   {section.items.length > 0 && (
-                    <ul className="space-y-1 pt-1">
+                    <ul className="space-y-1 pt-1 min-w-0">
                       {section.items.slice(0, 5).map((item, idx) => (
                         <li
                           key={`${section.id}-${idx}`}
-                          className="font-sans text-[11.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed"
+                          className="font-sans text-[11.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed break-words"
                         >
                           · {item}
                         </li>
@@ -322,8 +322,8 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/8 dark:border-white/8">
-                  <span className="font-mono text-[10px] text-zinc-400 truncate max-w-[65%]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/8 dark:border-white/8 min-w-0">
+                  <span className="font-mono text-[10px] text-zinc-400 min-w-0 flex-1 break-words">
                     {section.evidenceRefs.length > 0
                       ? `Source: ${section.evidenceRefs.join(', ')}`
                       : 'Source: calibration'}
@@ -333,7 +333,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
                       type="button"
                       data-testid={`tailor-dossier-approve-${section.fieldKey}`}
                       onClick={() => onApproveSection(section.fieldKey)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] hover:bg-[#0D7A53] dark:hover:bg-emerald-400 font-sans text-[11px] font-medium transition-colors cursor-pointer"
+                      className="min-h-[36px] sm:min-h-[30px] inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] hover:bg-[#0D7A53] dark:hover:bg-emerald-400 font-sans text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Check size={11} />
                       <span>Approve</span>
@@ -347,16 +347,16 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
       )}
 
       {view === 'prompt' && (
-        <div className="rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-sans text-xs font-medium text-[#141413] dark:text-zinc-100">
+        <div className="rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <span className="font-sans text-xs font-medium text-[#141413] dark:text-zinc-100 break-words">
               Condensed, model-agnostic expressive prompt block
             </span>
             <button
               type="button"
               data-testid="tailor-copy-prompt-block"
               onClick={() => void handleCopy(compiled.promptBlock, 'prompt')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer"
+              className="min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer whitespace-nowrap shrink-0"
             >
               {copiedKey === 'prompt' ? <Check size={12} className="text-[#0D7A53]" /> : <Copy size={12} />}
               <span>{copiedKey === 'prompt' ? 'Copied' : 'Copy Block'}</span>
@@ -364,7 +364,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
           </div>
           <pre
             data-testid="tailor-compiled-prompt-block"
-            className="whitespace-pre-wrap font-mono text-xs leading-relaxed text-[#141413] dark:text-zinc-200 bg-[#FAF8F5] dark:bg-zinc-950 rounded-lg border border-black/10 dark:border-white/10 p-4 max-h-[420px] overflow-y-auto"
+            className="whitespace-pre-wrap break-all sm:break-words max-w-full font-mono text-[11.5px] sm:text-xs leading-relaxed text-[#141413] dark:text-zinc-200 bg-[#FAF8F5] dark:bg-zinc-950 rounded-lg border border-black/10 dark:border-white/10 p-3 sm:p-4 max-h-[420px] overflow-y-auto overflow-x-auto"
           >
             {compiled.promptBlock || 'No compiled directives yet. Complete the inquiry chapters or add calibration notes.'}
           </pre>
@@ -372,16 +372,16 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
       )}
 
       {view === 'canonical' && (
-        <div className="rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-sans text-xs font-medium text-[#141413] dark:text-zinc-100">
-              Full Canonical V2 Profile (`mimi.tailor.canonical.v2`)
+        <div className="rounded-xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-3.5 sm:p-5 space-y-3 min-w-0 max-w-full overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+            <span className="font-sans text-xs font-medium text-[#141413] dark:text-zinc-100 break-words">
+              Full Canonical V2 Profile (mimi.tailor.canonical.v2)
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleCopy(canonicalJson, 'json')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer"
+                className="flex-1 sm:flex-none justify-center min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
               >
                 {copiedKey === 'json' ? <Check size={12} className="text-[#0D7A53]" /> : <Copy size={12} />}
                 <span>{copiedKey === 'json' ? 'Copied' : 'Copy JSON'}</span>
@@ -389,7 +389,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadJson}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer"
+                className="flex-1 sm:flex-none justify-center min-h-[40px] sm:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-xs font-sans hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
               >
                 <Download size={12} />
                 <span>Export V2</span>
@@ -398,7 +398,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
           </div>
           <pre
             data-testid="tailor-canonical-json-preview"
-            className="whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300 bg-[#FAF8F5] dark:bg-zinc-950 rounded-lg border border-black/10 dark:border-white/10 p-4 max-h-[420px] overflow-y-auto"
+            className="whitespace-pre-wrap break-all sm:break-words max-w-full font-mono text-[11px] leading-relaxed text-zinc-700 dark:text-zinc-300 bg-[#FAF8F5] dark:bg-zinc-950 rounded-lg border border-black/10 dark:border-white/10 p-3 sm:p-4 max-h-[420px] overflow-y-auto overflow-x-auto"
           >
             {canonicalJson}
           </pre>
@@ -406,15 +406,15 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
       )}
 
       {/* Footer Actions: Review & Approval -> Studio */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-black/10 dark:border-white/10">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-black/10 dark:border-white/10 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
             data-testid="tailor-dossier-approve-lock-btn"
             onClick={onApproveAndLockProof}
-            className="px-4 py-2.5 rounded-lg bg-[#0D7A53] hover:bg-[#0a6343] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-4 py-2.5 rounded-lg bg-[#0D7A53] hover:bg-[#0a6343] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Check size={13} />
+            <Check size={13} className="shrink-0" />
             <span>Approve &amp; Lock Proof</span>
           </button>
 
@@ -422,18 +422,18 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             type="button"
             data-testid="tailor-dossier-apply-studio-btn"
             onClick={onApplyToStudio}
-            className="px-4 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-4 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
           >
             <span>Send to Studio</span>
-            <ArrowRight size={13} />
+            <ArrowRight size={13} className="shrink-0" />
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs font-sans">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 text-xs font-sans">
           <button
             type="button"
             onClick={onOpenRefineTaste}
-            className="text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+            className="min-h-[36px] sm:min-h-0 text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
           >
             Refine Your Taste
           </button>
@@ -443,9 +443,9 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
           <button
             type="button"
             onClick={onOpenAdvancedCalibration}
-            className="inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-zinc-100 cursor-pointer"
+            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-zinc-100 cursor-pointer whitespace-nowrap"
           >
-            <SlidersHorizontal size={12} />
+            <SlidersHorizontal size={12} className="shrink-0" />
             <span>Advanced Calibration</span>
           </button>
         </div>

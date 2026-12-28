@@ -38,6 +38,7 @@ import {
 import React, { Suspense, lazy, useState, useRef, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
 import { FastStudioTextarea, FastStudioTextInput, type FastBufferedFieldHandle } from './FastBufferedInputs';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { ARCHIVAL_EASE, TAILOR_SPRING } from './EditorialPlateMotion';
 import { mimiIcons } from '../constants/mimiIcons';
 import {
   Anchor,
@@ -124,7 +125,9 @@ import {
   type StudioWorkspaceDensity,
 } from '../utils/studioModePreferences';
 import {
+  clearPendingStudioAttribution,
   consumeStudioZineAttribution,
+  describePromptCustomization,
   hasEditedPrefilledPrompt,
   recordStudioRemixMilestone,
   stageStudioZineAttribution,
@@ -1046,6 +1049,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${snippet}` : snippet));
   };
   const [selectedTone, setSelectedTone] = useState<ToneTag>(() => (availableToneTags[0] as ToneTag) || 'Cryptic');
+  const availableToneTagsRef = useRef<string[]>(availableToneTags);
+  availableToneTagsRef.current = availableToneTags;
 
   useEffect(() => {
     if (availableToneTags.length > 0 && !availableToneTags.includes(selectedTone)) {
@@ -1383,6 +1388,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [isLivePromptCustomized, setIsLivePromptCustomized] = useState(false);
   const [isSavingCustomVersion, setIsSavingCustomVersion] = useState(false);
   const [savedCustomVersionNotice, setSavedCustomVersionNotice] = useState<string | null>(null);
+  const [savedAttributedPrompt, setSavedAttributedPrompt] = useState<string | null>(null);
+  const [savedLocallyAsGuest, setSavedLocallyAsGuest] = useState(false);
+  const autoSyncedAttributionKeyRef = useRef<string | null>(null);
   const [continuumBridgeNote, setContinuumBridgeNote] = useState('');
   const [isBridgeNoteOpen, setIsBridgeNoteOpen] = useState(false);
   const [activeAnchorIds, setActiveAnchorIds] = useState<string[]>([]);
@@ -3286,8 +3294,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     return parts.length > 0 ? parts.join(' · ') : 'Text note';
   };
 
-  const handleSaveCurrentDraft = async (customTitle?: string) => {
-    const liveInput = promptFieldRef.current?.flush() ?? latestInputRef.current;
+  const handleSaveCurrentDraft = async (customTitle?: string, overrideInput?: string) => {
+    const liveInput =
+      overrideInput !== undefined
+        ? overrideInput
+        : promptFieldRef.current?.flush() ?? latestInputRef.current;
     const liveDraftTitle = draftTitleFieldRef.current?.flush() ?? draftTitleInput;
     const hasContent =
       Boolean(liveInput.trim()) ||
@@ -3325,6 +3336,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     } catch (error) { setSaveDraftFeedback(error instanceof Error ? error.message : 'Scribe draft could not be saved.'); }
   };
 
+  const handleSaveCurrentDraftRef = useRef(handleSaveCurrentDraft);
+  handleSaveCurrentDraftRef.current = handleSaveCurrentDraft;
+
   const handleSaveAttributedVersion = async (promptAccountSignIn: boolean) => {
     if (!sourceZineAttribution || isSavingCustomVersion) return;
     setIsSavingCustomVersion(true);
@@ -3333,7 +3347,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     try {
       const livePrompt = (promptFieldRef.current?.flush() ?? latestInputRef.current).trim();
       const versionTitle = `${sourceZineAttribution.title} · My Version`;
-      await handleSaveCurrentDraft(versionTitle);
+      await handleSaveCurrentDraft(versionTitle, livePrompt);
+      setSavedAttributedPrompt(livePrompt);
       recordStudioRemixMilestone(sourceZineAttribution, 'saved_version');
 
       if (promptAccountSignIn && isGuestVisitor) {
@@ -3341,14 +3356,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           if (livePrompt) {
             window.localStorage.setItem('mimi_pending_studio_prompt', livePrompt);
           }
-          stageStudioZineAttribution(sourceZineAttribution);
+          stageStudioZineAttribution({
+            ...sourceZineAttribution,
+            pendingSyncAfterAuth: true,
+          });
         } catch {
           // Ignore storage errors
         }
         try {
           await login();
-          setSavedCustomVersionNotice('Signed in and saved your version to Drafts.');
+          setSavedCustomVersionNotice('Signing in and syncing your version to Drafts…');
         } catch (err: any) {
+          clearPendingStudioAttribution();
+          setSavedLocallyAsGuest(true);
           const code = String(err?.code || '');
           if (code === 'auth/popup-blocked' || code === 'auth/unauthorized-domain') {
             setSavedCustomVersionNotice('Saved locally — open Account Sign-In to sync across devices.');
@@ -3359,7 +3379,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             setSavedCustomVersionNotice('Your customized version is saved locally. Sign in anytime to sync.');
           }
         }
+      } else if (isGuestVisitor) {
+        setSavedLocallyAsGuest(true);
+        setSavedCustomVersionNotice('Saved locally — sign in anytime to sync across devices.');
       } else {
+        setSavedLocallyAsGuest(false);
         setSavedCustomVersionNotice('Saved your version to Drafts.');
       }
     } finally {
@@ -4175,16 +4199,63 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       } catch {}
     }
 
+    const applyMatchedAttributionTone = (tone?: string | null) => {
+      if (!tone) return;
+      const matched = availableToneTagsRef.current.find(
+        (t) => t.toLowerCase() === tone.toLowerCase()
+      );
+      if (matched) {
+        setSelectedTone(matched as ToneTag);
+      }
+    };
+
     // Check if user bridged a *name-tag, feed zine Try in Studio prompt, or full Scry Studio seed prompt
+    const isCurrentlySignedIn = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
     const pendingPrompt = localStorage.getItem('mimi_pending_studio_prompt');
     const pendingAttribution = consumeStudioZineAttribution();
+    const resolvedInitialPrompt = pendingPrompt || pendingAttribution?.prefilledPrompt || '';
+
     if (pendingAttribution) {
-      setSourceZineAttribution(pendingAttribution);
-      setIsLivePromptCustomized(false);
-      setSavedCustomVersionNotice(null);
+      if (pendingAttribution.pendingSyncAfterAuth && (!isSessionHydrated || !isCurrentlySignedIn)) {
+        // Keep staged until Firebase auth finishes hydrating under the signed-in uid.
+        stageStudioZineAttribution(pendingAttribution);
+        if (pendingPrompt) {
+          try {
+            localStorage.setItem('mimi_pending_studio_prompt', pendingPrompt);
+          } catch {}
+        }
+      }
+      const cleanAttribution: ZineSourceAttribution = pendingAttribution.pendingSyncAfterAuth
+        ? { ...pendingAttribution, pendingSyncAfterAuth: false }
+        : pendingAttribution;
+      setSourceZineAttribution(cleanAttribution);
+      setIsLivePromptCustomized(hasEditedPrefilledPrompt(resolvedInitialPrompt, cleanAttribution));
+      applyMatchedAttributionTone(cleanAttribution.tone);
+
+      if (pendingAttribution.pendingSyncAfterAuth && isSessionHydrated && isCurrentlySignedIn) {
+        const trimmedPrompt = resolvedInitialPrompt.trim();
+        const syncKey = `${uid}:${cleanAttribution.zineId}:${trimmedPrompt}`;
+        if (autoSyncedAttributionKeyRef.current !== syncKey && trimmedPrompt) {
+          autoSyncedAttributionKeyRef.current = syncKey;
+          const versionTitle = `${cleanAttribution.title} · My Version`;
+          void handleSaveCurrentDraftRef.current(versionTitle, trimmedPrompt).then(() => {
+            recordStudioRemixMilestone(cleanAttribution, 'saved_version');
+            setSavedAttributedPrompt(trimmedPrompt);
+            setSavedLocallyAsGuest(false);
+            setSavedCustomVersionNotice('Signed in — your version is saved to your Drafts.');
+          });
+        }
+      } else if (!pendingAttribution.pendingSyncAfterAuth) {
+        setSavedAttributedPrompt(null);
+        setSavedLocallyAsGuest(false);
+        setSavedCustomVersionNotice(null);
+      }
     }
+
     if (pendingPrompt) {
-      localStorage.removeItem('mimi_pending_studio_prompt');
+      if (!(pendingAttribution?.pendingSyncAfterAuth && (!isSessionHydrated || !isCurrentlySignedIn))) {
+        localStorage.removeItem('mimi_pending_studio_prompt');
+      }
       latestInputRef.current = pendingPrompt;
       setInput(pendingPrompt);
     } else if (pendingAttribution?.prefilledPrompt) {
@@ -4261,16 +4332,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       }>;
       const incomingAttribution =
         custom.detail?.sourceAttribution || consumeStudioZineAttribution();
-      if (incomingAttribution) {
-        setSourceZineAttribution(incomingAttribution);
-        setIsLivePromptCustomized(false);
-        setSavedCustomVersionNotice(null);
-      }
       const promptText =
         custom.detail?.promptText ||
         custom.detail?.prompt ||
         localStorage.getItem('mimi_pending_studio_prompt') ||
         incomingAttribution?.prefilledPrompt;
+      if (incomingAttribution) {
+        const cleanIncoming: ZineSourceAttribution = incomingAttribution.pendingSyncAfterAuth
+          ? { ...incomingAttribution, pendingSyncAfterAuth: false }
+          : incomingAttribution;
+        setSourceZineAttribution(cleanIncoming);
+        setIsLivePromptCustomized(hasEditedPrefilledPrompt(promptText || '', cleanIncoming));
+        setSavedAttributedPrompt(null);
+        setSavedLocallyAsGuest(false);
+        setSavedCustomVersionNotice(null);
+        applyMatchedAttributionTone(cleanIncoming.tone);
+      }
       if (promptText) {
         localStorage.removeItem('mimi_pending_studio_prompt');
         latestInputRef.current = promptText;
@@ -6654,56 +6731,95 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </div>
               </div>
             )}
-            {sourceZineAttribution && (
-              <div
-                data-testid="studio-source-zine-credit"
-                className="rounded-xl border border-nous-border/85 bg-[#FAF8F4] dark:bg-stone-900/75 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold shrink-0">
-                    Source Zine
-                  </span>
-                  <span aria-hidden="true" className="text-nous-border">·</span>
-                  <span className="font-serif italic text-[14px] text-nous-text truncate">
-                    “{sourceZineAttribution.title}”
-                  </span>
-                  {sourceZineAttribution.userHandle && (
-                    <span className="font-mono text-[10px] text-nous-subtle">
-                      @{sourceZineAttribution.userHandle}
-                    </span>
-                  )}
-                  {sourceZineAttribution.tone && (
-                    <>
-                      <span aria-hidden="true" className="text-nous-border">·</span>
-                      <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-nous-subtle">
-                        {sourceZineAttribution.tone}
-                      </span>
-                    </>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-sans text-[11px] text-nous-subtle hidden sm:inline">
-                    {isLivePromptCustomized || hasEditedPrefilledPrompt(input, sourceZineAttribution)
-                      ? 'Customized'
-                      : 'Change a detail below to make it yours'}
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="studio-source-zine-credit-clear"
-                    onClick={() => {
-                      setSourceZineAttribution(null);
-                      setIsLivePromptCustomized(false);
-                      setSavedCustomVersionNotice(null);
-                    }}
-                    aria-label="Clear source zine credit"
-                    title="Clear source zine credit"
-                    className="p-1 text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+            <AnimatePresence initial={false}>
+              {sourceZineAttribution && (() => {
+                const customization = describePromptCustomization(input, sourceZineAttribution);
+                const canResetPrompt = Boolean(
+                  customization.isCustomized && sourceZineAttribution.prefilledPrompt
+                );
+                return (
+                  <motion.div
+                    key="studio-source-zine-credit"
+                    data-testid="studio-source-zine-credit"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.14 }
+                        : { ...TAILOR_SPRING, opacity: { duration: 0.2, ease: ARCHIVAL_EASE } }
+                    }
+                    className="rounded-xl border border-nous-border/85 bg-[#FAF8F4] dark:bg-stone-900/75 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
                   >
-                    <X size={13} />
-                  </button>
-                </div>
-              </div>
-            )}
+                    <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 font-semibold shrink-0">
+                        Source Zine
+                      </span>
+                      <span aria-hidden="true" className="text-nous-border">·</span>
+                      <span className="font-serif italic text-[14px] text-nous-text truncate">
+                        “{sourceZineAttribution.title}”
+                      </span>
+                      {sourceZineAttribution.userHandle && (
+                        <span className="font-mono text-[10px] text-nous-subtle">
+                          @{sourceZineAttribution.userHandle}
+                        </span>
+                      )}
+                      {sourceZineAttribution.tone && (
+                        <>
+                          <span aria-hidden="true" className="text-nous-border">·</span>
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-nous-subtle">
+                            {sourceZineAttribution.tone}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-sans text-[11px] text-nous-subtle hidden sm:inline tabular-nums">
+                        {customization.label}
+                      </span>
+                      {canResetPrompt && (
+                        <button
+                          type="button"
+                          data-testid="studio-source-zine-reset"
+                          onClick={() => {
+                            const restored = sourceZineAttribution.prefilledPrompt || '';
+                            promptFieldRef.current?.setValue?.(restored);
+                            latestInputRef.current = restored;
+                            setInput(restored);
+                            setIsLivePromptCustomized(false);
+                            setSavedAttributedPrompt(null);
+                            setSavedLocallyAsGuest(false);
+                            setSavedCustomVersionNotice(null);
+                            autoSyncedAttributionKeyRef.current = null;
+                          }}
+                          className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text underline underline-offset-2 decoration-nous-border hover:decoration-nous-text/60 transition-colors cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="studio-source-zine-credit-clear"
+                        onClick={() => {
+                          clearPendingStudioAttribution();
+                          setSourceZineAttribution(null);
+                          setIsLivePromptCustomized(false);
+                          setSavedAttributedPrompt(null);
+                          setSavedLocallyAsGuest(false);
+                          setSavedCustomVersionNotice(null);
+                          autoSyncedAttributionKeyRef.current = null;
+                        }}
+                        aria-label="Clear source zine credit"
+                        title="Clear source zine credit"
+                        className="p-1 text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </motion.div>
+                );
+              })()}
+            </AnimatePresence>
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="studio-thought-input"
@@ -6730,6 +6846,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 if (sourceZineAttribution) {
                   setIsLivePromptCustomized(hasEditedPrefilledPrompt(nextVal, sourceZineAttribution));
                 }
+                if (savedAttributedPrompt && nextVal.trim() !== savedAttributedPrompt.trim()) {
+                  setSavedCustomVersionNotice(null);
+                }
                 if (validationError) setValidationError(null);
                 if (detectTrailingStarQuery(nextVal) !== null) {
                   refreshStarTagCatalog();
@@ -6745,6 +6864,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 setInput(nextVal);
                 if (sourceZineAttribution) {
                   setIsLivePromptCustomized(hasEditedPrefilledPrompt(nextVal, sourceZineAttribution));
+                }
+                if (savedAttributedPrompt && nextVal.trim() !== savedAttributedPrompt.trim()) {
+                  setSavedCustomVersionNotice(null);
                 }
               }}
               onSubmitShortcut={() => {
@@ -6771,54 +6893,84 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             />
 
             {/* Natural "Save your version" invitation — appears only once the visitor edits the prefilled prompt */}
-            {sourceZineAttribution &&
-              (isLivePromptCustomized || hasEditedPrefilledPrompt(input, sourceZineAttribution)) && (() => {
-                const isGuestVisitor = !user || user.isAnonymous || uid.startsWith('ghost_');
-                return (
-                  <div
-                    data-testid="studio-save-your-version-bar"
-                    className="rounded-xl border border-nous-border bg-[#FBF9F5] dark:bg-stone-900/85 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-serif text-[14px] text-nous-text leading-snug">
-                        {savedCustomVersionNotice
-                          ? savedCustomVersionNotice
-                          : isGuestVisitor
-                          ? 'You’ve shaped this direction into your own. Sign in to keep your version across devices.'
-                          : 'You’ve customized this direction. Keep a copy in your Studio drafts.'}
-                      </p>
-                      {!savedCustomVersionNotice && (
-                        <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
-                          Credited to “{sourceZineAttribution.title}”
-                          {sourceZineAttribution.userHandle ? ` · @${sourceZineAttribution.userHandle}` : ''}
+            <AnimatePresence initial={false}>
+              {sourceZineAttribution &&
+                (isLivePromptCustomized || hasEditedPrefilledPrompt(input, sourceZineAttribution)) && (() => {
+                  const isGuestVisitor = !user || user.isAnonymous || uid.startsWith('ghost_');
+                  const isCurrentEditSaved = Boolean(
+                    savedAttributedPrompt && input.trim() === savedAttributedPrompt.trim()
+                  );
+                  const primaryLabel = isSavingCustomVersion
+                    ? 'Saving…'
+                    : isCurrentEditSaved
+                    ? isGuestVisitor && savedLocallyAsGuest
+                      ? 'Sign in to sync'
+                      : 'Saved'
+                    : savedAttributedPrompt
+                    ? 'Save updated version'
+                    : 'Save your version';
+                  const isPrimaryDisabled =
+                    isSavingCustomVersion ||
+                    (isCurrentEditSaved && (!isGuestVisitor || !savedLocallyAsGuest));
+                  return (
+                    <motion.div
+                      key="studio-save-your-version-bar"
+                      data-testid="studio-save-your-version-bar"
+                      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                      animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                      exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0.14 }
+                          : { ...TAILOR_SPRING, opacity: { duration: 0.2, ease: ARCHIVAL_EASE } }
+                      }
+                      className="rounded-xl border border-nous-border bg-[#FBF9F5] dark:bg-stone-900/85 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="font-serif text-[14px] text-nous-text leading-snug">
+                          {savedCustomVersionNotice
+                            ? savedCustomVersionNotice
+                            : isGuestVisitor
+                            ? 'You’ve shaped this direction into your own. Sign in to keep your version across devices.'
+                            : 'You’ve customized this direction. Keep a copy in your Studio drafts.'}
                         </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        data-testid="studio-save-your-version-btn"
-                        disabled={isSavingCustomVersion}
-                        onClick={() => void handleSaveAttributedVersion(isGuestVisitor)}
-                        className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.16em] hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer disabled:opacity-60"
-                      >
-                        {isSavingCustomVersion ? 'Saving…' : 'Save your version'}
-                      </button>
-                      {isGuestVisitor && (
+                        {!savedCustomVersionNotice && (
+                          <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                            Credited to “{sourceZineAttribution.title}”
+                            {sourceZineAttribution.userHandle ? ` · @${sourceZineAttribution.userHandle}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          data-testid="studio-save-local-only-btn"
-                          disabled={isSavingCustomVersion}
-                          onClick={() => void handleSaveAttributedVersion(false)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-full border border-nous-border bg-transparent text-nous-subtle hover:text-nous-text hover:border-nous-text/50 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                          data-testid="studio-save-your-version-btn"
+                          disabled={isPrimaryDisabled}
+                          onClick={() => void handleSaveAttributedVersion(isGuestVisitor)}
+                          className={`min-h-[36px] px-3.5 py-1.5 rounded-full font-mono text-[10px] font-semibold uppercase tracking-[0.16em] transition-opacity whitespace-nowrap ${
+                            isPrimaryDisabled && isCurrentEditSaved && !isSavingCustomVersion
+                              ? 'bg-[#0D7A53]/12 text-[#0D7A53] dark:text-emerald-300 border border-[#0D7A53]/25 cursor-default'
+                              : 'bg-nous-text text-nous-base hover:opacity-90 cursor-pointer disabled:opacity-60'
+                          }`}
                         >
-                          Keep locally
+                          {primaryLabel}
                         </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+                        {isGuestVisitor && !(isCurrentEditSaved && savedLocallyAsGuest) && (
+                          <button
+                            type="button"
+                            data-testid="studio-save-local-only-btn"
+                            disabled={isSavingCustomVersion}
+                            onClick={() => void handleSaveAttributedVersion(false)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-full border border-nous-border bg-transparent text-nous-subtle hover:text-nous-text hover:border-nous-text/50 font-mono text-[9.5px] uppercase tracking-[0.14em] transition-colors whitespace-nowrap cursor-pointer disabled:opacity-60"
+                          >
+                            Keep locally
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })()}
+            </AnimatePresence>
 
             {/* Instant Clickable Starter Sparks when composer is blank */}
             {!input.trim() && !inlineDictation.isListening && (

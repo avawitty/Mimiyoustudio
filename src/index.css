@@ -111,6 +111,220 @@
     border-color: color-mix(in srgb, #109E6C 50%, var(--nous-border, #2A2927));
     box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.55), 0 1px 3px -1px rgba(0, 0, 0, 0.4);
   }
+
+  /* 3D perspective stage for multi-layered parallax tilt inside .tailor-chamber-grid */
+  .tailor-chamber-grid {
+    perspective: 1150px;
+  }
+
+  /* Ambient luminous border gradient + multi-layer parallax tilt for .tailor-chamber-grid cards */
+  .tailor-luminous-card {
+    position: relative;
+    isolation: isolate;
+    transform-style: preserve-3d;
+  }
+
+  .tailor-luminous-card > [role="button"] {
+    transform-style: preserve-3d;
+    will-change: transform;
+    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tailor-luminous-card[data-tilting="true"] > [role="button"] {
+    transform: perspective(1000px) rotateX(var(--tilt-rx, 0deg)) rotateY(var(--tilt-ry, 0deg));
+    transition: transform 0.08s linear;
+  }
+
+  /* Elevated floating corner badges drift forward against the tilting card plane */
+  .tailor-luminous-card [data-parallax-layer="badge"] {
+    transition: translate 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tailor-luminous-card[data-tilting="true"] [data-parallax-layer="badge"] {
+    translate: calc(var(--tilt-px, 0) * 5px) calc(var(--tilt-py, 0) * 4px);
+    transition: translate 0.08s linear;
+  }
+
+  /* Subtle optical parallax on film proof specimen images inside Commencer tiles */
+  .tailor-luminous-card img[data-parallax-layer="media"] {
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .tailor-luminous-card[data-tilting="true"] img[data-parallax-layer="media"] {
+    transform: translate3d(
+        calc(var(--tilt-px, 0) * -6px),
+        calc(var(--tilt-py, 0) * -5px),
+        0
+      )
+      scale(1.06);
+    transition: transform 0.09s linear;
+  }
+
+  /* Subtle surface specular glint gliding across the card face on mouse move */
+  .tailor-luminous-card[data-tilting="true"] > [role="button"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 1;
+    background: radial-gradient(
+      240px circle at var(--tilt-gx, 50%) var(--tilt-gy, 50%),
+      rgba(255, 252, 246, 0.24),
+      rgba(16, 158, 108, 0.08) 38%,
+      transparent 70%
+    );
+  }
+
+  .dark .tailor-luminous-card[data-tilting="true"] > [role="button"]::after {
+    background: radial-gradient(
+      260px circle at var(--tilt-gx, 50%) var(--tilt-gy, 50%),
+      rgba(110, 231, 183, 0.14),
+      rgba(255, 255, 255, 0.05) 38%,
+      transparent 70%
+    );
+  }
+
+  .tailor-luminous-card::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    background: linear-gradient(
+      128deg,
+      rgba(16, 158, 108, 0.78),
+      rgba(217, 198, 165, 0.72),
+      rgba(13, 122, 83, 0.82),
+      rgba(167, 232, 206, 0.74),
+      rgba(16, 158, 108, 0.78)
+    );
+    background-size: 240% 240%;
+    background-position: var(--tilt-gx, 0%) var(--tilt-gy, 50%);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    transition:
+      opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      background-position 0.18s ease-out;
+    animation: tailor-luminous-drift 5.5s ease-in-out infinite;
+    animation-play-state: paused;
+  }
+
+  .dark .tailor-luminous-card::before {
+    background: linear-gradient(
+      128deg,
+      rgba(16, 158, 108, 0.88),
+      rgba(110, 231, 183, 0.62),
+      rgba(217, 198, 165, 0.48),
+      rgba(13, 122, 83, 0.90),
+      rgba(16, 158, 108, 0.88)
+    );
+    background-size: 240% 240%;
+    background-position: var(--tilt-gx, 0%) var(--tilt-gy, 50%);
+  }
+
+  .tailor-luminous-card::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0;
+    filter: blur(14px);
+    background: radial-gradient(
+      ellipse at var(--tilt-gx, 25%) var(--tilt-gy, 18%),
+      rgba(16, 158, 108, 0.28),
+      rgba(217, 198, 165, 0.18) 45%,
+      transparent 76%
+    );
+    transform: translate3d(
+        calc(var(--tilt-px, 0) * -10px),
+        calc(var(--tilt-py, 0) * -8px),
+        0
+      )
+      scale(calc(0.97 + var(--tilt-depth, 0) * 0.08));
+    box-shadow: var(--tilt-sx, 0px) var(--tilt-sy, 12px) var(--tilt-sblur, 28px) -10px rgba(15, 14, 13, 0.26);
+    transition:
+      opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.22s ease-out;
+  }
+
+  .dark .tailor-luminous-card::after {
+    background: radial-gradient(
+      ellipse at var(--tilt-gx, 25%) var(--tilt-gy, 18%),
+      rgba(16, 158, 108, 0.36),
+      rgba(110, 231, 183, 0.2) 44%,
+      transparent 76%
+    );
+    box-shadow: var(--tilt-sx, 0px) var(--tilt-sy, 14px) var(--tilt-sblur, 32px) -8px rgba(0, 0, 0, 0.56);
+  }
+
+  .tailor-luminous-card:hover::before,
+  .tailor-luminous-card:focus-within::before {
+    opacity: 1;
+    animation-play-state: running;
+  }
+
+  .tailor-luminous-card[data-tilting="true"]::before {
+    animation-play-state: paused;
+  }
+
+  .tailor-luminous-card:hover::after,
+  .tailor-luminous-card:focus-within::after {
+    opacity: 1;
+    transform: translate3d(
+        calc(var(--tilt-px, 0) * -10px),
+        calc(var(--tilt-py, 0) * -8px),
+        0
+      )
+      scale(calc(1.01 + var(--tilt-depth, 0) * 0.05));
+  }
+
+  .tailor-luminous-card[data-drop-target="true"]::before {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tailor-luminous-card > [role="button"],
+    .tailor-luminous-card [data-parallax-layer="badge"],
+    .tailor-luminous-card img[data-parallax-layer="media"] {
+      transform: none !important;
+      translate: none !important;
+      transition: none !important;
+    }
+    .tailor-luminous-card::before {
+      animation: none;
+      transition: opacity 0.12s ease;
+    }
+    .tailor-luminous-card::after {
+      transform: none !important;
+      box-shadow: none !important;
+      transition: opacity 0.12s ease;
+    }
+  }
+}
+
+@keyframes tailor-luminous-drift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
 }
 
 .paper-container::before,
@@ -1372,6 +1586,8 @@ summary,
   .paper-card::before,
   .porcelain-card::before,
   .mimi-card::before,
+  .tailor-luminous-card::before,
+  .tailor-luminous-card::after,
   .scanline::after {
     display: none !important;
   }

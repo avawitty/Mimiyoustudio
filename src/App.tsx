@@ -140,7 +140,8 @@ function tryThrottledModuleReload(): boolean {
 }
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
-  loader: () => Promise<{ default: T }>
+  loader: () => Promise<{ default: T }>,
+  devRetryTarget?: { path: string; exportName?: string }
 ): React.LazyExoticComponent<T> {
   return lazy(async () => {
     if (import.meta.env.DEV && initialDevViteHashPromise) {
@@ -156,7 +157,8 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
     }
     return loader().catch(async (firstError) => {
       const message = firstError instanceof Error ? firstError.message : String(firstError || '');
-      if (import.meta.env.DEV && MODULE_FETCH_ERROR_REGEX.test(message)) {
+      const isFetchError = MODULE_FETCH_ERROR_REGEX.test(message);
+      if (import.meta.env.DEV && isFetchError) {
         const currentHash = await readServerDevViteHash();
         const bootHash = initialDevViteHashPromise ? await initialDevViteHashPromise : '';
         if (currentHash && (!bootHash || bootHash !== currentHash)) {
@@ -167,10 +169,20 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
       }
       await new Promise((resolve) => setTimeout(resolve, 350));
       try {
+        if (import.meta.env.DEV && isFetchError && devRetryTarget) {
+          // Browsers cache rejected dynamic import() specifiers; append a cache-busting query
+          // only in dev when the Vite browserHash still matches (preserving the shared React instance).
+          const separator = devRetryTarget.path.includes('?') ? '&' : '?';
+          const mod = await import(/* @vite-ignore */ `${devRetryTarget.path}${separator}retry=${Date.now()}`);
+          const resolved = devRetryTarget.exportName ? mod?.[devRetryTarget.exportName] : mod?.default;
+          if (resolved) {
+            return { default: resolved as T };
+          }
+        }
         return await loader();
       } catch (retryError) {
         const retryMsg = retryError instanceof Error ? retryError.message : String(retryError || '');
-        if (MODULE_FETCH_ERROR_REGEX.test(message) || MODULE_FETCH_ERROR_REGEX.test(retryMsg)) {
+        if (isFetchError || MODULE_FETCH_ERROR_REGEX.test(retryMsg)) {
           if (tryThrottledModuleReload()) {
             return new Promise<{ default: T }>(() => {});
           }
@@ -233,8 +245,9 @@ const TailorChamber = lazyWithRetry(() =>
 const ScryChamber = lazyWithRetry(() =>
   import('./components/ScryChamber').then((m) => ({ default: m.ScryChamber }))
 );
-const AestheticDossier = lazyWithRetry(() =>
-  import('./components/AestheticDossier').then((m) => ({ default: m.AestheticDossier }))
+const AestheticDossier = lazyWithRetry(
+  () => import('./components/AestheticDossier').then((m) => ({ default: m.AestheticDossier })),
+  { path: '/src/components/AestheticDossier.tsx', exportName: 'AestheticDossier' }
 );
 const TheEditChamber = lazyWithRetry(() =>
   import('./components/TheEditChamber').then((m) => ({ default: m.TheEditChamber }))
@@ -1826,12 +1839,12 @@ const MainApp: React.FC<MainAppProps> = ({
 
       {/* Main Content Area */}
       <main
-        className={`relative flex-1 transition-all duration-500 ease-in-out ${
+        className={`relative flex-1 w-full min-w-0 transition-all duration-500 ease-in-out ${
           isFocusMode ? 'flex flex-col items-center justify-center pt-4 pb-20 sm:pt-8 sm:pb-16' : ''
         }`}
       >
         <div
-          className={`w-full transition-all duration-500 ease-in-out ${
+          className={`w-full min-w-0 transition-all duration-500 ease-in-out ${
             isFocusMode ? 'max-w-4xl mx-auto' : ''
           }`}
         >
@@ -1937,7 +1950,7 @@ const MainApp: React.FC<MainAppProps> = ({
           </div>
         ) : (
           <Suspense fallback={<ChamberLoadingFallback />}>
-            <div>
+            <div className="w-full min-w-0">
             {viewMode === 'dossier' && (
               <AestheticDossier
                 onApplyToStudio={() => {
@@ -1978,7 +1991,11 @@ const MainApp: React.FC<MainAppProps> = ({
             )}
             {viewMode === 'tailor' && (
               userLoading ? (
-                <p role="status">Loading your Tailor profile…</p>
+                <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16 flex items-center justify-center text-center">
+                  <p role="status" className="font-mono text-xs uppercase tracking-[0.2em] text-nous-subtle break-words">
+                    Loading your Tailor profile…
+                  </p>
+                </div>
               ) : (
                 <TailorChamber
                   key={user?.uid}

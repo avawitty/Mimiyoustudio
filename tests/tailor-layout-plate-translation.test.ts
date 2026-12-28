@@ -205,7 +205,7 @@ test('Tailor desktop Layout Plate [PL-04] is full-width, anchored, and Editorial
     'utf8'
   );
   // Compact mode must use 2-col preset cards (sm:grid-cols-2), not cramped lg:grid-cols-4
-  assert.match(controlSrc, /compact\s*\?\s*'grid grid-cols-1 sm:grid-cols-2 gap-3'/);
+  assert.match(controlSrc, /compact\s*\?\s*'grid grid-cols-1 sm:grid-cols-2 gap-(?:3|x-3 gap-y-4)'/);
   assert.doesNotMatch(controlSrc, /lg:grid-cols-4/);
   assert.match(controlSrc, /data-testid="editorial-spread-blueprint"/);
 

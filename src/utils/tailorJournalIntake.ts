@@ -75,6 +75,52 @@ const MATERIAL_SCAN_PATTERNS: Array<{ re: RegExp; label: string }> = [
   { re: /\bplaster|limewash\b/i, label: 'Lime plaster' },
 ];
 
+export function createEmptyJournalExtraction(): JournalExtractionResult {
+  return {
+    sources: [],
+    touchpoints: [],
+    newTouchpoints: [],
+    byKind: {
+      visual_object: [],
+      material: [],
+      palette: [],
+      atmosphere: [],
+      theme: [],
+      lexicon: [],
+      tone: [],
+      treatment: [],
+    },
+    dominantTones: [],
+    candidateHexes: [],
+    candidateMaterials: [],
+    candidateVocabulary: [],
+    candidateAtmospheres: [],
+    candidateThemes: [],
+    candidateLexicon: [],
+  };
+}
+
+function asCleanString(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (raw && typeof raw === 'object') {
+    const rec = raw as Record<string, unknown>;
+    const candidate = rec.label ?? rec.name ?? rec.title ?? rec.hex ?? rec.value ?? rec.term;
+    if (typeof candidate === 'string') return candidate.trim();
+  }
+  return '';
+}
+
+function asSafeArray<T = unknown>(raw: unknown): T[] {
+  if (Array.isArray(raw)) return raw as T[];
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw
+      .split(/[,;·•/|]+/)
+      .map((s) => s.trim())
+      .filter(Boolean) as unknown as T[];
+  }
+  return [];
+}
+
 function slugKey(raw: string): string {
   return raw
     .trim()
@@ -83,15 +129,17 @@ function slugKey(raw: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-function splitCleanTokens(raw?: string | null): string[] {
-  if (!isMeaningfulCreatorValue(raw)) return [];
-  return raw
+function splitCleanTokens(raw?: unknown): string[] {
+  const str = asCleanString(raw);
+  if (!isMeaningfulCreatorValue(str)) return [];
+  return str
     .split(/[,;·•/|]+/)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2 && s.length <= 64 && isMeaningfulCreatorValue(s));
 }
 
-function buildExistingProfileIndex(calibration: TailorCalibrationInput): Set<string> {
+function buildExistingProfileIndex(calibration?: TailorCalibrationInput | null): Set<string> {
+  if (!calibration || typeof calibration !== 'object') return new Set();
   const ontology = normalizeExpressiveOntology(calibration.expressiveOntology);
   const items = [
     ...cleanMeaningfulList(calibration.visualVocabulary),
@@ -109,6 +157,7 @@ function buildExistingProfileIndex(calibration: TailorCalibrationInput): Set<str
 /**
  * Extracts aesthetic touchpoints across recent zines and journal drafts, deduplicating
  * against the creator's current Tailor calibration and preserving exact source provenance.
+ * Defensive against legacy/partial/LLM-shaped Firestore records so Tailor never crashes.
  */
 export function extractJournalTouchpointsFromZines(params: {
   zines: ZineMetadata[];
@@ -117,109 +166,175 @@ export function extractJournalTouchpointsFromZines(params: {
   maxZines?: number;
   selectedSourceIds?: string[] | null;
 }): JournalExtractionResult {
-  const { zines = [], drafts = [], calibration, maxZines = 8, selectedSourceIds } = params;
-  const existingSet = buildExistingProfileIndex(calibration);
-  const selectedSet =
-    selectedSourceIds && selectedSourceIds.length > 0 ? new Set(selectedSourceIds) : null;
+  try {
+    const { zines = [], drafts = [], calibration, maxZines = 8, selectedSourceIds } = params || {};
+    const existingSet = buildExistingProfileIndex(calibration);
+    const selectedSet =
+      Array.isArray(selectedSourceIds) && selectedSourceIds.length > 0
+        ? new Set(selectedSourceIds.filter((id): id is string => typeof id === 'string'))
+        : null;
 
-  const sortedZines = [...zines]
-    .filter((z) => Boolean(z && z.id && z.title))
-    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
-    .slice(0, maxZines);
+    const safeZines = Array.isArray(zines) ? zines : [];
+    const safeDrafts = Array.isArray(drafts) ? drafts : [];
 
-  const sortedDrafts = [...drafts]
-    .filter((d) => Boolean(d && d.id && (d.title || d.input)))
-    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
-    .slice(0, 4);
+    const sortedZines = [...safeZines]
+      .filter((z) => Boolean(z && typeof z === 'object' && typeof z.id === 'string' && z.id && asCleanString(z.title)))
+      .sort((a, b) => (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0))
+      .slice(0, maxZines);
 
-  const touchpointMap = new Map<string, JournalTouchpoint>();
-  const sourceCountById = new Map<string, number>();
-  const toneFreq = new Map<string, number>();
+    const sortedDrafts = [...safeDrafts]
+      .filter(
+        (d) =>
+          Boolean(
+            d &&
+              typeof d === 'object' &&
+              typeof d.id === 'string' &&
+              d.id &&
+              (asCleanString(d.title) || asCleanString(d.input))
+          )
+      )
+      .sort(
+        (a, b) =>
+          (Number(b.updatedAt || b.createdAt) || 0) - (Number(a.updatedAt || a.createdAt) || 0)
+      )
+      .slice(0, 4);
 
-  const register = (input: {
-    kind: JournalTouchpointKind;
-    label: string;
-    detail?: string;
-    sourceId: string;
-    sourceTitle: string;
-    coverUrl?: string | null;
-  }) => {
-    const cleanLabel = input.label.trim();
-    if (!isMeaningfulCreatorValue(cleanLabel)) return;
-    if (input.kind === 'palette' && !HEX_RE.test(cleanLabel)) return;
+    const touchpointMap = new Map<string, JournalTouchpoint>();
+    const sourceCountById = new Map<string, number>();
+    const toneFreq = new Map<string, number>();
 
-    const normalizedLabel = input.kind === 'palette' ? cleanLabel.toUpperCase() : cleanLabel;
-    const mapKey = `${input.kind}:${slugKey(normalizedLabel)}`;
-    const alreadyInProfile = existingSet.has(normalizedLabel.toLowerCase());
+    const register = (input: {
+      kind: JournalTouchpointKind;
+      label: unknown;
+      detail?: unknown;
+      sourceId: string;
+      sourceTitle: string;
+      coverUrl?: unknown;
+    }) => {
+      const cleanLabel = asCleanString(input.label);
+      if (!isMeaningfulCreatorValue(cleanLabel)) return;
+      if (input.kind === 'palette' && !HEX_RE.test(cleanLabel)) return;
 
-    sourceCountById.set(input.sourceId, (sourceCountById.get(input.sourceId) || 0) + 1);
+      const cleanDetail = asCleanString(input.detail) || undefined;
+      const cleanCover = typeof input.coverUrl === 'string' && input.coverUrl.trim() ? input.coverUrl.trim() : null;
+      const normalizedLabel = input.kind === 'palette' ? cleanLabel.toUpperCase() : cleanLabel;
+      const mapKey = `${input.kind}:${slugKey(normalizedLabel)}`;
+      if (!slugKey(normalizedLabel)) return;
 
-    const existing = touchpointMap.get(mapKey);
-    if (existing) {
-      existing.count += 1;
-      if (!existing.detail && input.detail) existing.detail = input.detail;
-      return;
-    }
+      const alreadyInProfile = existingSet.has(normalizedLabel.toLowerCase());
 
-    touchpointMap.set(mapKey, {
-      id: `jt_${mapKey}`,
-      kind: input.kind,
-      label: normalizedLabel,
-      detail: input.detail?.trim() || undefined,
-      sourceZineId: input.sourceId,
-      sourceZineTitle: input.sourceTitle,
-      sourceCoverUrl: input.coverUrl || null,
-      count: 1,
-      alreadyInProfile,
-    });
-  };
+      sourceCountById.set(input.sourceId, (sourceCountById.get(input.sourceId) || 0) + 1);
 
-  for (const zine of sortedZines) {
-    if (selectedSet && !selectedSet.has(zine.id)) continue;
-    const title = zine.title.trim();
-    const cover = zine.coverImageUrl || zine.content?.coverMediaUrl || null;
-    const content = zine.content;
+      const existing = touchpointMap.get(mapKey);
+      if (existing) {
+        existing.count += 1;
+        if (!existing.detail && cleanDetail) existing.detail = cleanDetail;
+        return;
+      }
 
-    // 1. Tone
-    if (isMeaningfulCreatorValue(zine.tone)) {
-      const tone = String(zine.tone).trim();
-      toneFreq.set(tone, (toneFreq.get(tone) || 0) + 1);
-      register({
-        kind: 'tone',
-        label: tone,
-        detail: `Editorial tone of “${title}”`,
-        sourceId: zine.id,
-        sourceTitle: title,
-        coverUrl: cover,
+      touchpointMap.set(mapKey, {
+        id: `jt_${mapKey}`,
+        kind: input.kind,
+        label: normalizedLabel,
+        detail: cleanDetail,
+        sourceZineId: input.sourceId,
+        sourceZineTitle: input.sourceTitle,
+        sourceCoverUrl: cleanCover,
+        count: 1,
+        alreadyInProfile,
       });
-    }
+    };
 
-    // 2. Semiotic touchpoint objects & substrates
-    const semiotic = content?.semioticTouchpoints;
-    if (semiotic) {
-      const objects = [
-        ...(semiotic.object ? [semiotic.object] : []),
-        ...(Array.isArray(semiotic.touchpoints) ? semiotic.touchpoints : []),
-      ];
-      for (const obj of objects) {
-        if (!obj) continue;
-        const objLabel = obj.title || obj.name || obj.primaryObject || '';
-        if (isMeaningfulCreatorValue(objLabel)) {
-          register({
-            kind: 'visual_object',
-            label: objLabel,
-            detail: obj.signified || obj.description || obj.category,
-            sourceId: zine.id,
-            sourceTitle: title,
-            coverUrl: obj.imageUrl || cover,
-          });
-        }
-        if (isMeaningfulCreatorValue(obj.materialSubstrate)) {
-          for (const mat of splitCleanTokens(obj.materialSubstrate)) {
+    for (const zine of sortedZines) {
+      if (selectedSet && !selectedSet.has(zine.id)) continue;
+      const title = asCleanString(zine.title);
+      if (!title) continue;
+      const content = zine.content && typeof zine.content === 'object' ? zine.content : undefined;
+      const cover =
+        (typeof zine.coverImageUrl === 'string' && zine.coverImageUrl.trim()) ||
+        (typeof content?.coverMediaUrl === 'string' && content.coverMediaUrl.trim()) ||
+        null;
+
+      // 1. Tone
+      const toneStr = asCleanString(zine.tone);
+      if (isMeaningfulCreatorValue(toneStr)) {
+        toneFreq.set(toneStr, (toneFreq.get(toneStr) || 0) + 1);
+        register({
+          kind: 'tone',
+          label: toneStr,
+          detail: `Editorial tone of “${title}”`,
+          sourceId: zine.id,
+          sourceTitle: title,
+          coverUrl: cover,
+        });
+      }
+
+      // 2. Semiotic touchpoint objects & substrates
+      const semiotic = content?.semioticTouchpoints;
+      if (semiotic && typeof semiotic === 'object') {
+        const objects = [
+          ...(semiotic.object && typeof semiotic.object === 'object' ? [semiotic.object] : []),
+          ...(Array.isArray(semiotic.touchpoints) ? semiotic.touchpoints : []),
+        ];
+        for (const obj of objects) {
+          if (!obj || typeof obj !== 'object') continue;
+          const objLabel =
+            asCleanString((obj as any).title) ||
+            asCleanString((obj as any).name) ||
+            asCleanString((obj as any).primaryObject);
+          if (isMeaningfulCreatorValue(objLabel)) {
             register({
-              kind: 'material',
-              label: mat,
-              detail: `Material substrate from ${objLabel || title}`,
+              kind: 'visual_object',
+              label: objLabel,
+              detail:
+                asCleanString((obj as any).signified) ||
+                asCleanString((obj as any).description) ||
+                asCleanString((obj as any).category),
+              sourceId: zine.id,
+              sourceTitle: title,
+              coverUrl: (obj as any).imageUrl || cover,
+            });
+          }
+          if ((obj as any).materialSubstrate) {
+            for (const mat of splitCleanTokens((obj as any).materialSubstrate)) {
+              register({
+                kind: 'material',
+                label: mat,
+                detail: `Material substrate from ${objLabel || title}`,
+                sourceId: zine.id,
+                sourceTitle: title,
+                coverUrl: cover,
+              });
+            }
+          }
+        }
+
+        if (semiotic.lexicon && typeof semiotic.lexicon === 'object') {
+          const term = asCleanString(semiotic.lexicon.term);
+          if (isMeaningfulCreatorValue(term)) {
+            register({
+              kind: 'lexicon',
+              label: term,
+              detail:
+                asCleanString(semiotic.lexicon.definition) ||
+                asCleanString(semiotic.lexicon.etymologyOrCadence) ||
+                asCleanString(semiotic.lexicon.contextualUsage),
+              sourceId: zine.id,
+              sourceTitle: title,
+              coverUrl: cover,
+            });
+          }
+        }
+
+        if (semiotic.inquiry && typeof semiotic.inquiry === 'object') {
+          const fieldOrTopic = asCleanString(semiotic.inquiry.fieldOrTopic);
+          if (isMeaningfulCreatorValue(fieldOrTopic)) {
+            register({
+              kind: 'theme',
+              label: fieldOrTopic,
+              detail:
+                asCleanString(semiotic.inquiry.curatorialThesis) ||
+                asCleanString(semiotic.inquiry.guidingQuestion),
               sourceId: zine.id,
               sourceTitle: title,
               coverUrl: cover,
@@ -228,258 +343,254 @@ export function extractJournalTouchpointsFromZines(params: {
         }
       }
 
-      if (semiotic.lexicon && isMeaningfulCreatorValue(semiotic.lexicon.term)) {
-        register({
-          kind: 'lexicon',
-          label: semiotic.lexicon.term,
-          detail:
-            semiotic.lexicon.definition ||
-            semiotic.lexicon.etymologyOrCadence ||
-            semiotic.lexicon.contextualUsage,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
-      }
-
-      if (semiotic.inquiry && isMeaningfulCreatorValue(semiotic.inquiry.fieldOrTopic)) {
-        register({
-          kind: 'theme',
-          label: semiotic.inquiry.fieldOrTopic,
-          detail: semiotic.inquiry.curatorialThesis || semiotic.inquiry.guidingQuestion,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
-      }
-    }
-
-    // 3. Tombstone materials
-    if (content?.tombstone?.materials) {
-      for (const mat of splitCleanTokens(content.tombstone.materials)) {
-        register({
-          kind: 'material',
-          label: mat,
-          detail: `Cataloged in “${title}” colophon`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
-      }
-    }
-
-    // 4. Zine analysis (visual palette, emotional palette, themes, central metaphor, vibe index)
-    const analysis = content?.analysis;
-    if (analysis) {
-      for (const swatch of analysis.visualPalette || []) {
-        if (HEX_RE.test(String(swatch).trim())) {
+      // 3. Tombstone materials
+      if (content?.tombstone && typeof content.tombstone === 'object' && content.tombstone.materials) {
+        for (const mat of splitCleanTokens(content.tombstone.materials)) {
           register({
-            kind: 'palette',
-            label: String(swatch).trim(),
-            detail: analysis.colorTheory || `Chromatic swatch from “${title}”`,
+            kind: 'material',
+            label: mat,
+            detail: `Cataloged in “${title}” colophon`,
             sourceId: zine.id,
             sourceTitle: title,
             coverUrl: cover,
           });
         }
       }
-      for (const emo of analysis.emotionalPalette || []) {
-        register({
-          kind: 'atmosphere',
-          label: emo,
-          detail: `Emotional register in “${title}”`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
+
+      // 4. Zine analysis (visual palette, emotional palette, themes, central metaphor, vibe index)
+      const analysis = content?.analysis;
+      if (analysis && typeof analysis === 'object') {
+        for (const swatch of asSafeArray(analysis.visualPalette)) {
+          const swatchStr = asCleanString(swatch);
+          if (HEX_RE.test(swatchStr)) {
+            register({
+              kind: 'palette',
+              label: swatchStr,
+              detail: asCleanString(analysis.colorTheory) || `Chromatic swatch from “${title}”`,
+              sourceId: zine.id,
+              sourceTitle: title,
+              coverUrl: cover,
+            });
+          }
+        }
+        for (const emo of asSafeArray(analysis.emotionalPalette)) {
+          register({
+            kind: 'atmosphere',
+            label: emo,
+            detail: `Emotional register in “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
+        for (const theme of asSafeArray(analysis.recurringThemes)) {
+          register({
+            kind: 'theme',
+            label: theme,
+            detail: `Recurring theme in “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
+        for (const vibe of asSafeArray(analysis.vibeIndex)) {
+          register({
+            kind: 'visual_object',
+            label: vibe,
+            detail: `Aesthetic index in “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
+        const metaphor = asCleanString(analysis.centralMetaphor);
+        if (isMeaningfulCreatorValue(metaphor)) {
+          register({
+            kind: 'atmosphere',
+            label: metaphor.slice(0, 72),
+            detail: `Central metaphor of “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
       }
-      for (const theme of analysis.recurringThemes || []) {
-        register({
-          kind: 'theme',
-          label: theme,
-          detail: `Recurring theme in “${title}”`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
+
+      // 5. Active treatment & tags
+      if (content?.activeTreatment && typeof content.activeTreatment === 'object') {
+        const treatmentName = asCleanString(content.activeTreatment.name);
+        if (isMeaningfulCreatorValue(treatmentName)) {
+          register({
+            kind: 'treatment',
+            label: treatmentName,
+            detail:
+              asCleanString(content.activeTreatment.description) || `Image look used on “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
       }
-      for (const vibe of analysis.vibeIndex || []) {
-        register({
-          kind: 'visual_object',
-          label: vibe,
-          detail: `Aesthetic index in “${title}”`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
+
+      for (const rawTag of asSafeArray(zine.tags)) {
+        const tagStr = asCleanString(rawTag).replace(/^#/, '');
+        if (tagStr) {
+          register({
+            kind: 'theme',
+            label: tagStr,
+            detail: `Tagged in “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
       }
-      if (isMeaningfulCreatorValue(analysis.centralMetaphor)) {
-        register({
-          kind: 'atmosphere',
-          label: analysis.centralMetaphor.slice(0, 72),
-          detail: `Central metaphor of “${title}”`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
+
+      // 6. Scan visual prompts & write-ups for physical materiality cues
+      const safePages = Array.isArray(content?.pages) ? content.pages : [];
+      const promptCorpus = [
+        asCleanString(zine.coverImagePrompt),
+        asCleanString(content?.coverImagePrompt),
+        ...safePages
+          .slice(0, 4)
+          .map((p) =>
+            p && typeof p === 'object'
+              ? `${asCleanString((p as any).imagePrompt)} ${asCleanString((p as any).headline)}`
+              : ''
+          ),
+      ].join(' ');
+      for (const pat of MATERIAL_SCAN_PATTERNS) {
+        if (pat.re.test(promptCorpus)) {
+          register({
+            kind: 'material',
+            label: pat.label,
+            detail: `Observed in plate direction of “${title}”`,
+            sourceId: zine.id,
+            sourceTitle: title,
+            coverUrl: cover,
+          });
+        }
       }
     }
 
-    // 5. Active treatment & tags
-    if (content?.activeTreatment?.name) {
-      register({
-        kind: 'treatment',
-        label: content.activeTreatment.name,
-        detail: content.activeTreatment.description || `Image look used on “${title}”`,
-        sourceId: zine.id,
-        sourceTitle: title,
-        coverUrl: cover,
-      });
-    }
-
-    for (const tag of zine.tags || []) {
-      register({
-        kind: 'theme',
-        label: tag.replace(/^#/, ''),
-        detail: `Tagged in “${title}”`,
-        sourceId: zine.id,
-        sourceTitle: title,
-        coverUrl: cover,
-      });
-    }
-
-    // 6. Scan visual prompts & write-ups for physical materiality cues
-    const promptCorpus = [
-      zine.coverImagePrompt || '',
-      content?.coverImagePrompt || '',
-      ...(content?.pages || []).slice(0, 4).map((p) => `${p.imagePrompt || ''} ${p.headline || ''}`),
-    ].join(' ');
-    for (const pat of MATERIAL_SCAN_PATTERNS) {
-      if (pat.re.test(promptCorpus)) {
+    // 7. Also scan recent unpublished journal drafts (WorktableDraft)
+    for (const draft of sortedDrafts) {
+      if (selectedSet && !selectedSet.has(draft.id)) continue;
+      const title = asCleanString(draft.title) || 'Journal Draft';
+      const rawTone = asCleanString(draft.selectedTone || draft.tone);
+      if (isMeaningfulCreatorValue(rawTone)) {
+        toneFreq.set(rawTone, (toneFreq.get(rawTone) || 0) + 1);
         register({
-          kind: 'material',
-          label: pat.label,
-          detail: `Observed in plate direction of “${title}”`,
-          sourceId: zine.id,
-          sourceTitle: title,
-          coverUrl: cover,
-        });
-      }
-    }
-  }
-
-  // 7. Also scan recent unpublished journal drafts (WorktableDraft)
-  for (const draft of sortedDrafts) {
-    if (selectedSet && !selectedSet.has(draft.id)) continue;
-    const title = draft.title?.trim() || 'Journal Draft';
-    const rawTone = draft.selectedTone || draft.tone;
-    if (isMeaningfulCreatorValue(rawTone)) {
-      const tone = String(rawTone).trim();
-      toneFreq.set(tone, (toneFreq.get(tone) || 0) + 1);
-      register({
-        kind: 'tone',
-        label: tone,
-        detail: `Draft journal note “${title}”`,
-        sourceId: draft.id,
-        sourceTitle: title,
-      });
-    }
-    for (const topic of draft.customTopicTags || []) {
-      register({
-        kind: 'theme',
-        label: topic,
-        detail: `Topic in journal draft “${title}”`,
-        sourceId: draft.id,
-        sourceTitle: title,
-      });
-    }
-    const textCorpus = `${draft.title || ''} ${draft.input || ''}`;
-    for (const pat of MATERIAL_SCAN_PATTERNS) {
-      if (pat.re.test(textCorpus)) {
-        register({
-          kind: 'material',
-          label: pat.label,
-          detail: `Noted in journal draft “${title}”`,
+          kind: 'tone',
+          label: rawTone,
+          detail: `Draft journal note “${title}”`,
           sourceId: draft.id,
           sourceTitle: title,
         });
       }
+      for (const topic of asSafeArray(draft.customTopicTags)) {
+        register({
+          kind: 'theme',
+          label: topic,
+          detail: `Topic in journal draft “${title}”`,
+          sourceId: draft.id,
+          sourceTitle: title,
+        });
+      }
+      const textCorpus = `${asCleanString(draft.title)} ${asCleanString(draft.input)}`;
+      for (const pat of MATERIAL_SCAN_PATTERNS) {
+        if (pat.re.test(textCorpus)) {
+          register({
+            kind: 'material',
+            label: pat.label,
+            detail: `Noted in journal draft “${title}”`,
+            sourceId: draft.id,
+            sourceTitle: title,
+          });
+        }
+      }
     }
+
+    const allTouchpoints = Array.from(touchpointMap.values()).sort((a, b) => {
+      if (a.alreadyInProfile !== b.alreadyInProfile) return a.alreadyInProfile ? 1 : -1;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.label.localeCompare(b.label);
+    });
+
+    const newTouchpoints = allTouchpoints.filter((t) => !t.alreadyInProfile);
+
+    const byKind: Record<JournalTouchpointKind, JournalTouchpoint[]> = {
+      visual_object: [],
+      material: [],
+      palette: [],
+      atmosphere: [],
+      theme: [],
+      lexicon: [],
+      tone: [],
+      treatment: [],
+    };
+    for (const tp of allTouchpoints) {
+      byKind[tp.kind].push(tp);
+    }
+
+    const sources: JournalSourceDigest[] = [
+      ...sortedZines.map((z) => ({
+        id: z.id,
+        title: asCleanString(z.title) || 'Untitled Zine',
+        kind: 'zine' as const,
+        tone: asCleanString(z.tone) || undefined,
+        coverImageUrl:
+          (typeof z.coverImageUrl === 'string' && z.coverImageUrl.trim()) ||
+          (typeof z.content?.coverMediaUrl === 'string' && z.content.coverMediaUrl.trim()) ||
+          null,
+        timestamp: Number(z.timestamp) || 0,
+        touchpointCount: sourceCountById.get(z.id) || 0,
+      })),
+      ...sortedDrafts.map((d) => ({
+        id: d.id,
+        title: asCleanString(d.title) || 'Untitled Journal Draft',
+        kind: 'draft' as const,
+        tone: asCleanString(d.selectedTone || d.tone) || undefined,
+        coverImageUrl: null,
+        timestamp: Number(d.updatedAt || d.createdAt) || 0,
+        touchpointCount: sourceCountById.get(d.id) || 0,
+      })),
+    ];
+
+    const dominantTones = Array.from(toneFreq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([tone]) => tone);
+
+    const pickNewFirst = (list: JournalTouchpoint[], limit: number) =>
+      [...list.filter((i) => !i.alreadyInProfile), ...list.filter((i) => i.alreadyInProfile)].slice(
+        0,
+        limit
+      );
+
+    return {
+      sources,
+      touchpoints: allTouchpoints,
+      newTouchpoints,
+      byKind,
+      dominantTones,
+      candidateHexes: pickNewFirst(byKind.palette, 6).map((t) => t.label),
+      candidateMaterials: pickNewFirst(byKind.material, 6).map((t) => t.label),
+      candidateVocabulary: pickNewFirst(
+        [...byKind.visual_object, ...byKind.treatment],
+        6
+      ).map((t) => t.label),
+      candidateAtmospheres: pickNewFirst(byKind.atmosphere, 5).map((t) => t.label),
+      candidateThemes: pickNewFirst(byKind.theme, 6).map((t) => t.label),
+      candidateLexicon: pickNewFirst(byKind.lexicon, 4).map((t) => ({
+        term: t.label,
+        detail: t.detail,
+        zineTitle: t.sourceZineTitle,
+      })),
+    };
+  } catch (err) {
+    console.warn('[TailorJournalIntake] Safe fallback on malformed journal archive:', err);
+    return createEmptyJournalExtraction();
   }
-
-  const allTouchpoints = Array.from(touchpointMap.values()).sort((a, b) => {
-    if (a.alreadyInProfile !== b.alreadyInProfile) return a.alreadyInProfile ? 1 : -1;
-    if (b.count !== a.count) return b.count - a.count;
-    return a.label.localeCompare(b.label);
-  });
-
-  const newTouchpoints = allTouchpoints.filter((t) => !t.alreadyInProfile);
-
-  const byKind: Record<JournalTouchpointKind, JournalTouchpoint[]> = {
-    visual_object: [],
-    material: [],
-    palette: [],
-    atmosphere: [],
-    theme: [],
-    lexicon: [],
-    tone: [],
-    treatment: [],
-  };
-  for (const tp of allTouchpoints) {
-    byKind[tp.kind].push(tp);
-  }
-
-  const sources: JournalSourceDigest[] = [
-    ...sortedZines.map((z) => ({
-      id: z.id,
-      title: z.title.trim(),
-      kind: 'zine' as const,
-      tone: z.tone ? String(z.tone) : undefined,
-      coverImageUrl: z.coverImageUrl || z.content?.coverMediaUrl || null,
-      timestamp: z.timestamp || 0,
-      touchpointCount: sourceCountById.get(z.id) || 0,
-    })),
-    ...sortedDrafts.map((d) => ({
-      id: d.id,
-      title: d.title?.trim() || 'Untitled Journal Draft',
-      kind: 'draft' as const,
-      tone: (d.selectedTone || d.tone) ? String(d.selectedTone || d.tone) : undefined,
-      coverImageUrl: null,
-      timestamp: d.updatedAt || d.createdAt || 0,
-      touchpointCount: sourceCountById.get(d.id) || 0,
-    })),
-  ];
-
-  const dominantTones = Array.from(toneFreq.entries())
-    .sort((a, b) => b[1] - a[1])
-    .map(([tone]) => tone);
-
-  const pickNewFirst = (list: JournalTouchpoint[], limit: number) =>
-    [...list.filter((i) => !i.alreadyInProfile), ...list.filter((i) => i.alreadyInProfile)].slice(
-      0,
-      limit
-    );
-
-  return {
-    sources,
-    touchpoints: allTouchpoints,
-    newTouchpoints,
-    byKind,
-    dominantTones,
-    candidateHexes: pickNewFirst(byKind.palette, 6).map((t) => t.label),
-    candidateMaterials: pickNewFirst(byKind.material, 6).map((t) => t.label),
-    candidateVocabulary: pickNewFirst(
-      [...byKind.visual_object, ...byKind.treatment],
-      6
-    ).map((t) => t.label),
-    candidateAtmospheres: pickNewFirst(byKind.atmosphere, 5).map((t) => t.label),
-    candidateThemes: pickNewFirst(byKind.theme, 6).map((t) => t.label),
-    candidateLexicon: pickNewFirst(byKind.lexicon, 4).map((t) => ({
-      term: t.label,
-      detail: t.detail,
-      zineTitle: t.sourceZineTitle,
-    })),
-  };
 }
 
 function mergeDistinctStrings(base: string[] | undefined, additions: string[], max: number): string[] {
@@ -487,7 +598,7 @@ function mergeDistinctStrings(base: string[] | undefined, additions: string[], m
   const seen = new Set(existing.map((s) => s.toLowerCase()));
   const next = [...existing];
   for (const item of additions) {
-    const clean = item.trim();
+    const clean = asCleanString(item);
     if (!isMeaningfulCreatorValue(clean)) continue;
     if (!seen.has(clean.toLowerCase())) {
       seen.add(clean.toLowerCase());
@@ -519,7 +630,7 @@ export function populateCalibrationFromJournalTouchpoints(params: {
 
   const filterSet =
     onlyTouchpointIds && onlyTouchpointIds.length > 0 ? new Set(onlyTouchpointIds) : null;
-  const targetItems = extraction.newTouchpoints.filter((tp) =>
+  const targetItems = (extraction?.newTouchpoints || []).filter((tp) =>
     filterSet ? filterSet.has(tp.id) : true
   );
 
@@ -564,7 +675,7 @@ export function populateCalibrationFromJournalTouchpoints(params: {
   const nextMaterials = mergeDistinctStrings(calibration.materiality, matAdds, 18);
   const nextFavColors = mergeDistinctStrings(calibration.chromatics?.favoriteColors, hexAdds, 14);
   const nextRegisters = mergeDistinctStrings(
-    (calibration.narrativeRegister || []).map(String),
+    Array.isArray(calibration.narrativeRegister) ? calibration.narrativeRegister.map(String) : [],
     toneAdds,
     12
   ) as ToneTag[];

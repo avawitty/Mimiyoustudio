@@ -13,6 +13,7 @@ export interface FastBufferedFieldHandle {
   getValue: () => string;
   flush: () => string;
   focus: () => void;
+  setValue?: (nextValue: string) => void;
 }
 
 interface BufferedSyncOptions {
@@ -139,11 +140,23 @@ function useFastBufferedValue({
     }, debounceMs);
   };
 
+  const setValue = (nextVal: string) => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    localValueRef.current = nextVal;
+    lastCommittedRef.current = nextVal;
+    recentCommitsRef.current = [nextVal];
+    setLocalValue(nextVal);
+  };
+
   return {
     localValue,
     localValueRef,
     handleChange,
     flush,
+    setValue,
   };
 }
 
@@ -183,7 +196,7 @@ export const FastStudioTextarea = memo(
       ref
     ) => {
       const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-      const { localValue, localValueRef, handleChange, flush } = useFastBufferedValue({
+      const { localValue, localValueRef, handleChange, flush, setValue } = useFastBufferedValue({
         value,
         onCommit,
         shouldSyncImmediately,
@@ -197,8 +210,9 @@ export const FastStudioTextarea = memo(
           getValue: () => localValueRef.current,
           flush,
           focus: () => textareaRef.current?.focus(),
+          setValue,
         }),
-        [flush]
+        [flush, setValue]
       );
 
       useLayoutEffect(() => {

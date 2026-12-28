@@ -1,6 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import {
+  ARCHIVAL_EASE,
+  TAILOR_CARD_HOVER,
+  TAILOR_CARD_REST_SHADOW,
+  TAILOR_CARD_TAP,
+  TAILOR_LAYOUT_SPRING,
+  TAILOR_REORDER_TRANSITION,
+  TAILOR_SPRING,
+} from '../EditorialPlateMotion';
 import {
   Check,
+  ChevronDown,
+  Eye,
   Image as ImageIcon,
   Palette,
   Plus,
@@ -9,6 +21,62 @@ import {
   Edit3,
   X,
 } from 'lucide-react';
+import { TailorAttributeModal } from './TailorAttributeModal';
+import { TailorGridSearchInput } from './TailorGridSearchInput';
+import { TailorCardOrderControls, TailorGridSortBar } from './TailorGridSortBar';
+import {
+  TailorCategoryFilterPills,
+  type TailorCardCategory,
+} from './TailorCategoryFilterPills';
+import { TailorMultiSelectFilterBar } from './TailorMultiSelectFilterBar';
+import {
+  extractFacetOptions,
+  matchesSelectedFacets,
+  toggleFacetSelection,
+  type TailorFacetMatchMode,
+} from '../../utils/tailorFacetFilter';
+import { TailorCardAccordionDrawer } from './TailorCardAccordionDrawer';
+import { TailorCardActionBar } from './TailorCardActionBar';
+import { TailorResonanceBadge } from './TailorResonanceBadge';
+import { TailorResonanceTagBar } from './TailorResonanceTagBar';
+import { TailorCardSelectCheckbox, TailorExportMenu } from './TailorExportMenu';
+import { TailorTouchpointBadge } from './TailorTouchpointBadge';
+import { scoreChromaticThemeResonance } from '../../utils/tailorResonance';
+import {
+  handleTailorTiltPointerLeave,
+  handleTailorTiltPointerMove,
+} from '../../utils/tailorParallaxTilt';
+import {
+  toggleSelectedCardId,
+  type TailorExportProfileRecord,
+} from '../../utils/tailorProfileExport';
+import {
+  countResonanceTags,
+  matchesResonanceTags,
+  resolveResonanceTags,
+  toggleResonanceTag,
+  type TailorResonanceTagId,
+} from '../../utils/tailorResonanceTags';
+import {
+  buildClonedProfileName,
+  buildProfileDnaPayload,
+  exportProfileDnaJson,
+} from '../../utils/tailorProfileActions';
+import { matchesTailorQuery } from '../../utils/tailorGridSearch';
+import { collectCardTouchpoints } from '../../utils/tailorTouchpoints';
+import {
+  applyCardOrder,
+  hasCustomCardOrder,
+  loadTailorGridOrder,
+  moveCardById,
+  nudgeCardByOffset,
+  saveTailorGridOrder,
+  sortCardIdsByDate,
+  sortCardIdsByLabel,
+  sortCardIdsByScore,
+  sortCardIdsByTouchpoints,
+  type TailorGridSortMode,
+} from '../../utils/tailorGridOrder';
 import {
   ChromaticAdherenceMode,
   ChromaticThemeReference,
@@ -108,7 +176,111 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
   const [isDeriving, setIsDeriving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [expandedThemeId, setExpandedThemeId] = useState<string | null>(null);
+  const [inspectedThemeId, setInspectedThemeId] = useState<string | null>(null);
+  const [themeSearchQuery, setThemeSearchQuery] = useState('');
+  const [themeCategory, setThemeCategory] = useState<TailorCardCategory>('all');
+  const [themeResonanceTags, setThemeResonanceTags] = useState<TailorResonanceTagId[]>([]);
+  const [themeSelectedFacets, setThemeSelectedFacets] = useState<string[]>([]);
+  const [themeSelectedExportIds, setThemeSelectedExportIds] = useState<string[]>([]);
+  const [themeFacetMatchMode, setThemeFacetMatchMode] = useState<TailorFacetMatchMode>('any');
+  const themeOrderStorageKey = `mimi_tailor_chromatic_order_${scope}_${ownerId}`;
+  const [themeOrder, setThemeOrder] = useState<string[]>(() =>
+    loadTailorGridOrder(themeOrderStorageKey)
+  );
+  const [themeSortMode, setThemeSortMode] = useState<TailorGridSortMode>(() =>
+    loadTailorGridOrder(themeOrderStorageKey).length > 0 ? 'custom' : 'default'
+  );
+  const [draggedThemeId, setDraggedThemeId] = useState<string | null>(null);
+  const [dragOverThemeId, setDragOverThemeId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const inspectedTheme = themes.find((t) => t.id === inspectedThemeId) || null;
+  const defaultThemeIds = themes.map((t) => t.id);
+  const orderedThemes = applyCardOrder(themes, (t) => t.id, themeOrder);
+  const orderedThemeIds = orderedThemes.map((t) => t.id);
+  const isThemeOrderCustom = hasCustomCardOrder(orderedThemeIds, defaultThemeIds);
+  const commitThemeOrder = (nextIds: string[], mode: TailorGridSortMode) => {
+    setThemeOrder(nextIds);
+    setThemeSortMode(mode);
+    saveTailorGridOrder(themeOrderStorageKey, nextIds);
+  };
+  const matchesThemeCategory = (theme: CustomChromaticTheme, category: TailorCardCategory) => {
+    if (category === 'all') return true;
+    if (category === 'active') return activeThemeRef?.themeId === theme.id;
+    if (category === 'archived') {
+      return activeThemeRef?.themeId !== theme.id && theme.sourceKind === 'manual';
+    }
+    return theme.sourceKind === 'tailor_intelligence' || theme.sourceKind === 'visual_reference';
+  };
+  const getThemeFacets = (theme: CustomChromaticTheme) => ({
+    domains: [theme.adherenceMode, theme.sourceKind.replace(/_/g, ' ')],
+    lineages: [
+      theme.tonalAtmosphere ? theme.tonalAtmosphere.split(/[,;·]/)[0] : undefined,
+      theme.creatorReviewed ? 'Creator Reviewed' : 'Needs Review',
+    ],
+    traits: [
+      theme.contrastNotes ? theme.contrastNotes.split(/[,;·]/)[0] : undefined,
+      theme.saturationNotes ? theme.saturationNotes.split(/[,;·]/)[0] : undefined,
+      theme.gradientDirection ? 'Gradient' : undefined,
+      `v${theme.version}`,
+    ],
+  });
+  const themeFacetOptions = extractFacetOptions(orderedThemes, getThemeFacets);
+  const getThemeResonanceTags = (theme: CustomChromaticTheme): TailorResonanceTagId[] =>
+    resolveResonanceTags({
+      texts: [
+        theme.name,
+        theme.description,
+        theme.adherenceMode,
+        theme.tonalAtmosphere,
+        theme.chromaticRelationships,
+        theme.contrastNotes,
+        theme.saturationNotes,
+        theme.gradientDirection,
+        theme.contextualApplication,
+        theme.sourceProvenance,
+      ],
+      hexes: Object.values(theme.roles),
+    });
+  const themeResonanceTagCounts = countResonanceTags(
+    orderedThemes,
+    getThemeResonanceTags,
+    themeResonanceTags
+  );
+  const queryAndFacetThemes = orderedThemes.filter(
+    (theme) =>
+      matchesResonanceTags(getThemeResonanceTags(theme), themeResonanceTags) &&
+      matchesSelectedFacets(getThemeFacets(theme), themeSelectedFacets, themeFacetMatchMode) &&
+      matchesTailorQuery(themeSearchQuery, [
+        theme.name,
+        theme.description,
+        theme.ownerId,
+        theme.canonicalRef,
+        calibration?.brandIdentity?.brandName,
+        calibration?.brandIdentity?.monogramText,
+        `v${theme.version}`,
+        theme.adherenceMode,
+        theme.sourceKind.replace(/_/g, ' '),
+        theme.tonalAtmosphere,
+        theme.chromaticRelationships,
+        theme.contrastNotes,
+        theme.saturationNotes,
+        theme.gradientDirection,
+        theme.contextualApplication,
+        theme.sourceProvenance,
+        Object.values(theme.roles),
+      ])
+  );
+  const themeCategoryCounts = {
+    all: queryAndFacetThemes.length,
+    active: queryAndFacetThemes.filter((t) => matchesThemeCategory(t, 'active')).length,
+    archived: queryAndFacetThemes.filter((t) => matchesThemeCategory(t, 'archived')).length,
+    calibration: queryAndFacetThemes.filter((t) => matchesThemeCategory(t, 'calibration')).length,
+  };
+  const filteredThemes = queryAndFacetThemes.filter((theme) =>
+    matchesThemeCategory(theme, themeCategory)
+  );
 
   useEffect(() => {
     let active = true;
@@ -130,6 +302,60 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
   const activeTheme = activeThemeRef
     ? themes.find((t) => t.id === activeThemeRef.themeId) || null
     : null;
+
+  const handleCloneTheme = (theme: CustomChromaticTheme) => {
+    try {
+      const clonedName = buildClonedProfileName(
+        theme.name,
+        themes.map((t) => t.name)
+      );
+      const result = saveCustomChromaticTheme(ownerId, {
+        name: clonedName,
+        description: theme.description,
+        adherenceMode: theme.adherenceMode,
+        roles: { ...theme.roles },
+        chromaticRelationships: theme.chromaticRelationships,
+        tonalAtmosphere: theme.tonalAtmosphere,
+        contrastNotes: theme.contrastNotes,
+        saturationNotes: theme.saturationNotes,
+        gradientDirection: theme.gradientDirection,
+        contextualApplication: theme.contextualApplication,
+        sourceKind: theme.sourceKind,
+        sourceProvenance: theme.sourceProvenance || `Cloned from ${theme.name}`,
+        creatorReviewed: true,
+      });
+      setThemes(result.themes);
+      setStatusMsg(`Cloned "${theme.name}" as "${result.theme.name}".`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to clone chromatic theme.');
+    }
+  };
+
+  const handleExportThemeDna = (theme: CustomChromaticTheme) => {
+    const payload = buildProfileDnaPayload({
+      profileType: 'chromatic_theme',
+      id: theme.id,
+      name: theme.name,
+      summary: theme.tonalAtmosphere || theme.chromaticRelationships || undefined,
+      attributes: {
+        version: theme.version,
+        adherenceMode: theme.adherenceMode,
+        sourceKind: theme.sourceKind,
+        creatorReviewed: theme.creatorReviewed,
+      },
+      dna: {
+        roles: theme.roles,
+        chromaticRelationships: theme.chromaticRelationships,
+        tonalAtmosphere: theme.tonalAtmosphere,
+        contrastNotes: theme.contrastNotes,
+        saturationNotes: theme.saturationNotes,
+        gradientDirection: theme.gradientDirection,
+        contextualApplication: theme.contextualApplication,
+      },
+    });
+    const filename = exportProfileDnaJson(payload);
+    setStatusMsg(`Exported DNA for "${theme.name}" (${filename}).`);
+  };
 
   const openNewBuilder = (mode: ChromaticThemeSourceKind) => {
     setErrorMsg(null);
@@ -374,69 +600,426 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
           )}
         </div>
 
-        {activeTheme && (
-          <div className="pt-2 border-t border-nous-border/70 space-y-2">
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-              {ROLE_LABELS.map(({ key, label }) => (
-                <div
-                  key={key}
-                  className="rounded-xl bg-white dark:bg-zinc-900 border border-nous-border p-2"
-                >
+        <AnimatePresence mode="wait" initial={false}>
+          {activeTheme && (
+            <motion.div
+              key={activeTheme.id}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+              animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+              className="pt-2 border-t border-nous-border/70 space-y-2"
+            >
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {ROLE_LABELS.map(({ key, label }) => (
                   <div
-                    className="h-6 w-full rounded-lg border border-black/10 mb-1.5"
-                    style={{ backgroundColor: activeTheme.roles[key] }}
-                  />
-                  <div className="text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
-                    {label}
+                    key={key}
+                    className="rounded-xl bg-white dark:bg-zinc-900 border border-nous-border p-2"
+                  >
+                    <div
+                      className="h-6 w-full rounded-lg border border-black/10 mb-1.5 transition-colors duration-300"
+                      style={{ backgroundColor: activeTheme.roles[key] }}
+                    />
+                    <div className="text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
+                      {label}
+                    </div>
+                    <div className="text-[10px] font-mono text-nous-text uppercase">
+                      {activeTheme.roles[key]}
+                    </div>
                   </div>
-                  <div className="text-[10px] font-mono text-nous-text uppercase">
-                    {activeTheme.roles[key]}
-                  </div>
-                </div>
-              ))}
-            </div>
-            {(activeTheme.tonalAtmosphere || activeTheme.chromaticRelationships) && (
-              <p className="text-xs text-nous-subtle leading-relaxed">
-                {[activeTheme.tonalAtmosphere, activeTheme.chromaticRelationships]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
-            )}
-          </div>
-        )}
+                ))}
+              </div>
+              {(activeTheme.tonalAtmosphere || activeTheme.chromaticRelationships) && (
+                <p className="text-xs text-nous-subtle leading-relaxed">
+                  {[activeTheme.tonalAtmosphere, activeTheme.chromaticRelationships]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Saved Theme Library */}
       {themes.length > 0 && (
         <div className="space-y-2.5">
-          <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
-            Saved Theme Library ({themes.length})
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
+                Saved Theme Library ({themes.length})
+              </div>
+              {themes.length > 1 && (
+                <TailorGridSortBar
+                  testId={`chromatic-theme-sort-${scope}`}
+                  compact
+                  activeSort={isThemeOrderCustom ? themeSortMode : 'default'}
+                  hasCustomOrder={isThemeOrderCustom}
+                  onSortTouchpoints={() => {
+                    const nextDir =
+                      isThemeOrderCustom && themeSortMode === 'touchpoints_desc'
+                        ? 'asc'
+                        : 'desc';
+                    commitThemeOrder(
+                      sortCardIdsByTouchpoints(
+                        themes,
+                        (t) => t.id,
+                        (t) =>
+                          collectCardTouchpoints([
+                            t.sourceProvenance,
+                            t.contrastNotes,
+                            t.saturationNotes,
+                            t.gradientDirection,
+                            t.contextualApplication,
+                          ]).length,
+                        nextDir,
+                        (t) => t.name
+                      ),
+                      nextDir === 'desc' ? 'touchpoints_desc' : 'touchpoints_asc'
+                    );
+                  }}
+                  onSortResonance={(explicitDir) => {
+                    const nextDir =
+                      explicitDir ||
+                      (isThemeOrderCustom && themeSortMode === 'resonance_desc' ? 'asc' : 'desc');
+                    const activePalette = calibration?.chromatics?.favoriteColors || [];
+                    commitThemeOrder(
+                      sortCardIdsByScore(
+                        themes,
+                        (t) => t.id,
+                        (t) =>
+                          scoreChromaticThemeResonance(
+                            t,
+                            activeThemeRef?.themeId,
+                            activePalette
+                          ),
+                        nextDir,
+                        (t) => t.name
+                      ),
+                      nextDir === 'desc' ? 'resonance_desc' : 'resonance_asc'
+                    );
+                  }}
+                  onSortDate={(explicitDir) => {
+                    const nextDir =
+                      explicitDir ||
+                      (isThemeOrderCustom && themeSortMode === 'date_desc' ? 'asc' : 'desc');
+                    commitThemeOrder(
+                      sortCardIdsByDate(
+                        themes,
+                        (t) => t.id,
+                        (t) => t.updatedAt || t.createdAt,
+                        nextDir,
+                        (t) => t.name
+                      ),
+                      nextDir === 'desc' ? 'date_desc' : 'date_asc'
+                    );
+                  }}
+                  onSortAsc={() =>
+                    commitThemeOrder(
+                      sortCardIdsByLabel(themes, (t) => t.id, (t) => t.name, 'asc'),
+                      'alpha_asc'
+                    )
+                  }
+                  onSortDesc={() =>
+                    commitThemeOrder(
+                      sortCardIdsByLabel(themes, (t) => t.id, (t) => t.name, 'desc'),
+                      'alpha_desc'
+                    )
+                  }
+                  onResetOrder={() => commitThemeOrder([], 'default')}
+                />
+              )}
+            </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <TailorGridSearchInput
+                value={themeSearchQuery}
+                onChange={setThemeSearchQuery}
+                placeholder="Search by @handle, theme, hex, or keyword..."
+                ariaLabel="Search chromatic themes"
+                matchCount={filteredThemes.length}
+                totalCount={themes.length}
+                testId={`chromatic-theme-search-${scope}`}
+                compact
+                className="flex-1 sm:w-64"
+              />
+              <TailorExportMenu
+                collectionTitle="Chromatic Themes"
+                collectionSlug={`chromatic-themes-${scope}`}
+                records={filteredThemes.map(
+                  (theme): TailorExportProfileRecord => ({
+                    id: theme.id,
+                    kind: 'Chromatic Theme',
+                    title: theme.name,
+                    handleOrOwner: theme.ownerId,
+                    codeOrVersion: `v${theme.version}`,
+                    status: activeThemeRef?.themeId === theme.id ? 'active' : theme.creatorReviewed ? 'reviewed' : 'draft',
+                    resonanceScore: scoreChromaticThemeResonance(
+                      theme,
+                      activeThemeRef?.themeId,
+                      calibration?.chromatics?.favoriteColors || []
+                    ),
+                    resonanceTags: getThemeResonanceTags(theme).map(
+                      (t) => t.charAt(0).toUpperCase() + t.slice(1)
+                    ),
+                    paletteHexes: Object.values(theme.roles).filter(
+                      (hex): hex is string => typeof hex === 'string' && hex.trim().length > 0
+                    ),
+                    touchpoints: collectCardTouchpoints([
+                      theme.sourceProvenance,
+                      theme.contrastNotes,
+                      theme.saturationNotes,
+                      theme.gradientDirection,
+                      theme.contextualApplication,
+                    ]),
+                    summary: theme.description || theme.tonalAtmosphere || theme.chromaticRelationships,
+                    updatedAt: theme.updatedAt || theme.createdAt,
+                  })
+                )}
+                selectedIds={themeSelectedExportIds}
+                onSelectAll={() => setThemeSelectedExportIds(filteredThemes.map((t) => t.id))}
+                onClearSelection={() => setThemeSelectedExportIds([])}
+                testId={`chromatic-theme-export-${scope}`}
+                compact
+              />
+            </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {themes.map((theme) => {
+          <TailorCategoryFilterPills
+            value={themeCategory}
+            onChange={setThemeCategory}
+            counts={themeCategoryCounts}
+            layoutGroupId={`chromatic-theme-category-${scope}`}
+            ariaLabel="Filter chromatic themes by category"
+            testId={`chromatic-theme-category-pills-${scope}`}
+            compact
+          />
+          <TailorResonanceTagBar
+            tags={themeResonanceTagCounts}
+            selectedTags={themeResonanceTags}
+            totalCount={orderedThemes.length}
+            onToggle={(tag) =>
+              setThemeResonanceTags((prev) => toggleResonanceTag(prev, tag))
+            }
+            onClear={() => setThemeResonanceTags([])}
+            layoutGroupId={`chromatic-theme-resonance-tags-${scope}`}
+            ariaLabel="Filter chromatic themes by resonance tag"
+            testId={`chromatic-theme-resonance-tags-${scope}`}
+            compact
+          />
+          <TailorMultiSelectFilterBar
+            options={themeFacetOptions}
+            selectedIds={themeSelectedFacets}
+            onToggle={(id) =>
+              setThemeSelectedFacets((prev) => toggleFacetSelection(prev, id))
+            }
+            onClear={() => setThemeSelectedFacets([])}
+            matchMode={themeFacetMatchMode}
+            onMatchModeChange={setThemeFacetMatchMode}
+            ariaLabel="Filter chromatic themes by domain, lineage, or trait tags"
+            testId={`chromatic-theme-facet-bar-${scope}`}
+            compact
+          />
+          {filteredThemes.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-nous-border bg-white/60 dark:bg-zinc-900/50 p-4 text-center space-y-2">
+              <p className="font-serif italic text-xs text-nous-subtle">
+                {themeSearchQuery
+                  ? `No chromatic themes match “${themeSearchQuery}”.`
+                  : themeResonanceTags.length > 0 || themeSelectedFacets.length > 0
+                  ? 'No chromatic themes match the selected filters.'
+                  : `No chromatic themes in the ${themeCategory} category yet.`}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setThemeSearchQuery('');
+                  setThemeCategory('all');
+                  setThemeResonanceTags([]);
+                  setThemeSelectedFacets([]);
+                }}
+                className="px-3 py-1 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer"
+              >
+                Show All
+              </button>
+            </div>
+          ) : (
+          <LayoutGroup id={`chromatic-theme-grid-${scope}`}>
+          <motion.div
+            layout
+            layoutDependency={filteredThemes.map((t) => t.id).join('|')}
+            transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
+            onPointerMove={handleTailorTiltPointerMove}
+            onPointerLeave={handleTailorTiltPointerLeave}
+            onPointerCancel={handleTailorTiltPointerLeave}
+            className="tailor-chamber-grid grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4 pt-2 items-start"
+          >
+            {filteredThemes.map((theme, idx) => {
               const isSelected = activeThemeRef?.themeId === theme.id;
+              const isExpanded = expandedThemeId === theme.id;
+              const isDragging = draggedThemeId === theme.id;
+              const isDropTarget = dragOverThemeId === theme.id && draggedThemeId !== theme.id;
+              const themeResonanceScore = scoreChromaticThemeResonance(
+                theme,
+                activeThemeRef?.themeId,
+                calibration?.chromatics?.favoriteColors || []
+              );
+              const themeTouchpoints = collectCardTouchpoints([
+                theme.sourceProvenance,
+                theme.contrastNotes,
+                theme.saturationNotes,
+                theme.gradientDirection,
+                theme.contextualApplication,
+              ]);
               return (
-                <div
+                <motion.div
                   key={theme.id}
-                  className={`rounded-2xl border p-4 transition-colors ${
-                    isSelected
-                      ? 'border-[#109E6C] bg-[#E6F7F0]/45 dark:bg-emerald-950/30'
-                      : 'border-nous-border bg-white dark:bg-zinc-900/80 hover:border-[#109E6C]/50'
+                  layout="position"
+                  layoutDependency={filteredThemes.map((t) => t.id).join('|')}
+                  initial={false}
+                  animate={{
+                    opacity: isDragging ? 0.55 : 1,
+                    y: 0,
+                    scale: 1,
+                    zIndex: isDragging ? 30 : 0,
+                    ...(prefersReducedMotion ? {} : { boxShadow: TAILOR_CARD_REST_SHADOW }),
+                  }}
+                  whileHover={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_HOVER}
+                  whileTap={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_TAP}
+                  transition={prefersReducedMotion ? { duration: 0 } : TAILOR_REORDER_TRANSITION}
+                  data-testid={`chromatic-theme-card-${theme.id}`}
+                  data-drop-target={isDropTarget ? 'true' : 'false'}
+                  className={`tailor-luminous-card relative will-change-transform rounded-2xl ${
+                    isDragging ? 'z-30' : ''
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <TailorCardSelectCheckbox
+                    selected={themeSelectedExportIds.includes(theme.id)}
+                    label={theme.name}
+                    onToggle={() =>
+                      setThemeSelectedExportIds((prev) => toggleSelectedCardId(prev, theme.id))
+                    }
+                    testId={`chromatic-theme-select-${theme.id}`}
+                  />
+                  <TailorResonanceBadge
+                    score={themeResonanceScore}
+                    testId={`chromatic-theme-resonance-${theme.id}`}
+                  />
+                  <div
+                    draggable={themes.length > 1}
+                    onDragStart={(e) => {
+                      setDraggedThemeId(theme.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', theme.id);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverThemeId !== theme.id) setDragOverThemeId(theme.id);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverThemeId === theme.id) setDragOverThemeId(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const sourceId = draggedThemeId || e.dataTransfer.getData('text/plain');
+                      if (sourceId && sourceId !== theme.id) {
+                        commitThemeOrder(
+                          moveCardById(orderedThemeIds, sourceId, theme.id),
+                          'custom'
+                        );
+                      }
+                      setDraggedThemeId(null);
+                      setDragOverThemeId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedThemeId(null);
+                      setDragOverThemeId(null);
+                    }}
+                    onClick={() =>
+                      setExpandedThemeId((prev) => (prev === theme.id ? null : theme.id))
+                    }
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setExpandedThemeId((prev) => (prev === theme.id ? null : theme.id));
+                      }
+                    }}
+                    className={`relative rounded-2xl border p-4 transition-[border-color,background-color] duration-200 overflow-hidden cursor-pointer ${
+                      isDropTarget
+                        ? 'border-[#109E6C] ring-2 ring-[#109E6C]/50 bg-[#E6F7F0]/60 dark:bg-emerald-950/35'
+                        : isSelected
+                        ? 'border-transparent shadow-xs'
+                        : 'border-nous-border bg-white dark:bg-zinc-900/80 hover:border-[#109E6C]/50'
+                    }`}
+                  >
+                  {isSelected && (
+                    <motion.div
+                      layoutId={`tailor-chromatic-theme-ring-${scope}`}
+                      aria-hidden="true"
+                      transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
+                      className="pointer-events-none absolute inset-0 rounded-2xl border border-[#109E6C] bg-[#E6F7F0]/45 dark:bg-emerald-950/30 shadow-xs"
+                    />
+                  )}
+                  <div className="relative z-10 flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-serif text-sm font-semibold text-nous-text truncate">
-                        {theme.name}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="font-serif text-sm font-semibold text-nous-text truncate">
+                          {theme.name}
+                        </div>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 text-nous-subtle shrink-0 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180 text-[#0D7A53]' : ''
+                          }`}
+                        />
                       </div>
                       <div className="text-[10px] font-mono text-nous-subtle mt-0.5">
                         v{theme.version} · {theme.adherenceMode} ·{' '}
                         {theme.sourceKind.replace(/_/g, ' ')}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
+                    <div
+                      className="flex flex-wrap items-center justify-end gap-1.5 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <TailorTouchpointBadge
+                        touchpoints={themeTouchpoints}
+                        active={isExpanded}
+                        testId={`chromatic-theme-touchpoints-${theme.id}`}
+                        onInspect={() =>
+                          setExpandedThemeId((prev) => (prev === theme.id ? null : theme.id))
+                        }
+                      />
+                      {themes.length > 1 && (
+                        <TailorCardOrderControls
+                          label={theme.name}
+                          orientation="horizontal"
+                          canMovePrev={idx > 0}
+                          canMoveNext={idx < filteredThemes.length - 1}
+                          testIdPrefix={`chromatic-theme-move-${theme.id}`}
+                          onMovePrev={() => {
+                            const prevItem = filteredThemes[idx - 1];
+                            if (prevItem) {
+                              commitThemeOrder(
+                                moveCardById(orderedThemeIds, theme.id, prevItem.id),
+                                'custom'
+                              );
+                            }
+                          }}
+                          onMoveNext={() => {
+                            const nextItem = filteredThemes[idx + 1];
+                            if (nextItem) {
+                              commitThemeOrder(
+                                moveCardById(orderedThemeIds, theme.id, nextItem.id),
+                                'custom'
+                              );
+                            }
+                          }}
+                        />
+                      )}
+                      <motion.button
                         type="button"
+                        whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
                         onClick={() =>
                           onSelectThemeRef(
                             isSelected
@@ -451,7 +1034,7 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
                         }`}
                       >
                         {isSelected ? 'Bound' : 'Use'}
-                      </button>
+                      </motion.button>
                       <button
                         type="button"
                         onClick={() => openEditTheme(theme)}
@@ -470,21 +1053,105 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
                       </button>
                     </div>
                   </div>
+                  <TailorCardActionBar
+                    profileName={theme.name}
+                    testIdPrefix={`chromatic-theme-actions-${theme.id}`}
+                    onClone={() => handleCloneTheme(theme)}
+                    onExportDna={() => handleExportThemeDna(theme)}
+                    className="relative z-10"
+                  />
 
-                  <div className="flex items-center gap-1 mt-3">
+                  <div className="relative z-10 flex items-center gap-1 mt-3">
                     {ROLE_LABELS.map(({ key, label }) => (
                       <div
                         key={key}
                         title={`${label}: ${theme.roles[key]}`}
-                        className="h-4 flex-1 rounded-md border border-black/10"
+                        className="h-4 flex-1 rounded-md border border-black/10 transition-colors duration-300"
                         style={{ backgroundColor: theme.roles[key] }}
                       />
                     ))}
                   </div>
-                </div>
+
+                  <TailorCardAccordionDrawer
+                    isOpen={isExpanded}
+                    drawerKey={`theme-drawer-${theme.id}`}
+                    testId={`chromatic-theme-drawer-${theme.id}`}
+                    summaryNote={theme.tonalAtmosphere || theme.chromaticRelationships}
+                    weights={[
+                      {
+                        label: 'Adherence Strictness',
+                        value: theme.adherenceMode === 'strict' ? 95 : 64,
+                      },
+                      {
+                        label: 'Palette Definition',
+                        value: Math.round(
+                          (Object.values(theme.roles).filter(Boolean).length / 6) * 100
+                        ),
+                      },
+                      {
+                        label: 'Contextual Depth',
+                        value: Math.min(
+                          100,
+                          [
+                            theme.tonalAtmosphere,
+                            theme.chromaticRelationships,
+                            theme.contrastNotes,
+                            theme.saturationNotes,
+                            theme.contextualApplication,
+                          ].filter(Boolean).length * 20
+                        ),
+                      },
+                    ]}
+                    toneTags={[
+                      theme.adherenceMode,
+                      theme.sourceKind.replace(/_/g, ' '),
+                      `v${theme.version}`,
+                      scope,
+                    ]}
+                    touchpoints={themeTouchpoints}
+                    footer={
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {ROLE_LABELS.map(({ key, label }) => (
+                            <div
+                              key={key}
+                              className="flex items-center gap-1.5 rounded-lg bg-[#F7F4EE]/90 dark:bg-zinc-800/80 border border-nous-border/70 px-2 py-1 min-w-0"
+                            >
+                              <span
+                                className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                style={{ backgroundColor: theme.roles[key] }}
+                              />
+                              <div className="min-w-0 leading-tight">
+                                <div className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle truncate">
+                                  {label}
+                                </div>
+                                <div className="font-mono text-[9.5px] text-nous-text truncate">
+                                  {theme.roles[key]}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setInspectedThemeId(theme.id)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#109E6C]/45 bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0] dark:hover:bg-emerald-950/50 transition-colors cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>Inspect Dossier</span>
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  />
+                  </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
+          </LayoutGroup>
+          )}
         </div>
       )}
 
@@ -723,6 +1390,110 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
           </div>
         </div>
       )}
+
+      <TailorAttributeModal
+        open={Boolean(inspectedTheme)}
+        onClose={() => setInspectedThemeId(null)}
+        eyebrow="CHROMATIC THEME DOSSIER"
+        title={inspectedTheme?.name || ''}
+        subtitle={
+          inspectedTheme
+            ? `v${inspectedTheme.version} · ${inspectedTheme.adherenceMode} · ${inspectedTheme.sourceKind.replace(/_/g, ' ')}`
+            : undefined
+        }
+        badge={
+          inspectedTheme && activeThemeRef?.themeId === inspectedTheme.id
+            ? 'Bound'
+            : undefined
+        }
+        testId="tailor-chromatic-theme-modal"
+        footer={
+          inspectedTheme ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = inspectedTheme;
+                  setInspectedThemeId(null);
+                  openEditTheme(target);
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-full border border-nous-border bg-white dark:bg-zinc-900 text-nous-text text-[10px] font-mono uppercase tracking-[0.12em] cursor-pointer hover:border-nous-text"
+              >
+                Edit Next Version
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const isBound = activeThemeRef?.themeId === inspectedTheme.id;
+                  onSelectThemeRef(
+                    isBound
+                      ? undefined
+                      : createChromaticThemeRef(inspectedTheme, inspectedTheme.adherenceMode)
+                  );
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white text-[10px] font-mono font-semibold uppercase tracking-[0.12em] cursor-pointer"
+              >
+                {activeThemeRef?.themeId === inspectedTheme.id ? 'Unbind Theme' : 'Bind Theme'}
+              </button>
+            </>
+          ) : null
+        }
+      >
+        {inspectedTheme && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {ROLE_LABELS.map(({ key, label, hint }) => (
+                <div
+                  key={key}
+                  className="rounded-2xl border border-nous-border bg-white dark:bg-zinc-900 overflow-hidden"
+                >
+                  <div
+                    className="h-14 w-full border-b border-black/10"
+                    style={{ backgroundColor: inspectedTheme.roles[key] }}
+                  />
+                  <div className="p-2.5 space-y-0.5">
+                    <div className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle font-semibold">
+                      {label}
+                    </div>
+                    <div className="font-mono text-xs text-nous-text tabular-nums">
+                      {inspectedTheme.roles[key]}
+                    </div>
+                    <div className="font-sans text-[10.5px] text-nous-subtle leading-snug">
+                      {hint}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { label: 'Tonal Atmosphere', value: inspectedTheme.tonalAtmosphere },
+                { label: 'Chromatic Relationships', value: inspectedTheme.chromaticRelationships },
+                { label: 'Contrast Notes', value: inspectedTheme.contrastNotes },
+                { label: 'Saturation Notes', value: inspectedTheme.saturationNotes },
+                { label: 'Gradient Direction', value: inspectedTheme.gradientDirection },
+                { label: 'Contextual Application', value: inspectedTheme.contextualApplication },
+                { label: 'Source Provenance', value: inspectedTheme.sourceProvenance },
+              ]
+                .filter((item) => Boolean(item.value && String(item.value).trim()))
+                .map((item) => (
+                  <div
+                    key={item.label}
+                    className="rounded-2xl border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-3.5 space-y-1"
+                  >
+                    <div className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                      {item.label}
+                    </div>
+                    <p className="font-serif italic text-xs text-nous-text leading-relaxed">
+                      {item.value}
+                    </p>
+                  </div>
+                ))}
+            </div>
+          </div>
+        )}
+      </TailorAttributeModal>
     </div>
   );
 };

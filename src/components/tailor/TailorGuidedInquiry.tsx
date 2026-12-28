@@ -116,11 +116,15 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
       discernment: { answered: 0, pending: 0 },
       authorship: { answered: 0, pending: 0 },
     };
-    (Object.values(responses) as TailorInquiryResponseRecord[]).forEach((r) => {
-      if (r.status === 'answered') map[r.chapter].answered += 1;
+    (Object.values(responses || {}) as TailorInquiryResponseRecord[]).forEach((r) => {
+      if (r && r.status === 'answered' && map[r.chapter]) {
+        map[r.chapter].answered += 1;
+      }
     });
     questions.forEach((q) => {
-      map[q.chapter].pending += 1;
+      if (q && map[q.chapter]) {
+        map[q.chapter].pending += 1;
+      }
     });
     return map;
   }, [questions, responses]);
@@ -170,22 +174,22 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
     setCursorIndex(0);
   };
 
-  const totalAnswered = (Object.values(responses) as TailorInquiryResponseRecord[]).filter(
-    (r) => r.status === 'answered'
+  const totalAnswered = (Object.values(responses || {}) as TailorInquiryResponseRecord[]).filter(
+    (r) => r && r.status === 'answered'
   ).length;
-  const totalRejected = (Object.values(responses) as TailorInquiryResponseRecord[]).filter(
-    (r) => r.status === 'rejected'
+  const totalRejected = (Object.values(responses || {}) as TailorInquiryResponseRecord[]).filter(
+    (r) => r && r.status === 'rejected'
   ).length;
 
   return (
     <section
       data-testid="tailor-guided-inquiry"
-      className="porcelain-card rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 p-5 sm:p-8 space-y-6"
+      className="porcelain-card rounded-3xl border border-nous-border bg-[#FAF8F5] dark:bg-zinc-950 p-4 sm:p-8 space-y-6 min-w-0 max-w-full overflow-hidden"
     >
       {/* Header & Mode Switch */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-5">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-5 min-w-0">
+        <div className="space-y-1.5 min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.2em] text-nous-subtle">
             <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
               {isRefineMode ? 'Refine Your Taste' : 'Guided Formulation'}
             </span>
@@ -198,17 +202,17 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
               </>
             )}
           </div>
-          <h2 className="font-serif italic text-3xl sm:text-4xl text-[#141413] dark:text-zinc-50 tracking-tight">
+          <h2 className="font-serif italic text-[1.65rem] sm:text-3xl lg:text-4xl leading-[1.15] text-[#141413] dark:text-zinc-50 tracking-tight break-words [text-wrap:balance]">
             {isRefineMode
               ? 'Sharpen what is emerging.'
               : 'Six quiet chapters to name your taste.'}
           </h2>
-          <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl leading-relaxed">
+          <p className="font-sans text-[13px] sm:text-xs text-zinc-600 dark:text-zinc-400 max-w-2xl leading-relaxed break-words">
             Every question starts from your submitted references and unresolved tensions. Answers stay provisional until you review and approve the compiled dossier.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
           <button
             type="button"
             data-testid="tailor-refine-taste-btn"
@@ -217,13 +221,13 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
               resetCardState();
               setCursorIndex(0);
             }}
-            className={`px-3.5 py-2 rounded-lg border font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            className={`w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-3.5 py-2 rounded-lg border font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
               isRefineMode
                 ? 'border-[#0D7A53] bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300'
                 : 'border-black/15 dark:border-white/15 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:border-[#0D7A53]'
             }`}
           >
-            <RefreshCw size={12} />
+            <RefreshCw size={12} className="shrink-0" />
             <span>{isRefineMode ? 'Back to Chapters' : 'Refine Your Taste'}</span>
           </button>
 
@@ -231,10 +235,10 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
             type="button"
             data-testid="tailor-open-dossier-btn"
             onClick={onProceedToDossier}
-            className="px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0D7A53] dark:hover:bg-emerald-400 transition-colors cursor-pointer"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#0D7A53] dark:hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>View Compiled Dossier</span>
-            <ArrowRight size={13} />
+            <ArrowRight size={13} className="shrink-0" />
           </button>
         </div>
       </div>
@@ -260,7 +264,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                     resetCardState();
                   }
                 }}
-                className={`text-left px-3 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+                className={`text-left min-h-[48px] px-3 py-2.5 rounded-lg border transition-colors cursor-pointer min-w-0 overflow-hidden ${
                   isCurrent
                     ? 'border-[#0D7A53] bg-white dark:bg-zinc-900 shadow-xs'
                     : isComplete
@@ -272,12 +276,12 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                   <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
                     0{chapter.index}
                   </span>
-                  {isComplete && <Check size={11} className="text-[#0D7A53]" />}
+                  {isComplete && <Check size={11} className="text-[#0D7A53] shrink-0" />}
                 </div>
-                <span className="block font-serif text-sm text-[#141413] dark:text-zinc-100 mt-0.5">
+                <span className="block font-serif text-[15px] sm:text-sm text-[#141413] dark:text-zinc-100 mt-0.5 truncate">
                   {chapter.label}
                 </span>
-                <span className="block font-sans text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                <span className="block font-sans text-[11px] sm:text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                   {st.pending > 0 ? `${st.pending} open` : 'Ready'}
                 </span>
               </button>
@@ -288,7 +292,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
 
       {/* Optional Feedback Input for Refine Your Taste */}
       {isRefineMode && (
-        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-4 space-y-2">
+        <div className="rounded-xl border border-black/10 dark:border-white/10 bg-white dark:bg-zinc-900 p-3.5 sm:p-4 space-y-2 min-w-0 max-w-full">
           <label
             htmlFor="tailor-refine-feedback"
             className="block font-sans text-xs font-medium text-[#141413] dark:text-zinc-100"
@@ -301,9 +305,9 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
             value={recentFeedback}
             onChange={(e) => onRecentFeedbackChange(e.target.value)}
             placeholder="e.g. The latest plates felt slightly too sterile and glossy..."
-            className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 px-3 py-2 font-serif text-sm text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-[#0D7A53]"
+            className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[40px] rounded-lg border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 px-3 py-2 font-serif text-base sm:text-sm text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-[#0D7A53]"
           />
-          <p className="font-sans text-[11px] text-zinc-500 dark:text-zinc-400">
+          <p className="font-sans text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed break-words">
             Mimi converts this into a targeted question below — nothing becomes active until you approve it in the dossier.
           </p>
         </div>
@@ -313,14 +317,14 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
       {journalExtraction && (
         <div
           data-testid="tailor-journal-intake-strip"
-          className="rounded-2xl border border-[#8C4A27]/20 dark:border-orange-400/20 bg-[#FDF9F5] dark:bg-zinc-900/75 p-4 sm:p-5 space-y-3.5"
+          className="rounded-2xl border border-[#8C4A27]/20 dark:border-orange-400/20 bg-[#FDF9F5] dark:bg-zinc-900/75 p-4 sm:p-5 space-y-3.5 min-w-0 max-w-full overflow-hidden"
         >
           {journalExtraction.sources.length > 0 ? (
             <>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[#8C4A27] dark:text-orange-300">
-                    <BookOpen size={11} />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+                <div className="space-y-1 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.12em] sm:tracking-[0.18em] text-[#8C4A27] dark:text-orange-300">
+                    <BookOpen size={11} className="shrink-0" />
                     <span>Journal Signal Intake</span>
                     <span aria-hidden="true">·</span>
                     <span>
@@ -333,7 +337,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                       {journalExtraction.newTouchpoints.length === 1 ? 'touchpoint' : 'touchpoints'}
                     </span>
                   </div>
-                  <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400">
+                  <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed break-words">
                     Mimi scans your recent zines and drafts for materials, palettes, objects, and atmosphere — surfacing questions below or staging them into a provisional draft.
                   </p>
                 </div>
@@ -344,9 +348,9 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                     data-testid="tailor-populate-from-journals-btn"
                     disabled={journalExtraction.newTouchpoints.length === 0}
                     onClick={() => onPopulateFromJournals()}
-                    className="shrink-0 px-3.5 py-2 rounded-lg bg-[#8C4A27] hover:bg-[#733B1E] dark:bg-orange-500/90 dark:hover:bg-orange-400 text-white dark:text-zinc-950 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center shrink-0 px-3.5 py-2 rounded-lg bg-[#8C4A27] hover:bg-[#733B1E] dark:bg-orange-500/90 dark:hover:bg-orange-400 text-white dark:text-zinc-950 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
                   >
-                    <Sparkles size={12} />
+                    <Sparkles size={12} className="shrink-0" />
                     <span>
                       {journalExtraction.newTouchpoints.length > 0
                         ? `Populate Draft (${journalExtraction.newTouchpoints.length})`
@@ -357,12 +361,12 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
               </div>
 
               {/* Source Journals Filter Rail */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0 max-w-full">
                 {selectedJournalIds.length > 0 && onClearJournalFilter && (
                   <button
                     type="button"
                     onClick={onClearJournalFilter}
-                    className="px-2.5 py-1 rounded-md border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-950 font-mono text-[10px] uppercase tracking-wider text-zinc-600 dark:text-zinc-300 hover:border-[#8C4A27] cursor-pointer"
+                    className="min-h-[36px] sm:min-h-[30px] px-2.5 py-1 rounded-md border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-950 font-mono text-[10px] uppercase tracking-wider text-zinc-600 dark:text-zinc-300 hover:border-[#8C4A27] cursor-pointer whitespace-nowrap"
                   >
                     All journals
                   </button>
@@ -376,7 +380,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                       type="button"
                       data-testid={`tailor-journal-source-${src.id}`}
                       onClick={() => onToggleJournalSource?.(src.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-sans transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[30px] max-w-full min-w-0 px-2.5 py-1 rounded-md border text-[11px] font-sans transition-colors cursor-pointer ${
                         isIncluded
                           ? 'border-[#8C4A27]/35 bg-white dark:bg-zinc-950 text-[#141413] dark:text-zinc-100'
                           : 'border-black/10 dark:border-white/10 bg-transparent text-zinc-400 dark:text-zinc-500 opacity-65 hover:opacity-100'
@@ -391,8 +395,8 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                       ) : (
                         <BookOpen size={11} className="shrink-0 opacity-60" />
                       )}
-                      <span className="max-w-[140px] truncate">{src.title}</span>
-                      <span className="font-mono text-[9.5px] text-zinc-400">
+                      <span className="max-w-[140px] sm:max-w-[160px] truncate">{src.title}</span>
+                      <span className="font-mono text-[9.5px] text-zinc-400 shrink-0">
                         {src.kind === 'draft' ? 'draft' : src.touchpointCount}
                       </span>
                     </button>
@@ -402,8 +406,8 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
 
               {/* Newly Discovered Touchpoints (Click to Stage Individual Touchpoint) */}
               {journalExtraction.newTouchpoints.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-black/8 dark:border-white/8">
-                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-black/8 dark:border-white/8 min-w-0 max-w-full">
+                  <span className="font-mono text-[9.5px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mr-1 shrink-0">
                     Stage single:
                   </span>
                   {journalExtraction.newTouchpoints.slice(0, 8).map((tp) => (
@@ -413,7 +417,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                       data-testid={`tailor-journal-chip-${tp.id}`}
                       title={`From “${tp.sourceZineTitle}”${tp.detail ? ` — ${tp.detail}` : ''}. Click to add to provisional Tailor draft.`}
                       onClick={() => onPopulateFromJournals?.([tp.id])}
-                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-950 hover:border-[#0D7A53] text-[11px] font-sans text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[28px] max-w-full min-w-0 px-2.5 py-1 rounded border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-950 hover:border-[#0D7A53] text-[11px] font-sans text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
                     >
                       {tp.kind === 'palette' ? (
                         <span
@@ -446,27 +450,27 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
       {activeQuestion ? (
         <div
           data-testid={`tailor-inquiry-card-${activeQuestion.id}`}
-          className="rounded-2xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-5 sm:p-7 space-y-5"
+          className="rounded-2xl border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 p-4 sm:p-7 space-y-5 min-w-0 max-w-full overflow-hidden"
         >
           {/* Meta row */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-mono text-[10px] uppercase tracking-[0.12em] sm:tracking-[0.18em] text-zinc-500 dark:text-zinc-400 break-words">
                 Chapter 0
-                {TAILOR_INQUIRY_CHAPTERS.find((c) => c.id === activeQuestion.chapter)?.index} ·{' '}
-                {TAILOR_INQUIRY_CHAPTERS.find((c) => c.id === activeQuestion.chapter)?.label}
+                {TAILOR_INQUIRY_CHAPTERS.find((c) => c.id === activeQuestion.chapter)?.index || 1} ·{' '}
+                {TAILOR_INQUIRY_CHAPTERS.find((c) => c.id === activeQuestion.chapter)?.label || 'Inquiry'}
               </span>
               <span
-                className={`px-2 py-0.5 rounded border font-mono text-[9.5px] uppercase tracking-wider ${
-                  ORIGIN_META[activeQuestion.origin].className
+                className={`px-2 py-0.5 rounded border font-mono text-[9.5px] uppercase tracking-wider whitespace-nowrap ${
+                  (ORIGIN_META[activeQuestion.origin] || ORIGIN_META.observed).className
                 }`}
               >
-                {ORIGIN_META[activeQuestion.origin].label}
+                {(ORIGIN_META[activeQuestion.origin] || ORIGIN_META.observed).label}
               </span>
             </div>
 
             {activePool.length > 1 && (
-              <div className="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500">
+              <div className="flex items-center gap-1 text-[11px] font-mono text-zinc-500 shrink-0">
                 <button
                   type="button"
                   disabled={safeIndex === 0}
@@ -475,7 +479,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                     resetCardState();
                   }}
                   aria-label="Previous inquiry"
-                  className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                  className="min-h-[36px] min-w-[36px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                 >
                   <ChevronLeft size={14} />
                 </button>
@@ -487,9 +491,9 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
           </div>
 
           {/* Grounded Observation citing submitted references or recent zines */}
-          <div className="rounded-xl border border-black/8 dark:border-white/10 bg-[#FAF8F5] dark:bg-zinc-950 p-4 flex flex-col sm:flex-row gap-4 items-start">
+          <div className="rounded-xl border border-black/8 dark:border-white/10 bg-[#FAF8F5] dark:bg-zinc-950 p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 sm:gap-4 items-start min-w-0 max-w-full overflow-hidden">
             {activeQuestion.sourceZines && activeQuestion.sourceZines.length > 0 ? (
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 max-w-full shrink-0">
                 {activeQuestion.sourceZines.slice(0, 3).map((sz) =>
                   sz.coverImageUrl && sz.coverImageUrl.trim() ? (
                     <img
@@ -503,10 +507,10 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                     <div
                       key={sz.id}
                       title={sz.title}
-                      className="w-11 h-14 rounded border border-[#8C4A27]/30 bg-[#FDF3EC] dark:bg-orange-950/35 flex flex-col items-center justify-center p-1 text-center"
+                      className="w-11 h-14 rounded border border-[#8C4A27]/30 bg-[#FDF3EC] dark:bg-orange-950/35 flex flex-col items-center justify-center p-1 text-center overflow-hidden"
                     >
-                      <BookOpen size={12} className="text-[#8C4A27] dark:text-orange-300" />
-                      <span className="font-serif text-[8px] leading-tight text-[#8C4A27] dark:text-orange-200 line-clamp-2 mt-0.5">
+                      <BookOpen size={12} className="text-[#8C4A27] dark:text-orange-300 shrink-0" />
+                      <span className="font-serif text-[8px] leading-tight text-[#8C4A27] dark:text-orange-200 line-clamp-2 mt-0.5 break-words">
                         {sz.title}
                       </span>
                     </div>
@@ -527,7 +531,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                 </div>
               )
             )}
-            <div className="space-y-1.5 min-w-0">
+            <div className="space-y-1.5 flex-1 w-full min-w-0">
               <div
                 className={`flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.18em] ${
                   activeQuestion.origin === 'journal'
@@ -542,11 +546,11 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                     : 'Mimi Observation'}
                 </span>
               </div>
-              <p className="font-serif text-[15px] leading-relaxed text-[#141413] dark:text-zinc-100">
+              <p className="font-serif text-[15px] leading-relaxed text-[#141413] dark:text-zinc-100 break-words">
                 {activeQuestion.observation}
               </p>
-              {activeQuestion.evidenceRefs.length > 0 && (
-                <p className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 truncate">
+              {Array.isArray(activeQuestion.evidenceRefs) && activeQuestion.evidenceRefs.length > 0 && (
+                <p className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 break-words">
                   Evidence: {activeQuestion.evidenceRefs.join(' · ')}
                 </p>
               )}
@@ -554,18 +558,18 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
           </div>
 
           {/* Single Question */}
-          <div className="space-y-1.5">
-            <h3 className="font-serif text-xl sm:text-2xl text-[#141413] dark:text-zinc-50 leading-snug">
+          <div className="space-y-1.5 min-w-0">
+            <h3 className="font-serif text-[1.2rem] sm:text-2xl text-[#141413] dark:text-zinc-50 leading-snug break-words [text-wrap:balance]">
               {activeQuestion.question}
             </h3>
-            <p className="font-sans text-xs text-zinc-500 dark:text-zinc-400">
+            <p className="font-sans text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed break-words">
               {activeQuestion.whyItMatters}
             </p>
           </div>
 
           {/* Contextual Options */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            {activeQuestion.options.map((opt) => {
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 min-w-0">
+            {(activeQuestion.options || []).map((opt) => {
               const selected = selectedOptionId === opt.id;
               return (
                 <button
@@ -573,20 +577,20 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                   type="button"
                   data-testid={`tailor-inquiry-option-${opt.id}`}
                   onClick={() => setSelectedOptionId(selected ? null : opt.id)}
-                  className={`text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                  className={`w-full min-h-[44px] text-left p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 min-w-0 overflow-hidden ${
                     selected
                       ? 'border-[#0D7A53] bg-[#E6F7F0]/55 dark:bg-emerald-950/35 ring-1 ring-[#0D7A53]/25'
                       : 'border-black/12 dark:border-white/12 bg-[#FAF8F5]/60 dark:bg-zinc-950/60 hover:border-black/30 dark:hover:border-white/30'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="font-serif text-[15px] font-medium text-[#141413] dark:text-zinc-100 leading-snug">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <span className="font-serif text-[15px] font-medium text-[#141413] dark:text-zinc-100 leading-snug break-words">
                         {opt.label}
                       </span>
                       {selected && <Check size={14} className="text-[#0D7A53] shrink-0 mt-0.5" />}
                     </div>
-                    <p className="font-sans text-[11.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                    <p className="font-sans text-xs sm:text-[11.5px] text-zinc-600 dark:text-zinc-400 leading-relaxed break-words">
                       {opt.summary}
                     </p>
                   </div>
@@ -596,7 +600,7 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
           </div>
 
           {/* Freeform Write-In */}
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 min-w-0 max-w-full">
             <label
               htmlFor={`inq-freeform-${activeQuestion.id}`}
               className="block font-sans text-xs font-medium text-zinc-700 dark:text-zinc-300"
@@ -606,19 +610,19 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
             <textarea
               id={`inq-freeform-${activeQuestion.id}`}
               data-testid="tailor-inquiry-freeform"
-              rows={2}
+              rows={3}
               value={freeform}
               onChange={(e) => setFreeform(e.target.value)}
               placeholder={activeQuestion.placeholder}
-              className="w-full rounded-lg border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 px-3 py-2 font-serif text-sm text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-[#0D7A53]"
+              className="w-full min-w-0 max-w-full box-border min-h-[88px] rounded-lg border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 px-3 py-2.5 font-serif text-base sm:text-sm text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-[#0D7A53] resize-y"
             />
           </div>
 
           {/* Optional Reject Interpretation Panel */}
           {showRejectBox && (
-            <div className="rounded-xl border border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/25 p-4 space-y-2.5">
+            <div className="rounded-xl border border-amber-500/35 bg-amber-50/70 dark:bg-amber-950/25 p-3.5 sm:p-4 space-y-2.5 min-w-0 max-w-full">
               <div className="flex items-center gap-1.5 text-xs font-sans font-medium text-amber-900 dark:text-amber-200">
-                <AlertCircle size={13} />
+                <AlertCircle size={13} className="shrink-0" />
                 <span>Reject Mimi&apos;s reading of your references</span>
               </div>
               <input
@@ -627,21 +631,21 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Optional: what did this observation get wrong?"
-                className="w-full rounded-lg border border-amber-500/30 bg-white dark:bg-zinc-900 px-3 py-2 font-sans text-xs text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-amber-600"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[38px] rounded-lg border border-amber-500/30 bg-white dark:bg-zinc-900 px-3 py-2 font-sans text-base sm:text-xs text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-amber-600"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-testid="tailor-inquiry-reject-confirm"
                   onClick={handleRejectConfirm}
-                  className="px-3 py-1.5 rounded-md bg-amber-900 dark:bg-amber-200 text-white dark:text-amber-950 font-sans text-xs font-medium cursor-pointer"
+                  className="min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 rounded-md bg-amber-900 dark:bg-amber-200 text-white dark:text-amber-950 font-sans text-xs font-medium cursor-pointer whitespace-nowrap"
                 >
                   Confirm Rejection
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowRejectBox(false)}
-                  className="px-3 py-1.5 rounded-md text-xs font-sans text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                  className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md text-xs font-sans text-zinc-600 dark:text-zinc-300 cursor-pointer whitespace-nowrap"
                 >
                   Cancel
                 </button>
@@ -650,44 +654,46 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
           )}
 
           {/* Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-black/10 dark:border-white/10">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-black/10 dark:border-white/10 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 data-testid="tailor-inquiry-submit"
                 disabled={!selectedOptionId && !freeform.trim()}
                 onClick={handleSubmit}
-                className="px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] hover:bg-[#0D7A53] dark:hover:bg-emerald-400 text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] hover:bg-[#0D7A53] dark:hover:bg-emerald-400 text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
-                <Sparkles size={12} />
+                <Sparkles size={12} className="shrink-0" />
                 <span>Stage Provisional Answer</span>
               </button>
 
-              <button
-                type="button"
-                data-testid="tailor-inquiry-skip"
-                onClick={handleSkip}
-                className="px-3 py-2 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <SkipForward size={12} />
-                <span>Skip</span>
-              </button>
+              <div className="flex items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  data-testid="tailor-inquiry-skip"
+                  onClick={handleSkip}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] justify-center px-3 py-2 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <SkipForward size={12} className="shrink-0" />
+                  <span>Skip</span>
+                </button>
 
-              <button
-                type="button"
-                data-testid="tailor-inquiry-reject"
-                onClick={() => setShowRejectBox((v) => !v)}
-                className="px-3 py-2 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-600 dark:text-zinc-300 hover:border-amber-600 hover:text-amber-800 inline-flex items-center gap-1 cursor-pointer"
-              >
-                <ThumbsDown size={12} />
-                <span>Reject reading</span>
-              </button>
+                <button
+                  type="button"
+                  data-testid="tailor-inquiry-reject"
+                  onClick={() => setShowRejectBox((v) => !v)}
+                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] justify-center px-3 py-2 rounded-lg border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-600 dark:text-zinc-300 hover:border-amber-600 hover:text-amber-800 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <ThumbsDown size={12} className="shrink-0" />
+                  <span>Reject reading</span>
+                </button>
+              </div>
             </div>
 
             <button
               type="button"
               onClick={onJumpToCommencer}
-              className="text-xs font-sans text-zinc-500 hover:text-[#0D7A53] hover:underline cursor-pointer"
+              className="min-h-[36px] sm:min-h-0 text-xs font-sans text-zinc-500 hover:text-[#0D7A53] hover:underline cursor-pointer text-center sm:text-right whitespace-nowrap"
             >
               Adjust Commencer frames
             </button>
@@ -696,34 +702,34 @@ export const TailorGuidedInquiry: React.FC<TailorGuidedInquiryProps> = ({
       ) : (
         <div
           data-testid="tailor-inquiry-complete"
-          className="rounded-2xl border border-[#0D7A53]/30 bg-[#E6F7F0]/35 dark:bg-emerald-950/25 p-8 text-center space-y-4"
+          className="rounded-2xl border border-[#0D7A53]/30 bg-[#E6F7F0]/35 dark:bg-emerald-950/25 p-5 sm:p-8 text-center space-y-4"
         >
           <div className="w-10 h-10 rounded-full bg-[#0D7A53] text-white flex items-center justify-center mx-auto">
             <Check size={18} />
           </div>
           <div className="space-y-1">
-            <h3 className="font-serif italic text-2xl text-[#141413] dark:text-zinc-50">
+            <h3 className="font-serif italic text-xl sm:text-2xl text-[#141413] dark:text-zinc-50 [text-wrap:balance]">
               Your six chapters are articulated.
             </h3>
-            <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400 max-w-lg mx-auto">
+            <p className="font-sans text-xs text-zinc-600 dark:text-zinc-400 max-w-lg mx-auto leading-relaxed">
               Review your Compiled Aesthetic Dossier, verify identity separation, and approve provisional laws before sending this sensibility into Studio.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={onProceedToDossier}
-              className="px-5 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-5 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <span>Review &amp; Approve Dossier</span>
-              <ArrowRight size={13} />
+              <ArrowRight size={13} className="shrink-0" />
             </button>
             <button
               type="button"
               onClick={onResetInquiryProgress}
-              className="px-4 py-2.5 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-4 py-2.5 rounded-lg border border-black/15 dark:border-white/15 bg-white dark:bg-zinc-900 text-xs font-sans text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw size={12} />
+              <RotateCcw size={12} className="shrink-0" />
               <span>Re-run Inquiry</span>
             </button>
           </div>

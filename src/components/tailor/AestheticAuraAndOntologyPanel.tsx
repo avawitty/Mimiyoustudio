@@ -1,5 +1,16 @@
 import React, { useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import {
+  ARCHIVAL_EASE,
+  TAILOR_CARD_HOVER,
+  TAILOR_CARD_REST_SHADOW,
+  TAILOR_CARD_TAP,
+  TAILOR_LAYOUT_SPRING,
+  TAILOR_REORDER_TRANSITION,
+  TAILOR_SPRING,
+} from '../EditorialPlateMotion';
+import {
+  ChevronDown,
   Download,
   Plus,
   Shield,
@@ -29,6 +40,63 @@ import {
   isInteractiveCardClick,
   PorcelainProvenanceDrawer,
 } from '../PorcelainProvenanceDrawer';
+import { TailorCardOrderControls, TailorGridSortBar } from './TailorGridSortBar';
+import {
+  TailorCategoryFilterPills,
+  type TailorCardCategory,
+} from './TailorCategoryFilterPills';
+import { TailorMultiSelectFilterBar } from './TailorMultiSelectFilterBar';
+import {
+  extractFacetOptions,
+  matchesSelectedFacets,
+  toggleFacetSelection,
+  type TailorFacetMatchMode,
+} from '../../utils/tailorFacetFilter';
+import { TailorTouchpointBadge } from './TailorTouchpointBadge';
+import { collectCardTouchpoints } from '../../utils/tailorTouchpoints';
+import { TailorCardAccordionDrawer } from './TailorCardAccordionDrawer';
+import { TailorCardActionBar } from './TailorCardActionBar';
+import { TailorResonanceBadge } from './TailorResonanceBadge';
+import { TailorResonanceTagBar } from './TailorResonanceTagBar';
+import { TailorCardSelectCheckbox, TailorExportMenu } from './TailorExportMenu';
+import { TailorGridSearchInput } from './TailorGridSearchInput';
+import { matchesTailorQuery } from '../../utils/tailorGridSearch';
+import {
+  handleTailorTiltPointerLeave,
+  handleTailorTiltPointerMove,
+} from '../../utils/tailorParallaxTilt';
+import { scoreInfluencePostureResonance } from '../../utils/tailorResonance';
+import {
+  toggleSelectedCardId,
+  type TailorExportProfileRecord,
+} from '../../utils/tailorProfileExport';
+import {
+  countResonanceTags,
+  matchesResonanceTags,
+  resolveResonanceTags,
+  toggleResonanceTag,
+  type TailorResonanceTagId,
+} from '../../utils/tailorResonanceTags';
+import {
+  buildClonedProfileName,
+  buildProfileDnaPayload,
+  exportProfileDnaJson,
+} from '../../utils/tailorProfileActions';
+import {
+  applyCardOrder,
+  hasCustomCardOrder,
+  loadTailorGridOrder,
+  moveCardById,
+  nudgeCardByOffset,
+  saveTailorGridOrder,
+  sortCardIdsByDate,
+  sortCardIdsByLabel,
+  sortCardIdsByScore,
+  sortCardIdsByTouchpoints,
+  type TailorGridSortMode,
+} from '../../utils/tailorGridOrder';
+
+const POSTURE_ORDER_STORAGE_KEY = 'mimi_tailor_posture_grid_order';
 
 interface AestheticAuraAndOntologyPanelProps {
   calibration: TailorCalibrationInput;
@@ -81,6 +149,77 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
   );
 
   const [activeTab, setActiveTab] = useState<'aura' | 'influence' | 'laws' | 'evolution'>('aura');
+  const [expandedPostureKey, setExpandedPostureKey] = useState<TailorInfluencePreset | null>(null);
+  const [postureCategory, setPostureCategory] = useState<TailorCardCategory>('all');
+  const [postureSearchQuery, setPostureSearchQuery] = useState('');
+  const [postureResonanceTags, setPostureResonanceTags] = useState<TailorResonanceTagId[]>([]);
+  const [postureSelectedFacets, setPostureSelectedFacets] = useState<string[]>([]);
+  const [postureSelectedExportIds, setPostureSelectedExportIds] = useState<string[]>([]);
+  const [postureFacetMatchMode, setPostureFacetMatchMode] = useState<TailorFacetMatchMode>('any');
+  const [postureOrder, setPostureOrder] = useState<string[]>(() =>
+    loadTailorGridOrder(POSTURE_ORDER_STORAGE_KEY)
+  );
+  const [postureSortMode, setPostureSortMode] = useState<TailorGridSortMode>(() =>
+    loadTailorGridOrder(POSTURE_ORDER_STORAGE_KEY).length > 0 ? 'custom' : 'default'
+  );
+  const [draggedPostureKey, setDraggedPostureKey] = useState<TailorInfluencePreset | null>(null);
+  const [dragOverPostureKey, setDragOverPostureKey] = useState<TailorInfluencePreset | null>(null);
+  const prefersReducedMotion = Boolean(useReducedMotion());
+
+  const defaultPostureKeys = Object.keys(INFLUENCE_PRESET_CONFIGS) as TailorInfluencePreset[];
+  const orderedPostureKeys = applyCardOrder(
+    defaultPostureKeys,
+    (k) => k,
+    postureOrder
+  );
+  const isPostureOrderCustom = hasCustomCardOrder(orderedPostureKeys, defaultPostureKeys);
+
+  const commitPostureOrder = (nextIds: string[], mode: TailorGridSortMode) => {
+    setPostureOrder(nextIds);
+    setPostureSortMode(mode);
+    saveTailorGridOrder(POSTURE_ORDER_STORAGE_KEY, nextIds);
+  };
+  const matchesPostureSearch = (presetKey: TailorInfluencePreset) => {
+    const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+    const clonedLabels = (ontology.statements || [])
+      .filter((s) => s.evidenceRefs?.includes(`cloned_from:${presetKey}`))
+      .map((s) => s.customDomainLabel);
+    return matchesTailorQuery(postureSearchQuery, [
+      presetKey,
+      c.label,
+      c.description,
+      calibration.brandIdentity?.brandName,
+      calibration.brandIdentity?.monogramText,
+      aura.emotionalAtmosphere,
+      aura.aestheticTensions,
+      laws.map((l) => l.interpretation),
+      clonedLabels,
+    ]);
+  };
+  const getPostureResonanceTags = (presetKey: TailorInfluencePreset): TailorResonanceTagId[] => {
+    const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+    const explicitTags: TailorResonanceTagId[] = [];
+    if (c.executionFidelityWeight >= 75) explicitTags.push('archival');
+    if (c.dissonanceDial >= 50) explicitTags.push('experimental');
+    if (c.expansionTolerance < 55) explicitTags.push('minimal');
+    if (c.conceptualIdentityWeight >= 75) explicitTags.push('editorial');
+    if (c.dissonanceDial >= 60) explicitTags.push('cinematic');
+    return resolveResonanceTags({
+      texts: [
+        presetKey,
+        c.label,
+        c.description,
+        aura.emotionalAtmosphere,
+        aura.aestheticTensions,
+        calibration.materiality,
+        calibration.culturalLineage,
+        calibration.editorialIntent,
+        laws.map((l) => l.interpretation),
+      ],
+      hexes: calibration.chromatics?.favoriteColors,
+      explicitTags,
+    });
+  };
   const [newLawText, setNewLawText] = useState('');
   const [newLawEnforcement, setNewLawEnforcement] =
     useState<CreativeLawEnforcement>('preference');
@@ -260,14 +399,14 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
         if (isInteractiveCardClick(e.target)) return;
         setOntologyProvenanceExpanded((prev) => !prev);
       }}
-      className="porcelain-card rounded-3xl p-5 sm:p-7 space-y-6 border border-nous-border/80 min-w-0"
+      className="porcelain-card rounded-3xl p-4 sm:p-7 space-y-6 border border-nous-border/80 min-w-0 max-w-full overflow-hidden"
     >
-      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-nous-border pb-5">
-        <div className="space-y-1">
-          <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold block">
+      <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-nous-border pb-5 min-w-0">
+        <div className="space-y-1 min-w-0 flex-1">
+          <span className="text-[10px] font-mono uppercase tracking-[0.14em] sm:tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400 font-semibold block break-words">
             Expressive Ontology · Medium-Independent Identity
           </span>
-          <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+          <h3 className="font-serif italic text-[1.45rem] sm:text-3xl leading-[1.15] text-nous-text break-words [text-wrap:balance]">
             Aesthetic Aura, Creative Laws &amp; Influence
           </h3>
           <p className="font-sans text-xs text-nous-subtle mt-1 max-w-2xl leading-relaxed">
@@ -310,7 +449,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
       )}
 
       {/* Rounded Segmented Sub-navigation */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border">
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border max-w-full overflow-x-auto no-scrollbar">
         {(
           [
             { id: 'aura', label: 'Aesthetic Aura', icon: Sparkles },
@@ -326,22 +465,42 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`min-h-[38px] px-3.5 py-2 rounded-xl text-[10.5px] font-mono uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              className={`relative min-h-[40px] sm:min-h-[38px] px-3 sm:px-3.5 py-2 rounded-xl text-[10px] sm:text-[10.5px] font-mono uppercase tracking-[0.1em] sm:tracking-[0.12em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
-                  ? 'bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/40 font-semibold shadow-xs'
-                  : 'text-nous-subtle hover:text-nous-text border border-transparent'
+                  ? 'text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                  : 'text-nous-subtle hover:text-nous-text'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
+              {isActive && (
+                <motion.span
+                  layoutId="tailor-ontology-tab-pill"
+                  aria-hidden="true"
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : TAILOR_SPRING
+                  }
+                  className="absolute inset-0 rounded-xl bg-white dark:bg-zinc-900 border border-[#109E6C]/40 shadow-xs"
+                />
+              )}
+              <Icon className="relative z-10 w-3.5 h-3.5 shrink-0" />
+              <span className="relative z-10">{tab.label}</span>
             </button>
           );
         })}
       </div>
 
+      <AnimatePresence mode="wait" initial={false}>
       {/* TAB 1: AESTHETIC AURA */}
       {activeTab === 'aura' && (
-        <div className="space-y-5">
+        <motion.div
+          key="ontology-tab-aura"
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+          className="space-y-5"
+        >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="block text-[9.5px] font-mono uppercase tracking-[0.16em] text-nous-subtle">
@@ -352,7 +511,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={aura.ambientIdentity}
                 onChange={(e) => updateAura({ ambientIdentity: e.target.value })}
                 placeholder="What makes your work unmistakably yours across any medium?"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -364,7 +523,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={aura.emotionalAtmosphere}
                 onChange={(e) => updateAura({ emotionalAtmosphere: e.target.value })}
                 placeholder="e.g., Quiet structural poise, tender melancholy, crisp intellectual warmth"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -378,7 +537,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   updateAura({ conceptualAssociations: splitCommaList(e.target.value) })
                 }
                 placeholder="Ideas, cultural references, rituals, or architectural metaphors..."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -390,7 +549,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={aura.perceptualIntention}
                 onChange={(e) => updateAura({ perceptualIntention: e.target.value })}
                 placeholder="How should someone feel five seconds after encountering the work?"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -402,7 +561,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={aura.aestheticTensions.join(', ')}
                 onChange={(e) => updateAura({ aestheticTensions: splitCommaList(e.target.value) })}
                 placeholder="e.g., Monastic restraint vs. sensuous warmth, precision vs. weathered grain"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -414,7 +573,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={aura.whatBreaksAura.join(', ')}
                 onChange={(e) => updateAura({ whatBreaksAura: splitCommaList(e.target.value) })}
                 placeholder="e.g., Over-explained captions, glossy stock lighting, forced luxury clichés"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           </div>
@@ -449,39 +608,566 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
               {ontology.applyTechnicalMechanics !== false ? 'Active' : 'Aura Only'}
             </button>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 2: INFLUENCE POSTURE */}
       {activeTab === 'influence' && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {(Object.keys(INFLUENCE_PRESET_CONFIGS) as TailorInfluencePreset[]).map((presetKey) => {
+        <motion.div
+          key="ontology-tab-influence"
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+          className="space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {(() => {
+              const facetMatchedPostures = orderedPostureKeys.filter((presetKey) => {
+                const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+                return (
+                  matchesPostureSearch(presetKey) &&
+                  matchesResonanceTags(getPostureResonanceTags(presetKey), postureResonanceTags) &&
+                  matchesSelectedFacets(
+                    {
+                      domains: [
+                        c.executionFidelityWeight >= 75 ? 'Faithful' : 'Fluid',
+                        c.dissonanceDial >= 50 ? 'Experimental' : 'Grounded',
+                      ],
+                      lineages: [
+                        c.conceptualIdentityWeight >= 75 ? 'High Identity' : 'Balanced Identity',
+                        c.expansionTolerance >= 60 ? 'Expansive' : 'Restrained',
+                      ],
+                      traits: [
+                        c.dissonanceDial >= 60 ? 'High Dissonance' : 'Measured',
+                        ...aura.aestheticTensions.slice(0, 2),
+                      ],
+                    },
+                    postureSelectedFacets,
+                    postureFacetMatchMode
+                  )
+                );
+              });
+              return (
+                <TailorCategoryFilterPills
+                  value={postureCategory}
+                  onChange={setPostureCategory}
+                  counts={{
+                    all: facetMatchedPostures.length,
+                    active: facetMatchedPostures.filter((k) => influence.preset === k).length,
+                    archived: facetMatchedPostures.filter((k) => influence.preset !== k).length,
+                    calibration: facetMatchedPostures.filter((k) => {
+                      const c = INFLUENCE_PRESET_CONFIGS[k];
+                      return c.executionFidelityWeight >= 45 || c.dissonanceDial >= 50;
+                    }).length,
+                  }}
+                  layoutGroupId="tailor-posture-category"
+                  ariaLabel="Filter influence postures by category"
+                  testId="tailor-posture-category-pills"
+                  compact
+                />
+              );
+            })()}
+            <TailorGridSortBar
+              testId="tailor-posture-sort"
+              compact
+              activeSort={isPostureOrderCustom ? postureSortMode : 'default'}
+              hasCustomOrder={isPostureOrderCustom}
+              onSortResonance={(explicitDir) => {
+                const nextDir =
+                  explicitDir ||
+                  (isPostureOrderCustom && postureSortMode === 'resonance_desc' ? 'asc' : 'desc');
+                commitPostureOrder(
+                  sortCardIdsByScore(
+                    defaultPostureKeys,
+                    (k) => k,
+                    (k) => scoreInfluencePostureResonance(INFLUENCE_PRESET_CONFIGS[k], influence),
+                    nextDir,
+                    (k) => INFLUENCE_PRESET_CONFIGS[k].label
+                  ),
+                  nextDir === 'desc' ? 'resonance_desc' : 'resonance_asc'
+                );
+              }}
+              onSortDate={(explicitDir) => {
+                const nextDir =
+                  explicitDir ||
+                  (isPostureOrderCustom && postureSortMode === 'date_desc' ? 'asc' : 'desc');
+                const statements = ontology.statements || [];
+                commitPostureOrder(
+                  sortCardIdsByDate(
+                    defaultPostureKeys,
+                    (k) => k,
+                    (k) => {
+                      const relatedTs = statements
+                        .filter((s) => s.evidenceRefs?.includes(`cloned_from:${k}`))
+                        .reduce((max, s) => Math.max(max, s.updatedAt || 0), 0);
+                      if (relatedTs > 0) return relatedTs;
+                      return influence.preset === k ? Date.now() : 0;
+                    },
+                    nextDir,
+                    (k) => INFLUENCE_PRESET_CONFIGS[k].label
+                  ),
+                  nextDir === 'desc' ? 'date_desc' : 'date_asc'
+                );
+              }}
+              onSortTouchpoints={() => {
+                const nextDir =
+                  isPostureOrderCustom && postureSortMode === 'touchpoints_desc'
+                    ? 'asc'
+                    : 'desc';
+                const sharedCount = collectCardTouchpoints([
+                  aura.emotionalAtmosphere,
+                  aura.aestheticTensions.slice(0, 2),
+                  laws.slice(0, 2).map((l) => l.interpretation),
+                ]).length;
+                commitPostureOrder(
+                  sortCardIdsByTouchpoints(
+                    defaultPostureKeys,
+                    (k) => k,
+                    () => sharedCount,
+                    nextDir,
+                    (k) => INFLUENCE_PRESET_CONFIGS[k].label
+                  ),
+                  nextDir === 'desc' ? 'touchpoints_desc' : 'touchpoints_asc'
+                );
+              }}
+              onSortAsc={() =>
+                commitPostureOrder(
+                  sortCardIdsByLabel(
+                    defaultPostureKeys,
+                    (k) => k,
+                    (k) => INFLUENCE_PRESET_CONFIGS[k].label,
+                    'asc'
+                  ),
+                  'alpha_asc'
+                )
+              }
+              onSortDesc={() =>
+                commitPostureOrder(
+                  sortCardIdsByLabel(
+                    defaultPostureKeys,
+                    (k) => k,
+                    (k) => INFLUENCE_PRESET_CONFIGS[k].label,
+                    'desc'
+                  ),
+                  'alpha_desc'
+                )
+              }
+              onResetOrder={() => commitPostureOrder([], 'default')}
+            />
+          </div>
+
+          {(() => {
+            const getPostureFacets = (presetKey: TailorInfluencePreset) => {
+              const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+              return {
+                domains: [
+                  c.executionFidelityWeight >= 75 ? 'Faithful' : 'Fluid',
+                  c.dissonanceDial >= 50 ? 'Experimental' : 'Grounded',
+                ],
+                lineages: [
+                  c.conceptualIdentityWeight >= 75 ? 'High Identity' : 'Balanced Identity',
+                  c.expansionTolerance >= 60 ? 'Expansive' : 'Restrained',
+                ],
+                traits: [
+                  c.dissonanceDial >= 60 ? 'High Dissonance' : 'Measured',
+                  ...aura.aestheticTensions.slice(0, 2),
+                ],
+              };
+            };
+            const postureFacetOptions = extractFacetOptions(
+              orderedPostureKeys,
+              getPostureFacets
+            );
+            const postureResonanceTagCounts = countResonanceTags(
+              orderedPostureKeys.filter((k) => matchesPostureSearch(k)),
+              getPostureResonanceTags,
+              postureResonanceTags
+            );
+            const visiblePostureKeys = orderedPostureKeys.filter((presetKey) => {
+              if (postureCategory === 'active' && influence.preset !== presetKey) return false;
+              if (postureCategory === 'archived' && influence.preset === presetKey) return false;
+              if (postureCategory === 'calibration') {
+                const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+                if (!(c.executionFidelityWeight >= 45 || c.dissonanceDial >= 50)) return false;
+              }
+              return (
+                matchesPostureSearch(presetKey) &&
+                matchesResonanceTags(getPostureResonanceTags(presetKey), postureResonanceTags) &&
+                matchesSelectedFacets(
+                  getPostureFacets(presetKey),
+                  postureSelectedFacets,
+                  postureFacetMatchMode
+                )
+              );
+            });
+            const postureExportRecords: TailorExportProfileRecord[] = visiblePostureKeys.map(
+              (presetKey) => {
+                const c = INFLUENCE_PRESET_CONFIGS[presetKey];
+                const tags = getPostureResonanceTags(presetKey).map(
+                  (t) => t.charAt(0).toUpperCase() + t.slice(1)
+                );
+                return {
+                  id: presetKey,
+                  kind: 'Influence Posture',
+                  title: c.label,
+                  handleOrOwner: calibration.brandIdentity?.brandName || undefined,
+                  status: influence.preset === presetKey ? 'active' : 'available',
+                  resonanceScore: scoreInfluencePostureResonance(c, influence),
+                  resonanceTags: tags,
+                  paletteHexes: calibration.chromatics?.favoriteColors || [],
+                  touchpoints: collectCardTouchpoints([
+                    aura.emotionalAtmosphere,
+                    aura.aestheticTensions.slice(0, 2),
+                    laws.slice(0, 2).map((l) => l.interpretation),
+                  ]),
+                  summary: c.description,
+                };
+              }
+            );
+            return (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <TailorGridSearchInput
+                    value={postureSearchQuery}
+                    onChange={setPostureSearchQuery}
+                    placeholder="Search postures by @handle, label, tension, or keyword..."
+                    ariaLabel="Search influence postures"
+                    matchCount={visiblePostureKeys.length}
+                    totalCount={orderedPostureKeys.length}
+                    testId="tailor-posture-search"
+                    compact
+                    className="flex-1 sm:max-w-md"
+                  />
+                  <TailorExportMenu
+                    collectionTitle="Influence Postures"
+                    collectionSlug="tailor-influence-postures"
+                    records={postureExportRecords}
+                    selectedIds={postureSelectedExportIds}
+                    onSelectAll={() => setPostureSelectedExportIds([...visiblePostureKeys])}
+                    onClearSelection={() => setPostureSelectedExportIds([])}
+                    testId="tailor-posture-export"
+                    compact
+                  />
+                </div>
+                <TailorResonanceTagBar
+                  tags={postureResonanceTagCounts}
+                  selectedTags={postureResonanceTags}
+                  totalCount={orderedPostureKeys.filter((k) => matchesPostureSearch(k)).length}
+                  onToggle={(tag) =>
+                    setPostureResonanceTags((prev) => toggleResonanceTag(prev, tag))
+                  }
+                  onClear={() => setPostureResonanceTags([])}
+                  layoutGroupId="tailor-posture-resonance-tags"
+                  ariaLabel="Filter influence postures by resonance tag"
+                  testId="tailor-posture-resonance-tags"
+                  compact
+                />
+                <TailorMultiSelectFilterBar
+                  options={postureFacetOptions}
+                  selectedIds={postureSelectedFacets}
+                  matchMode={postureFacetMatchMode}
+                  onMatchModeChange={setPostureFacetMatchMode}
+                  onToggle={(id) =>
+                    setPostureSelectedFacets((prev) => toggleFacetSelection(prev, id))
+                  }
+                  onClear={() => setPostureSelectedFacets([])}
+                  ariaLabel="Filter influence postures by domain, lineage, or trait tags"
+                  testId="tailor-posture-facet-bar"
+                  compact
+                />
+                {visiblePostureKeys.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-nous-border bg-white/60 dark:bg-zinc-900/50 p-4 text-center space-y-2">
+                    <p className="font-serif italic text-xs text-nous-subtle">
+                      {postureSearchQuery.trim()
+                        ? `No influence postures match “${postureSearchQuery.trim()}”.`
+                        : 'No influence postures match the active filter combination.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostureCategory('all');
+                        setPostureSearchQuery('');
+                        setPostureResonanceTags([]);
+                        setPostureSelectedFacets([]);
+                      }}
+                      className="px-3 py-1 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer"
+                    >
+                      Show All
+                    </button>
+                  </div>
+                ) : (
+          <LayoutGroup id="tailor-posture-grid">
+          <motion.div
+            layout
+            layoutDependency={visiblePostureKeys.join('|')}
+            transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
+            onPointerMove={handleTailorTiltPointerMove}
+            onPointerLeave={handleTailorTiltPointerLeave}
+            onPointerCancel={handleTailorTiltPointerLeave}
+            className="tailor-chamber-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-4 pt-2 items-start"
+          >
+            {visiblePostureKeys.map((presetKey, idx, visibleKeys) => {
               const cfg = INFLUENCE_PRESET_CONFIGS[presetKey];
               const isSelected = influence.preset === presetKey;
+              const isDragging = draggedPostureKey === presetKey;
+              const isDropTarget =
+                dragOverPostureKey === presetKey && draggedPostureKey !== presetKey;
+              const postureResonanceScore = scoreInfluencePostureResonance(cfg, influence);
+              const postureTouchpoints = collectCardTouchpoints([
+                aura.emotionalAtmosphere,
+                aura.aestheticTensions.slice(0, 2),
+                laws.slice(0, 2).map((l) => l.interpretation),
+              ]);
               return (
-                <button
+                <motion.div
                   key={presetKey}
-                  type="button"
-                  onClick={() => applyInfluencePreset(presetKey)}
-                  className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
-                    isSelected
-                      ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-200 shadow-xs'
-                      : 'border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 text-nous-text hover:border-[#109E6C]/60'
+                  layout="position"
+                  layoutDependency={visiblePostureKeys.join('|')}
+                  initial={false}
+                  animate={{
+                    opacity: isDragging ? 0.55 : 1,
+                    y: 0,
+                    scale: 1,
+                    zIndex: isDragging ? 30 : 0,
+                    ...(prefersReducedMotion ? {} : { boxShadow: TAILOR_CARD_REST_SHADOW }),
+                  }}
+                  whileHover={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_HOVER}
+                  whileTap={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_TAP}
+                  transition={prefersReducedMotion ? { duration: 0 } : TAILOR_REORDER_TRANSITION}
+                  data-testid={`tailor-posture-card-${presetKey}`}
+                  data-drop-target={isDropTarget ? 'true' : 'false'}
+                  className={`tailor-luminous-card relative will-change-transform rounded-2xl ${
+                    isDragging ? 'z-30' : ''
                   }`}
                 >
-                  <div className="font-serif text-base font-semibold">{cfg.label}</div>
-                  <p
-                    className={`text-[11.5px] mt-1 leading-relaxed ${
-                      isSelected ? 'text-[#0D7A53]/85 dark:text-emerald-300/90' : 'text-nous-subtle'
+                  <TailorCardSelectCheckbox
+                    selected={postureSelectedExportIds.includes(presetKey)}
+                    label={cfg.label}
+                    onToggle={() =>
+                      setPostureSelectedExportIds((prev) => toggleSelectedCardId(prev, presetKey))
+                    }
+                    testId={`tailor-posture-select-${presetKey}`}
+                  />
+                  <TailorResonanceBadge
+                    score={postureResonanceScore}
+                    testId={`tailor-posture-resonance-${presetKey}`}
+                  />
+                  <div
+                    draggable
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={expandedPostureKey === presetKey}
+                    onDragStart={(e) => {
+                      setDraggedPostureKey(presetKey);
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', presetKey);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'move';
+                      if (dragOverPostureKey !== presetKey) {
+                        setDragOverPostureKey(presetKey);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverPostureKey === presetKey) {
+                        setDragOverPostureKey(null);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      const sourceId =
+                        draggedPostureKey || (e.dataTransfer.getData('text/plain') as TailorInfluencePreset);
+                      if (sourceId && sourceId !== presetKey) {
+                        commitPostureOrder(
+                          moveCardById(orderedPostureKeys, sourceId, presetKey),
+                          'custom'
+                        );
+                      }
+                      setDraggedPostureKey(null);
+                      setDragOverPostureKey(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedPostureKey(null);
+                      setDragOverPostureKey(null);
+                    }}
+                    onClick={() => {
+                      applyInfluencePreset(presetKey);
+                      setExpandedPostureKey((prev) =>
+                        prev === presetKey ? null : presetKey
+                      );
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        applyInfluencePreset(presetKey);
+                        setExpandedPostureKey((prev) =>
+                          prev === presetKey ? null : presetKey
+                        );
+                      }
+                    }}
+                    className={`relative h-full w-full text-left p-4 rounded-2xl border transition-[border-color,color,background-color] duration-200 cursor-pointer overflow-hidden ${
+                      isDropTarget
+                        ? 'border-[#109E6C] ring-2 ring-[#109E6C]/50 bg-[#E6F7F0]/60 dark:bg-emerald-950/40'
+                        : isSelected
+                        ? 'border-transparent text-[#0D7A53] dark:text-emerald-200 shadow-xs'
+                        : 'border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 text-nous-text hover:border-[#109E6C]/60'
                     }`}
                   >
-                    {cfg.description}
-                  </p>
-                </button>
+                    {isSelected && (
+                      <motion.span
+                        layoutId="tailor-influence-preset-ring"
+                        aria-hidden="true"
+                        transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
+                        className="pointer-events-none absolute inset-0 rounded-2xl border border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/50 shadow-xs"
+                      />
+                    )}
+                    <div className="relative z-10 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-serif text-base font-semibold leading-tight">{cfg.label}</div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <TailorTouchpointBadge
+                            touchpoints={postureTouchpoints}
+                            active={expandedPostureKey === presetKey}
+                            testId={`tailor-posture-touchpoints-${presetKey}`}
+                            onInspect={() =>
+                              setExpandedPostureKey((prev) =>
+                                prev === presetKey ? null : presetKey
+                              )
+                            }
+                          />
+                          <TailorCardOrderControls
+                            label={cfg.label}
+                            orientation="horizontal"
+                            canMovePrev={idx > 0}
+                            canMoveNext={idx < visibleKeys.length - 1}
+                            testIdPrefix={`tailor-posture-move-${presetKey}`}
+                            onMovePrev={() => {
+                              const prevKey = visibleKeys[idx - 1];
+                              if (prevKey) {
+                                commitPostureOrder(
+                                  moveCardById(orderedPostureKeys, presetKey, prevKey),
+                                  'custom'
+                                );
+                              }
+                            }}
+                            onMoveNext={() => {
+                              const nextKey = visibleKeys[idx + 1];
+                              if (nextKey) {
+                                commitPostureOrder(
+                                  moveCardById(orderedPostureKeys, presetKey, nextKey),
+                                  'custom'
+                                );
+                              }
+                            }}
+                          />
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${
+                              expandedPostureKey === presetKey ? 'rotate-180' : 'opacity-55'
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <TailorCardActionBar
+                        profileName={cfg.label}
+                        testIdPrefix={`tailor-posture-actions-${presetKey}`}
+                        compact
+                        onClone={() => {
+                          const existingLabels = (ontology.statements || [])
+                            .map((s) => s.customDomainLabel || '')
+                            .filter(Boolean);
+                          const clonedLabel = buildClonedProfileName(cfg.label, existingLabels);
+                          const now = Date.now();
+                          const clonedStatement: ExpressiveStatement = {
+                            id: `stmt_posture_${now}_${Math.random().toString(36).slice(2, 6)}`,
+                            domain: 'custom',
+                            customDomainLabel: clonedLabel,
+                            statement: `${cfg.description} (Identity ${cfg.conceptualIdentityWeight}%, Conventions ${cfg.expressiveConventionsWeight}%, Fidelity ${cfg.executionFidelityWeight}%, Expansion ${cfg.expansionTolerance}%, Dissonance ${cfg.dissonanceDial}%).`,
+                            scope: 'personal',
+                            evidenceRefs: [`cloned_from:${presetKey}`],
+                            creatorConfirmed: true,
+                            updatedAt: now,
+                          };
+                          onUpdateOntology({
+                            ...ontology,
+                            influenceCalibration: {
+                              ...influence,
+                              preset: presetKey,
+                              conceptualIdentityWeight: cfg.conceptualIdentityWeight,
+                              expressiveConventionsWeight: cfg.expressiveConventionsWeight,
+                              executionFidelityWeight: cfg.executionFidelityWeight,
+                              expansionTolerance: cfg.expansionTolerance,
+                              dissonanceDial: cfg.dissonanceDial,
+                            },
+                            statements: [...(ontology.statements || []), clonedStatement],
+                          });
+                          setImportStatus(`Cloned "${cfg.label}" into ontology as "${clonedLabel}".`);
+                        }}
+                        onExportDna={() => {
+                          const payload = buildProfileDnaPayload({
+                            profileType: 'influence_posture',
+                            id: presetKey,
+                            name: cfg.label,
+                            summary: cfg.description,
+                            attributes: {
+                              active: influence.preset === presetKey,
+                              presetKey,
+                            },
+                            dna: {
+                              weights: {
+                                conceptualIdentityWeight: cfg.conceptualIdentityWeight,
+                                expressiveConventionsWeight: cfg.expressiveConventionsWeight,
+                                executionFidelityWeight: cfg.executionFidelityWeight,
+                                expansionTolerance: cfg.expansionTolerance,
+                                dissonanceDial: cfg.dissonanceDial,
+                              },
+                              emotionalAtmosphere: aura.emotionalAtmosphere,
+                              aestheticTensions: aura.aestheticTensions,
+                              creativeLaws: laws.slice(0, 6),
+                            },
+                          });
+                          exportProfileDnaJson(payload);
+                        }}
+                      />
+                      <p
+                        className={`text-[11.5px] leading-relaxed transition-colors duration-200 ${
+                          isSelected ? 'text-[#0D7A53]/85 dark:text-emerald-300/90' : 'text-nous-subtle'
+                        }`}
+                      >
+                        {cfg.description}
+                      </p>
+                      <TailorCardAccordionDrawer
+                        isOpen={expandedPostureKey === presetKey}
+                        drawerKey={`posture-drawer-${presetKey}`}
+                        testId={`tailor-posture-drawer-${presetKey}`}
+                        weights={[
+                          { label: 'Conceptual Identity', value: cfg.conceptualIdentityWeight },
+                          { label: 'Expressive Conventions', value: cfg.expressiveConventionsWeight },
+                          { label: 'Execution Fidelity', value: cfg.executionFidelityWeight },
+                          { label: 'Expansion Tolerance', value: cfg.expansionTolerance },
+                          { label: 'Productive Dissonance', value: cfg.dissonanceDial },
+                        ]}
+                        toneTags={[
+                          presetKey,
+                          cfg.executionFidelityWeight >= 75 ? 'faithful' : 'fluid',
+                          cfg.dissonanceDial >= 50 ? 'experimental' : 'grounded',
+                        ]}
+                        touchpoints={postureTouchpoints}
+                      />
+                    </div>
+                  </div>
+                </motion.div>
               );
             })}
-          </div>
+          </motion.div>
+          </LayoutGroup>
+                )}
+              </>
+            );
+          })()}
+
+
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 p-4 sm:p-5">
             {(
@@ -536,7 +1222,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   })
                 }
                 placeholder="e.g., Emotional pacing, negative space, refusal of sales hype"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -556,16 +1242,23 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   })
                 }
                 placeholder="e.g., Medium formats, unexpected color accents, unfamiliar genres"
-                className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 3: CREATIVE LAWS */}
       {activeTab === 'laws' && (
-        <div className="space-y-5">
+        <motion.div
+          key="ontology-tab-laws"
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+          className="space-y-5"
+        >
           <div className="rounded-2xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800/80 p-4 sm:p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div className="md:col-span-2 space-y-1">
@@ -577,10 +1270,10 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   value={newLawText}
                   onChange={(e) => setNewLawText(e.target.value)}
                   placeholder="e.g., Never let headline typography crowd architectural silence."
-                  className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-base sm:text-sm font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
                   Enforcement Classification
                 </label>
@@ -589,7 +1282,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   onChange={(e) =>
                     setNewLawEnforcement(e.target.value as CreativeLawEnforcement)
                   }
-                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs font-mono text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-base sm:text-xs font-mono text-nous-text focus:outline-none focus:border-[#109E6C]"
                 >
                   {LAW_ENFORCEMENT_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -631,14 +1324,14 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                 value={newLawContexts}
                 onChange={(e) => setNewLawContexts(e.target.value)}
                 placeholder="Applies when contexts (comma-separated, optional)"
-                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
               <input
                 type="text"
                 value={newLawExclusions}
                 onChange={(e) => setNewLawExclusions(e.target.value)}
                 placeholder="Exclude in mediums/contexts (comma-separated, optional)"
-                className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
 
@@ -716,12 +1409,19 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
               ))}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 4: EVOLUTION, NEGATIVE NUANCE & CUSTOM DOMAINS */}
       {activeTab === 'evolution' && (
-        <div className="space-y-6">
+        <motion.div
+          key="ontology-tab-evolution"
+          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+          className="space-y-6"
+        >
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="space-y-1.5">
               <label className="block text-[9.5px] font-mono uppercase tracking-[0.14em] text-nous-subtle">
@@ -737,7 +1437,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   })
                 }
                 placeholder="Comma-separated adjacent aesthetics that miss your register"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -754,7 +1454,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   })
                 }
                 placeholder="Tropes that make your taste look performative or pastiche"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="space-y-1.5">
@@ -771,7 +1471,7 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   })
                 }
                 placeholder="Explicit anti-patterns to resist across campaigns and zines"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border px-3.5 py-2.5 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
           </div>
@@ -806,38 +1506,38 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                     })
                   }
                   placeholder={placeholder}
-                  className="w-full min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
             ))}
           </div>
 
           {/* Custom Expressive Domains */}
-          <div className="border-t border-nous-border pt-5 space-y-3">
+          <div className="border-t border-nous-border pt-5 space-y-3 min-w-0">
             <div>
               <h4 className="font-serif text-base font-semibold text-nous-text">
                 Custom Expressive Domains
               </h4>
-              <p className="text-xs text-nous-subtle mt-0.5">
+              <p className="text-xs text-nous-subtle mt-0.5 leading-relaxed">
                 Add optional domain-specific write-ins (e.g., Scent &amp; Olfactory, Exhibition
                 Architecture, Sonic Texture, Garment Drape) that persist through compilation and
                 export.
               </p>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 min-w-0">
               <input
                 type="text"
                 value={newDomainLabel}
                 onChange={(e) => setNewDomainLabel(e.target.value)}
                 placeholder="Domain title (e.g., Olfactory & Space)"
-                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
               <input
                 type="text"
                 value={newDomainNotes}
                 onChange={(e) => setNewDomainNotes(e.target.value)}
                 placeholder="Expressive guidance for this domain..."
-                className="md:col-span-2 min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                className="w-full min-w-0 max-w-full box-border md:col-span-2 min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl border border-nous-border bg-[#F7F4EE] dark:bg-zinc-800 text-base sm:text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
               />
             </div>
             <div className="flex justify-end">
@@ -881,8 +1581,9 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       <PorcelainProvenanceDrawer
         eyebrow="TAILOR ONTOLOGY · EXPRESSIVE AURA PROVENANCE"

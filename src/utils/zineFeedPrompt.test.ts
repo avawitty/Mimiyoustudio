@@ -5,6 +5,7 @@ import {
   buildPrefilledStudioUrl,
   buildPublicCompiledPromptBlock,
   buildZineStudioPrompt,
+  describePromptCustomization,
   extractZineChromaticRegister,
   extractZineDossierSummary,
   hasEditedPrefilledPrompt,
@@ -117,4 +118,31 @@ test('hasEditedPrefilledPrompt stays false until visitor changes the prompt', ()
     hasEditedPrefilledPrompt(`${studioPrompt}\nShift the light to coastal fog at dusk.`, attribution),
     true
   );
+});
+
+test('describePromptCustomization reports calm word deltas for edited prefilled prompts', () => {
+  const attribution = {
+    zineId: 'zine_1',
+    title: 'Travertine Silence',
+    prefilledPrompt: 'Warm limestone corridor at dusk.',
+    entryOrigin: 'feed' as const,
+    stagedAtIso: new Date().toISOString(),
+  };
+
+  const untouched = describePromptCustomization('Warm limestone corridor at dusk.', attribution);
+  assert.equal(untouched.isCustomized, false);
+  assert.equal(untouched.wordDelta, 0);
+
+  const expanded = describePromptCustomization(
+    'Warm limestone corridor at dusk with winter fog.',
+    attribution
+  );
+  assert.equal(expanded.isCustomized, true);
+  assert.equal(expanded.wordDelta, 3);
+  assert.equal(expanded.label, 'Customized · +3 words');
+
+  const swapped = describePromptCustomization('Cold granite atrium at dawn.', attribution);
+  assert.equal(swapped.isCustomized, true);
+  assert.equal(swapped.wordDelta, 0);
+  assert.equal(swapped.label, 'Customized');
 });

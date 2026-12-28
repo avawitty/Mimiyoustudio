@@ -287,3 +287,71 @@ test('populateCalibrationFromJournalTouchpoints stages provisional draft without
     'Expected dossier observed evidence to cite scanned recent journals'
   );
 });
+
+test('extractJournalTouchpointsFromZines and inquiry/dossier engines handle malformed legacy Firestore records without crashing', () => {
+  const malformedZines = [
+    null,
+    { id: 'broken-no-title' },
+    {
+      id: 'legacy-llm-zine',
+      userId: 'u1',
+      userHandle: '@u1',
+      likes: 0,
+      title: 'Legacy Field Notes',
+      timestamp: 1766000000000,
+      tone: { label: 'Editorial' },
+      tags: ['#stone', null, { name: 'archive' }, 42],
+      content: {
+        title: 'Legacy Field Notes',
+        tombstone: { materials: 'Travertine, Raw linen' },
+        semioticTouchpoints: {
+          object: { title: { label: 'Brass Hinge' }, materialSubstrate: ['Patina brass'] },
+          touchpoints: [null, { name: 'Stone Bowl' }],
+          lexicon: { term: 123, definition: null },
+        },
+        analysis: {
+          visualPalette: '#1C1917, #FAF8F5',
+          emotionalPalette: [{ label: 'Quietude' }, null],
+          recurringThemes: 'Silence, Memory',
+          vibeIndex: [{ name: 'Monograph' }, 99],
+          centralMetaphor: { value: 'A sunlit courtyard' },
+        },
+        pages: [null, { imagePrompt: 'Honed travertine gallery', headline: 'Plate I' }],
+      },
+    },
+  ] as unknown as ZineMetadata[];
+
+  const legacyCalibration = {
+    ...DEFAULT_CALIBRATION,
+    editorialIntent: undefined as unknown as string,
+    expressiveOntology: {
+      schemaVersion: 2,
+      influenceCalibration: { preset: 'legacy_custom_preset' as any },
+    } as any,
+  } as TailorCalibrationInput;
+
+  const ex = extractJournalTouchpointsFromZines({
+    zines: malformedZines,
+    drafts: [null as any, { id: 'd1', title: 42 as any, customTopicTags: 'Ceramics' as any }],
+    calibration: legacyCalibration,
+  });
+
+  assert.equal(ex.sources.length, 1);
+  assert.ok(ex.byKind.palette.some((p) => p.label === '#1C1917'));
+  assert.ok(ex.byKind.atmosphere.some((a) => a.label === 'Quietude'));
+
+  const qs = generateTailorInquiryQuestions({
+    calibration: legacyCalibration,
+    commencerSlots: [],
+    journalExtraction: ex,
+  });
+  assert.ok(qs.length > 0);
+
+  const compiled = compileTailorThreeRepresentations({
+    calibration: legacyCalibration,
+    commencerSlots: [],
+    journalExtraction: ex,
+  });
+  assert.ok(compiled.dossier.sections.length >= 6);
+});
+

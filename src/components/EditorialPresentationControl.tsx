@@ -1,8 +1,76 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import {
+  TAILOR_CARD_HOVER,
+  TAILOR_CARD_REST_SHADOW,
+  TAILOR_CARD_TAP,
+  TAILOR_LAYOUT_SPRING,
+  TAILOR_REORDER_TRANSITION,
+  TAILOR_SPRING,
+} from './EditorialPlateMotion';
+import { TailorGridSearchInput } from './tailor/TailorGridSearchInput';
+import { TailorCardOrderControls, TailorGridSortBar } from './tailor/TailorGridSortBar';
+import {
+  TailorCategoryFilterPills,
+  type TailorCardCategory,
+} from './tailor/TailorCategoryFilterPills';
+import { TailorMultiSelectFilterBar } from './tailor/TailorMultiSelectFilterBar';
+import {
+  extractFacetOptions,
+  matchesSelectedFacets,
+  toggleFacetSelection,
+  type TailorFacetMatchMode,
+} from '../utils/tailorFacetFilter';
+import { TailorCardAccordionDrawer } from './tailor/TailorCardAccordionDrawer';
+import { TailorCardActionBar } from './tailor/TailorCardActionBar';
+import { TailorResonanceBadge } from './tailor/TailorResonanceBadge';
+import { TailorResonanceTagBar } from './tailor/TailorResonanceTagBar';
+import { TailorCardSelectCheckbox, TailorExportMenu } from './tailor/TailorExportMenu';
+import { TailorTouchpointBadge } from './tailor/TailorTouchpointBadge';
+import {
+  toggleSelectedCardId,
+  type TailorExportProfileRecord,
+} from '../utils/tailorProfileExport';
+import {
+  countResonanceTags,
+  matchesResonanceTags,
+  resolveResonanceTags,
+  toggleResonanceTag,
+  type TailorResonanceTagId,
+} from '../utils/tailorResonanceTags';
+import {
+  scoreCustomEditorialPresetResonance,
+  scoreEditorialLayoutPresetResonance,
+} from '../utils/tailorResonance';
+import {
+  buildClonedProfileName,
+  buildProfileDnaPayload,
+  exportProfileDnaJson,
+} from '../utils/tailorProfileActions';
+import { matchesTailorQuery } from '../utils/tailorGridSearch';
+import {
+  handleTailorTiltPointerLeave,
+  handleTailorTiltPointerMove,
+} from '../utils/tailorParallaxTilt';
+import { collectCardTouchpoints } from '../utils/tailorTouchpoints';
+import {
+  applyCardOrder,
+  hasCustomCardOrder,
+  loadTailorGridOrder,
+  moveCardById,
+  nudgeCardByOffset,
+  saveTailorGridOrder,
+  sortCardIdsByDate,
+  sortCardIdsByLabel,
+  sortCardIdsByScore,
+  sortCardIdsByTouchpoints,
+  type TailorGridSortMode,
+} from '../utils/tailorGridOrder';
 import {
   BookmarkPlus,
   BookOpen,
   Check,
+  ChevronDown,
   Columns2,
   LayoutGrid,
   MoveHorizontal,
@@ -148,12 +216,165 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
   const tokens = resolveEditorialPresentationTokens(presentation);
   const plateOne = tokens.getPlateGridSpans(0);
   const hapticsOn = tokens.hapticsEnabled;
+  const prefersReducedMotion = Boolean(useReducedMotion());
 
   const [savedPresets, setSavedPresets] = useState<CustomEditorialPreset[]>(() =>
     loadCustomEditorialPresets()
   );
   const [customPresetName, setCustomPresetName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [expandedPresetId, setExpandedPresetId] = useState<EditorialLayoutPresetId | null>(null);
+  const [expandedCustomPresetId, setExpandedCustomPresetId] = useState<string | null>(null);
+  const [layoutSearchQuery, setLayoutSearchQuery] = useState('');
+  const [customPresetSearchQuery, setCustomPresetSearchQuery] = useState('');
+  const [layoutResonanceTags, setLayoutResonanceTags] = useState<TailorResonanceTagId[]>([]);
+  const [customResonanceTags, setCustomResonanceTags] = useState<TailorResonanceTagId[]>([]);
+  const [layoutCategory, setLayoutCategory] = useState<TailorCardCategory>('all');
+  const [customCategory, setCustomCategory] = useState<TailorCardCategory>('all');
+  const [layoutSelectedFacets, setLayoutSelectedFacets] = useState<string[]>([]);
+  const [layoutSelectedExportIds, setLayoutSelectedExportIds] = useState<string[]>([]);
+  const [customSelectedExportIds, setCustomSelectedExportIds] = useState<string[]>([]);
+  const [customSelectedFacets, setCustomSelectedFacets] = useState<string[]>([]);
+  const [layoutFacetMatchMode, setLayoutFacetMatchMode] = useState<TailorFacetMatchMode>('any');
+  const [customFacetMatchMode, setCustomFacetMatchMode] = useState<TailorFacetMatchMode>('any');
+  const layoutOrderStorageKey = `mimi_tailor_layout_preset_order_${source}`;
+  const customOrderStorageKey = `mimi_tailor_custom_preset_order_${source}`;
+  const [layoutPresetOrder, setLayoutPresetOrder] = useState<string[]>(() =>
+    loadTailorGridOrder(layoutOrderStorageKey)
+  );
+  const [layoutSortMode, setLayoutSortMode] = useState<TailorGridSortMode>(() =>
+    loadTailorGridOrder(layoutOrderStorageKey).length > 0 ? 'custom' : 'default'
+  );
+  const [customPresetOrder, setCustomPresetOrder] = useState<string[]>(() =>
+    loadTailorGridOrder(customOrderStorageKey)
+  );
+  const [customSortMode, setCustomSortMode] = useState<TailorGridSortMode>(() =>
+    loadTailorGridOrder(customOrderStorageKey).length > 0 ? 'custom' : 'default'
+  );
+  const [draggedLayoutPresetId, setDraggedLayoutPresetId] = useState<EditorialLayoutPresetId | null>(null);
+  const [dragOverLayoutPresetId, setDragOverLayoutPresetId] = useState<EditorialLayoutPresetId | null>(null);
+  const [draggedCustomPresetId, setDraggedCustomPresetId] = useState<string | null>(null);
+  const [dragOverCustomPresetId, setDragOverCustomPresetId] = useState<string | null>(null);
+
+  const defaultLayoutPresetIds = ORDERED_EDITORIAL_PRESETS.map((p) => p.id);
+  const orderedLayoutPresets = applyCardOrder(
+    ORDERED_EDITORIAL_PRESETS,
+    (p) => p.id,
+    layoutPresetOrder
+  );
+  const orderedLayoutPresetIds = orderedLayoutPresets.map((p) => p.id);
+  const isLayoutOrderCustom = hasCustomCardOrder(orderedLayoutPresetIds, defaultLayoutPresetIds);
+  const commitLayoutPresetOrder = (nextIds: string[], mode: TailorGridSortMode) => {
+    setLayoutPresetOrder(nextIds);
+    setLayoutSortMode(mode);
+    saveTailorGridOrder(layoutOrderStorageKey, nextIds);
+  };
+  const matchesLayoutPresetSearch = (preset: (typeof ORDERED_EDITORIAL_PRESETS)[number]) =>
+    matchesTailorQuery(layoutSearchQuery, [
+      preset.id,
+      preset.name,
+      preset.tagline,
+      preset.defaults.spacing,
+      preset.defaults.imageCadence,
+      preset.defaults.typography.replace(/-/g, ' '),
+      source,
+    ]);
+  const getLayoutPresetResonanceTags = (
+    preset: (typeof ORDERED_EDITORIAL_PRESETS)[number]
+  ): TailorResonanceTagId[] => {
+    const explicitTags: TailorResonanceTagId[] = [];
+    if (preset.id === 'gallery-plate') explicitTags.push('cinematic', 'minimal');
+    if (preset.defaults.spacing === 'generous') explicitTags.push('minimal');
+    return resolveResonanceTags({
+      texts: [
+        preset.id,
+        preset.name,
+        preset.tagline,
+        preset.defaults.spacing,
+        preset.defaults.imageCadence,
+        preset.defaults.typography.replace(/-/g, ' '),
+      ],
+      explicitTags,
+    });
+  };
+  const getCustomPresetResonanceTags = (
+    preset: CustomEditorialPreset
+  ): TailorResonanceTagId[] => {
+    const summary = getCustomPresetFaceSummary(preset);
+    const layoutName =
+      EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name || 'Monograph';
+    const explicitTags: TailorResonanceTagId[] = [];
+    if (preset.presentation.preset === 'gallery-plate') {
+      explicitTags.push('cinematic', 'minimal');
+    }
+    return resolveResonanceTags({
+      texts: [
+        preset.name,
+        preset.presentation.preset,
+        layoutName,
+        summary.pairSummary,
+        summary.displayFace.name,
+        summary.bodyFace.name,
+        preset.presentation.marginPreset,
+        preset.presentation.readingMode,
+      ],
+      explicitTags,
+    });
+  };
+
+  const defaultCustomPresetIds = savedPresets.map((p) => p.id);
+  const orderedSavedPresets = applyCardOrder(savedPresets, (p) => p.id, customPresetOrder);
+  const orderedCustomPresetIds = orderedSavedPresets.map((p) => p.id);
+  const isCustomOrderCustom = hasCustomCardOrder(orderedCustomPresetIds, defaultCustomPresetIds);
+  const commitCustomPresetOrder = (nextIds: string[], mode: TailorGridSortMode) => {
+    setCustomPresetOrder(nextIds);
+    setCustomSortMode(mode);
+    saveTailorGridOrder(customOrderStorageKey, nextIds);
+  };
+
+  const getCustomPresetFacets = (preset: CustomEditorialPreset) => {
+    const summary = getCustomPresetFaceSummary(preset);
+    const layoutName =
+      EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name || 'Monograph';
+    const scale = preset.presentation.opticalScale ?? 100;
+    return {
+      domains: [layoutName, preset.presentation.marginPreset || 'editorial'],
+      lineages: [summary.displayFace.name, summary.bodyFace.name],
+      traits: [
+        preset.isFavorite ? 'Favorite' : 'Standard',
+        scale === 100 ? '100% Scale' : 'Scaled',
+      ],
+    };
+  };
+  const customPresetFacetOptions = extractFacetOptions(
+    orderedSavedPresets,
+    getCustomPresetFacets
+  );
+
+  const filteredSavedPresets = orderedSavedPresets.filter((preset) => {
+    const summary = getCustomPresetFaceSummary(preset);
+    const layoutName =
+      EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name || 'Monograph';
+    return (
+      matchesResonanceTags(getCustomPresetResonanceTags(preset), customResonanceTags) &&
+      matchesSelectedFacets(
+        getCustomPresetFacets(preset),
+        customSelectedFacets,
+        customFacetMatchMode
+      ) &&
+      matchesTailorQuery(customPresetSearchQuery, [
+        preset.name,
+        layoutName,
+        summary.pairSummary,
+        summary.displayFace.name,
+        summary.bodyFace.name,
+        preset.presentation.marginPreset,
+        preset.presentation.readingMode,
+        source,
+        `${preset.presentation.opticalScale ?? 100}%`,
+      ])
+    );
+  });
 
   useEffect(() => {
     const syncPresets = () => setSavedPresets(loadCustomEditorialPresets());
@@ -387,14 +608,22 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                     title={modeTitle}
                     data-testid={`reading-mode-${id}`}
                     onClick={() => updateField('readingMode', id, 'preset_select')}
-                    className={`px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                    className={`relative px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                       active
-                        ? 'bg-nous-text text-nous-base font-semibold'
+                        ? 'text-nous-base font-semibold'
                         : 'text-nous-subtle hover:text-nous-text'
                     }`}
                   >
-                    <Icon size={12} className="shrink-0" />
-                    <span>{label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId={`editorial-reading-mode-pill-${source}`}
+                        aria-hidden="true"
+                        transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
+                        className="absolute inset-0 bg-nous-text"
+                      />
+                    )}
+                    <Icon size={12} className="relative z-10 shrink-0" />
+                    <span className="relative z-10">{label}</span>
                   </button>
                 );
               })}
@@ -404,57 +633,571 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
       </div>
 
       {/* Visual Preset Cards — 2x2 in Tailor/Studio compact panels, 4-up in full-width reader drawer */}
-      <div
-        data-testid="editorial-preset-grid"
-        className={
-          compact
-            ? 'grid grid-cols-1 sm:grid-cols-2 gap-3'
-            : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3'
-        }
-      >
-        {ORDERED_EDITORIAL_PRESETS.map((preset) => {
-          const active = presentation.preset === preset.id;
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {(() => {
+          const facetMatchedLayoutPresets = orderedLayoutPresets.filter(
+            (preset) =>
+              matchesLayoutPresetSearch(preset) &&
+              matchesResonanceTags(getLayoutPresetResonanceTags(preset), layoutResonanceTags) &&
+              matchesSelectedFacets(
+                {
+                  domains: [preset.defaults.spacing, preset.defaults.imageCadence],
+                  lineages: [preset.defaults.typography.replace(/-/g, ' ')],
+                  traits: [
+                    preset.id === 'gallery-plate' ? 'Full-Bleed' : 'Structured Grid',
+                    preset.defaults.spacing === 'generous' ? 'Expansive' : 'Editorial Density',
+                  ],
+                },
+                layoutSelectedFacets,
+                layoutFacetMatchMode
+              )
+          );
           return (
-            <button
-              key={preset.id}
-              type="button"
-              data-testid={`layout-preset-${preset.id}`}
-              onClick={() => {
-                triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
-                onChange(
-                  applyEditorialPreset(preset.id, {
-                    source,
-                    preserveReadingMode: presentation.readingMode,
-                    preserveHapticsEnabled: hapticsOn,
-                  })
-                );
+            <TailorCategoryFilterPills
+              value={layoutCategory}
+              onChange={setLayoutCategory}
+              counts={{
+                all: facetMatchedLayoutPresets.length,
+                active: facetMatchedLayoutPresets.filter((p) => presentation.preset === p.id).length,
+                archived: facetMatchedLayoutPresets.filter((p) => presentation.preset !== p.id).length,
+                calibration: facetMatchedLayoutPresets.filter((p) => p.id !== 'gallery-plate').length,
               }}
-              className={`min-w-0 text-left p-3.5 border transition-colors cursor-pointer space-y-2.5 ${
-                active
-                  ? 'border-nous-text bg-nous-base ring-1 ring-[#109E6C]/35'
-                  : 'border-nous-border bg-nous-base/65 hover:border-nous-subtle'
+              layoutGroupId={`editorial-preset-category-${source}`}
+              ariaLabel="Filter layout presets by category"
+              testId={`editorial-preset-category-pills-${source}`}
+              compact
+            />
+          );
+        })()}
+        <TailorGridSortBar
+          testId={`editorial-preset-sort-${source}`}
+          compact
+          activeSort={isLayoutOrderCustom ? layoutSortMode : 'default'}
+          hasCustomOrder={isLayoutOrderCustom}
+          onSortResonance={(explicitDir) => {
+            const nextDir =
+              explicitDir ||
+              (isLayoutOrderCustom && layoutSortMode === 'resonance_desc' ? 'asc' : 'desc');
+            commitLayoutPresetOrder(
+              sortCardIdsByScore(
+                ORDERED_EDITORIAL_PRESETS,
+                (p) => p.id,
+                (p) => scoreEditorialLayoutPresetResonance(p.id, p.defaults, presentation),
+                nextDir,
+                (p) => p.name
+              ),
+              nextDir === 'desc' ? 'resonance_desc' : 'resonance_asc'
+            );
+          }}
+          onSortDate={(explicitDir) => {
+            const nextDir =
+              explicitDir ||
+              (isLayoutOrderCustom && layoutSortMode === 'date_desc' ? 'asc' : 'desc');
+            commitLayoutPresetOrder(
+              sortCardIdsByDate(
+                ORDERED_EDITORIAL_PRESETS,
+                (p) => p.id,
+                (p) => (presentation.preset === p.id ? presentation.updatedAt : 0),
+                nextDir,
+                (p) => p.name
+              ),
+              nextDir === 'desc' ? 'date_desc' : 'date_asc'
+            );
+          }}
+          onSortTouchpoints={() => {
+            const nextDir =
+              isLayoutOrderCustom && layoutSortMode === 'touchpoints_desc'
+                ? 'asc'
+                : 'desc';
+            commitLayoutPresetOrder(
+              sortCardIdsByTouchpoints(
+                ORDERED_EDITORIAL_PRESETS,
+                (p) => p.id,
+                (p) => {
+                  const previewTokens = resolveEditorialPresentationTokens(
+                    applyEditorialPreset(p.id, {
+                      source,
+                      preserveReadingMode: presentation.readingMode,
+                      preserveHapticsEnabled: hapticsOn,
+                    })
+                  );
+                  const gridOne = previewTokens.getPlateGridSpans(0);
+                  return collectCardTouchpoints([
+                    gridOne.isFullPlate
+                      ? 'Full 12-column plate'
+                      : `${gridOne.mediaSpan} / ${gridOne.proseSpan} column split`,
+                    `${presentation.marginPreset || 'balanced'} margins`,
+                    `${presentation.readingMode || 'continuous'} mode`,
+                  ]).length;
+                },
+                nextDir,
+                (p) => p.name
+              ),
+              nextDir === 'desc' ? 'touchpoints_desc' : 'touchpoints_asc'
+            );
+          }}
+          onSortAsc={() =>
+            commitLayoutPresetOrder(
+              sortCardIdsByLabel(
+                ORDERED_EDITORIAL_PRESETS,
+                (p) => p.id,
+                (p) => p.name,
+                'asc'
+              ),
+              'alpha_asc'
+            )
+          }
+          onSortDesc={() =>
+            commitLayoutPresetOrder(
+              sortCardIdsByLabel(
+                ORDERED_EDITORIAL_PRESETS,
+                (p) => p.id,
+                (p) => p.name,
+                'desc'
+              ),
+              'alpha_desc'
+            )
+          }
+          onResetOrder={() => commitLayoutPresetOrder([], 'default')}
+        />
+      </div>
+      {(() => {
+        const getLayoutPresetFacets = (preset: (typeof ORDERED_EDITORIAL_PRESETS)[number]) => ({
+          domains: [preset.defaults.spacing, preset.defaults.imageCadence],
+          lineages: [preset.defaults.typography.replace(/-/g, ' ')],
+          traits: [
+            preset.id === 'gallery-plate' ? 'Full-Bleed' : 'Structured Grid',
+            preset.defaults.spacing === 'generous' ? 'Expansive' : 'Editorial Density',
+          ],
+        });
+        const layoutFacetOptions = extractFacetOptions(
+          orderedLayoutPresets,
+          getLayoutPresetFacets
+        );
+        const layoutResonanceTagCounts = countResonanceTags(
+          orderedLayoutPresets.filter((p) => matchesLayoutPresetSearch(p)),
+          getLayoutPresetResonanceTags,
+          layoutResonanceTags
+        );
+        const visibleLayoutPresets = orderedLayoutPresets.filter((preset) => {
+          if (layoutCategory === 'active' && presentation.preset !== preset.id) return false;
+          if (layoutCategory === 'archived' && presentation.preset === preset.id) return false;
+          if (layoutCategory === 'calibration' && preset.id === 'gallery-plate') return false;
+          return (
+            matchesLayoutPresetSearch(preset) &&
+            matchesResonanceTags(getLayoutPresetResonanceTags(preset), layoutResonanceTags) &&
+            matchesSelectedFacets(
+              getLayoutPresetFacets(preset),
+              layoutSelectedFacets,
+              layoutFacetMatchMode
+            )
+          );
+        });
+        const layoutExportRecords: TailorExportProfileRecord[] = visibleLayoutPresets.map(
+          (preset) => ({
+            id: preset.id,
+            kind: 'Layout Preset',
+            title: preset.name,
+            handleOrOwner: source,
+            status: presentation.preset === preset.id ? 'active' : 'preset',
+            resonanceScore: scoreEditorialLayoutPresetResonance(
+              preset.id,
+              preset.defaults,
+              presentation
+            ),
+            resonanceTags: getLayoutPresetResonanceTags(preset).map(
+              (t) => t.charAt(0).toUpperCase() + t.slice(1)
+            ),
+            touchpoints: [
+              preset.defaults.spacing,
+              preset.defaults.imageCadence,
+              preset.defaults.typography.replace(/-/g, ' '),
+            ],
+            summary: preset.tagline,
+            updatedAt: presentation.preset === preset.id ? presentation.updatedAt : undefined,
+          })
+        );
+        return (
+          <>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <TailorGridSearchInput
+                value={layoutSearchQuery}
+                onChange={setLayoutSearchQuery}
+                placeholder="Search layout presets by @handle, typography, cadence, or keyword..."
+                ariaLabel="Search layout presets"
+                matchCount={visibleLayoutPresets.length}
+                totalCount={orderedLayoutPresets.length}
+                testId={`editorial-preset-search-${source}`}
+                compact
+                className="flex-1 sm:max-w-md"
+              />
+              <TailorExportMenu
+                collectionTitle="Editorial Layout Presets"
+                collectionSlug={`editorial-layout-presets-${source}`}
+                records={layoutExportRecords}
+                selectedIds={layoutSelectedExportIds}
+                onSelectAll={() =>
+                  setLayoutSelectedExportIds(visibleLayoutPresets.map((p) => p.id))
+                }
+                onClearSelection={() => setLayoutSelectedExportIds([])}
+                testId={`editorial-preset-export-${source}`}
+                compact
+              />
+            </div>
+            <TailorResonanceTagBar
+              tags={layoutResonanceTagCounts}
+              selectedTags={layoutResonanceTags}
+              totalCount={orderedLayoutPresets.filter((p) => matchesLayoutPresetSearch(p)).length}
+              onToggle={(tag) =>
+                setLayoutResonanceTags((prev) => toggleResonanceTag(prev, tag))
+              }
+              onClear={() => setLayoutResonanceTags([])}
+              layoutGroupId={`editorial-preset-resonance-tags-${source}`}
+              ariaLabel="Filter layout presets by resonance tag"
+              testId={`editorial-preset-resonance-tags-${source}`}
+              compact
+            />
+            <TailorMultiSelectFilterBar
+              options={layoutFacetOptions}
+              selectedIds={layoutSelectedFacets}
+              onToggle={(id) =>
+                setLayoutSelectedFacets((prev) => toggleFacetSelection(prev, id))
+              }
+              onClear={() => setLayoutSelectedFacets([])}
+              matchMode={layoutFacetMatchMode}
+              onMatchModeChange={setLayoutFacetMatchMode}
+              ariaLabel="Filter layout presets by domain, lineage, or trait tags"
+              testId={`editorial-preset-facet-bar-${source}`}
+              compact
+            />
+            {visibleLayoutPresets.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-nous-border bg-nous-surface/40 p-3 text-center space-y-1.5">
+                <p className="font-serif italic text-xs text-nous-subtle">
+                  {layoutSearchQuery.trim()
+                    ? `No layout presets match “${layoutSearchQuery.trim()}”.`
+                    : 'No layout presets match the active filter combination.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLayoutCategory('all');
+                    setLayoutSearchQuery('');
+                    setLayoutResonanceTags([]);
+                    setLayoutSelectedFacets([]);
+                  }}
+                  className="px-2.5 py-1 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 cursor-pointer"
+                >
+                  Show All
+                </button>
+              </div>
+            ) : (
+      <LayoutGroup id={`editorial-preset-grid-${source}`}>
+      <motion.div
+        layout
+        layoutDependency={visibleLayoutPresets.map((p) => p.id).join('|')}
+        transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
+        data-testid="editorial-preset-grid"
+        onPointerMove={handleTailorTiltPointerMove}
+        onPointerLeave={handleTailorTiltPointerLeave}
+        onPointerCancel={handleTailorTiltPointerLeave}
+        className={`tailor-chamber-grid items-start pt-2 ${
+          compact
+            ? 'grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-4'
+            : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-x-3 gap-y-4'
+        }`}
+      >
+        {visibleLayoutPresets.map((preset, idx, visiblePresets) => {
+          const active = presentation.preset === preset.id;
+          const isDragging = draggedLayoutPresetId === preset.id;
+          const isDropTarget =
+            dragOverLayoutPresetId === preset.id && draggedLayoutPresetId !== preset.id;
+          const layoutResonanceScore = scoreEditorialLayoutPresetResonance(
+            preset.id,
+            preset.defaults,
+            presentation
+          );
+          return (
+            <motion.div
+              key={preset.id}
+              layout="position"
+              layoutDependency={visibleLayoutPresets.map((p) => p.id).join('|')}
+              initial={false}
+              animate={{
+                opacity: isDragging ? 0.55 : 1,
+                y: 0,
+                scale: 1,
+                zIndex: isDragging ? 30 : 0,
+                ...(prefersReducedMotion ? {} : { boxShadow: TAILOR_CARD_REST_SHADOW }),
+              }}
+              whileHover={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_HOVER}
+              whileTap={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_TAP}
+              transition={prefersReducedMotion ? { duration: 0 } : TAILOR_REORDER_TRANSITION}
+              data-testid={`layout-preset-${preset.id}`}
+              data-drop-target={isDropTarget ? 'true' : 'false'}
+              className={`tailor-luminous-card relative will-change-transform min-w-0 ${
+                isDragging ? 'z-30' : ''
               }`}
             >
-              <PresetThumbnail presetId={preset.id} active={active} />
-              <div className="min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-serif italic text-[15px] text-nous-text leading-tight truncate">
-                    {preset.name}
-                  </span>
-                  {active && (
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] dark:text-emerald-400 font-semibold shrink-0">
-                      Active
-                    </span>
-                  )}
+              <TailorCardSelectCheckbox
+                selected={layoutSelectedExportIds.includes(preset.id)}
+                label={preset.name}
+                onToggle={() =>
+                  setLayoutSelectedExportIds((prev) => toggleSelectedCardId(prev, preset.id))
+                }
+                testId={`layout-preset-select-${preset.id}`}
+              />
+              <TailorResonanceBadge
+                score={layoutResonanceScore}
+                testId={`layout-preset-resonance-${preset.id}`}
+              />
+              <div
+                draggable
+                role="button"
+                tabIndex={0}
+                aria-expanded={expandedPresetId === preset.id}
+                onDragStart={(e) => {
+                  setDraggedLayoutPresetId(preset.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', preset.id);
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverLayoutPresetId !== preset.id) {
+                    setDragOverLayoutPresetId(preset.id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverLayoutPresetId === preset.id) {
+                    setDragOverLayoutPresetId(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const sourceId =
+                    draggedLayoutPresetId || (e.dataTransfer.getData('text/plain') as EditorialLayoutPresetId);
+                  if (sourceId && sourceId !== preset.id) {
+                    commitLayoutPresetOrder(
+                      moveCardById(orderedLayoutPresetIds, sourceId, preset.id),
+                      'custom'
+                    );
+                  }
+                  setDraggedLayoutPresetId(null);
+                  setDragOverLayoutPresetId(null);
+                }}
+                onDragEnd={() => {
+                  setDraggedLayoutPresetId(null);
+                  setDragOverLayoutPresetId(null);
+                }}
+                onClick={() => {
+                  triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+                  onChange(
+                    applyEditorialPreset(preset.id, {
+                      source,
+                      preserveReadingMode: presentation.readingMode,
+                      preserveHapticsEnabled: hapticsOn,
+                    })
+                  );
+                  setExpandedPresetId((prev) => (prev === preset.id ? null : preset.id));
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+                    onChange(
+                      applyEditorialPreset(preset.id, {
+                        source,
+                        preserveReadingMode: presentation.readingMode,
+                        preserveHapticsEnabled: hapticsOn,
+                      })
+                    );
+                    setExpandedPresetId((prev) => (prev === preset.id ? null : preset.id));
+                  }
+                }}
+                className={`relative h-full w-full min-w-0 text-left p-3.5 border transition-[border-color,background-color] duration-200 cursor-pointer space-y-2.5 overflow-hidden ${
+                  isDropTarget
+                    ? 'border-[#109E6C] ring-2 ring-[#109E6C]/50 bg-[#E6F7F0]/50 dark:bg-emerald-950/35'
+                    : active
+                    ? 'border-transparent bg-nous-base shadow-xs'
+                    : 'border-nous-border bg-nous-base/65 hover:border-nous-subtle'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={`editorial-preset-active-ring-${source}`}
+                    aria-hidden="true"
+                    transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
+                    className="pointer-events-none absolute inset-0 border border-nous-text ring-1 ring-inset ring-[#109E6C]/35 bg-nous-base"
+                  />
+                )}
+                <div className="relative z-10 space-y-2.5">
+                  <PresetThumbnail presetId={preset.id} active={active} />
+                {(() => {
+                  const previewTokens = resolveEditorialPresentationTokens(
+                    applyEditorialPreset(preset.id, {
+                      source,
+                      preserveReadingMode: presentation.readingMode,
+                      preserveHapticsEnabled: hapticsOn,
+                    })
+                  );
+                  const gridOne = previewTokens.getPlateGridSpans(0);
+                  const mediaWeight = gridOne.isFullPlate
+                    ? 100
+                    : Math.round((gridOne.mediaSpan / 12) * 100);
+                  const proseWeight = gridOne.isFullPlate
+                    ? 40
+                    : Math.round((gridOne.proseSpan / 12) * 100);
+                  const layoutTouchpoints = collectCardTouchpoints([
+                    gridOne.isFullPlate
+                      ? 'Full 12-column plate'
+                      : `${gridOne.mediaSpan} / ${gridOne.proseSpan} column split`,
+                    `${presentation.marginPreset || 'balanced'} margins`,
+                    `${presentation.readingMode || 'continuous'} mode`,
+                  ]);
+                  return (
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-serif italic text-[15px] text-nous-text leading-tight truncate">
+                          {preset.name}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {active && (
+                            <span className="font-mono text-[9px] uppercase tracking-widest text-[#0D7A53] dark:text-emerald-400 font-semibold">
+                              Active
+                            </span>
+                          )}
+                          <TailorTouchpointBadge
+                            touchpoints={layoutTouchpoints}
+                            active={expandedPresetId === preset.id}
+                            testId={`layout-preset-touchpoints-${preset.id}`}
+                            onInspect={() =>
+                              setExpandedPresetId((prev) =>
+                                prev === preset.id ? null : preset.id
+                              )
+                            }
+                          />
+                          <TailorCardOrderControls
+                            label={preset.name}
+                            orientation="horizontal"
+                            canMovePrev={idx > 0}
+                            canMoveNext={idx < visiblePresets.length - 1}
+                            testIdPrefix={`layout-preset-move-${preset.id}`}
+                            onMovePrev={() => {
+                              const prevItem = visiblePresets[idx - 1];
+                              if (prevItem) {
+                                commitLayoutPresetOrder(
+                                  moveCardById(orderedLayoutPresetIds, preset.id, prevItem.id),
+                                  'custom'
+                                );
+                              }
+                            }}
+                            onMoveNext={() => {
+                              const nextItem = visiblePresets[idx + 1];
+                              if (nextItem) {
+                                commitLayoutPresetOrder(
+                                  moveCardById(orderedLayoutPresetIds, preset.id, nextItem.id),
+                                  'custom'
+                                );
+                              }
+                            }}
+                          />
+                          <ChevronDown
+                            size={12}
+                            className={`text-nous-subtle transition-transform duration-200 ${
+                              expandedPresetId === preset.id ? 'rotate-180 text-[#0D7A53]' : ''
+                            }`}
+                          />
+                        </div>
+                      </div>
+                      <TailorCardActionBar
+                        profileName={preset.name}
+                        testIdPrefix={`layout-preset-actions-${preset.id}`}
+                        compact
+                        onClone={() => {
+                          const clonedName = buildClonedProfileName(
+                            preset.name,
+                            savedPresets.map((p) => p.name)
+                          );
+                          const { preset: saved, presets } = saveCustomEditorialPreset({
+                            name: clonedName,
+                            presentation: applyEditorialPreset(preset.id, {
+                              source,
+                              preserveReadingMode: presentation.readingMode,
+                              preserveHapticsEnabled: hapticsOn,
+                            }),
+                            isFavorite: false,
+                          });
+                          setSavedPresets(presets);
+                          setSavedNotice(saved.name);
+                          triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+                          window.setTimeout(() => {
+                            setSavedNotice((prev) => (prev === saved.name ? null : prev));
+                          }, 2400);
+                        }}
+                        onExportDna={() => {
+                          const resolvedPresentation = applyEditorialPreset(preset.id, {
+                            source,
+                            preserveReadingMode: presentation.readingMode,
+                            preserveHapticsEnabled: hapticsOn,
+                          });
+                          const payload = buildProfileDnaPayload({
+                            profileType: 'editorial_layout_preset',
+                            id: preset.id,
+                            name: preset.name,
+                            summary: preset.tagline,
+                            attributes: {
+                              active,
+                              spacing: preset.defaults.spacing,
+                              imageCadence: preset.defaults.imageCadence,
+                              typography: preset.defaults.typography,
+                            },
+                            dna: {
+                              defaults: preset.defaults,
+                              presentation: resolvedPresentation,
+                              plateGridSpans: gridOne,
+                            },
+                          });
+                          exportProfileDnaJson(payload);
+                        }}
+                      />
+                      <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
+                        {preset.tagline}
+                      </p>
+                      <TailorCardAccordionDrawer
+                        isOpen={expandedPresetId === preset.id}
+                        drawerKey={`layout-preset-drawer-${preset.id}`}
+                        testId={`layout-preset-drawer-${preset.id}`}
+                        weights={[
+                          { label: 'Plate Presence', value: mediaWeight },
+                          { label: 'Prose Balance', value: proseWeight },
+                          {
+                            label: 'Optical Scale',
+                            value: Math.min(100, Math.round((presentation.opticalScale ?? 100) * 0.8)),
+                          },
+                        ]}
+                        toneTags={[
+                          preset.defaults.spacing,
+                          preset.defaults.imageCadence,
+                          previewTokens.fonts.label,
+                        ]}
+                        touchpoints={layoutTouchpoints}
+                      />
+                    </div>
+                  );
+                })()}
                 </div>
-                <p className="font-sans text-[11px] text-nous-subtle mt-1 leading-snug">
-                  {preset.tagline}
-                </p>
               </div>
-            </button>
+            </motion.div>
           );
         })}
-      </div>
+      </motion.div>
+      </LayoutGroup>
+            )}
+          </>
+        );
+      })()}
+
+
 
       {/* Curated Editorial Font Pairing Selector */}
       <div
@@ -661,44 +1404,428 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
 
           {/* Saved Custom Editorial Presets Library */}
           {savedPresets.length > 0 && (
-            <div
-              data-testid="editorial-saved-custom-presets-grid"
-              className={`pt-2 border-t border-nous-border/70 ${
+            <div className="space-y-2 pt-2 border-t border-nous-border/70">
+              <TailorCategoryFilterPills
+                value={customCategory}
+                onChange={setCustomCategory}
+                counts={{
+                  all: filteredSavedPresets.length,
+                  active: filteredSavedPresets.filter((p) => activeCustomPreset?.id === p.id).length,
+                  archived: filteredSavedPresets.filter(
+                    (p) => activeCustomPreset?.id !== p.id && !p.isFavorite
+                  ).length,
+                  calibration: filteredSavedPresets.filter(
+                    (p) => Boolean(p.isFavorite || (p.presentation.opticalScale ?? 100) !== 100)
+                  ).length,
+                }}
+                layoutGroupId={`editorial-saved-category-${source}`}
+                ariaLabel="Filter saved presets by category"
+                testId={`editorial-saved-category-pills-${source}`}
                 compact
-                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-2'
-                  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2'
+              />
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <TailorGridSearchInput
+                  value={customPresetSearchQuery}
+                  onChange={setCustomPresetSearchQuery}
+                  placeholder="Filter saved presets by @handle, name, font, or layout..."
+                  ariaLabel="Search saved editorial presets"
+                  matchCount={
+                    filteredSavedPresets.filter((p) => {
+                      if (customCategory === 'all') return true;
+                      if (customCategory === 'active') return activeCustomPreset?.id === p.id;
+                      if (customCategory === 'archived') {
+                        return activeCustomPreset?.id !== p.id && !p.isFavorite;
+                      }
+                      return Boolean(p.isFavorite || (p.presentation.opticalScale ?? 100) !== 100);
+                    }).length
+                  }
+                  totalCount={savedPresets.length}
+                  testId={`editorial-saved-preset-search-${source}`}
+                  compact
+                  className="flex-1"
+                />
+                {savedPresets.length > 1 && (
+                  <TailorGridSortBar
+                    testId={`editorial-saved-preset-sort-${source}`}
+                    compact
+                    activeSort={isCustomOrderCustom ? customSortMode : 'default'}
+                    hasCustomOrder={isCustomOrderCustom}
+                    onSortTouchpoints={() => {
+                      const nextDir =
+                        isCustomOrderCustom && customSortMode === 'touchpoints_desc'
+                          ? 'asc'
+                          : 'desc';
+                      commitCustomPresetOrder(
+                        sortCardIdsByTouchpoints(
+                          savedPresets,
+                          (p) => p.id,
+                          (p) => {
+                            const summary = getCustomPresetFaceSummary(p);
+                            const layoutShort =
+                              EDITORIAL_LAYOUT_PRESETS[p.presentation.preset]?.name ||
+                              'Monograph';
+                            return collectCardTouchpoints([
+                              `Display: ${summary.displayFace.name}`,
+                              `Body: ${summary.bodyFace.name}`,
+                              `Layout: ${layoutShort}`,
+                            ]).length;
+                          },
+                          nextDir,
+                          (p) => p.name
+                        ),
+                        nextDir === 'desc' ? 'touchpoints_desc' : 'touchpoints_asc'
+                      );
+                    }}
+                    onSortResonance={(explicitDir) => {
+                      const nextDir =
+                        explicitDir ||
+                        (isCustomOrderCustom && customSortMode === 'resonance_desc' ? 'asc' : 'desc');
+                      commitCustomPresetOrder(
+                        sortCardIdsByScore(
+                          savedPresets,
+                          (p) => p.id,
+                          (p) =>
+                            scoreCustomEditorialPresetResonance(
+                              p.id,
+                              p.presentation,
+                              p.isFavorite,
+                              activeCustomPreset?.id,
+                              presentation
+                            ),
+                          nextDir,
+                          (p) => p.name
+                        ),
+                        nextDir === 'desc' ? 'resonance_desc' : 'resonance_asc'
+                      );
+                    }}
+                    onSortDate={(explicitDir) => {
+                      const nextDir =
+                        explicitDir ||
+                        (isCustomOrderCustom && customSortMode === 'date_desc' ? 'asc' : 'desc');
+                      commitCustomPresetOrder(
+                        sortCardIdsByDate(
+                          savedPresets,
+                          (p) => p.id,
+                          (p) => p.updatedAt || p.createdAt,
+                          nextDir,
+                          (p) => p.name
+                        ),
+                        nextDir === 'desc' ? 'date_desc' : 'date_asc'
+                      );
+                    }}
+                    onSortAsc={() =>
+                      commitCustomPresetOrder(
+                        sortCardIdsByLabel(savedPresets, (p) => p.id, (p) => p.name, 'asc'),
+                        'alpha_asc'
+                      )
+                    }
+                    onSortDesc={() =>
+                      commitCustomPresetOrder(
+                        sortCardIdsByLabel(savedPresets, (p) => p.id, (p) => p.name, 'desc'),
+                        'alpha_desc'
+                      )
+                    }
+                    onResetOrder={() => commitCustomPresetOrder([], 'default')}
+                  />
+                )}
+                <TailorExportMenu
+                  collectionTitle="Saved Editorial Presets"
+                  collectionSlug={`editorial-saved-presets-${source}`}
+                  records={filteredSavedPresets
+                    .filter((p) => {
+                      if (customCategory === 'all') return true;
+                      if (customCategory === 'active') return activeCustomPreset?.id === p.id;
+                      if (customCategory === 'archived') {
+                        return activeCustomPreset?.id !== p.id && !p.isFavorite;
+                      }
+                      return Boolean(p.isFavorite || (p.presentation.opticalScale ?? 100) !== 100);
+                    })
+                    .map((preset) => {
+                      const summary = getCustomPresetFaceSummary(preset);
+                      const layoutName =
+                        EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name || 'Monograph';
+                      return {
+                        id: preset.id,
+                        kind: 'Saved Editorial Preset',
+                        title: preset.name,
+                        handleOrOwner: source,
+                        status: activeCustomPreset?.id === preset.id ? 'active' : preset.isFavorite ? 'favorite' : 'saved',
+                        resonanceScore: scoreCustomEditorialPresetResonance(
+                          preset.id,
+                          preset.presentation,
+                          preset.isFavorite,
+                          activeCustomPreset?.id,
+                          presentation
+                        ),
+                        resonanceTags: getCustomPresetResonanceTags(preset).map(
+                          (t) => t.charAt(0).toUpperCase() + t.slice(1)
+                        ),
+                        touchpoints: [layoutName, summary.pairSummary],
+                        summary: `${layoutName} · ${summary.displayFace.name} / ${summary.bodyFace.name} (${preset.presentation.opticalScale ?? 100}% scale)`,
+                        updatedAt: preset.updatedAt || preset.createdAt,
+                      };
+                    })}
+                  selectedIds={customSelectedExportIds}
+                  onSelectAll={() =>
+                    setCustomSelectedExportIds(
+                      filteredSavedPresets
+                        .filter((p) => {
+                          if (customCategory === 'all') return true;
+                          if (customCategory === 'active') return activeCustomPreset?.id === p.id;
+                          if (customCategory === 'archived') {
+                            return activeCustomPreset?.id !== p.id && !p.isFavorite;
+                          }
+                          return Boolean(p.isFavorite || (p.presentation.opticalScale ?? 100) !== 100);
+                        })
+                        .map((p) => p.id)
+                    )
+                  }
+                  onClearSelection={() => setCustomSelectedExportIds([])}
+                  testId={`editorial-saved-export-${source}`}
+                  compact
+                />
+              </div>
+              <TailorResonanceTagBar
+                tags={countResonanceTags(
+                  orderedSavedPresets,
+                  getCustomPresetResonanceTags,
+                  customResonanceTags
+                )}
+                selectedTags={customResonanceTags}
+                totalCount={orderedSavedPresets.length}
+                onToggle={(tag) =>
+                  setCustomResonanceTags((prev) => toggleResonanceTag(prev, tag))
+                }
+                onClear={() => setCustomResonanceTags([])}
+                layoutGroupId={`editorial-saved-resonance-tags-${source}`}
+                ariaLabel="Filter saved presets by resonance tag"
+                testId={`editorial-saved-resonance-tags-${source}`}
+                compact
+              />
+              <TailorMultiSelectFilterBar
+                options={customPresetFacetOptions}
+                selectedIds={customSelectedFacets}
+                onToggle={(id) =>
+                  setCustomSelectedFacets((prev) => toggleFacetSelection(prev, id))
+                }
+                onClear={() => setCustomSelectedFacets([])}
+                matchMode={customFacetMatchMode}
+                onMatchModeChange={setCustomFacetMatchMode}
+                ariaLabel="Filter saved presets by domain, lineage, or trait tags"
+                testId={`editorial-saved-facet-bar-${source}`}
+                compact
+              />
+              {(() => {
+                const categoryFilteredSavedPresets = filteredSavedPresets.filter((p) => {
+                  if (customCategory === 'all') return true;
+                  if (customCategory === 'active') return activeCustomPreset?.id === p.id;
+                  if (customCategory === 'archived') {
+                    return activeCustomPreset?.id !== p.id && !p.isFavorite;
+                  }
+                  return Boolean(p.isFavorite || (p.presentation.opticalScale ?? 100) !== 100);
+                });
+                return categoryFilteredSavedPresets.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-nous-border bg-nous-surface/40 p-3 text-center space-y-1.5">
+                  <p className="font-serif italic text-xs text-nous-subtle">
+                    {customPresetSearchQuery
+                      ? `No saved presets match “${customPresetSearchQuery}”.`
+                      : customSelectedFacets.length > 0
+                      ? 'No saved presets match the selected filters.'
+                      : `No saved presets in the ${customCategory} category yet.`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomPresetSearchQuery('');
+                      setCustomCategory('all');
+                      setCustomResonanceTags([]);
+                      setCustomSelectedFacets([]);
+                    }}
+                    className="px-2.5 py-1 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 cursor-pointer"
+                  >
+                    Show All
+                  </button>
+                </div>
+              ) : (
+            <LayoutGroup id={`editorial-saved-presets-${source}`}>
+            <motion.div
+              layout
+              layoutDependency={categoryFilteredSavedPresets.map((p) => p.id).join('|')}
+              transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
+              data-testid="editorial-saved-custom-presets-grid"
+              onPointerMove={handleTailorTiltPointerMove}
+              onPointerLeave={handleTailorTiltPointerLeave}
+              onPointerCancel={handleTailorTiltPointerLeave}
+              className={`tailor-chamber-grid items-start pt-2 ${
+                compact
+                  ? 'grid grid-cols-1 sm:grid-cols-2 gap-x-2 gap-y-4'
+                  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-2 gap-y-4'
               }`}
             >
-              {savedPresets.map((preset) => {
+              {categoryFilteredSavedPresets.map((preset, idx) => {
                 const isActive = activeCustomPreset?.id === preset.id;
                 const summary = getCustomPresetFaceSummary(preset);
                 const layoutShort =
                   EDITORIAL_LAYOUT_PRESETS[preset.presentation.preset]?.name ||
                   'Monograph';
+                const customResonanceScore = scoreCustomEditorialPresetResonance(
+                  preset.id,
+                  preset.presentation,
+                  preset.isFavorite,
+                  activeCustomPreset?.id,
+                  presentation
+                );
+                const isDragging = draggedCustomPresetId === preset.id;
+                const isDropTarget =
+                  dragOverCustomPresetId === preset.id && draggedCustomPresetId !== preset.id;
                 return (
-                  <div
+                  <motion.div
                     key={preset.id}
-                    role="button"
-                    tabIndex={0}
-                    data-testid={`editorial-saved-preset-card-${preset.id}`}
-                    onClick={() => handleApplySavedCustomPreset(preset)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        handleApplySavedCustomPreset(preset);
-                      }
+                    layout="position"
+                    layoutDependency={categoryFilteredSavedPresets.map((p) => p.id).join('|')}
+                    initial={false}
+                    animate={{
+                      opacity: isDragging ? 0.55 : 1,
+                      y: 0,
+                      scale: 1,
+                      zIndex: isDragging ? 30 : 0,
+                      ...(prefersReducedMotion ? {} : { boxShadow: TAILOR_CARD_REST_SHADOW }),
                     }}
-                    className={`min-w-0 text-left p-2.5 rounded-xl border transition-colors cursor-pointer space-y-1.5 ${
-                      isActive
-                        ? 'border-[#109E6C] bg-[#109E6C]/8 ring-1 ring-[#109E6C]/35'
-                        : 'border-nous-border bg-nous-surface/50 hover:border-nous-subtle'
+                    whileHover={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_HOVER}
+                    whileTap={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_TAP}
+                    transition={prefersReducedMotion ? { duration: 0 } : TAILOR_REORDER_TRANSITION}
+                    data-testid={`editorial-saved-preset-card-${preset.id}`}
+                    data-drop-target={isDropTarget ? 'true' : 'false'}
+                    className={`tailor-luminous-card relative will-change-transform min-w-0 rounded-xl ${
+                      isDragging ? 'z-30' : ''
                     }`}
                   >
+                    <TailorCardSelectCheckbox
+                      selected={customSelectedExportIds.includes(preset.id)}
+                      label={preset.name}
+                      onToggle={() =>
+                        setCustomSelectedExportIds((prev) => toggleSelectedCardId(prev, preset.id))
+                      }
+                      testId={`editorial-saved-preset-select-${preset.id}`}
+                    />
+                    <TailorResonanceBadge
+                      score={customResonanceScore}
+                      testId={`editorial-saved-preset-resonance-${preset.id}`}
+                    />
+                    <div
+                      draggable={savedPresets.length > 1}
+                      onDragStart={(e) => {
+                        setDraggedCustomPresetId(preset.id);
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', preset.id);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverCustomPresetId !== preset.id) {
+                          setDragOverCustomPresetId(preset.id);
+                        }
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverCustomPresetId === preset.id) {
+                          setDragOverCustomPresetId(null);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const sourceId =
+                          draggedCustomPresetId || e.dataTransfer.getData('text/plain');
+                        if (sourceId && sourceId !== preset.id) {
+                          commitCustomPresetOrder(
+                            moveCardById(orderedCustomPresetIds, sourceId, preset.id),
+                            'custom'
+                          );
+                        }
+                        setDraggedCustomPresetId(null);
+                        setDragOverCustomPresetId(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedCustomPresetId(null);
+                        setDragOverCustomPresetId(null);
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        handleApplySavedCustomPreset(preset);
+                        setExpandedCustomPresetId((prev) =>
+                          prev === preset.id ? null : preset.id
+                        );
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleApplySavedCustomPreset(preset);
+                          setExpandedCustomPresetId((prev) =>
+                            prev === preset.id ? null : preset.id
+                          );
+                        }
+                      }}
+                      aria-expanded={expandedCustomPresetId === preset.id}
+                      className={`relative h-full min-w-0 text-left p-2.5 rounded-xl border transition-[border-color,background-color] duration-200 cursor-pointer space-y-1.5 ${
+                        isDropTarget
+                          ? 'border-[#109E6C] ring-2 ring-[#109E6C]/50 bg-[#E6F7F0]/50 dark:bg-emerald-950/35'
+                          : isActive
+                          ? 'border-[#109E6C] bg-[#109E6C]/8 ring-1 ring-[#109E6C]/35 shadow-xs'
+                          : 'border-nous-border bg-nous-surface/50 hover:border-nous-subtle'
+                      }`}
+                    >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-nous-text truncate">
                         {preset.name}
                       </span>
                       <div className="flex items-center gap-0.5 shrink-0">
+                        <TailorTouchpointBadge
+                          touchpoints={collectCardTouchpoints([
+                            `Display: ${summary.displayFace.name}`,
+                            `Body: ${summary.bodyFace.name}`,
+                            `Layout: ${layoutShort}`,
+                          ])}
+                          active={expandedCustomPresetId === preset.id}
+                          testId={`editorial-saved-preset-touchpoints-${preset.id}`}
+                          onInspect={() =>
+                            setExpandedCustomPresetId((prev) =>
+                              prev === preset.id ? null : preset.id
+                            )
+                          }
+                        />
+                        {savedPresets.length > 1 && (
+                          <TailorCardOrderControls
+                            label={preset.name}
+                            orientation="horizontal"
+                            canMovePrev={idx > 0}
+                            canMoveNext={idx < categoryFilteredSavedPresets.length - 1}
+                            testIdPrefix={`editorial-saved-preset-move-${preset.id}`}
+                            onMovePrev={() => {
+                              const prevItem = categoryFilteredSavedPresets[idx - 1];
+                              if (prevItem) {
+                                commitCustomPresetOrder(
+                                  moveCardById(orderedCustomPresetIds, preset.id, prevItem.id),
+                                  'custom'
+                                );
+                              }
+                            }}
+                            onMoveNext={() => {
+                              const nextItem = categoryFilteredSavedPresets[idx + 1];
+                              if (nextItem) {
+                                commitCustomPresetOrder(
+                                  moveCardById(orderedCustomPresetIds, preset.id, nextItem.id),
+                                  'custom'
+                                );
+                              }
+                            }}
+                          />
+                        )}
+                        <ChevronDown
+                          size={11}
+                          className={`text-nous-subtle mr-0.5 transition-transform duration-200 ${
+                            expandedCustomPresetId === preset.id ? 'rotate-180 text-[#0D7A53]' : ''
+                          }`}
+                        />
                         <button
                           type="button"
                           aria-label={
@@ -731,6 +1858,52 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                       </div>
                     </div>
 
+                    <TailorCardActionBar
+                      profileName={preset.name}
+                      testIdPrefix={`editorial-saved-preset-actions-${preset.id}`}
+                      compact
+                      onClone={() => {
+                        const clonedName = buildClonedProfileName(
+                          preset.name,
+                          savedPresets.map((p) => p.name)
+                        );
+                        const { preset: saved, presets } = saveCustomEditorialPreset({
+                          name: clonedName,
+                          presentation: preset.presentation,
+                          isFavorite: preset.isFavorite,
+                        });
+                        setSavedPresets(presets);
+                        setSavedNotice(saved.name);
+                        triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+                        window.setTimeout(() => {
+                          setSavedNotice((prev) => (prev === saved.name ? null : prev));
+                        }, 2400);
+                      }}
+                      onExportDna={() => {
+                        const payload = buildProfileDnaPayload({
+                          profileType: 'custom_editorial_preset',
+                          id: preset.id,
+                          name: preset.name,
+                          summary: summary.pairSummary,
+                          attributes: {
+                            isFavorite: preset.isFavorite,
+                            layout: layoutShort,
+                            opticalScale: preset.presentation.opticalScale ?? 100,
+                            updatedAt: preset.updatedAt,
+                          },
+                          dna: {
+                            presentation: preset.presentation,
+                            fonts: {
+                              display: summary.displayFace.name,
+                              body: summary.bodyFace.name,
+                              meta: summary.metaFace.name,
+                            },
+                          },
+                        });
+                        exportProfileDnaJson(payload);
+                      }}
+                    />
+
                     <div
                       style={{ fontFamily: summary.displayFace.fontFamily }}
                       className={`${summary.displayFace.headingClass} text-[14px] text-nous-text leading-tight truncate`}
@@ -744,9 +1917,49 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                         {layoutShort.split(' ')[0]} · {preset.presentation.opticalScale ?? 100}%
                       </span>
                     </div>
-                  </div>
+
+                    <TailorCardAccordionDrawer
+                      isOpen={expandedCustomPresetId === preset.id}
+                      drawerKey={`custom-preset-drawer-${preset.id}`}
+                      testId={`editorial-saved-preset-drawer-${preset.id}`}
+                      weights={[
+                        {
+                          label: 'Optical Scale',
+                          value: Math.min(100, Math.round((preset.presentation.opticalScale ?? 100) * 0.8)),
+                        },
+                        {
+                          label: 'Margin Breathing',
+                          value:
+                            preset.presentation.marginPreset === 'gallery'
+                              ? 94
+                              : preset.presentation.marginPreset === 'archival'
+                              ? 82
+                              : preset.presentation.marginPreset === 'narrow'
+                              ? 34
+                              : preset.presentation.marginPreset === 'custom'
+                              ? 70
+                              : 62,
+                        },
+                      ]}
+                      toneTags={[
+                        layoutShort.split(' ')[0],
+                        preset.presentation.marginPreset || 'balanced',
+                        preset.isFavorite ? 'Favorite' : 'Saved',
+                      ]}
+                      touchpoints={collectCardTouchpoints([
+                        `Display: ${summary.displayFace.name}`,
+                        `Body: ${summary.bodyFace.name}`,
+                        `Layout: ${layoutShort}`,
+                      ])}
+                    />
+                    </div>
+                  </motion.div>
                 );
               })}
+            </motion.div>
+            </LayoutGroup>
+              );
+              })()}
             </div>
           )}
         </div>
@@ -1109,22 +2322,26 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
             </div>
           ) : (
             <div className="grid grid-cols-12 gap-2 h-8">
-              <div
+              <motion.div
+                layout
+                transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
                 style={{ gridColumn: `span ${plateOne.mediaSpan} / span ${plateOne.mediaSpan}` }}
                 className={`${
                   plateOne.mediaOrder === 2 ? 'order-2' : 'order-1'
                 } bg-[#109E6C]/20 border border-[#109E6C]/50 flex items-center justify-center font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 truncate px-1`}
               >
                 Plate ({plateOne.mediaSpan})
-              </div>
-              <div
+              </motion.div>
+              <motion.div
+                layout
+                transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
                 style={{ gridColumn: `span ${plateOne.proseSpan} / span ${plateOne.proseSpan}` }}
                 className={`${
                   plateOne.proseOrder === 2 ? 'order-2' : 'order-1'
                 } bg-nous-surface border border-nous-border flex items-center justify-center font-mono text-[9px] uppercase tracking-wider text-nous-subtle truncate px-1`}
               >
                 Essay ({plateOne.proseSpan})
-              </div>
+              </motion.div>
             </div>
           )}
         </div>
