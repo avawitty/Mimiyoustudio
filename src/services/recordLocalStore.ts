@@ -223,11 +223,24 @@ export async function getSingleLocalRecord(
   if (db) {
     try {
       const row = await new Promise<DurableRecord | null>((resolve) => {
-        const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readonly');
-        const store = tx.objectStore(IDB_VAULT_STORES.SYNC_OUTBOX);
-        const req = store.get(key);
-        req.onsuccess = () => resolve((req.result as DurableRecord) || null);
-        req.onerror = () => resolve(null);
+        let done = false;
+        const finish = (value: DurableRecord | null) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+        const timer = setTimeout(() => finish(null), 1500);
+        try {
+          const tx = db.transaction(IDB_VAULT_STORES.SYNC_OUTBOX, 'readonly');
+          const store = tx.objectStore(IDB_VAULT_STORES.SYNC_OUTBOX);
+          const req = store.get(key);
+          req.onsuccess = () => finish((req.result as DurableRecord) || null);
+          req.onerror = () => finish(null);
+          tx.onabort = tx.onerror = () => finish(null);
+        } catch {
+          finish(null);
+        }
       });
       if (row) {
         assertLocalIdentity(row, uid, family, id);

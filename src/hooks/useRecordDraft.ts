@@ -18,7 +18,7 @@ export function useRecordDraft<T extends { id: string }>(
   enabled = true,
   beforeCommit?: (data: T) => Promise<void>,
   debounceMs = 120,
-  hydrationTimeoutMs = 3500
+  hydrationTimeoutMs = 7000
 ) {
   const key = `${uid}:${family}:${data.id}`;
   const activeKeyRef = useRef(key);
@@ -67,17 +67,19 @@ export function useRecordDraft<T extends { id: string }>(
 
     const finishWithRecord = (saved: T | undefined, changeId: string | null) => {
       if (!active) return;
-      // If hydration already timed out, still record the observed token so a later
-      // Continue click doesn't submit expectedChangeId: null against an existing record.
-      if (settled) {
+      const wasTimedOut = settled;
+      settled = true;
+      clearTimeout(timeoutHandle);
+      if (wasTimedOut) {
+        // Recover seamlessly if the cloud read finishes shortly after the timeout banner appeared.
         if (!observed.current.has(key)) {
           observed.current.set(key, changeId);
         }
-        return;
+        setError('');
+        setErrorKind(null);
+      } else {
+        observed.current.set(key, changeId);
       }
-      settled = true;
-      clearTimeout(timeoutHandle);
-      observed.current.set(key, changeId);
       setRestoredFound(Boolean(saved));
       if (saved) {
         let userEditedDuringHydration = false;
@@ -108,6 +110,15 @@ export function useRecordDraft<T extends { id: string }>(
       setError(err instanceof Error ? err.message : 'Unable to restore draft.');
       setErrorKind('restore');
     };
+
+    const loadSingleFromCloud = () =>
+      workspaceRecords
+        .getOne<T>(uid, family, data.id)
+        .then((record) => {
+          const saved = record && !record.deleted ? (record.data as T) : undefined;
+          finishWithRecord(saved, record?.changeId || null);
+        })
+        .catch(failRestore);
 
     const loadFromList = () =>
       workspaceRecords
@@ -145,12 +156,12 @@ export function useRecordDraft<T extends { id: string }>(
             finishWithRecord(saved, localRecord.changeId || null);
             return;
           }
-          // Fresh device with no local active draft yet: fall back to collection read.
-          void loadFromList();
+          // Fresh device with no local active draft yet: fetch just the single active doc.
+          void loadSingleFromCloud();
         })
         .catch(() => {
           if (!active) return;
-          void loadFromList();
+          void loadSingleFromCloud();
         });
     } else {
       void loadFromList();

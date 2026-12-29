@@ -1,55 +1,88 @@
-import { collection, doc, documentId, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter } from 'firebase/firestore';
+import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter } from 'firebase/firestore';
 import { db, handleFirestoreError, isCloudUser, OperationType, uploadMediaToStorage } from './firebase';
 import { RecordConflictError, recordKey, type DurableRecord, type RecordCloudStore } from './durableRecords';
 import { encodeRecordPayload, decodeRecordPayload } from './recordPayload';
 
 const collectionFor = (uid: string, family: string) => collection(db, 'users', uid, 'records', family, 'items');
+const CLOUD_READ_TIMEOUT_MS = 6000;
 const isPermissionDenied = (err: unknown): boolean => {
   const msg = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: string })?.code || '';
   return code === 'permission-denied' || /Missing or insufficient permissions/i.test(msg);
 };
+const withCloudReadTimeout = <T,>(promise: Promise<T>, label: string): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out. Your local copy has been retained.`));
+    }, CLOUD_READ_TIMEOUT_MS);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+const fetchMediaBytes = async (url: string): Promise<Uint8Array> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CLOUD_READ_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
+    return new Uint8Array(await response.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
+};
 export const recordCloudStore: RecordCloudStore = {
   available(uid) { return isCloudUser(uid); },
+  async get(uid, family, id) {
+    const path = `users/${uid}/records/${family}/items/${id}`;
+    try {
+      const ref = doc(collectionFor(uid, family), id);
+      const snapshot = await withCloudReadTimeout(getDoc(ref), 'Cloud draft read');
+      if (!snapshot.exists()) return null;
+      const data = snapshot.data();
+      const payload = await decodeRecordPayload(data.payload, fetchMediaBytes);
+      return {
+        mutationId: recordKey(uid, family, snapshot.id),
+        uid,
+        recordFamily: family,
+        id: snapshot.id,
+        data: payload,
+        revision: data.revision,
+        changeId: data.changeId,
+        writerId: 'cloud',
+        pending: false,
+        deleted: data.deleted,
+        createdAt: data.updatedAt?.toMillis?.() || 0,
+      };
+    } catch (error) {
+      if (isPermissionDenied(error)) {
+        handleFirestoreError(error, OperationType.GET, path);
+      }
+      throw error;
+    }
+  },
   async list(uid, family) {
     const records: DurableRecord[] = [];
     const path = `users/${uid}/records/${family}/items`;
     const MAX_RECORD_PAGES = 10;
     let cursor: any = null;
     let pageCount = 0;
-    const CLOUD_READ_TIMEOUT_MS = 6000;
     try {
       do {
-        const pagePromise = getDocs(
-          query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100))
+        const page = await withCloudReadTimeout(
+          getDocs(
+            query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100))
+          ),
+          'Cloud archive read'
         );
-        const page = await new Promise<Awaited<typeof pagePromise>>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            reject(new Error('Cloud archive read timed out. Your local copy has been retained.'));
-          }, CLOUD_READ_TIMEOUT_MS);
-          pagePromise
-            .then((snap) => {
-              clearTimeout(timer);
-              resolve(snap);
-            })
-            .catch((err) => {
-              clearTimeout(timer);
-              reject(err);
-            });
-        });
         for (const snapshot of page.docs) {
           const data = snapshot.data();
-          const payload = await decodeRecordPayload(data.payload, async url => {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), CLOUD_READ_TIMEOUT_MS);
-            try {
-              const response = await fetch(url, { signal: controller.signal });
-              if (!response.ok) throw new Error('Could not load saved media. Your local copy has been retained.');
-              return new Uint8Array(await response.arrayBuffer());
-            } finally {
-              clearTimeout(timer);
-            }
-          });
+          const payload = await decodeRecordPayload(data.payload, fetchMediaBytes);
           records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
             data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
             deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });

@@ -47,6 +47,10 @@ const lazyLocalStore: import('./durableRecords').RecordLocalStore = {
 };
 const lazyCloudStore: import('./durableRecords').RecordCloudStore = {
   available: (uid) => recordCloudStore.available(uid),
+  get: (uid, family, id) =>
+    typeof recordCloudStore.get === 'function'
+      ? recordCloudStore.get(uid, family, id)
+      : Promise.resolve(null),
   list: (uid, family) => recordCloudStore.list(uid, family),
   save: (record) => recordCloudStore.save(record),
 };

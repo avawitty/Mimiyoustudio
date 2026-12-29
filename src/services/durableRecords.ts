@@ -22,6 +22,7 @@ export interface RecordLocalStore {
 }
 export interface RecordCloudStore {
   available(uid: string): boolean;
+  get?(uid: string, family: RecordFamily, id: string): Promise<DurableRecord | null>;
   list(uid: string, family: RecordFamily): Promise<DurableRecord[]>;
   save(record: DurableRecord): Promise<number>;
 }
@@ -121,6 +122,33 @@ export class DurableRecordRepository {
     const records = await this.local.list(uid, family);
     if (observe) records.forEach(r => this.seen.set(r.mutationId, r.changeId));
     return records;
+  }
+  /** Reads a single record locally, falling back to a single-document cloud read instead of scanning the whole collection. */
+  async getOne<T extends { id: string }>(uid: string, family: RecordFamily, id: string): Promise<DurableRecord<T> | null> {
+    const key = recordKey(uid, family, id);
+    const local = await this.getLocalRecord(uid, family, id);
+    if (local) {
+      this.seen.set(key, local.changeId);
+      return local as DurableRecord<T>;
+    }
+    if (!this.cloud.available(uid)) return null;
+    if (typeof this.cloud.get === 'function') {
+      const remote = await this.cloud.get(uid, family, id);
+      if (!remote) return null;
+      const saved = await this.local.update(uid, family, id, previous =>
+        previous && (previous.pending || previous.revision >= remote.revision)
+          ? previous
+          : { ...remote, mutationId: key, pending: false }
+      );
+      this.seen.set(key, saved.changeId);
+      return saved as DurableRecord<T>;
+    }
+    const items = await this.list<T>(uid, family);
+    const found = items.find(item => item.id === id);
+    if (!found) return null;
+    const after = await this.getLocalRecord(uid, family, id);
+    if (after) this.seen.set(key, after.changeId);
+    return (after as DurableRecord<T>) || null;
   }
   async list<T extends { id: string }>(uid: string, family: RecordFamily, legacy: T[] = []): Promise<T[]> {
     return this.ordered(`list:${uid}:${family}`, async () => {
@@ -266,7 +294,9 @@ export class DurableRecordRepository {
   }
   async useAccountVersion(uid: string, family: RecordFamily, id: string): Promise<void> {
     return this.ordered(recordKey(uid, family, id), async () => {
-    const remote = (await this.cloud.list(uid, family)).find(r => r.id === id);
+    const remote = typeof this.cloud.get === 'function'
+      ? await this.cloud.get(uid, family, id)
+      : (await this.cloud.list(uid, family)).find(r => r.id === id) || null;
     if (!remote) throw new Error('No account version is available. Your local work is retained.');
     // Local adapter archives the previous value transactionally before replacement.
     const saved = await this.local.update(uid, family, id, () => ({ ...remote, mutationId: recordKey(uid, family, id), pending: false }));
