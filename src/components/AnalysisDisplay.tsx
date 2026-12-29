@@ -5909,7 +5909,7 @@ export const AnalysisDisplay: React.FC<{
                     </button>
                   </div>
 
-                  <div className="relative">
+                  <div className="relative hidden sm:flex items-center gap-2.5">
                     <button
                       type="button"
                       data-testid="zine-metadata-share-button"
@@ -5917,7 +5917,7 @@ export const AnalysisDisplay: React.FC<{
                       aria-expanded={showSocialFallbackMenu}
                       disabled={isPublishingShare}
                       onClick={handleShareZineMetadata}
-                      className="hidden sm:flex px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                      className="flex shrink-0 whitespace-nowrap px-4 py-2.5 rounded-full border border-nous-text/35 hover:border-nous-text bg-white/60 dark:bg-white/5 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-text items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
                     >
                       {isPublishingShare ? (
                         <Loader2 size={14} className="animate-spin text-[#109E6C]" />
@@ -5942,7 +5942,7 @@ export const AnalysisDisplay: React.FC<{
                       data-testid="analysis-embed-btn"
                       aria-label="Embed"
                       onClick={() => setShowEmbedModal(true)}
-                      className="hidden sm:flex px-4 py-2.5 rounded-full border border-[#109E6C]/40 hover:border-[#109E6C] bg-[#E6F7F0]/55 dark:bg-emerald-950/30 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 items-center justify-center gap-2 transition-all cursor-pointer"
+                      className="flex shrink-0 whitespace-nowrap px-4 py-2.5 rounded-full border border-[#109E6C]/40 hover:border-[#109E6C] bg-[#E6F7F0]/55 dark:bg-emerald-950/30 font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 items-center justify-center gap-2 transition-all cursor-pointer"
                       title="Embed this edition externally"
                     >
                       <Code2 size={14} />
