@@ -662,7 +662,8 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                     }).length,
                   }}
                   layoutGroupId="tailor-posture-category"
-                  ariaLabel="Filter influence postures by category"
+                  labels={{ active: 'Active', calibration: 'Calibration', archived: 'Standby' }}
+                  ariaLabel="Filter influence postures by role type"
                   testId="tailor-posture-category-pills"
                   compact
                 />

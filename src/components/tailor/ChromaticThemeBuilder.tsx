@@ -790,7 +790,8 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
             onChange={setThemeCategory}
             counts={themeCategoryCounts}
             layoutGroupId={`chromatic-theme-category-${scope}`}
-            ariaLabel="Filter chromatic themes by category"
+            labels={{ active: 'Active', calibration: 'Reviewed', archived: 'Archived' }}
+            ariaLabel="Filter chromatic themes by role type"
             testId={`chromatic-theme-category-pills-${scope}`}
             compact
           />

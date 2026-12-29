@@ -8,7 +8,10 @@ import {
   ChevronDown,
   Copy,
   Download,
+  FileText,
+  Link2,
   Plus,
+  Share2,
   StickyNote,
   Tag,
   X,
@@ -66,10 +69,14 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
     | 'archived'
     | 'restored'
     | 'noted'
+    | 'shared-link'
+    | 'shared-details'
     | null
   >(null);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [noteMenuOpen, setNoteMenuOpen] = useState(false);
+  const [shareMenuOpen, setShareMenuOpen] = useState(false);
+  const [shareActionFeedback, setShareActionFeedback] = useState<'link' | 'details' | null>(null);
   const [customTagInput, setCustomTagInput] = useState('');
   const [meta, setMeta] = useState<TailorCardQuickMeta>(() =>
     getCardQuickMeta(loadTailorCardQuickMetaMap(), resolvedCardKey)
@@ -80,11 +87,15 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
   const timerRef = useRef<number | null>(null);
   const noteSaveTimerRef = useRef<number | null>(null);
   const noteCopyTimerRef = useRef<number | null>(null);
+  const shareCopyTimerRef = useRef<number | null>(null);
   const noteDraftRef = useRef<string>(meta.note);
   const barRef = useRef<HTMLDivElement>(null);
   const noteToggleRef = useRef<HTMLButtonElement>(null);
+  const shareToggleRef = useRef<HTMLButtonElement>(null);
   const noteInputRef = useRef<HTMLTextAreaElement>(null);
-  const noteDrawerId = `quick-note-drawer-${(testIdPrefix || resolvedCardKey).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+  const safeIdSuffix = (testIdPrefix || resolvedCardKey).replace(/[^a-zA-Z0-9_-]/g, '-');
+  const noteDrawerId = `quick-note-drawer-${safeIdSuffix}`;
+  const shareDrawerId = `quick-share-drawer-${safeIdSuffix}`;
 
   useEffect(() => {
     noteDraftRef.current = noteDraft;
@@ -113,15 +124,18 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
   }, [noteDraft, noteMenuOpen]);
 
   useEffect(() => {
-    if (!tagMenuOpen && !noteMenuOpen) return;
+    if (!tagMenuOpen && !noteMenuOpen && !shareMenuOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (noteMenuOpen) {
           persistNote(noteDraftRef.current, false);
           noteToggleRef.current?.focus();
+        } else if (shareMenuOpen) {
+          shareToggleRef.current?.focus();
         }
         setTagMenuOpen(false);
         setNoteMenuOpen(false);
+        setShareMenuOpen(false);
       }
     };
     const handleOutside = (e: MouseEvent) => {
@@ -131,6 +145,7 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
         }
         setTagMenuOpen(false);
         setNoteMenuOpen(false);
+        setShareMenuOpen(false);
       }
     };
     document.addEventListener('keydown', handleKey);
@@ -139,7 +154,7 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
       document.removeEventListener('keydown', handleKey);
       document.removeEventListener('mousedown', handleOutside);
     };
-  }, [tagMenuOpen, noteMenuOpen]);
+  }, [tagMenuOpen, noteMenuOpen, shareMenuOpen]);
 
   useEffect(() => {
     return () => {
@@ -151,6 +166,9 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
       }
       if (noteCopyTimerRef.current !== null) {
         window.clearTimeout(noteCopyTimerRef.current);
+      }
+      if (shareCopyTimerRef.current !== null) {
+        window.clearTimeout(shareCopyTimerRef.current);
       }
     };
   }, []);
@@ -164,6 +182,8 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
       | 'archived'
       | 'restored'
       | 'noted'
+      | 'shared-link'
+      | 'shared-details'
   ) => {
     setFeedback(kind);
     if (timerRef.current !== null) {
@@ -272,31 +292,95 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
     }, 220);
   };
 
-  const handleCopyNote = async () => {
-    const text = noteDraft.trim() || meta.note.trim();
-    if (!text) return;
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
     try {
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(text);
-      } else {
-        const temp = document.createElement('textarea');
-        temp.value = text;
-        temp.setAttribute('readonly', 'true');
-        temp.style.position = 'fixed';
-        temp.style.opacity = '0';
-        document.body.appendChild(temp);
-        temp.select();
-        document.execCommand('copy');
-        document.body.removeChild(temp);
+        return true;
       }
-      setNoteCopied(true);
+      const temp = document.createElement('textarea');
+      temp.value = text;
+      temp.setAttribute('readonly', 'true');
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(temp);
+      return copied;
+    } catch {
+      return false;
+    }
+  };
+
+  const buildDirectCardUrl = (): string => {
+    if (typeof window === 'undefined') {
+      return `#tailor-card=${encodeURIComponent(resolvedCardKey)}`;
+    }
+    const base = `${window.location.origin}${window.location.pathname}${window.location.search}`;
+    return `${base}#tailor-card=${encodeURIComponent(resolvedCardKey)}`;
+  };
+
+  const buildProfileDetailsSummary = (): string => {
+    const lines = [
+      profileName,
+      `ID: ${resolvedCardKey}`,
+      ...(meta.bookmarked ? ['Status: Bookmarked'] : []),
+      ...(meta.archived ? ['Archive: Archived'] : []),
+      ...(meta.tags.length > 0 ? [`Tags: ${meta.tags.join(', ')}`] : []),
+      ...(meta.note ? [`Note: ${meta.note}`] : []),
+      `Link: ${buildDirectCardUrl()}`,
+    ];
+    return lines.join('\n');
+  };
+
+  const flashShareFeedback = (kind: 'link' | 'details') => {
+    setShareActionFeedback(kind);
+    flashFeedback(kind === 'link' ? 'shared-link' : 'shared-details');
+    if (shareCopyTimerRef.current !== null) {
+      window.clearTimeout(shareCopyTimerRef.current);
+    }
+    shareCopyTimerRef.current = window.setTimeout(() => {
+      setShareActionFeedback((prev) => (prev === kind ? null : prev));
+    }, 1800);
+  };
+
+  const handleCopyShareLink = async () => {
+    const ok = await copyTextToClipboard(buildDirectCardUrl());
+    if (ok) flashShareFeedback('link');
+  };
+
+  const handleCopyShareDetails = async () => {
+    const ok = await copyTextToClipboard(buildProfileDetailsSummary());
+    if (ok) flashShareFeedback('details');
+  };
+
+  const handleCopyNote = async () => {
+    const text = noteDraft.trim() || meta.note.trim();
+    if (!text) return;
+    const ok = await copyTextToClipboard(text);
+    setNoteCopied(ok);
+    if (ok) {
       if (noteCopyTimerRef.current !== null) {
         window.clearTimeout(noteCopyTimerRef.current);
       }
       noteCopyTimerRef.current = window.setTimeout(() => setNoteCopied(false), 1600);
-    } catch {
-      setNoteCopied(false);
     }
+  };
+
+  const handleToggleShareMenu = (e?: React.MouseEvent<HTMLButtonElement>) => {
+    e?.stopPropagation();
+    setShareMenuOpen((prev) => {
+      const nextOpen = !prev;
+      if (nextOpen) {
+        if (noteMenuOpen) {
+          persistNote(noteDraftRef.current, false);
+          setNoteMenuOpen(false);
+        }
+        setTagMenuOpen(false);
+      }
+      return nextOpen;
+    });
   };
 
   const handleToggleNoteMenu = (e?: React.MouseEvent<HTMLButtonElement>) => {
@@ -305,6 +389,7 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
       const nextOpen = !prev;
       if (nextOpen) {
         setTagMenuOpen(false);
+        setShareMenuOpen(false);
         setNoteDraft(meta.note);
         noteDraftRef.current = meta.note;
         setNoteSaveState(meta.note ? 'saved' : 'idle');
@@ -442,6 +527,38 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
         </motion.button>
 
         <motion.button
+          ref={shareToggleRef}
+          type="button"
+          whileHover={prefersReducedMotion ? undefined : { y: -0.5 }}
+          whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
+          transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
+          data-testid={testIdPrefix ? `${testIdPrefix}-share-toggle` : undefined}
+          aria-expanded={shareMenuOpen}
+          aria-controls={shareDrawerId}
+          aria-label={`Quick share options for ${profileName}`}
+          title="Copy direct link or export profile details"
+          onClick={handleToggleShareMenu}
+          className={`inline-flex items-center rounded-md border font-mono uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${buttonSizing} ${
+            shareMenuOpen || feedback === 'shared-link' || feedback === 'shared-details'
+              ? 'border-[#109E6C]/75 bg-[#E6F7F0]/75 dark:bg-emerald-950/55 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+              : 'border-nous-border/90 bg-[#FAF8F4]/90 dark:bg-zinc-900/75 text-nous-text/80 hover:border-[#109E6C]/70 hover:text-[#0D7A53] dark:hover:text-emerald-300 hover:bg-[#E6F7F0]/40 dark:hover:bg-emerald-950/35'
+          }`}
+        >
+          {feedback === 'shared-link' || feedback === 'shared-details' ? (
+            <Check size={compact ? 9 : 10} className="shrink-0" />
+          ) : (
+            <Share2 size={compact ? 9 : 10} className="shrink-0" />
+          )}
+          <span>
+            {feedback === 'shared-link'
+              ? 'Copied Link'
+              : feedback === 'shared-details'
+              ? 'Copied Details'
+              : 'Share'}
+          </span>
+        </motion.button>
+
+        <motion.button
           type="button"
           whileHover={prefersReducedMotion ? undefined : { y: -0.5 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
@@ -489,9 +606,12 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
             e.stopPropagation();
             setTagMenuOpen((prev) => {
               const nextOpen = !prev;
-              if (nextOpen && noteMenuOpen) {
-                persistNote(noteDraft, false);
-                setNoteMenuOpen(false);
+              if (nextOpen) {
+                if (noteMenuOpen) {
+                  persistNote(noteDraftRef.current, false);
+                  setNoteMenuOpen(false);
+                }
+                setShareMenuOpen(false);
               }
               return nextOpen;
             });
@@ -831,6 +951,97 @@ export const TailorCardActionBar: React.FC<TailorCardActionBarProps> = ({
                     <span>Done</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {shareMenuOpen && (
+          <motion.div
+            initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+            transition={prefersReducedMotion ? { duration: 0.08 } : TAILOR_SPRING}
+            className="overflow-hidden"
+          >
+            <div
+              id={shareDrawerId}
+              role="region"
+              aria-label={`Quick share options for ${profileName}`}
+              data-testid={testIdPrefix ? `${testIdPrefix}-share-drawer` : undefined}
+              className="rounded-lg border border-nous-border bg-[#FAF8F4] dark:bg-zinc-900/95 p-2 space-y-1.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 font-mono text-[8px] uppercase tracking-[0.14em] text-nous-subtle">
+                  <Share2 className="w-2.5 h-2.5 text-[#109E6C] shrink-0" aria-hidden="true" />
+                  <span>Quick Share</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShareMenuOpen(false);
+                    shareToggleRef.current?.focus();
+                  }}
+                  aria-label="Close quick share drawer"
+                  className="text-nous-subtle hover:text-nous-text cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  data-testid={testIdPrefix ? `${testIdPrefix}-share-copy-link` : undefined}
+                  onClick={() => void handleCopyShareLink()}
+                  className="inline-flex items-center justify-center gap-1 rounded-md border border-nous-border bg-white/90 dark:bg-zinc-800 px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 hover:bg-[#E6F7F0]/45 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {shareActionFeedback === 'link' ? (
+                    <Check className="w-2.5 h-2.5 text-[#0D7A53] dark:text-emerald-400 shrink-0" strokeWidth={2.5} />
+                  ) : (
+                    <Link2 className="w-2.5 h-2.5 text-[#109E6C] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{shareActionFeedback === 'link' ? 'Copied' : 'Copy Link'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={testIdPrefix ? `${testIdPrefix}-share-copy-details` : undefined}
+                  onClick={() => void handleCopyShareDetails()}
+                  className="inline-flex items-center justify-center gap-1 rounded-md border border-nous-border bg-white/90 dark:bg-zinc-800 px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 hover:bg-[#E6F7F0]/45 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {shareActionFeedback === 'details' ? (
+                    <Check className="w-2.5 h-2.5 text-[#0D7A53] dark:text-emerald-400 shrink-0" strokeWidth={2.5} />
+                  ) : (
+                    <FileText className="w-2.5 h-2.5 text-[#109E6C] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{shareActionFeedback === 'details' ? 'Copied' : 'Copy Details'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={testIdPrefix ? `${testIdPrefix}-share-export` : undefined}
+                  onClick={(e) => {
+                    handleExport(e);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-md border border-nous-border bg-white/90 dark:bg-zinc-800 px-2 py-1.5 font-mono text-[8.5px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] dark:hover:text-emerald-300 hover:bg-[#E6F7F0]/45 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {isExported ? (
+                    <Check className="w-2.5 h-2.5 text-[#0D7A53] dark:text-emerald-400 shrink-0" strokeWidth={2.5} />
+                  ) : (
+                    <Download className="w-2.5 h-2.5 text-[#109E6C] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{isExported ? 'Exported' : 'Export DNA'}</span>
+                </button>
+              </div>
+
+              <div
+                className="rounded border border-nous-border/60 bg-white/70 dark:bg-zinc-800/60 px-2 py-1 font-mono text-[8px] text-nous-subtle truncate"
+                title={buildDirectCardUrl()}
+              >
+                {buildDirectCardUrl()}
               </div>
             </div>
           </motion.div>

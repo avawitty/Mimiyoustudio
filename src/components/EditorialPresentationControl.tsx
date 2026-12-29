@@ -663,7 +663,8 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                 calibration: facetMatchedLayoutPresets.filter((p) => p.id !== 'gallery-plate').length,
               }}
               layoutGroupId={`editorial-preset-category-${source}`}
-              ariaLabel="Filter layout presets by category"
+              labels={{ active: 'Active', calibration: 'Calibrated', archived: 'Reference' }}
+              ariaLabel="Filter layout presets by role type"
               testId={`editorial-preset-category-pills-${source}`}
               compact
             />
@@ -1424,7 +1425,8 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                   ).length,
                 }}
                 layoutGroupId={`editorial-saved-category-${source}`}
-                ariaLabel="Filter saved presets by category"
+                labels={{ active: 'Active', calibration: 'Curated', archived: 'Stored' }}
+                ariaLabel="Filter saved presets by role type"
                 testId={`editorial-saved-category-pills-${source}`}
                 compact
               />

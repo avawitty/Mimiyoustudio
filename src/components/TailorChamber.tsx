@@ -6398,7 +6398,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                         onChange={setProofCategory}
                         counts={proofCategoryCounts}
                         layoutGroupId="tailor-proof-category"
-                        ariaLabel="Filter tailor proof profiles by status"
+                        labels={{ active: 'Active', calibration: 'Calibration', archived: 'Archived' }}
+                        ariaLabel="Filter tailor proof profiles by role type"
                         testId="tailor-proof-category-pills"
                         compact
                       />
