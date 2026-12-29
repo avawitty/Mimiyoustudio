@@ -846,6 +846,8 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                     selectedIds={postureSelectedExportIds}
                     onSelectAll={() => setPostureSelectedExportIds([...visiblePostureKeys])}
                     onClearSelection={() => setPostureSelectedExportIds([])}
+                    getMetaKey={(r) => `tailor-posture-actions-${r.id}`}
+                    sortMode={isPostureOrderCustom ? postureSortMode : 'default'}
                     testId="tailor-posture-export"
                     compact
                   />
@@ -952,6 +954,9 @@ export const AestheticAuraAndOntologyPanel: React.FC<AestheticAuraAndOntologyPan
                   <TailorResonanceBadge
                     score={postureResonanceScore}
                     testId={`tailor-posture-resonance-${presetKey}`}
+                    bookmarkKey={`tailor-posture-actions-${presetKey}`}
+                    bookmarkLabel={cfg.label}
+                    bookmarkTestId={`tailor-posture-favorite-${presetKey}`}
                   />
                   <div
                     draggable

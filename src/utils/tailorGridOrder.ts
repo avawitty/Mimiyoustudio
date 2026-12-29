@@ -11,6 +11,65 @@ export type TailorGridSortMode =
   | 'custom';
 
 /**
+ * Returns the canonical human-readable label for a grid sort mode,
+ * shared across export summaries (CSV, PDF, Markdown, JSON) and UI labels.
+ */
+export function getTailorSortModeLabel(mode: TailorGridSortMode | undefined): string {
+  switch (mode) {
+    case 'resonance_desc':
+      return 'Resonance Match (High → Low)';
+    case 'resonance_asc':
+      return 'Resonance Match (Low → High)';
+    case 'date_desc':
+      return 'Recent Updates (Newest)';
+    case 'date_asc':
+      return 'Recent Updates (Oldest)';
+    case 'touchpoints_desc':
+      return 'Most Touchpoints';
+    case 'touchpoints_asc':
+      return 'Fewest Touchpoints';
+    case 'alpha_asc':
+      return 'Name (A → Z)';
+    case 'alpha_desc':
+      return 'Name (Z → A)';
+    case 'custom':
+      return 'Custom Order';
+    case 'default':
+    default:
+      return 'Default Order';
+  }
+}
+
+/**
+ * Returns a compact label for inline menu badges.
+ */
+export function getTailorSortModeShortLabel(mode: TailorGridSortMode | undefined): string {
+  switch (mode) {
+    case 'resonance_desc':
+      return 'Resonance ↓';
+    case 'resonance_asc':
+      return 'Resonance ↑';
+    case 'date_desc':
+      return 'Newest';
+    case 'date_asc':
+      return 'Oldest';
+    case 'touchpoints_desc':
+      return 'Touchpoints ↓';
+    case 'touchpoints_asc':
+      return 'Touchpoints ↑';
+    case 'alpha_asc':
+      return 'A–Z';
+    case 'alpha_desc':
+      return 'Z–A';
+    case 'custom':
+      return 'Custom';
+    case 'default':
+    default:
+      return 'Default';
+  }
+}
+
+/**
  * Applies a persisted ID order to an array of cards while preserving any new items
  * not yet recorded in `orderedIds` in their original relative order.
  */

@@ -6642,6 +6642,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                             setProofSelectedExportIds(filteredVersions.map((v) => v.id))
                           }
                           onClearSelection={() => setProofSelectedExportIds([])}
+                          getMetaKey={(r) => `tailor-proof-actions-${r.codeOrVersion || r.id}`}
+                          sortMode={isProofOrderCustom ? proofSortMode : 'default'}
                           testId="tailor-proof-export"
                           compact
                         />
@@ -6779,6 +6781,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                         <TailorResonanceBadge
                           score={verResonanceScore}
                           testId={`tailor-proof-resonance-${vCode}`}
+                          bookmarkKey={`tailor-proof-actions-${vCode}`}
+                          bookmarkLabel={ver.label || vCode}
+                          bookmarkTestId={`tailor-proof-favorite-${vCode}`}
                         />
                         <div
                           draggable={versions.length > 1}

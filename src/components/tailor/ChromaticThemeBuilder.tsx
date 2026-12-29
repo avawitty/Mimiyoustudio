@@ -778,6 +778,8 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
                 selectedIds={themeSelectedExportIds}
                 onSelectAll={() => setThemeSelectedExportIds(filteredThemes.map((t) => t.id))}
                 onClearSelection={() => setThemeSelectedExportIds([])}
+                getMetaKey={(r) => `chromatic-theme-actions-${r.id}`}
+                sortMode={isThemeOrderCustom ? themeSortMode : 'default'}
                 testId={`chromatic-theme-export-${scope}`}
                 compact
               />
@@ -901,6 +903,9 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
                   <TailorResonanceBadge
                     score={themeResonanceScore}
                     testId={`chromatic-theme-resonance-${theme.id}`}
+                    bookmarkKey={`chromatic-theme-actions-${theme.id}`}
+                    bookmarkLabel={theme.name}
+                    bookmarkTestId={`chromatic-theme-favorite-${theme.id}`}
                   />
                   <div
                     draggable={themes.length > 1}

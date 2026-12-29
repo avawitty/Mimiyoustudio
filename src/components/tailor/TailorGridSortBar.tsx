@@ -64,6 +64,8 @@ export const TailorGridSortBar: React.FC<TailorGridSortBarProps> = ({
   const indicatorLayoutId = `${testId || 'tailor-grid-sort'}-active-pill`;
   const [menuOpen, setMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const listboxId = useId();
 
   useEffect(() => {
@@ -74,7 +76,10 @@ export const TailorGridSortBar: React.FC<TailorGridSortBarProps> = ({
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if (e.key === 'Escape') {
+        setMenuOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('touchstart', handleOutside);
@@ -157,6 +162,41 @@ export const TailorGridSortBar: React.FC<TailorGridSortBarProps> = ({
     },
   ];
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const activeIndex = Math.max(
+      0,
+      sortOptions.findIndex((opt) => opt.mode === activeSort)
+    );
+    const frame = window.requestAnimationFrame(() => {
+      optionRefs.current[activeIndex]?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+    // Focus active option once when the dropdown opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuOpen]);
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    const count = sortOptions.length;
+    if (count === 0) return;
+    const currentIndex = optionRefs.current.findIndex(
+      (btn) => btn === document.activeElement
+    );
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      optionRefs.current[(currentIndex + 1 + count) % count]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      optionRefs.current[(currentIndex - 1 + count) % count]?.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      optionRefs.current[0]?.focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      optionRefs.current[count - 1]?.focus();
+    }
+  };
+
   const activeOption = sortOptions.find((opt) => opt.mode === activeSort);
   const triggerLabel =
     activeOption && activeOption.mode !== 'default'
@@ -197,14 +237,21 @@ export const TailorGridSortBar: React.FC<TailorGridSortBarProps> = ({
       {/* Interactive Sorting Dropdown Control */}
       <div ref={dropdownRef} className="relative">
         <motion.button
+          ref={triggerRef}
           type="button"
           whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
           transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
           onClick={() => setMenuOpen((prev) => !prev)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && !menuOpen) {
+              e.preventDefault();
+              setMenuOpen(true);
+            }
+          }}
           aria-haspopup="listbox"
           aria-expanded={menuOpen}
           aria-controls={listboxId}
-          aria-label="Sort profile cards"
+          aria-label={`Sort profile cards${activeOption ? `, currently ${activeOption.label}` : ''}`}
           data-testid={testId ? `${testId}-dropdown` : undefined}
           className={`inline-flex items-center gap-1.5 rounded-full border font-mono uppercase tracking-[0.12em] transition-colors cursor-pointer whitespace-nowrap ${
             compact ? 'px-2.5 py-1 text-[8.5px]' : 'px-3 py-1 text-[9px]'
@@ -230,28 +277,33 @@ export const TailorGridSortBar: React.FC<TailorGridSortBarProps> = ({
               role="listbox"
               aria-label="Order profile cards by"
               data-testid={testId ? `${testId}-menu` : undefined}
-              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
+              onKeyDown={handleMenuKeyDown}
+              initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5, scale: 0.96 }}
               animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.97 }}
-              transition={prefersReducedMotion ? { duration: 0.1 } : { duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-50 min-w-[218px] rounded-xl border border-nous-border bg-[#FAF8F4]/98 dark:bg-zinc-900/98 backdrop-blur-md p-1 shadow-[0_16px_38px_-14px_rgba(15,14,13,0.28),0_4px_12px_-4px_rgba(15,14,13,0.12)]"
+              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4, scale: 0.96 }}
+              transition={prefersReducedMotion ? { duration: 0.1 } : TAILOR_SPRING}
+              className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 z-50 min-w-[228px] rounded-xl border border-nous-border bg-[#FAF8F4]/98 dark:bg-zinc-900/98 backdrop-blur-md p-1 shadow-[0_16px_38px_-14px_rgba(15,14,13,0.28),0_4px_12px_-4px_rgba(15,14,13,0.12)]"
             >
-              {sortOptions.map((opt) => {
+              {sortOptions.map((opt, idx) => {
                 const Icon = opt.icon;
                 const selected = activeSort === opt.mode;
                 return (
                   <li key={opt.mode} role="option" aria-selected={selected}>
                     <button
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
                       type="button"
                       data-testid={testId ? `${testId}-option-${opt.mode}` : undefined}
                       onClick={() => {
                         opt.onSelect();
                         setMenuOpen(false);
+                        triggerRef.current?.focus();
                       }}
-                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-[0.09em] text-left transition-colors cursor-pointer ${
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-[0.09em] text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#109E6C] ${
                         selected
                           ? 'bg-[#E6F7F0] dark:bg-emerald-950/65 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                          : 'text-nous-text/85 hover:bg-black/5 dark:hover:bg-white/10'
+                          : 'text-nous-text/85 hover:bg-black/5 dark:hover:bg-white/10 focus-visible:bg-black/5 dark:focus-visible:bg-white/10'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2 min-w-0">

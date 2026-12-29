@@ -840,6 +840,8 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                   setLayoutSelectedExportIds(visibleLayoutPresets.map((p) => p.id))
                 }
                 onClearSelection={() => setLayoutSelectedExportIds([])}
+                getMetaKey={(r) => `layout-preset-actions-${r.id}`}
+                sortMode={isLayoutOrderCustom ? layoutSortMode : 'default'}
                 testId={`editorial-preset-export-${source}`}
                 compact
               />
@@ -949,6 +951,9 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
               <TailorResonanceBadge
                 score={layoutResonanceScore}
                 testId={`layout-preset-resonance-${preset.id}`}
+                bookmarkKey={`layout-preset-actions-${preset.id}`}
+                bookmarkLabel={preset.name}
+                bookmarkTestId={`layout-preset-favorite-${preset.id}`}
               />
               <div
                 draggable
@@ -1581,6 +1586,8 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                     )
                   }
                   onClearSelection={() => setCustomSelectedExportIds([])}
+                  getMetaKey={(r) => `editorial-saved-preset-actions-${r.id}`}
+                  sortMode={isCustomOrderCustom ? customSortMode : 'default'}
                   testId={`editorial-saved-export-${source}`}
                   compact
                 />
@@ -1711,6 +1718,9 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
                     <TailorResonanceBadge
                       score={customResonanceScore}
                       testId={`editorial-saved-preset-resonance-${preset.id}`}
+                      bookmarkKey={`editorial-saved-preset-actions-${preset.id}`}
+                      bookmarkLabel={preset.name}
+                      bookmarkTestId={`editorial-saved-preset-favorite-${preset.id}`}
                     />
                     <div
                       draggable={savedPresets.length > 1}

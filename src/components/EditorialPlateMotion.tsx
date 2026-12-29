@@ -32,6 +32,8 @@ export const TAILOR_LAYOUT_SPRING = {
 /**
  * Silky damped transition dedicated to Framer Motion `layout="position"` projections
  * and smooth bidirectional elevation/shadow settling on `.tailor-chamber-grid` cards.
+ * Delays `zIndex` drop on hover-out so the card's scaled floating shadow never clips
+ * behind adjacent siblings while settling back to rest.
  */
 export const TAILOR_REORDER_TRANSITION = {
   layout: {
@@ -43,17 +45,21 @@ export const TAILOR_REORDER_TRANSITION = {
   y: {
     type: 'spring' as const,
     stiffness: 340,
-    damping: 26,
+    damping: 24,
     mass: 0.8,
   },
   scale: {
     type: 'spring' as const,
     stiffness: 340,
-    damping: 26,
+    damping: 24,
     mass: 0.8,
   },
+  zIndex: {
+    duration: 0,
+    delay: 0.32,
+  },
   boxShadow: {
-    duration: 0.3,
+    duration: 0.36,
     ease: ARCHIVAL_EASE,
   },
   opacity: {
@@ -63,65 +69,69 @@ export const TAILOR_REORDER_TRANSITION = {
 };
 
 /**
- * Silky damped spring tuned specifically for card hover depth scaling, lift,
- * and elevation inside `.tailor-chamber-grid`.
+ * Responsive damped spring tuned specifically for card hover depth scaling,
+ * floating lift, and tactile elevation inside `.tailor-chamber-grid`.
  */
 export const TAILOR_HOVER_SPRING = {
   type: 'spring',
   stiffness: 340,
-  damping: 25,
+  damping: 24,
   mass: 0.8,
 } as const;
 
 /**
- * Matching four-layer resting shadow so Framer Motion smoothly interpolates
- * ambient depth, directional lift, contact edge, and emerald rim glow both
- * on hover-in and hover-out with zero snap.
+ * Matching five-layer resting shadow so Framer Motion smoothly interpolates
+ * contact edge, ambient cradle, directional drop, wide floating floor shadow,
+ * and emerald rim glow on both hover-in and hover-out with zero snap.
  */
 export const TAILOR_CARD_REST_SHADOW =
-  '0 1px 2px 0 rgba(20, 20, 19, 0.04), 0 0 0 0 rgba(20, 20, 19, 0), 0 0 0 0 rgba(20, 20, 19, 0), 0 0 0 0 rgba(16, 158, 108, 0)';
+  '0 1px 2px 0 rgba(20, 20, 19, 0.05), 0 4px 10px -4px rgba(15, 14, 13, 0.045), 0 0 0 0 rgba(15, 14, 13, 0), 0 0 0 0 rgba(16, 158, 108, 0), 0 0 0 0 rgba(16, 158, 108, 0)';
 
 /**
- * Tactile spring hover elevation and smooth depth scaling for individual profile
- * cards within `.tailor-chamber-grid`, pairing lift + scale with a luminous rim halo.
+ * Tactile spring hover depth elevation and floating shadow scaling for profile
+ * cards within `.tailor-chamber-grid`, pairing a poised lift + micro-scale with
+ * a wide five-layer archival shadow and quiet emerald rim halo.
  */
 export const TAILOR_CARD_HOVER = {
   y: -8,
-  scale: 1.032,
+  scale: 1.028,
   zIndex: 30,
   boxShadow:
-    '0 30px 58px -18px rgba(15, 14, 13, 0.28), 0 14px 28px -8px rgba(15, 14, 13, 0.14), 0 3px 10px -2px rgba(16, 158, 108, 0.12), 0 0 22px -4px rgba(16, 158, 108, 0.22)',
+    '0 30px 56px -18px rgba(15, 14, 13, 0.24), 0 14px 28px -10px rgba(15, 14, 13, 0.14), 0 4px 10px -2px rgba(15, 14, 13, 0.08), 0 2px 10px -2px rgba(16, 158, 108, 0.11), 0 0 22px -4px rgba(16, 158, 108, 0.20)',
   transition: {
     ...TAILOR_HOVER_SPRING,
+    zIndex: { duration: 0, delay: 0 },
+    boxShadow: { duration: 0.34, ease: ARCHIVAL_EASE },
+  },
+} as const;
+
+/**
+ * Gentler spring hover depth lift and floating shadow scaling for dense list cards
+ * inside scrollable `.tailor-chamber-grid` containers.
+ */
+export const TAILOR_ROW_HOVER = {
+  y: -4.5,
+  scale: 1.015,
+  zIndex: 24,
+  boxShadow:
+    '0 20px 38px -14px rgba(15, 14, 13, 0.21), 0 9px 18px -7px rgba(15, 14, 13, 0.12), 0 3px 8px -2px rgba(15, 14, 13, 0.07), 0 2px 7px -2px rgba(16, 158, 108, 0.09), 0 0 16px -4px rgba(16, 158, 108, 0.16)',
+  transition: {
+    ...TAILOR_HOVER_SPRING,
+    zIndex: { duration: 0, delay: 0 },
     boxShadow: { duration: 0.28, ease: ARCHIVAL_EASE },
   },
 } as const;
 
 /**
- * Gentler spring hover lift and depth scaling for dense list cards inside scrollable
- * `.tailor-chamber-grid` containers.
- */
-export const TAILOR_ROW_HOVER = {
-  y: -4,
-  scale: 1.018,
-  zIndex: 24,
-  boxShadow:
-    '0 20px 38px -12px rgba(15, 14, 13, 0.24), 0 9px 18px -6px rgba(15, 14, 13, 0.12), 0 2px 8px -2px rgba(16, 158, 108, 0.10), 0 0 16px -4px rgba(16, 158, 108, 0.18)',
-  transition: {
-    ...TAILOR_HOVER_SPRING,
-    boxShadow: { duration: 0.24, ease: ARCHIVAL_EASE },
-  },
-} as const;
-
-/**
- * Grounded press feedback when clicking a card inside `.tailor-chamber-grid`.
+ * Grounded press feedback compressing the floating shadow smoothly back toward
+ * the surface when clicking a card inside `.tailor-chamber-grid`.
  */
 export const TAILOR_CARD_TAP = {
-  y: -1.5,
+  y: -2,
   scale: 0.986,
   boxShadow:
-    '0 10px 22px -10px rgba(15, 14, 13, 0.20), 0 4px 10px -4px rgba(15, 14, 13, 0.10), 0 1px 4px 0 rgba(16, 158, 108, 0.08), 0 0 10px -3px rgba(16, 158, 108, 0.16)',
-  transition: { type: 'spring', stiffness: 480, damping: 30, mass: 0.68 },
+    '0 10px 20px -10px rgba(15, 14, 13, 0.19), 0 4px 10px -4px rgba(15, 14, 13, 0.10), 0 1px 3px 0 rgba(15, 14, 13, 0.06), 0 1px 4px 0 rgba(16, 158, 108, 0.08), 0 0 8px -3px rgba(16, 158, 108, 0.14)',
+  transition: { type: 'spring', stiffness: 460, damping: 30, mass: 0.7 },
 } as const;
 
 export type SpreadTransitionStyle = 'book' | 'slide';

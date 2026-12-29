@@ -14865,10 +14865,10 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         .setHeader("Cache-Control", "no-cache")
         .send(viteClientNoHmrShim);
     });
-    // Prevent duplicate React module instances in dev when Vite regenerates
-    // node_modules/.vite/deps with a new browserHash (e.g. after server restarts).
-    // Vite serves /node_modules/.vite/deps/* as immutable for 1 year and ignores
-    // mismatched ?v=<hash> strings, which causes ES modules to instantiate React twice.
+    // Keep dev module caches fresh without rewriting Vite 8's ?v=<browserHash>
+    // query strings. In Vite 8, entry deps and shared chunks carry distinct
+    // internal hashes; redirecting them to _metadata.json's browserHash causes
+    // 504 Outdated Optimize Dep responses and splits React across two module URLs.
     let cachedViteMetaMtimeMs = 0;
     let cachedViteBrowserHash = "";
     const viteDepsMetaPath = path.join(
@@ -14895,10 +14895,24 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         return "";
       }
     };
-    app.get("/__mimi_dev_vite_hash", (_req, res) => {
+    app.get("/__mimi_dev_vite_hash", async (_req, res) => {
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Pragma", "no-cache");
-      return res.json({ browserHash: readActiveViteBrowserHash() });
+      let browserHash = "";
+      try {
+        const vite = vitePromise ? await vitePromise : null;
+        const liveHash =
+          vite?.environments?.client?.depsOptimizer?.metadata?.browserHash;
+        if (typeof liveHash === "string" && liveHash.trim()) {
+          browserHash = liveHash.trim();
+        }
+      } catch {
+        // Fall through to disk metadata
+      }
+      if (!browserHash) {
+        browserHash = readActiveViteBrowserHash();
+      }
+      return res.json({ browserHash });
     });
     app.use((req, res, next) => {
       if (req.method === "GET" || req.method === "HEAD") {
@@ -14912,22 +14926,6 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
           !isSrcModule &&
           (reqPath === "/" || reqPath.endsWith(".html") || acceptHeader.includes("text/html"));
         const isDevModule = isSrcModule || isViteDep || isHtmlNav;
-        if (isViteDep) {
-          const requestedV =
-            typeof req.query?.v === "string" ? req.query.v.trim() : "";
-          const activeHash = readActiveViteBrowserHash();
-          if (requestedV && activeHash && requestedV !== activeHash) {
-            const params = new URLSearchParams(
-              req.originalUrl.includes("?")
-                ? req.originalUrl.slice(req.originalUrl.indexOf("?") + 1)
-                : ""
-            );
-            params.set("v", activeHash);
-            res.setHeader("Cache-Control", "no-store");
-            res.setHeader("Pragma", "no-cache");
-            return res.redirect(302, `${reqPath}?${params.toString()}`);
-          }
-        }
         if (isDevModule) {
           // Strip conditional validators so browsers never reuse a 304 module graph with an old ?v=<browserHash>.
           delete req.headers["if-none-match"];
