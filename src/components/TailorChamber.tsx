@@ -89,14 +89,10 @@ import {
   ZineMetadata,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
-import { useTheme } from '../contexts/ThemeContext';
 import { DEFAULT_CALIBRATION } from '../utils/tailorDefaults';
 import { useTailorPersistence } from '../hooks/useTailorPersistence';
 import { writeSavedState, type TailorDraft } from '../services/userStatePersistence';
-import { PalettePicker } from '../design-system/components/PalettePicker';
 import { EditorialPresentationControl } from './EditorialPresentationControl';
-import { executeMimiQuery } from '../services/mimiQueryEngine';
-import type { QueryableSwatch } from '../types/mimiQuery';
 import {
   derivePresentationFromTailorCalibration,
   resolveEditorialPresentationTokens,
@@ -133,6 +129,16 @@ import {
   formatChangedAspectsPhrase,
 } from './tailor/TailorLiveSpreadPreview';
 import { TailorHistoryDrawer } from './tailor/TailorHistoryDrawer';
+import { TailorObservationsStep } from './tailor/TailorObservationsStep';
+import { TailorVoiceChoicesStep } from './tailor/TailorVoiceChoicesStep';
+import { TailorPreviewApplyStep } from './tailor/TailorPreviewApplyStep';
+import {
+  buildDefaultReferenceNotes,
+  compileHouseStyleLanes,
+  computeUploadTargetIndices,
+  isSampleCommencerSlot,
+  moveRejectedColorsToUsuallyAvoid,
+} from '../utils/tailorHouseStyle';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
 import {
@@ -489,31 +495,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   const [newFavColor, setNewFavColor] = useState('#109E6C');
   const [newRejColor, setNewRejColor] = useState('#FF0055');
   const [newNarrativeTag, setNewNarrativeTag] = useState('');
-  const [swatchLookupQuery, setSwatchLookupQuery] = useState('');
-  const [selectedQueryableSwatch, setSelectedQueryableSwatch] = useState<QueryableSwatch | null>(null);
-  const {
-    currentPalette: activeThemePalette,
-    accentOverride: activeAccentOverride,
-    applySwatchAccent,
-    clearAccentOverride,
-  } = useTheme();
+  const [newBorrowRef, setNewBorrowRef] = useState('');
+  const [newBorrowNote, setNewBorrowNote] = useState('');
+  const [promptLaneTab, setPromptLaneTab] = useState<'full' | 'writing' | 'image' | 'layout'>('full');
   const [scryLineageSuggestions, setScryLineageSuggestions] = useState<ScryLineageSuggestion[]>(
     () => deriveScryLineageSuggestions(getLocalScryFindings(uid))
-  );
-
-  const tailorSwatchQueryResult = useMemo(
-    () =>
-      executeMimiQuery(swatchLookupQuery, {
-        uid,
-        permissions: {
-          ownerId: uid,
-          allowedSources: ['tailor'],
-          includePrivate: true,
-          allowMutation: true,
-        },
-        activeTailorColors: calibration.chromatics.favoriteColors,
-      }),
-    [swatchLookupQuery, uid, calibration.chromatics.favoriteColors]
   );
 
   useEffect(() => {
@@ -1025,14 +1011,15 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   const [tailorExperienceMode, setTailorExperienceMode] = useState<'guided' | 'advanced'>(() =>
     versions.length > 0 ? 'advanced' : 'guided'
   );
-  const [guidedStage, setGuidedStage] = useState<'commencer' | 'inquiry' | 'dossier'>('commencer');
+  const [guidedStage, setGuidedStage] = useState<'commencer' | 'observations' | 'voice' | 'preview' | 'inquiry' | 'dossier'>('commencer');
   type FineTuneGroupId =
-    | 'palette-type'
-    | 'layout-imagery'
+    | 'house-palette'
+    | 'layout-type'
     | 'visual-material'
     | 'voice-boundaries'
-    | 'brand-extras';
-  const [activeFineTuneGroup, setActiveFineTuneGroup] = useState<FineTuneGroupId>('palette-type');
+    | 'brand-extras'
+    | 'profile-tools';
+  const [activeFineTuneGroup, setActiveFineTuneGroup] = useState<FineTuneGroupId>('house-palette');
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [historyInitialCompare, setHistoryInitialCompare] = useState(false);
   const [isRefineMode, setIsRefineMode] = useState(false);
@@ -1335,8 +1322,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   };
 
   const mapAxisToFineTuneGroup = (targetAxisId: string): FineTuneGroupId => {
-    if (targetAxisId === 'tailor-axis-02') return 'palette-type';
-    if (targetAxisId === 'tailor-axis-04') return 'layout-imagery';
+    if (targetAxisId === 'tailor-axis-02') return 'house-palette';
+    if (targetAxisId === 'tailor-axis-04') return 'layout-type';
     if (
       targetAxisId === 'tailor-axis-aura' ||
       targetAxisId === 'tailor-axis-01' ||
@@ -1676,59 +1663,54 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       });
 
     const nextSlots = [...commencerSlots];
-    let fileCursor = 0;
+    const targetIndices = computeUploadTargetIndices(nextSlots, files.length, targetSlotIndex);
+    let assignedCount = 0;
 
-    for (let i = 0; i < 9 && fileCursor < files.length; i++) {
-      const slotIdx =
-        targetSlotIndex !== null && files.length === 1
-          ? targetSlotIndex
-          : targetSlotIndex !== null
-          ? (targetSlotIndex + i) % 9
-          : i;
+    for (let i = 0; i < targetIndices.length && i < files.length; i++) {
+      const resolvedIdx = targetIndices[i];
+      const file = files[i];
+      const dataUrl = await readFileAsDataUrl(file);
+      const dominantHex = await extractImageDominantHex(dataUrl);
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
+      nextSlots[resolvedIdx] = {
+        ...nextSlots[resolvedIdx],
+        imageUrl: dataUrl,
+        data: base64Data,
+        mimeType: file.type || 'image/jpeg',
+        fileName: file.name,
+        dominantHex,
+        source: 'user',
+      };
+      assignedCount += 1;
+    }
 
-      if (targetSlotIndex === null && files.length > 1 && nextSlots[slotIdx].imageUrl && i < 9) {
-        // Prefer empty slots first unless all slots are full
-        const emptyIdx = nextSlots.findIndex((s) => !s.imageUrl);
-        const resolvedIdx = emptyIdx !== -1 ? emptyIdx : slotIdx;
-        const file = files[fileCursor++];
-        const dataUrl = await readFileAsDataUrl(file);
-        const dominantHex = await extractImageDominantHex(dataUrl);
-        const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-        nextSlots[resolvedIdx] = {
-          ...nextSlots[resolvedIdx],
-          imageUrl: dataUrl,
-          data: base64Data,
-          mimeType: file.type || 'image/jpeg',
-          fileName: file.name,
-          dominantHex,
-        };
-      } else if (targetSlotIndex !== null || !nextSlots[slotIdx].imageUrl || files.length === 1) {
-        const file = files[fileCursor++];
-        const dataUrl = await readFileAsDataUrl(file);
-        const dominantHex = await extractImageDominantHex(dataUrl);
-        const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-        nextSlots[slotIdx] = {
-          ...nextSlots[slotIdx],
-          imageUrl: dataUrl,
-          data: base64Data,
-          mimeType: file.type || 'image/jpeg',
-          fileName: file.name,
-          dominantHex,
-        };
-        if (targetSlotIndex !== null && files.length === 1) break;
-      }
+    if (assignedCount === 0) {
+      setStatusBanner(
+        'All 9 frames hold your personal uploads. Clear a frame or drop directly onto one frame to replace it.'
+      );
+      return;
     }
 
     setCommencerSlots(nextSlots);
     setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
     setApprovalStatus('draft');
+    if (files.length > assignedCount) {
+      setStatusBanner(
+        `Added ${assignedCount} photo${assignedCount === 1 ? '' : 's'} without overwriting your existing uploads.`
+      );
+    }
   };
 
   const handleLoadSampleCommencerGrid = () => {
-    const populated = createDefaultContactSheetSlots();
+    const populated = createDefaultContactSheetSlots().map((slot) => ({
+      ...slot,
+      source: 'sample' as const,
+    }));
     setCommencerSlots(populated);
     setCalibration((prev) => ({ ...prev, commencerSlots: populated }));
-    setStatusBanner('Loaded 9 authentic film contact-sheet specimens. Click "Analyze Board Aesthetic" to synthesize your Tailor baseline.');
+    setStatusBanner(
+      'Loaded the 3×3 sample board. Sample frames are labeled clearly so you can mix in your own uploads anytime.'
+    );
   };
 
   const handleRunCommencerAnalysis = async () => {
@@ -2005,17 +1987,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   };
 
   const handleCustomSwatchChange = (slotIndex: number, newHex: string) => {
-    setCommencerSlots((prev) =>
-      prev.map((s, idx) => (idx === slotIndex ? { ...s, dominantHex: newHex } : s))
+    setCommencerSlots((prev) => {
+      const next = prev.map((s, idx) => (idx === slotIndex ? { ...s, dominantHex: newHex } : s));
+      setCalibration((calPrev) => ({ ...calPrev, commencerSlots: next }));
+      return next;
+    });
+    setStatusBanner(
+      `Updated frame swatch for ${FILM_FRAME_SPECS[slotIndex]?.frameCode || slotIndex + 1} to ${newHex.toUpperCase()}. House palette unchanged.`
     );
+  };
+
+  const handlePromoteFrameSwatchToHousePalette = (slotIndex: number) => {
+    const slot = commencerSlots[slotIndex];
+    const hex = (slot?.dominantHex || FILM_FRAME_SPECS[slotIndex]?.dominantHex || '').toUpperCase();
+    if (!hex) return;
     setCalibration((prev) => ({
       ...prev,
       chromatics: {
         ...prev.chromatics,
-        favoriteColors: Array.from(new Set([newHex, ...prev.chromatics.favoriteColors])).slice(0, 10),
+        favoriteColors: Array.from(
+          new Set([hex, ...(prev.chromatics.favoriteColors || []).map((c) => c.toUpperCase())])
+        ).slice(0, 12),
       },
     }));
-    setStatusBanner(`Customized chromatic swatch for Frame ${FILM_FRAME_SPECS[slotIndex]?.frameCode || slotIndex + 1} to ${newHex.toUpperCase()}.`);
+    setApprovalStatus('draft');
+    setStatusBanner(`Added ${hex} to your House palette.`);
   };
 
   const exportContactSheetAsPng = async (isUserBranded: boolean) => {
@@ -2393,7 +2389,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               [
                 {
                   id: 'commencer' as const,
-                  label: '01 References',
+                  label: '01 Add references',
                   active: tailorExperienceMode === 'guided' && guidedStage === 'commencer',
                   onClick: () => {
                     userNavigatedRef.current = true;
@@ -2402,24 +2398,33 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   },
                 },
                 {
-                  id: 'inquiry' as const,
-                  label: `02 Questions${inquiryQuestions.length > 0 ? ` (${inquiryQuestions.length})` : ''}`,
-                  active: tailorExperienceMode === 'guided' && guidedStage === 'inquiry',
+                  id: 'observations' as const,
+                  label: '02 What Tailor noticed',
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'observations',
                   onClick: () => {
                     userNavigatedRef.current = true;
-                    setIsRefineMode(false);
                     setTailorExperienceMode('guided');
-                    setGuidedStage('inquiry');
+                    setGuidedStage('observations');
                   },
                 },
                 {
-                  id: 'dossier' as const,
-                  label: '03 Review & Apply',
-                  active: tailorExperienceMode === 'guided' && guidedStage === 'dossier',
+                  id: 'voice' as const,
+                  label: '03 Review house style',
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'voice',
                   onClick: () => {
                     userNavigatedRef.current = true;
                     setTailorExperienceMode('guided');
-                    setGuidedStage('dossier');
+                    setGuidedStage('voice');
+                  },
+                },
+                {
+                  id: 'preview' as const,
+                  label: '04 Use in Studio',
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'preview',
+                  onClick: () => {
+                    userNavigatedRef.current = true;
+                    setTailorExperienceMode('guided');
+                    setGuidedStage('preview');
                   },
                 },
               ] as const
@@ -2438,7 +2443,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 >
                   {step.label}
                 </button>
-                {idx < 2 && (
+                {idx < 3 && (
                   <span aria-hidden="true" className="text-nous-subtle/50 text-xs shrink-0">
                     →
                   </span>
@@ -2466,7 +2471,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           </button>
         </div>
 
-        {/* 5 Clean Editing Groups (shown when Fine-tune is open) */}
+        {/* 6 Clean Fine-tune Groups */}
         {tailorExperienceMode === 'advanced' && (
           <nav
             data-testid="tailor-axis-nav"
@@ -2475,11 +2480,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           >
             {(
               [
-                { id: 'palette-type' as const, label: 'Palette & Type' },
-                { id: 'layout-imagery' as const, label: 'Layout & Imagery' },
+                { id: 'house-palette' as const, label: 'House palette' },
+                { id: 'layout-type' as const, label: 'Layout & type' },
                 { id: 'visual-material' as const, label: 'Visual & Material' },
                 { id: 'voice-boundaries' as const, label: 'Voice & Boundaries' },
-                { id: 'brand-extras' as const, label: 'Brand & Extras' },
+                { id: 'brand-extras' as const, label: 'Optional brand & extras' },
+                { id: 'profile-tools' as const, label: 'Profile tools' },
               ] as const
             ).map((grp) => {
               const isActive = activeFineTuneGroup === grp.id;
@@ -2610,10 +2616,135 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         className="tailor-chamber-grid grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start"
       >
         <div className="lg:col-span-7 2xl:col-span-8 min-w-0 space-y-5 xl:space-y-6">
-          {/* GUIDED FORMULATION STAGES (Questions & Review & Apply) */}
-          {tailorExperienceMode === 'guided' && (guidedStage === 'inquiry' || guidedStage === 'dossier') && (
+          {/* GUIDED FORMULATION STAGES (Observations, Voice Choices, Preview & Apply, plus optional legacy Inquiry & Dossier) */}
+          {tailorExperienceMode === 'guided' && guidedStage !== 'commencer' && (
             <div className="space-y-5 min-w-0 max-w-full">
               <AnimatePresence mode="wait" initial={false}>
+                {guidedStage === 'observations' && (
+                  <motion.div
+                    key="guided-observations"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.1 }
+                        : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
+                    }
+                    className="min-w-0 max-w-full"
+                  >
+                    <TailorObservationsStep
+                      commencerSlots={commencerSlots}
+                      calibration={effectiveCalibration}
+                      onUpdateObservations={(nextObs) => {
+                        setCalibration((prev) => ({
+                          ...prev,
+                          editorialStyle: {
+                            ...prev.editorialStyle,
+                            observations: nextObs,
+                          },
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      onAnalyzeBoard={handleRunCommencerAnalysis}
+                      isAnalyzingBoard={isAnalyzingCommencer}
+                      auraSummary={
+                        normalizeExpressiveOntology(calibration.expressiveOntology).aestheticAura?.ambientIdentity
+                      }
+                      onBackToReferences={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('commencer');
+                      }}
+                      onContinue={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('voice');
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {guidedStage === 'voice' && (
+                  <motion.div
+                    key="guided-voice"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.1 }
+                        : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
+                    }
+                    className="min-w-0 max-w-full"
+                  >
+                    <TailorVoiceChoicesStep
+                      calibration={effectiveCalibration}
+                      onUpdateEditorialStyle={(patch) => {
+                        setCalibration((prev) => ({
+                          ...prev,
+                          editorialStyle: {
+                            ...prev.editorialStyle,
+                            ...patch,
+                          },
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      onOpenFineTune={() => {
+                        userNavigatedRef.current = true;
+                        setTailorExperienceMode('advanced');
+                        setActiveFineTuneGroup('house-palette');
+                      }}
+                      onOpenLegacyInquiry={() => {
+                        userNavigatedRef.current = true;
+                        setIsRefineMode(false);
+                        setGuidedStage('inquiry');
+                      }}
+                      onBack={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('observations');
+                      }}
+                      onContinue={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('preview');
+                      }}
+                    />
+                  </motion.div>
+                )}
+
+                {guidedStage === 'preview' && (
+                  <motion.div
+                    key="guided-preview"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.1 }
+                        : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
+                    }
+                    className="min-w-0 max-w-full"
+                  >
+                    <TailorPreviewApplyStep
+                      calibration={effectiveCalibration}
+                      compiledDna={compiledDna}
+                      manifestationUrl={manifestationUrl}
+                      referencePreviewUrl={firstCommencerImageUrl}
+                      isGeneratingMood={isGenerating}
+                      onGenerateMoodRender={handleRegenerateManifestation}
+                      onBack={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('voice');
+                      }}
+                      onOpenFineTune={() => {
+                        userNavigatedRef.current = true;
+                        setTailorExperienceMode('advanced');
+                      }}
+                      onUseInStudio={() => {
+                        void handleApplyToStudio();
+                      }}
+                    />
+                  </motion.div>
+                )}
+
                 {guidedStage === 'inquiry' && (
                   <motion.div
                     key="guided-inquiry"
@@ -3281,8 +3412,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                         {spec.frameCode}
                       </div>
 
-                      {/* Intent tag pill in top left */}
+                      {/* Intent tag & provenance in top left */}
                       <div className="absolute top-1 left-1 max-w-[72%] truncate px-1.5 py-0.5 rounded-xs bg-black/80 border border-white/10 font-mono text-[7.5px] text-white/95 tracking-wider">
+                        {isSampleCommencerSlot(slot) ? 'SAMPLE · ' : 'YOURS · '}
                         {slot.roleTag || 'SPECIMEN'}
                       </div>
 
@@ -3934,23 +4066,22 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             })()}
           </div>
         )}
-          {/* Continue to Questions bar for References step */}
+          {/* Continue to Step 02 (What Tailor noticed) */}
           {tailorExperienceMode === 'guided' && guidedStage === 'commencer' && (
             <div className="pt-4 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-3">
               <span className="font-sans text-xs text-nous-subtle">
-                Ready to shape voice, spacing, and typography?
+                Start with even 1 reference image — 9 is optional.
               </span>
               <button
                 type="button"
                 data-testid="tailor-references-next-btn"
                 onClick={() => {
                   userNavigatedRef.current = true;
-                  setIsRefineMode(false);
-                  setGuidedStage('inquiry');
+                  setGuidedStage('observations');
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#0D7A53] hover:bg-[#0A6343] text-white font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Continue to Questions</span>
+                <span>See what Tailor noticed</span>
                 <ArrowRight size={13} aria-hidden="true" />
               </button>
             </div>
@@ -4111,177 +4242,34 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           </section>
           </div>
 
-          {/* Palette & Type Group: Chromatics */}
+          {/* House palette Group */}
           <section
             id="tailor-axis-02"
-            hidden={activeFineTuneGroup !== 'palette-type'}
+            hidden={activeFineTuneGroup !== 'house-palette'}
             className="porcelain-card rounded-3xl p-6 space-y-5"
           >
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                Palette, Warmth, Contrast &amp; Exclusions
-              </span>
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-nous-text">House palette</h3>
+              <p className="text-xs text-nous-subtle">
+                Reusable publishing preferences for your zines. App UI theme colors live in the global menu.
+              </p>
             </div>
 
-            <div className="border-b border-nous-border pb-5">
-              <PalettePicker showHeader={true} />
-            </div>
-
-            {/* Active Theme Accent Provenance Strip */}
-            {activeAccentOverride && (
-              <div
-                data-testid="tailor-accent-provenance-banner"
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl border border-nous-border bg-nous-surface/70"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="w-4 h-4 rounded-full border border-black/20 shrink-0"
-                    style={{ backgroundColor: activeAccentOverride.hex }}
-                  />
-                  <span className="font-mono text-[10px] text-nous-subtle">
-                    Active theme accent supplied by{' '}
-                    <strong className="text-nous-text">{activeAccentOverride.swatchName}</strong> ·{' '}
-                    {activeAccentOverride.swatchId} ({activeAccentOverride.hex})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  data-testid="tailor-reset-accent-btn"
-                  onClick={() => {
-                    clearAccentOverride();
-                    setStatusBanner(
-                      `Reset active theme accent to ${activeThemePalette.name} default.`
-                    );
-                  }}
-                  className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text underline underline-offset-4 cursor-pointer whitespace-nowrap"
-                >
-                  Reset to Palette Default
-                </button>
-              </div>
-            )}
-
-            {/* Queryable Swatches Directory (Addressable Swatch Lookup) */}
-            <div className="space-y-3 border-b border-nous-border pb-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-                  Addressable Swatches · Query by Name, ID, Hex, or Family
+            <div className="grid sm:grid-cols-2 gap-6">
+              <div className="space-y-2.5">
+                <span className="block text-xs font-medium text-nous-text">
+                  House swatches
                 </span>
-                <input
-                  type="text"
-                  data-testid="tailor-swatch-query-input"
-                  value={swatchLookupQuery}
-                  onChange={(e) => setSwatchLookupQuery(e.target.value)}
-                  placeholder="Query e.g. infrared, swatch_0042, stone…"
-                  className="w-full sm:w-72 px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[11px] text-nous-text placeholder:text-nous-subtle/70 focus:outline-none focus:border-nous-text"
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {tailorSwatchQueryResult.swatches.slice(0, 12).map((sw) => {
-                  const isSelected = selectedQueryableSwatch?.id === sw.id;
-                  const isActiveAccent = activeAccentOverride?.swatchId === sw.id;
-                  return (
-                    <button
-                      key={sw.id}
-                      type="button"
-                      data-testid={`tailor-swatch-chip-${sw.id}`}
-                      onClick={() =>
-                        setSelectedQueryableSwatch((prev) => (prev?.id === sw.id ? null : sw))
-                      }
-                      className={`px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-2 transition-colors cursor-pointer ${
-                        isSelected || isActiveAccent
-                          ? 'border-nous-text bg-nous-surface text-nous-text'
-                          : 'border-nous-border bg-nous-base/60 text-nous-subtle hover:border-nous-text hover:text-nous-text'
-                      }`}
-                    >
-                      <span
-                        className="w-4 h-4 rounded-full border border-black/20 shrink-0"
-                        style={{ backgroundColor: sw.hex }}
-                      />
-                      <span className="font-serif italic text-[14px] text-nous-text leading-none">
-                        {sw.name}
-                      </span>
-                      <span className="font-mono text-[9px] uppercase tracking-wider opacity-75 tabular-nums">
-                        {sw.hex}
-                      </span>
-                    </button>
-                  );
-                })}
-                {tailorSwatchQueryResult.swatches.length === 0 && (
-                  <span className="font-mono text-[10px] text-nous-subtle">
-                    No addressable swatches match “{swatchLookupQuery}”.
-                  </span>
-                )}
-              </div>
-
-              {/* Swatch Action Preview Slip */}
-              {selectedQueryableSwatch && (
-                <div
-                  data-testid="tailor-swatch-action-slip"
-                  className="p-4 rounded-2xl border border-nous-border bg-[#F7F6F3] dark:bg-[#141413] text-[#141413] dark:text-[#F7F6F3] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className="w-9 h-9 rounded-full border border-black/20 shrink-0"
-                      style={{ backgroundColor: selectedQueryableSwatch.hex }}
-                    />
-                    <div className="min-w-0">
-                      <span className="block font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E6B64] dark:text-[#9E9A90]">
-                        {selectedQueryableSwatch.id} · {selectedQueryableSwatch.family} ·{' '}
-                        {selectedQueryableSwatch.roleLabel || selectedQueryableSwatch.source}
-                      </span>
-                      <span className="block font-serif italic text-[18px] leading-snug">
-                        {selectedQueryableSwatch.name} ({selectedQueryableSwatch.hex})
-                      </span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedQueryableSwatch(null)}
-                      className="h-[36px] px-3 rounded-full border border-[rgba(20,20,19,0.16)] dark:border-white/15 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#6E6B64] dark:text-[#9E9A90] hover:text-[#141413] dark:hover:text-[#F7F6F3] cursor-pointer"
-                    >
-                      Close
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="tailor-apply-swatch-accent-btn"
-                      onClick={() => {
-                        const applied = applySwatchAccent({
-                          id: selectedQueryableSwatch.id,
-                          name: selectedQueryableSwatch.name,
-                          hex: selectedQueryableSwatch.hex,
-                          family: selectedQueryableSwatch.family,
-                          source: selectedQueryableSwatch.source,
-                        });
-                        if (applied) {
-                          setStatusBanner(
-                            `Applied ${selectedQueryableSwatch.name} (${selectedQueryableSwatch.hex}) to active theme accent · Source: ${selectedQueryableSwatch.id}.`
-                          );
-                        }
-                        setSelectedQueryableSwatch(null);
-                      }}
-                      className="h-[36px] px-4 rounded-full bg-[#141413] dark:bg-[#F7F6F3] text-[#F7F6F3] dark:text-[#141413] font-mono text-[9.5px] font-medium uppercase tracking-[0.13em] hover:opacity-90 cursor-pointer whitespace-nowrap"
-                    >
-                      Apply to Theme Accent →
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <span className="block font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                  APPROVED SWATCHES
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs text-nous-subtle">
+                  Editing a frame swatch on your board leaves this palette untouched until you choose Add to house palette.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   {calibration.chromatics.favoriteColors.map((hex, i) => (
                     <button
                       key={i}
                       type="button"
-                      title={`Remove ${hex}`}
-                      onClick={() =>
+                      title={`Remove ${hex} from house palette`}
+                      onClick={() => {
                         setCalibration((prev) => ({
                           ...prev,
                           chromatics: {
@@ -4290,9 +4278,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                               (_, idx) => idx !== i
                             ),
                           },
-                        }))
-                      }
-                      className="w-8 h-8 rounded-full border border-black/20 flex items-center justify-center group"
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      className="w-8 h-8 rounded-full border border-black/20 flex items-center justify-center group cursor-pointer"
                       style={{ backgroundColor: hex }}
                     >
                       <X
@@ -4303,121 +4292,159 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   ))}
                   <input
                     type="color"
-                    aria-label="Pick approved color"
+                    aria-label="Pick house swatch color"
                     value={newFavColor}
                     onChange={(e) => setNewFavColor(e.target.value)}
                     className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
                   />
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setCalibration((prev) => ({
                         ...prev,
                         chromatics: {
                           ...prev.chromatics,
-                          favoriteColors: [...prev.chromatics.favoriteColors, newFavColor],
+                          favoriteColors: Array.from(
+                            new Set([...prev.chromatics.favoriteColors, newFavColor.toUpperCase()])
+                          ),
                         },
-                      }))
-                    }
-                    className="px-2.5 py-1 rounded-full border border-nous-border text-[9px] font-mono uppercase"
+                      }));
+                      setApprovalStatus('draft');
+                    }}
+                    className="px-3 py-1 rounded-lg border border-nous-border bg-nous-surface text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer"
                   >
-                    + Swatch
+                    + Add swatch
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <span className="block font-sans text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                  REJECTED COLORS (NEVER USED)
+              <div className="space-y-2.5">
+                <span className="block text-xs font-medium text-nous-text">
+                  Usually avoid
                 </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {calibration.chromatics.rejectedColors.map((hex, i) => (
+                <p className="text-xs text-nous-subtle">
+                  Soft preferences that yield whenever an issue brief calls for them.
+                </p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {(calibration.chromatics.usuallyAvoidColors || []).map((hex, i) => (
                     <button
-                      key={i}
+                      key={`${hex}-${i}`}
                       type="button"
-                      title={`Remove rejected color ${hex}`}
-                      onClick={() =>
+                      title={`Remove ${hex} from Usually avoid`}
+                      onClick={() => {
                         setCalibration((prev) => ({
                           ...prev,
                           chromatics: {
                             ...prev.chromatics,
-                            rejectedColors: prev.chromatics.rejectedColors.filter(
+                            usuallyAvoidColors: (prev.chromatics.usuallyAvoidColors || []).filter(
                               (_, idx) => idx !== i
                             ),
                           },
-                        }))
-                      }
-                      className="w-8 h-8 rounded-full border-2 border-red-500/60 relative flex items-center justify-center"
+                        }));
+                        setApprovalStatus('draft');
+                      }}
+                      className="w-8 h-8 rounded-full border border-nous-border relative flex items-center justify-center cursor-pointer"
                       style={{ backgroundColor: hex }}
                     >
-                      <span className="w-full h-0.5 bg-red-600 rotate-45 absolute" />
+                      <span className="w-full h-0.5 bg-neutral-900/70 rotate-45 absolute" />
                     </button>
                   ))}
                   <input
                     type="color"
-                    aria-label="Pick rejected color"
+                    aria-label="Pick color to usually avoid"
                     value={newRejColor}
                     onChange={(e) => setNewRejColor(e.target.value)}
                     className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
                   />
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
                       setCalibration((prev) => ({
                         ...prev,
                         chromatics: {
                           ...prev.chromatics,
-                          rejectedColors: [...prev.chromatics.rejectedColors, newRejColor],
+                          usuallyAvoidColors: Array.from(
+                            new Set([
+                              ...(prev.chromatics.usuallyAvoidColors || []),
+                              newRejColor.toUpperCase(),
+                            ])
+                          ),
                         },
-                      }))
-                    }
-                    className="px-2.5 py-1 rounded-full border border-red-300 text-red-700 text-[9px] font-mono uppercase"
-                  >
-                    + Exclude
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-4 pt-2">
-              {(
-                [
-                  { key: 'contrast', label: 'CONTRAST' },
-                  { key: 'warmth', label: 'WARMTH' },
-                  { key: 'saturation', label: 'SATURATION' },
-                ] as const
-              ).map((slider) => (
-                <div key={slider.key} className="space-y-1.5">
-                  <div className="flex justify-between text-[9px] font-mono uppercase tracking-wider text-nous-subtle">
-                    <span>{slider.label}</span>
-                    <span>{calibration.chromatics[slider.key]}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label={slider.label}
-                    min={0}
-                    max={100}
-                    value={calibration.chromatics[slider.key]}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setCalibration((prev) => ({
-                        ...prev,
-                        chromatics: { ...prev.chromatics, [slider.key]: val },
                       }));
                       setApprovalStatus('draft');
                     }}
-                    className="w-full accent-[#109E6C] cursor-pointer h-1.5 bg-nous-border rounded-lg"
-                  />
+                    className="px-3 py-1 rounded-lg border border-nous-border bg-nous-surface text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer"
+                  >
+                    + Usually avoid
+                  </button>
                 </div>
-              ))}
+
+                {/* Legacy strict exclusions preserved until explicit user migration */}
+                {calibration.chromatics.rejectedColors.length > 0 && (
+                  <div
+                    data-testid="tailor-legacy-rejected-colors"
+                    className="mt-3 rounded-xl border border-nous-border bg-nous-surface p-3 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-nous-text">
+                        Saved strict exclusions ({calibration.chromatics.rejectedColors.length})
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="tailor-migrate-rejected-colors-btn"
+                        onClick={() => {
+                          setCalibration((prev) => moveRejectedColorsToUsuallyAvoid(prev));
+                          setApprovalStatus('draft');
+                          setStatusBanner(
+                            'Moved saved color exclusions to Usually avoid (now yields to issue briefs).'
+                          );
+                        }}
+                        className="text-xs font-medium text-[#0D7A53] dark:text-[#109E6C] hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                      >
+                        Move these to Usually avoid
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {calibration.chromatics.rejectedColors.map((hex, i) => (
+                        <button
+                          key={`legacy-${hex}-${i}`}
+                          type="button"
+                          title={`Remove legacy exclusion ${hex}`}
+                          onClick={() => {
+                            setCalibration((prev) => ({
+                              ...prev,
+                              chromatics: {
+                                ...prev.chromatics,
+                                rejectedColors: prev.chromatics.rejectedColors.filter(
+                                  (_, idx) => idx !== i
+                                ),
+                              },
+                            }));
+                            setApprovalStatus('draft');
+                          }}
+                          className="w-6 h-6 rounded-full border border-red-400/70 relative flex items-center justify-center cursor-pointer"
+                          style={{ backgroundColor: hex }}
+                        >
+                          <span className="w-full h-0.5 bg-red-600 rotate-45 absolute" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* Custom Chromatic Themes Library & Builder (Axis 02 Expansion) */}
+            {/* Lightweight saved-palette picker (full creation/editing lives in Foundry) */}
             <ChromaticThemeBuilder
               ownerId={uid}
               scope="personal"
+              pickerOnly
               activeThemeRef={calibration.chromatics.activeThemeRef}
               calibration={effectiveCalibration}
+              onManageInFoundry={() => {
+                userNavigatedRef.current = true;
+                setActiveFineTuneGroup('brand-extras');
+              }}
               onSelectThemeRef={(nextRef) => {
                 setCalibration((prev) => ({
                   ...prev,
@@ -4523,12 +4550,148 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
+
+              <div className="pt-3 border-t border-nous-border space-y-2.5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle font-semibold">
+                    References &amp; what to borrow
+                  </span>
+                  <span className="text-[10px] text-nous-subtle">
+                    Describe what to borrow instead of bare names.
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {buildDefaultReferenceNotes(calibration).map((note) => (
+                    <div
+                      key={note.id}
+                      className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl bg-[#FBF9F5] dark:bg-zinc-800/60 border border-nous-border px-3 py-2"
+                    >
+                      <input
+                        type="text"
+                        value={note.reference}
+                        onChange={(e) => {
+                          const nextRef = e.target.value;
+                          setCalibration((prev) => {
+                            const current = buildDefaultReferenceNotes(prev);
+                            return {
+                              ...prev,
+                              editorialStyle: {
+                                ...prev.editorialStyle,
+                                referenceNotes: current.map((n) =>
+                                  n.id === note.id ? { ...n, reference: nextRef } : n
+                                ),
+                              },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        placeholder="Reference (e.g. Carlo Scarpa)"
+                        className="sm:w-44 shrink-0 rounded-lg bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1 text-xs font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                      />
+                      <input
+                        type="text"
+                        value={note.borrowNote}
+                        onChange={(e) => {
+                          const nextBorrow = e.target.value;
+                          setCalibration((prev) => {
+                            const current = buildDefaultReferenceNotes(prev);
+                            return {
+                              ...prev,
+                              editorialStyle: {
+                                ...prev.editorialStyle,
+                                referenceNotes: current.map((n) =>
+                                  n.id === note.id ? { ...n, borrowNote: nextBorrow } : n
+                                ),
+                              },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        placeholder="What to borrow (e.g. precise material junctions)"
+                        className="flex-1 min-w-0 rounded-lg bg-white dark:bg-zinc-900 border border-nous-border px-2.5 py-1 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCalibration((prev) => {
+                            const current = buildDefaultReferenceNotes(prev);
+                            return {
+                              ...prev,
+                              editorialStyle: {
+                                ...prev.editorialStyle,
+                                referenceNotes: current.filter((n) => n.id !== note.id),
+                              },
+                            };
+                          });
+                          setApprovalStatus('draft');
+                        }}
+                        className="self-end sm:self-center text-[10px] font-mono uppercase tracking-wider text-nous-subtle hover:text-rose-600 px-1.5 py-1 cursor-pointer shrink-0"
+                        aria-label={`Remove reference ${note.reference}`}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                  {buildDefaultReferenceNotes(calibration).length === 0 && (
+                    <p className="text-[11px] italic text-nous-subtle">
+                      No reference notes yet. Add one below (for example: &ldquo;Carlo Scarpa&rdquo; &rarr; &ldquo;precise material junctions&rdquo;).
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2 pt-1 min-w-0">
+                  <input
+                    type="text"
+                    value={newBorrowRef}
+                    onChange={(e) => setNewBorrowRef(e.target.value)}
+                    placeholder="Reference name..."
+                    className="sm:w-44 shrink-0 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs font-serif text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <input
+                    type="text"
+                    value={newBorrowNote}
+                    onChange={(e) => setNewBorrowNote(e.target.value)}
+                    placeholder="What to borrow from it..."
+                    className="flex-1 min-w-0 rounded-full bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3.5 py-1.5 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ref = newBorrowRef.trim();
+                      const borrowNote = newBorrowNote.trim();
+                      if (!ref && !borrowNote) return;
+                      setCalibration((prev) => {
+                        const current = buildDefaultReferenceNotes(prev);
+                        return {
+                          ...prev,
+                          editorialStyle: {
+                            ...prev.editorialStyle,
+                            referenceNotes: [
+                              ...current,
+                              {
+                                id: `ref-${Date.now().toString(36)}`,
+                                reference: ref || 'Reference',
+                                borrowNote,
+                              },
+                            ],
+                          },
+                        };
+                      });
+                      setNewBorrowRef('');
+                      setNewBorrowNote('');
+                      setApprovalStatus('draft');
+                    }}
+                    className="px-3.5 py-1.5 rounded-full bg-[#141413] text-white text-[9px] font-mono uppercase shrink-0 hover:bg-[#109E6C] transition-colors cursor-pointer"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
           </section>
 
-          {/* Palette & Type Group: Typography & Foundry */}
+          {/* Optional brand & extras: Font uploads & Foundry */}
           <section
             id="tailor-foundry-typography"
-            hidden={activeFineTuneGroup !== 'palette-type'}
+            hidden={activeFineTuneGroup !== 'brand-extras'}
             className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -4593,7 +4756,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           {/* Layout & Imagery Group: Editorial Presentation & Image Subjects */}
           <section
             id="tailor-axis-04"
-            hidden={activeFineTuneGroup !== 'layout-imagery'}
+            hidden={activeFineTuneGroup !== 'layout-type'}
             data-testid="tailor-layout-plate"
             className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0"
           >
@@ -5004,11 +5167,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
             <section id="tailor-axis-07" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  07 // CREATIVE BOUNDARIES (EXCLUSIONS)
+                <span className="text-xs font-semibold text-nous-text">
+                  Usually avoid
                 </span>
-                <span className="font-mono text-[8px] uppercase text-red-600 shrink-0">
-                  HARD EXCLUSION
+                <span className="text-xs text-nous-subtle shrink-0">
+                  Issue briefs may override
                 </span>
               </div>
               <div className="space-y-1.5">
@@ -5084,57 +5247,121 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             </section>
           </div>
 
-          {/* 08.5 // 5-Axis Editorial Frequency Sliders */}
+          {/* Optional collapsed tone frequency sliders + writing-only prose sample */}
           <section id="tailor-axis-08b" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                08.5 // 5-AXIS EDITORIAL FREQUENCY SLIDERS
-              </span>
-              <Sliders size={13} className="text-[#109E6C] shrink-0" />
+            <div className="space-y-1.5">
+              <label
+                htmlFor="tailor-finetune-prose-sample"
+                className="block text-xs font-semibold text-nous-text"
+              >
+                Short prose sample (writing passes only)
+              </label>
+              <p className="text-xs text-nous-subtle">
+                Guides rhythm and diction for essays and captions without entering image prompts.
+              </p>
+              <textarea
+                id="tailor-finetune-prose-sample"
+                rows={2}
+                value={calibration.editorialStyle?.proseSample || ''}
+                onChange={(e) => {
+                  const proseSample = e.target.value;
+                  setCalibration((prev) => ({
+                    ...prev,
+                    editorialStyle: {
+                      ...prev.editorialStyle,
+                      proseSample,
+                    },
+                  }));
+                  setApprovalStatus('draft');
+                }}
+                placeholder="Paste 1–2 sentences whose cadence you admire…"
+                className="w-full rounded-xl border border-nous-border bg-nous-base px-3.5 py-2 text-sm leading-relaxed text-nous-text outline-none focus:border-[#0D7A53]"
+              />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3.5">
-              {(
-                [
-                  { key: 'melancholy', label: 'MELANCHOLY (NOCTURNAL / ELEGIAC)' },
-                  { key: 'irony', label: 'IRONY (DETACHED / DIALECTICAL)' },
-                  { key: 'glamour', label: 'GLAMOUR (SARTORIAL / COMPOSED)' },
-                  { key: 'grit', label: 'GRIT (RAW / TACTILE HALIDE)' },
-                  { key: 'esotericism', label: 'ESOTERICISM (CRYPTIC / HERMETIC)' },
-                ] as const
-              ).map((axis) => {
-                const freqObj = calibration.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
-                const val = freqObj[axis.key] ?? 50;
-                return (
-                  <div key={axis.key}>
-                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle mb-0.5">
-                      <span>{axis.label}</span>
-                      <span className="text-nous-text font-semibold">{val}%</span>
+            <details className="border-t border-nous-border pt-3">
+              <summary className="cursor-pointer text-xs font-medium text-nous-subtle hover:text-nous-text select-none">
+                Advanced tone balance sliders (optional)
+              </summary>
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3.5">
+                {(
+                  [
+                    { key: 'melancholy', label: 'Melancholy' },
+                    { key: 'irony', label: 'Irony' },
+                    { key: 'glamour', label: 'Glamour' },
+                    { key: 'grit', label: 'Grit' },
+                    { key: 'esotericism', label: 'Esotericism' },
+                  ] as const
+                ).map((axis) => {
+                  const freqObj = calibration.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
+                  const val = freqObj[axis.key] ?? 50;
+                  return (
+                    <div key={axis.key}>
+                      <div className="flex justify-between text-xs text-nous-subtle mb-0.5 tabular-nums">
+                        <span>{axis.label}</span>
+                        <span className="font-mono text-nous-text">{val}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        aria-label={axis.label}
+                        value={val}
+                        onChange={(e) => {
+                          const nextVal = Number(e.target.value);
+                          setCalibration((prev) => ({
+                            ...prev,
+                            editorialFrequency: {
+                              ...(prev.editorialFrequency || DEFAULT_TAILOR_FREQUENCY),
+                              [axis.key]: nextVal,
+                            },
+                          }));
+                          setApprovalStatus('draft');
+                        }}
+                        className="w-full accent-[#109E6C]"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      aria-label={axis.label}
-                      value={val}
-                      onChange={(e) => {
-                        const nextVal = Number(e.target.value);
-                        setCalibration((prev) => ({
-                          ...prev,
-                          editorialFrequency: {
-                            ...(prev.editorialFrequency || DEFAULT_TAILOR_FREQUENCY),
-                            [axis.key]: nextVal,
-                          },
-                        }));
-                        setApprovalStatus('draft');
-                      }}
-                      className="w-full accent-[#109E6C]"
-                    />
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </details>
           </section>
+          </div>
+
+          {/* Profile tools group: legacy 10-question inquiry, history, and exports */}
+          <div hidden={activeFineTuneGroup !== 'profile-tools'} className="space-y-5 min-w-0">
+            <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-5">
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-nous-text">Profile tools</h3>
+                <p className="text-xs text-nous-subtle">
+                  Legacy questionnaires, saved version history, and prompt exports.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    userNavigatedRef.current = true;
+                    setTailorExperienceMode('guided');
+                    setIsRefineMode(false);
+                    setGuidedStage('inquiry');
+                  }}
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-nous-border bg-nous-base px-3.5 py-2 text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer"
+                >
+                  Open full 10-question inquiry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryInitialCompare(false);
+                    setIsHistoryDrawerOpen(true);
+                  }}
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-nous-border bg-nous-base px-3.5 py-2 text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer"
+                >
+                  Proof version history ({versions.length})
+                </button>
+              </div>
+            </section>
           </div>
 
           {/* Brand & Extras Group: Celestial Calibration & Brand Likeness */}
@@ -6386,10 +6613,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 type="button"
                 aria-expanded={showPromptPreview}
                 onClick={() => setShowPromptPreview(!showPromptPreview)}
-                className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[36px] text-xs font-medium text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Eye size={12} aria-hidden="true" />
-                <span>{showPromptPreview ? 'Hide prompt block' : 'Inspect prompt block'}</span>
+                <span>{showPromptPreview ? 'Hide prompt' : 'View prompt'}</span>
               </button>
 
               <button
@@ -6398,7 +6625,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   setHistoryInitialCompare(false);
                   setIsHistoryDrawerOpen(true);
                 }}
-                className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[36px] text-xs font-medium text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <History size={12} aria-hidden="true" />
                 <span>
@@ -6410,20 +6637,60 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             </div>
 
             <AnimatePresence initial={false}>
-              {showPromptPreview && (
-                <motion.div
-                  key="tailor-prompt-preview"
-                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                  animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
-                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                  transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
-                  className="overflow-hidden"
-                >
-                  <div className="p-3.5 rounded-2xl bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
-                    {compiledDna.compiledPromptBlock}
-                  </div>
-                </motion.div>
-              )}
+              {showPromptPreview && (() => {
+                const lanes = compileHouseStyleLanes(effectiveCalibration);
+                const text =
+                  promptLaneTab === 'writing'
+                    ? lanes.writingPass
+                    : promptLaneTab === 'image'
+                    ? lanes.imagePass
+                    : promptLaneTab === 'layout'
+                    ? lanes.layoutPass
+                    : lanes.fullPrompt;
+                return (
+                  <motion.div
+                    key="tailor-prompt-preview"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                    transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+                    className="overflow-hidden space-y-2.5"
+                  >
+                    <div
+                      role="tablist"
+                      aria-label="Compiled prompt lane"
+                      className="inline-flex rounded-lg bg-nous-surface p-0.5"
+                    >
+                      {(
+                        [
+                          { id: 'full', label: 'All' },
+                          { id: 'writing', label: 'Writing' },
+                          { id: 'image', label: 'Image' },
+                          { id: 'layout', label: 'Layout' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          role="tab"
+                          type="button"
+                          aria-selected={promptLaneTab === tab.id}
+                          onClick={() => setPromptLaneTab(tab.id)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+                            promptLaneTab === tab.id
+                              ? 'bg-nous-base text-nous-text shadow-xs'
+                              : 'text-nous-subtle hover:text-nous-text'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                    <pre className="whitespace-pre-wrap p-3.5 rounded-xl bg-nous-surface border border-nous-border font-sans text-xs text-nous-text leading-relaxed">
+                      {text}
+                    </pre>
+                  </motion.div>
+                );
+              })()}
             </AnimatePresence>
           </div>
         </aside>
@@ -6598,15 +6865,42 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             testId="tailor-specimen-modal"
             footer={
               slot && spec ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectedCommencerIndex(null);
-                  }}
-                  className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.12em] cursor-pointer"
-                >
-                  Done Inspecting
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="tailor-edit-frame-swatch-btn"
+                    onClick={() => {
+                      if (inspectedCommencerIndex !== null) {
+                        setColorPickerTargetSlotIndex(inspectedCommencerIndex);
+                        slotColorPickerRef.current?.click();
+                      }
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-nous-border bg-nous-base text-xs font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                  >
+                    Edit frame swatch
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="tailor-add-frame-swatch-house-btn"
+                    onClick={() => {
+                      if (inspectedCommencerIndex !== null) {
+                        handlePromoteFrameSwatchToHousePalette(inspectedCommencerIndex);
+                      }
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-[#0D7A53] bg-nous-base text-xs font-medium text-[#0D7A53] hover:bg-[#E6F7F0]/60 cursor-pointer whitespace-nowrap"
+                  >
+                    Add to house palette
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectedCommencerIndex(null);
+                    }}
+                    className="min-h-[38px] px-4 py-1.5 rounded-lg bg-[#0D7A53] hover:bg-[#0A6343] text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    Done
+                  </button>
+                </div>
               ) : null
             }
           >

@@ -3098,6 +3098,36 @@ export interface CommencerGridSlot {
   dominantHex?: string;
   visionNote?: string;
   justification?: string;
+  /** Distinguishes user-uploaded frames from the starter sample 3×3 board. */
+  source?: 'user' | 'sample';
+}
+
+export interface TailorObservation {
+  id: string;
+  text: string;
+  evidenceFrames: string[];
+  source: 'user' | 'sample';
+  status: 'pending' | 'kept' | 'dismissed';
+}
+
+export interface TailorReferenceNote {
+  id: string;
+  reference: string;
+  borrowNote: string;
+}
+
+export interface TailorEditorialHouseStyle {
+  pointOfView?: 'editorial-we' | 'first-person' | 'detached-archivist' | 'second-person';
+  flexibility?: 'strict' | 'balanced' | 'loose';
+  flexibilityNotes?: string;
+  /** Optional short prose sample injected ONLY into writing passes, never image passes. */
+  proseSample?: string;
+  /** Soft editorial turnoffs that yield whenever an issue brief contradicts them. */
+  usuallyAvoid?: string[];
+  /** Editable reference list phrased as "what to borrow". */
+  referenceNotes?: TailorReferenceNote[];
+  /** Evidence-backed observations from Step 02 (replaces mandatory standalone Aura Read). */
+  observations?: TailorObservation[];
 }
 
 export interface TailorAestheticDetailing {
@@ -3435,6 +3465,8 @@ export interface TailorCalibrationInput {
   chromatics: {
     favoriteColors: string[];
     rejectedColors: string[];
+    /** Soft color preferences that yield to the active issue brief. */
+    usuallyAvoidColors?: string[];
     preferredPalettes?: string[];
     contrast?: number;
     warmth?: number;
@@ -3443,6 +3475,8 @@ export interface TailorCalibrationInput {
     /** Reference to a reusable, independently addressable CustomChromaticTheme */
     activeThemeRef?: ChromaticThemeReference | null;
   };
+  /** Editorial House Style extensions (additive, backward compatible with saved calibrations). */
+  editorialStyle?: TailorEditorialHouseStyle;
   creativeBoundaries: string[];
   celestialProfile?: CelestialProfile | null;
   composition: {

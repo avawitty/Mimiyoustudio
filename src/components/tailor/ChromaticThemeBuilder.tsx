@@ -104,6 +104,9 @@ interface ChromaticThemeBuilderProps {
   onSelectThemeRef: (ref: ChromaticThemeReference | undefined) => void;
   title?: string;
   subtitle?: string;
+  /** Lightweight saved-palette picker mode for Tailor House palette. */
+  pickerOnly?: boolean;
+  onManageInFoundry?: () => void;
 }
 
 interface DraftThemeState {
@@ -165,6 +168,8 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
   onSelectThemeRef,
   title = 'Custom Chromatic Themes',
   subtitle = 'Build reusable, versioned chromatic worlds referenced across Personal Tailor, Brand Likeness, Studio, and The Loom without duplicating definitions.',
+  pickerOnly = false,
+  onManageInFoundry,
 }) => {
   const [themes, setThemes] = useState<CustomChromaticTheme[]>(() =>
     listCustomChromaticThemes(ownerId)
@@ -496,6 +501,79 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
     if (!activeTheme) return;
     onSelectThemeRef(createChromaticThemeRef(activeTheme, mode));
   };
+
+  if (pickerOnly) {
+    return (
+      <div
+        data-testid="tailor-saved-palette-picker"
+        className="border-t border-nous-border pt-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-xs font-semibold text-nous-text">Use saved palette</h4>
+            <p className="text-xs text-nous-subtle">
+              Attach a palette from your library. Create or edit palettes in Foundry.
+            </p>
+          </div>
+          {onManageInFoundry && (
+            <button
+              type="button"
+              onClick={onManageInFoundry}
+              className="text-xs font-medium text-[#0D7A53] dark:text-[#109E6C] hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+            >
+              Manage palettes in Foundry →
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Use saved palette"
+            value={activeThemeRef?.themeId || ''}
+            onChange={(e) => {
+              const id = e.target.value;
+              if (!id) {
+                onSelectThemeRef(undefined);
+                return;
+              }
+              const found = themes.find((t) => t.id === id);
+              if (found) {
+                onSelectThemeRef(createChromaticThemeRef(found, found.adherenceMode));
+              }
+            }}
+            className="min-w-[220px] rounded-lg border border-nous-border bg-nous-base px-3 py-2 text-xs text-nous-text outline-none focus:border-[#0D7A53]"
+          >
+            <option value="">None (use house swatches above)</option>
+            {themes.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+
+          {activeTheme && (
+            <div className="flex items-center gap-1.5">
+              {ROLE_LABELS.slice(0, 5).map(({ key, label }) => (
+                <span
+                  key={key}
+                  title={`${label}: ${activeTheme.roles[key]}`}
+                  className="h-5 w-5 rounded-full border border-black/15"
+                  style={{ backgroundColor: activeTheme.roles[key] }}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => onSelectThemeRef(undefined)}
+                className="ml-1 text-xs text-nous-subtle hover:text-nous-text underline underline-offset-4 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="border-t border-nous-border pt-6 mt-6 space-y-5">

@@ -10,6 +10,11 @@ import {
 import { enrichSemioticTouchpointsWithGroundingLinks } from './semioticGrounding';
 import { compileCompositionSubjectDirective } from './preGenPromptAutocomplete';
 import {
+  compileHouseStyleLanes,
+  describeHexAsPlainColor,
+  type HouseStyleLanes,
+} from './tailorHouseStyle';
+import {
   Anchor,
   AspectRatio,
   CelestialCalibrationPlate,
@@ -539,6 +544,8 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
   auraDirective?: string;
   chromaticThemeDirective?: string;
   semioticCurrencyDirective?: string;
+  /** Selective lane-isolated Editorial House Style prompts (no cross-lane leakage). */
+  houseStyleLanes?: HouseStyleLanes;
   combinedBlock: string;
 } {
   const rawWeight =
@@ -596,18 +603,31 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
 
   const resolvedDna = dna || (cal ? compileStyleDna(cal) : null);
   const detailing = cal?.detailing || DEFAULT_TAILOR_DETAILING;
-  const freq = cal?.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
   const registers = cal?.narrativeRegister?.join(' / ') || 'Chic / Cryptic';
   const lineage = cal?.culturalLineage?.join(', ') || 'Contemporary editorial design';
   const vocab = cal?.visualVocabulary?.join(', ') || resolvedDna?.summaryStatement || '';
   const materials = (cal?.materiality || resolvedDna?.materialDirectives || []).join(', ');
+  const houseStyleLanes = cal ? compileHouseStyleLanes(cal) : undefined;
+  const softAvoidColors = (cal?.chromatics?.usuallyAvoidColors || [])
+    .map(describeHexAsPlainColor)
+    .filter(Boolean);
+  const softEditorialAvoid = (cal?.editorialStyle?.usuallyAvoid || [])
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const mergedExclusions = Array.from(
+    new Set([
+      ...(resolvedDna?.negativeConstraints || []),
+      ...softEditorialAvoid,
+      ...softAvoidColors.map((c) => `Usually avoid ${c}`),
+    ])
+  );
   const exclusions =
-    resolvedDna && resolvedDna.negativeConstraints.length > 0
+    mergedExclusions.length > 0
       ? weightBand === 'subtle'
-        ? `GENTLE TASTE PREFERENCES (avoid when natural, never restrict the user's prompt): ${resolvedDna.negativeConstraints.join('; ')}.`
+        ? `Usually avoid (issue brief may override): ${mergedExclusions.join('; ')}.`
         : weightBand === 'balanced'
-        ? `TASTE GUARDRAILS (avoid clichés unless user prompt asks for them): ${resolvedDna.negativeConstraints.join('; ')}.`
-        : `STRICT EXCLUSIONS (NEVER USE): ${resolvedDna.negativeConstraints.join('; ')}.`
+        ? `Usually avoid (issue brief may override): ${mergedExclusions.join('; ')}.`
+        : `Usually avoid (unless the issue brief explicitly calls for it): ${mergedExclusions.join('; ')}.`
       : '';
 
   const lensWeightFraming =
@@ -650,30 +670,31 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
   const chromaticThemeDirective =
     personalActive || hasSessionOverride ? adaptiveContract.chromaticThemeDirective : '';
 
+  const proseSampleText = cal?.editorialStyle?.proseSample?.trim() || '';
+  const proseSampleDirective = proseSampleText
+    ? ` Prose cadence sample (guide rhythm and diction only, not topic): “${proseSampleText.replace(/[“”"]/g, "'")}”.`
+    : '';
+
   const textDirective =
     personalActive && guide.applyToText && resolvedDna
       ? weightBand === 'subtle'
         ? [
-            `[TAILOR PROFILE LENS (${weightPct}%) — LIGHT PROSE UNDERTONE]: Lightly tint the prose with a ${registers} sensibility (${cal?.editorialIntent || resolvedDna.summaryStatement}) while letting the user's prompt determine pacing and tone freely. ${exclusions}`,
+            `[TAILOR PROFILE LENS (${weightPct}%) — LIGHT PROSE UNDERTONE]: Lightly tint the prose with a ${registers} sensibility (${cal?.editorialIntent || resolvedDna.summaryStatement}) while letting the user's prompt determine pacing and tone freely.${proseSampleDirective} ${exclusions}`,
           ]
             .filter(Boolean)
             .join(' ')
         : [
             `[TAILOR PROFILE GUIDE — TEXT & PROSE ACTIVE | LENS ${weightPct}%]: Write in a ${registers} narrative register${
               includeTechMechanics
-                ? ` with ${detailing.proseMechanics.sentenceCadence} sentence cadence (${detailing.proseMechanics.syntaxDensity}% syntax density)`
+                ? ` with ${detailing.proseMechanics.sentenceCadence} sentence cadence`
                 : ''
-            }. ${voiceDirective}${
+            }. ${voiceDirective}${proseSampleDirective}${
               ontology.narrativeIntelligenceWriteIn
                 ? ` Language & Narrative Intelligence: ${ontology.narrativeIntelligenceWriteIn}.`
                 : ''
             }${
               includeTechMechanics && weightBand === 'strong'
                 ? ` Marginalia & framing style: ${detailing.proseMechanics.marginaliaStyle} in a ${detailing.proseMechanics.citationRegister} register.`
-                : ''
-            }${
-              weightBand === 'strong'
-                ? ` 5-Axis Frequency: Melancholy ${freq.melancholy}%, Irony ${freq.irony}%, Glamour ${freq.glamour}%, Grit ${freq.grit}%, Esotericism ${freq.esotericism}%.`
                 : ''
             } Editorial Intent: "${
               cal?.editorialIntent || resolvedDna.summaryStatement
@@ -781,6 +802,7 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
     auraDirective: auraDirective || undefined,
     chromaticThemeDirective: chromaticThemeDirective || undefined,
     semioticCurrencyDirective: semioticCurrency.directive || undefined,
+    houseStyleLanes,
     combinedBlock,
   };
 }

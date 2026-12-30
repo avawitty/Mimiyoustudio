@@ -1441,7 +1441,7 @@ export function compileAssetTranslationContext(
       applyBrandLikeness: false,
     });
     const tailorDirective =
-      compiled.imagesDirective || compiled.textDirective || compiled.combinedBlock;
+      compiled.houseStyleLanes?.imagePass || compiled.imagesDirective;
     if (tailorDirective) {
       tailorBlock = `[PERSONAL TAILOR CONDITIONING — ACTIVE]: ${tailorDirective}`;
       tailorApplied = true;
