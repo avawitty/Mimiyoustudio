@@ -110,6 +110,13 @@ import {
   TONE_TAGS,
 } from '../utils/zineLogic';
 import {
+  TAILOR_SPEC_CATEGORIES,
+  TAILOR_SPEC_PRESETS,
+  applyTailorSpecPreset,
+  doesTailorSpecPresetMatch,
+  type TailorSpecCategory,
+} from '../utils/tailorSpecPresets';
+import {
   hasConfiguredCelestialProfile,
   synthesizeInformedCosmicReading,
 } from '../utils/celestialReadingEngine';
@@ -444,6 +451,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   );
   const [isAnalyzingCommencer, setIsAnalyzingCommencer] = useState(false);
   const [draftingCommencerSlotIndex, setDraftingCommencerSlotIndex] = useState<number | null>(null);
+  const [specCategoryFilter, setSpecCategoryFilter] = useState<TailorSpecCategory>('all');
   const [commencerResult, setCommencerResult] = useState<CommencerAnalysisResult | null>(null);
   const [activeSlotUploadIndex, setActiveSlotUploadIndex] = useState<number | null>(null);
   const [selectedCommencerSlotIndex, setSelectedCommencerSlotIndex] = useState<number>(0);
@@ -5593,7 +5601,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             />
 
             {/* 04. OPTIONAL CONTEXTUAL MECHANICS: MATERIAL & SENSORY, VISUAL GRAMMAR & NARRATIVE INTELLIGENCE */}
-            <div className="space-y-4 pt-4 border-t border-nous-border">
+            <div data-testid="tailor-specifications-section" className="space-y-4 pt-4 border-t border-nous-border">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle font-semibold">
                   04 // MATERIAL &amp; SENSORY, VISUAL GRAMMAR &amp; NARRATIVE INTELLIGENCE
@@ -5603,8 +5611,118 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 </span>
               </div>
 
-              <div className="grid md:grid-cols-3 gap-4">
+              {/* Category Filters & Quick Presets */}
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-[#FBF9F5] dark:bg-zinc-900/70 border border-nous-border space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="group"
+                    aria-label="Filter specification categories"
+                    data-testid="tailor-spec-category-filters"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {TAILOR_SPEC_CATEGORIES.map((cat) => {
+                      const active = specCategoryFilter === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          aria-pressed={active}
+                          data-testid={`tailor-spec-filter-${cat.id}`}
+                          onClick={() => setSpecCategoryFilter(cat.id)}
+                          className={`min-h-[32px] px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.14em] border transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-[#0D7A53] text-white border-[#0D7A53] font-semibold'
+                              : 'bg-white dark:bg-zinc-800 border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/60'
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="tailor-spec-reset-btn"
+                    onClick={() => {
+                      setCalibration((prev) => {
+                        const current = prev.detailing || DEFAULT_TAILOR_DETAILING;
+                        if (specCategoryFilter === 'material') {
+                          return { ...prev, detailing: { ...current, printFinishing: { ...DEFAULT_TAILOR_DETAILING.printFinishing } } };
+                        }
+                        if (specCategoryFilter === 'optical') {
+                          return { ...prev, detailing: { ...current, opticalSignature: { ...DEFAULT_TAILOR_DETAILING.opticalSignature } } };
+                        }
+                        if (specCategoryFilter === 'prose') {
+                          return { ...prev, detailing: { ...current, proseMechanics: { ...DEFAULT_TAILOR_DETAILING.proseMechanics } } };
+                        }
+                        return { ...prev, detailing: { ...DEFAULT_TAILOR_DETAILING } };
+                      });
+                      setApprovalStatus('draft');
+                      setStatusBanner(
+                        specCategoryFilter === 'all'
+                          ? 'Reset all specification categories to defaults.'
+                          : `Reset ${TAILOR_SPEC_CATEGORIES.find((c) => c.id === specCategoryFilter)?.label} specs to defaults.`
+                      );
+                    }}
+                    className="font-mono text-[9px] uppercase tracking-[0.12em] text-nous-subtle hover:text-nous-text underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                  >
+                    {specCategoryFilter === 'all' ? 'Reset specs' : 'Reset category'}
+                  </button>
+                </div>
+
+                <div className="pt-2.5 border-t border-nous-border/70 flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[8.5px] uppercase tracking-[0.16em] text-nous-subtle mr-1 shrink-0">
+                    {specCategoryFilter === 'all'
+                      ? 'Presets (all 3):'
+                      : `Presets (${TAILOR_SPEC_CATEGORIES.find((c) => c.id === specCategoryFilter)?.label}):`}
+                  </span>
+                  {TAILOR_SPEC_PRESETS.map((preset) => {
+                    const currentDetailing = calibration.detailing || DEFAULT_TAILOR_DETAILING;
+                    const isMatched = doesTailorSpecPresetMatch(
+                      currentDetailing,
+                      preset,
+                      specCategoryFilter
+                    );
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        aria-pressed={isMatched}
+                        title={preset.summary}
+                        data-testid={`tailor-spec-preset-${preset.id}`}
+                        onClick={() => {
+                          setCalibration((prev) => ({
+                            ...prev,
+                            detailing: applyTailorSpecPreset(
+                              prev.detailing || DEFAULT_TAILOR_DETAILING,
+                              preset,
+                              specCategoryFilter
+                            ),
+                          }));
+                          setApprovalStatus('draft');
+                          setStatusBanner(
+                            specCategoryFilter === 'all'
+                              ? `Applied “${preset.label}” specification preset across all 3 categories.`
+                              : `Applied “${preset.label}” preset to ${TAILOR_SPEC_CATEGORIES.find((c) => c.id === specCategoryFilter)?.label}.`
+                          );
+                        }}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-lg border font-sans text-[11px] transition-colors cursor-pointer whitespace-nowrap ${
+                          isMatched
+                            ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 border-[#0D7A53] text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                            : 'bg-white dark:bg-zinc-800 border-nous-border text-nous-text hover:border-[#109E6C]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={`grid gap-4 ${specCategoryFilter === 'all' ? 'md:grid-cols-3' : 'grid-cols-1'}`}>
                 {/* 03.5 Material & Print Finishing */}
+                {(specCategoryFilter === 'all' || specCategoryFilter === 'material') && (
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
@@ -5731,8 +5849,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* 04.2 Visual & Perceptual Grammar (with Optional Optical Refinements) */}
+                {(specCategoryFilter === 'all' || specCategoryFilter === 'optical') && (
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
@@ -5892,8 +6012,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* 05.2 Language & Narrative Intelligence (with Optional Prose Refinements) */}
+                {(specCategoryFilter === 'all' || specCategoryFilter === 'prose') && (
                 <div className="p-4 rounded-2xl bg-[#F7F4EE] dark:bg-zinc-800/80 border border-nous-border space-y-3">
                   <div className="flex items-center justify-between border-b border-nous-border pb-2">
                     <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[#0D7A53]">
@@ -6047,6 +6169,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     </div>
                   </div>
                 </div>
+                )}
               </div>
             </div>
 
