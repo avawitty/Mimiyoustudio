@@ -120,6 +120,12 @@ import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
 import { TailorGuidedInquiry } from './tailor/TailorGuidedInquiry';
 import { TailorCompiledDossier } from './tailor/TailorCompiledDossier';
+import {
+  TailorLiveSpreadPreview,
+  describeCalibrationDiffList,
+  formatChangedAspectsPhrase,
+} from './tailor/TailorLiveSpreadPreview';
+import { TailorHistoryDrawer } from './tailor/TailorHistoryDrawer';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
 import {
@@ -225,6 +231,8 @@ import {
   Code,
   ExternalLink,
   HelpCircle,
+  Columns2,
+  ArrowRight,
 } from 'lucide-react';
 import {
   PocketObjectHandoff,
@@ -914,6 +922,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     setCommencerSlots(createInitialCommencerSlots(normalizedCal.commencerSlots));
     const safeVersions = Array.isArray(saved.versions) ? saved.versions : [];
     setVersions(safeVersions);
+    if (safeVersions.length > 0 && !userNavigatedRef.current) {
+      setTailorExperienceMode('advanced');
+    }
     try { saveLocalTasteVersions(safeVersions, uid); } catch { /* Canonical vault copy remains intact. */ }
     setManifestationUrl(typeof saved.manifestationUrl === 'string' ? saved.manifestationUrl : '');
     if (Array.isArray(saved.customFonts)) setCustomFonts(saved.customFonts);
@@ -984,9 +995,22 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   }, [calibrationKey]);
   const previousVersion = versions[0] || null;
 
-  // --- Tailor V2 Guided Formulation & Inquiry Engine state ---
-  const [tailorExperienceMode, setTailorExperienceMode] = useState<'guided' | 'advanced'>('guided');
-  const [guidedStage, setGuidedStage] = useState<'commencer' | 'inquiry' | 'dossier'>('inquiry');
+  // --- Tailor V2 Guided Formulation & Fine-Tune Workbench state ---
+  // First-time users start at References; returning users with an active proof land on their spread + Fine-tune.
+  const userNavigatedRef = useRef(false);
+  const [tailorExperienceMode, setTailorExperienceMode] = useState<'guided' | 'advanced'>(() =>
+    versions.length > 0 ? 'advanced' : 'guided'
+  );
+  const [guidedStage, setGuidedStage] = useState<'commencer' | 'inquiry' | 'dossier'>('commencer');
+  type FineTuneGroupId =
+    | 'palette-type'
+    | 'layout-imagery'
+    | 'visual-material'
+    | 'voice-boundaries'
+    | 'brand-extras';
+  const [activeFineTuneGroup, setActiveFineTuneGroup] = useState<FineTuneGroupId>('palette-type');
+  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
+  const [historyInitialCompare, setHistoryInitialCompare] = useState(false);
   const [isRefineMode, setIsRefineMode] = useState(false);
   const [refineFeedback, setRefineFeedback] = useState('');
   const [includeBrandOverlayInDossier, setIncludeBrandOverlayInDossier] = useState(false);
@@ -1286,12 +1310,108 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     setStatusBanner(result.summary);
   };
 
+  const mapAxisToFineTuneGroup = (targetAxisId: string): FineTuneGroupId => {
+    if (targetAxisId === 'tailor-axis-02') return 'palette-type';
+    if (targetAxisId === 'tailor-axis-04') return 'layout-imagery';
+    if (
+      targetAxisId === 'tailor-axis-aura' ||
+      targetAxisId === 'tailor-axis-01' ||
+      targetAxisId === 'tailor-axis-03'
+    ) {
+      return 'visual-material';
+    }
+    if (
+      targetAxisId === 'tailor-axis-05' ||
+      targetAxisId === 'tailor-axis-06' ||
+      targetAxisId === 'tailor-axis-07' ||
+      targetAxisId === 'tailor-axis-08' ||
+      targetAxisId === 'tailor-axis-08b'
+    ) {
+      return 'voice-boundaries';
+    }
+    return 'brand-extras';
+  };
+
   const openContextualRefinement = (targetAxisId: string) => {
+    userNavigatedRef.current = true;
     setTailorExperienceMode('advanced');
+    setActiveFineTuneGroup(mapAxisToFineTuneGroup(targetAxisId));
     setActiveAxisId(targetAxisId);
     window.setTimeout(() => {
-      document.getElementById(targetAxisId)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById(targetAxisId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
+  };
+
+  const activeStudioProof = activeApprovedProof || versions[0] || null;
+  const draftDiffAspects = useMemo(
+    () => describeCalibrationDiffList(activeStudioProof?.calibration, effectiveCalibration),
+    [activeStudioProof, effectiveCalibration]
+  );
+  const hasUnsavedDraftChanges = useMemo(() => {
+    if (!activeStudioProof) return true;
+    if (draftDiffAspects.length > 0) return true;
+    return approvedCalibration.current !== calibrationKey && effectiveProofState !== 'approved';
+  }, [activeStudioProof, draftDiffAspects, calibrationKey, effectiveProofState]);
+
+  const activeStudioProofDisplayLabel = useMemo(() => {
+    if (!activeStudioProof) return null;
+    if (typeof activeStudioProof.versionNumber === 'number' && activeStudioProof.versionNumber > 0) {
+      return `proof ${activeStudioProof.versionNumber}`;
+    }
+    return activeStudioProof.proofCode || 'your active proof';
+  }, [activeStudioProof]);
+
+  const studioStatusLine = useMemo(() => {
+    if (!activeStudioProof || !activeStudioProofDisplayLabel) {
+      return 'Working draft autosaved. Apply to Studio when your spread feels right.';
+    }
+    if (!hasUnsavedDraftChanges) {
+      return `Studio is using ${activeStudioProofDisplayLabel}. All changes are live.`;
+    }
+    const aspectPhrase = formatChangedAspectsPhrase(draftDiffAspects);
+    if (aspectPhrase) {
+      return `Studio is using ${activeStudioProofDisplayLabel}. Your ${aspectPhrase} changes are saved as a draft.`;
+    }
+    return `Studio is using ${activeStudioProofDisplayLabel}. Your draft changes are autosaved.`;
+  }, [activeStudioProof, activeStudioProofDisplayLabel, hasUnsavedDraftChanges, draftDiffAspects]);
+
+  const hasSaveError = /needs attention|could not save|could not load/i.test(persistTailor.status);
+
+  const firstCommencerImageUrl = useMemo(
+    () => commencerSlots.find((s) => s.imageUrl?.trim())?.imageUrl?.trim() || '',
+    [commencerSlots]
+  );
+
+  const handleDiscardDraftToActive = () => {
+    if (!activeStudioProof) return;
+    const restoredCal = normalizeTailorCalibration(
+      activeStudioProof.calibration,
+      profile?.frequencyProfile,
+      profile?.celestialProfile
+    );
+    setCalibration(restoredCal);
+    if (restoredCal.commencerSlots) {
+      setCommencerSlots(createInitialCommencerSlots(restoredCal.commencerSlots));
+    }
+    setManifestationUrl(activeStudioProof.manifestationImageUrl || '');
+    setActiveProofId(activeStudioProof.id);
+    approvedCalibration.current = JSON.stringify({
+      ...restoredCal,
+      commencerSlots: restoredCal.commencerSlots
+        ? createInitialCommencerSlots(restoredCal.commencerSlots)
+        : commencerSlots,
+    });
+    setLoadedHistoricalProofCode(null);
+    setApprovalStatus('approved');
+    setStatusBanner(`Draft discarded. Returned to ${activeStudioProofDisplayLabel}.`);
+  };
+
+  const handleResetToDefaults = () => {
+    setCalibration(DEFAULT_CALIBRATION);
+    approvedCalibration.current = null;
+    setLoadedHistoricalProofCode(null);
+    setApprovalStatus('draft');
+    setStatusBanner('Reset working draft to studio defaults. Saved proofs remain in History.');
   };
 
   const handleCelestialProfileChange = (nextCelestial: CelestialProfile | null) => {
@@ -2137,172 +2257,178 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       chamber="tailor"
       className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-6 lg:py-8 pb-44 lg:pb-36 space-y-6 lg:space-y-7 min-w-0 overflow-x-clip"
     >
-      {/* Chamber Header */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-nous-border pb-5 lg:pb-6 min-w-0">
+      {/* Clean Editorial Header — Title + History / Compare only (no Reset, no mode wall) */}
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-nous-border pb-5 min-w-0">
         <div className="space-y-1.5 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="max-w-full px-2.5 py-1 rounded-full bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 border border-[#109E6C]/30 font-mono text-[9px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.2em] leading-snug break-words">
-              CHAMBER 02 · FOLIO · COLLECT → READ → APPROVE → APPLY
-            </span>
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.22em] text-nous-subtle tabular-nums">
-              VERSION {versions.length + 1}.0 WORKING STATE
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle tabular-nums">
+            <span>The Tailor</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {activeStudioProofDisplayLabel
+                ? `Studio active: ${activeStudioProofDisplayLabel}`
+                : 'New style profile'}
             </span>
           </div>
-          <h1 className="font-serif italic text-[2.2rem] sm:text-5xl lg:text-6xl leading-[1.05] text-nous-text tracking-tight break-words [text-wrap:balance]">
+          <h1 className="font-serif italic text-[2.2rem] sm:text-5xl leading-[1.05] text-nous-text tracking-tight break-words [text-wrap:balance]">
             The Tailor.
           </h1>
-          <p className="font-sans text-[13px] sm:text-xs text-nous-subtle max-w-2xl leading-relaxed break-words">
-            Construct, visualize, and refine your editorial Style DNA across 8 structural axes and optional astronomical coordinates. Nothing inferred becomes permanent until you approve it.
+          <p className="font-sans text-[13px] text-nous-subtle max-w-2xl leading-relaxed break-words">
+            Shape how your editions look and read. Your spread updates under your hand while Studio stays on your active proof until you apply.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto">
-          <button
-            type="button"
-            onClick={() => setCompareMode(!compareMode)}
-            disabled={!previousVersion}
-            aria-pressed={compareMode}
-            className={`flex-1 sm:flex-none justify-center min-h-[44px] px-4 py-2 rounded-full border font-sans text-[10px] font-semibold uppercase tracking-[0.14em] sm:tracking-[0.18em] transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-              compareMode
-                ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 border-[#109E6C]'
-                : 'bg-nous-surface border-nous-border text-nous-subtle hover:text-nous-text disabled:opacity-40 disabled:cursor-not-allowed'
-            }`}
-          >
-            <Layers size={12} className="shrink-0" />
-            <span>{compareMode ? 'A/B COMPARISON ACTIVE' : 'COMPARE A/B'}</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
+          {versions.length > 0 && (
+            <button
+              type="button"
+              data-testid="tailor-header-compare-btn"
+              onClick={() => {
+                setHistoryInitialCompare(true);
+                setIsHistoryDrawerOpen(true);
+              }}
+              className="flex-1 sm:flex-none justify-center min-h-[40px] px-3.5 py-2 rounded-lg border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Columns2 size={13} aria-hidden="true" />
+              <span>Compare</span>
+            </button>
+          )}
 
           <button
             type="button"
+            data-testid="tailor-header-history-btn"
             onClick={() => {
-              setCalibration(DEFAULT_CALIBRATION);
-              approvedCalibration.current = null;
-              setLoadedHistoricalProofCode(null);
-              setApprovalStatus('draft');
-              setStatusBanner('Reset working calibration to studio defaults (draft).');
+              setHistoryInitialCompare(false);
+              setIsHistoryDrawerOpen(true);
             }}
-            className="min-h-[44px] px-4 py-2 rounded-full border border-nous-border bg-nous-surface font-sans text-[10px] font-semibold uppercase tracking-[0.14em] sm:tracking-[0.18em] text-nous-subtle hover:text-nous-text flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            className="flex-1 sm:flex-none justify-center min-h-[40px] px-3.5 py-2 rounded-lg border border-nous-border bg-nous-surface hover:border-nous-text font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <RotateCcw size={12} className="shrink-0" />
-            <span>RESET</span>
+            <History size={13} aria-hidden="true" />
+            <span>History</span>
+            {versions.length > 0 && (
+              <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                ({versions.length})
+              </span>
+            )}
           </button>
         </div>
       </header>
 
-      {/* Mode Switch + Progressive Flow Rail / Quick-Jump Axis Index */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0 max-w-full">
-        <div
-          data-testid="tailor-mode-switch"
-          className="flex w-full sm:w-auto sm:inline-flex p-1 rounded-lg bg-black/[0.05] dark:bg-white/[0.07] shrink-0 sm:self-start max-w-full overflow-x-auto no-scrollbar"
-        >
-          {(
-            [
-              { id: 'guided' as const, label: 'Guided Formulation', testId: 'tailor-mode-guided-btn' },
-              { id: 'advanced' as const, label: 'Advanced Calibration', testId: 'tailor-mode-advanced-btn' },
-            ] as const
-          ).map((mode) => {
-            const isActive = tailorExperienceMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                data-testid={mode.testId}
-                onClick={() => setTailorExperienceMode(mode.id)}
-                className={`relative flex-1 sm:flex-none min-h-[40px] sm:min-h-[34px] px-3 sm:px-3.5 py-1.5 rounded-md font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? 'text-[#141413] dark:text-white'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                }`}
-              >
-                {isActive && (
-                  <motion.span
-                    layoutId="tailor-mode-pill"
-                    aria-hidden="true"
-                    transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
-                    className="absolute inset-0 rounded-md bg-white dark:bg-zinc-900 shadow-xs"
-                  />
-                )}
-                <span className="relative z-10">{mode.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {tailorExperienceMode === 'guided' ? (
+      {/* Single Primary Flow Bar: References → Questions → Review & Apply, plus direct Fine-tune */}
+      <div className="space-y-3 min-w-0 max-w-full">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 min-w-0">
           <nav
             data-testid="tailor-guided-stage-rail"
-            aria-label="Tailor Guided Workflow"
-            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0 max-w-full flex-1 lg:justify-end"
+            aria-label="Tailor workflow"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 min-w-0"
           >
-            {[
-              { id: 'commencer', label: '01 Commencer', onClick: () => setGuidedStage('commencer'), active: guidedStage === 'commencer' },
-              { id: 'inquiry', label: `02 Guided Inquiry${inquiryQuestions.length > 0 ? ` (${inquiryQuestions.length})` : ''}`, onClick: () => { setIsRefineMode(false); setGuidedStage('inquiry'); }, active: guidedStage === 'inquiry' },
-              { id: 'dossier', label: '03 Compiled Dossier', onClick: () => setGuidedStage('dossier'), active: guidedStage === 'dossier' },
-              { id: 'approve', label: '04 Review & Approve', onClick: () => setGuidedStage('dossier'), active: false },
-              { id: 'studio', label: '05 Studio', onClick: () => { void handleApplyToStudio(); }, active: false },
-            ].map((step, idx) => (
+            {(
+              [
+                {
+                  id: 'commencer' as const,
+                  label: '01 References',
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'commencer',
+                  onClick: () => {
+                    userNavigatedRef.current = true;
+                    setTailorExperienceMode('guided');
+                    setGuidedStage('commencer');
+                  },
+                },
+                {
+                  id: 'inquiry' as const,
+                  label: `02 Questions${inquiryQuestions.length > 0 ? ` (${inquiryQuestions.length})` : ''}`,
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'inquiry',
+                  onClick: () => {
+                    userNavigatedRef.current = true;
+                    setIsRefineMode(false);
+                    setTailorExperienceMode('guided');
+                    setGuidedStage('inquiry');
+                  },
+                },
+                {
+                  id: 'dossier' as const,
+                  label: '03 Review & Apply',
+                  active: tailorExperienceMode === 'guided' && guidedStage === 'dossier',
+                  onClick: () => {
+                    userNavigatedRef.current = true;
+                    setTailorExperienceMode('guided');
+                    setGuidedStage('dossier');
+                  },
+                },
+              ] as const
+            ).map((step, idx) => (
               <React.Fragment key={step.id}>
                 <button
                   type="button"
                   data-testid={`tailor-stage-${step.id}`}
+                  aria-current={step.active ? 'step' : undefined}
                   onClick={step.onClick}
-                  className={`min-h-[38px] sm:min-h-[32px] px-3 py-1.5 rounded-md border font-mono text-[10px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`min-h-[38px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg border font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     step.active
-                      ? 'bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] border-[#141413] dark:border-[#FAF8F5] font-semibold'
-                      : 'bg-nous-surface border-nous-border text-nous-subtle hover:border-[#0D7A53] hover:text-[#0D7A53]'
+                      ? 'bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] border-[#141413] dark:border-[#FAF8F5]'
+                      : 'bg-nous-surface border-nous-border text-nous-subtle hover:border-[#0D7A53] hover:text-nous-text'
                   }`}
                 >
                   {step.label}
                 </button>
-                {idx < 4 && (
-                  <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700 text-xs shrink-0">
+                {idx < 2 && (
+                  <span aria-hidden="true" className="text-nous-subtle/50 text-xs shrink-0">
                     →
                   </span>
                 )}
               </React.Fragment>
             ))}
           </nav>
-        ) : (
+
+          <button
+            type="button"
+            data-testid="tailor-mode-advanced-btn"
+            aria-pressed={tailorExperienceMode === 'advanced'}
+            onClick={() => {
+              userNavigatedRef.current = true;
+              setTailorExperienceMode('advanced');
+            }}
+            className={`min-h-[38px] sm:min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              tailorExperienceMode === 'advanced'
+                ? 'bg-[#0D7A53] text-white border-[#0D7A53]'
+                : 'bg-nous-surface border-nous-border text-nous-text hover:border-[#0D7A53]'
+            }`}
+          >
+            <SlidersHorizontal size={12} aria-hidden="true" />
+            <span>Fine-tune</span>
+          </button>
+        </div>
+
+        {/* 5 Clean Editing Groups (shown when Fine-tune is open) */}
+        {tailorExperienceMode === 'advanced' && (
           <nav
             data-testid="tailor-axis-nav"
-            aria-label="Calibration Axes Quick Jump"
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 min-w-0 max-w-full flex-1"
+            aria-label="Fine-tune groups"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 min-w-0"
           >
-            <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle shrink-0 pr-1">
-              JUMP TO AXIS:
-            </span>
-            {[
-              { id: 'tailor-commencer', label: '00 Commencer' },
-              { id: 'tailor-axis-aura', label: '00.5 Aura & Laws' },
-              { id: 'tailor-axis-01', label: '01 Vocabulary' },
-              { id: 'tailor-axis-02', label: '02 Chromatics' },
-              { id: 'tailor-axis-03', label: '03 Material & Sensory' },
-              { id: 'tailor-axis-04', label: '04 Composition' },
-              { id: 'tailor-axis-05', label: '05 Register' },
-              { id: 'tailor-axis-06', label: '06 Lineage' },
-              { id: 'tailor-axis-07', label: '07 Boundaries' },
-              { id: 'tailor-axis-08', label: '08 Intent' },
-              { id: 'tailor-axis-08b', label: '08.5 Frequency' },
-              { id: 'tailor-axis-09', label: '09 Celestial' },
-              { id: 'tailor-apparatus', label: '10 Brand Likeness' },
-            ].map((ax) => {
-              const isActiveAxis = activeAxisId === ax.id;
+            {(
+              [
+                { id: 'palette-type' as const, label: 'Palette & Type' },
+                { id: 'layout-imagery' as const, label: 'Layout & Imagery' },
+                { id: 'visual-material' as const, label: 'Visual & Material' },
+                { id: 'voice-boundaries' as const, label: 'Voice & Boundaries' },
+                { id: 'brand-extras' as const, label: 'Brand & Extras' },
+              ] as const
+            ).map((grp) => {
+              const isActive = activeFineTuneGroup === grp.id;
               return (
                 <button
-                  key={ax.id}
+                  key={grp.id}
                   type="button"
-                  aria-current={isActiveAxis ? 'location' : undefined}
-                  onClick={() => {
-                    setActiveAxisId(ax.id);
-                    document.getElementById(ax.id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    isActiveAxis
-                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                      : 'bg-nous-surface border-nous-border hover:border-[#109E6C] hover:text-[#0D7A53] text-nous-text'
+                  data-testid={`tailor-finetune-tab-${grp.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => setActiveFineTuneGroup(grp.id)}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-md font-sans text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#E6F7F0] dark:bg-emerald-950/60 text-[#0D7A53] dark:text-emerald-300 border border-[#0D7A53]/35'
+                      : 'text-nous-subtle hover:text-nous-text hover:bg-nous-surface border border-transparent'
                   }`}
                 >
-                  {ax.label}
+                  {grp.label}
                 </button>
               );
             })}
@@ -2328,10 +2454,8 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.12em] sm:tracking-[0.16em]">
                 <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
-                  POCKET REFERENCE CONTEXT
+                  Pocket Reference
                 </span>
-                <span className="text-nous-subtle">·</span>
-                <span className="text-nous-subtle break-all">{validPocketHandoff.sourcePocketId}</span>
                 <span className="text-nous-subtle">·</span>
                 <span className="text-nous-text">Suggested: {suggestedTailorAxis.axisLabel}</span>
               </div>
@@ -2339,36 +2463,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 {validPocketHandoff.title}
               </p>
               <p className="font-sans text-xs text-nous-subtle leading-relaxed break-words">
-                {suggestedTailorAxis.rationale} Loaded as private reference only — your approved Tailor calibration is untouched until you edit and explicitly approve a new revision.
+                {suggestedTailorAxis.rationale} Loaded as reference only — Studio stays untouched until you apply.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
             <button
               type="button"
-              onClick={() => {
-                setActiveAxisId(suggestedTailorAxis.axisId);
-                document
-                  .getElementById(suggestedTailorAxis.axisId)
-                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-              }}
-              className="flex-1 sm:flex-none justify-center min-h-[42px] sm:min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#109E6C]/40 bg-nous-surface text-nous-text font-mono text-[10px] uppercase tracking-[0.1em] sm:tracking-[0.14em] hover:border-[#109E6C] transition-colors cursor-pointer"
+              onClick={() => openContextualRefinement(suggestedTailorAxis.axisId)}
+              className="flex-1 sm:flex-none justify-center min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#109E6C]/40 bg-nous-surface text-nous-text font-sans text-xs font-medium hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
             >
-              Jump to {suggestedTailorAxis.axisLabel}
+              Open {suggestedTailorAxis.axisLabel}
             </button>
             <button
               type="button"
               data-testid="tailor-stage-pocket-draft-btn"
               onClick={handleStagePocketNoteToDraft}
-              className="flex-1 sm:flex-none justify-center min-h-[42px] sm:min-h-[38px] px-4 py-1.5 rounded-full bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.1em] sm:tracking-[0.14em] hover:opacity-90 transition-opacity cursor-pointer"
+              className="flex-1 sm:flex-none justify-center min-h-[40px] px-4 py-1.5 rounded-lg bg-nous-text text-nous-base font-sans text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
             >
-              Stage note into draft
+              Stage into draft
             </button>
             <button
               type="button"
               aria-label="Dismiss Pocket reference context"
               onClick={() => onClearPocketHandoff?.()}
-              className="min-h-[42px] sm:min-h-[38px] px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.1em] sm:tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-sans text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <X size={12} />
               <span>Dismiss</span>
@@ -2377,60 +2496,30 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         </div>
       )}
 
-      {/* Folio Persistence & Proof Lifecycle Bar */}
-      <div
-        data-testid="tailor-persistence-bar"
-        role="status"
-        aria-live="polite"
-        className="paper-card rounded-2xl border border-nous-border/80 bg-nous-surface/90 px-4 sm:px-5 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 min-w-0 max-w-full overflow-hidden"
-      >
-        <div className="space-y-1 min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] tabular-nums">
-            <span
-              className={`px-2.5 py-0.5 rounded-full border uppercase tracking-[0.12em] font-semibold ${
-                tailorLifecycle.stateKind === 'approved'
-                  ? 'bg-[#E6F7F0] dark:bg-emerald-950/50 border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300'
-                  : tailorLifecycle.stateKind === 'historical_review'
-                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 text-amber-800 dark:text-amber-300'
-                  : 'bg-nous-base border-nous-border text-nous-text'
-              }`}
-            >
-              {tailorLifecycle.badgeLabel}
-            </span>
-            <span className="text-nous-subtle">·</span>
-            <span className="text-nous-subtle break-words">{persistTailor.status || persistenceCopy.label}</span>
-          </div>
-          <p className="font-sans text-[11px] text-nous-subtle leading-relaxed break-words">
-            {tailorLifecycle.detailLabel}{' '}
-            <span className="text-nous-text/80">{tailorLifecycle.downstreamScopeLabel}</span>
+      {/* Save Failure Notice — ONLY surfaced when autosave actually fails */}
+      {hasSaveError && (
+        <div
+          data-testid="tailor-save-error-bar"
+          role="alert"
+          className="rounded-xl border border-amber-500/45 bg-amber-50/80 dark:bg-amber-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="font-sans text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            {persistTailor.status}
           </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full lg:w-auto">
           <button
             type="button"
             onClick={() => persistTailor.save().catch(() => {})}
-            className="flex-1 sm:flex-none justify-center min-h-[44px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.12em] sm:tracking-[0.16em] text-nous-text transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[34px] px-3.5 py-1.5 rounded-lg bg-amber-900 dark:bg-amber-200 text-white dark:text-amber-950 font-sans text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
           >
-            Save / retry
+            Retry
           </button>
-          {!uid.startsWith('ghost_') && (
-            <button
-              type="button"
-              onClick={persistTailor.loadAccountVersion}
-              className="flex-1 sm:flex-none justify-center text-center min-h-[44px] px-3.5 py-2 rounded-full border border-nous-border bg-nous-base hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.08em] sm:tracking-[0.14em] text-nous-subtle hover:text-nous-text transition-colors cursor-pointer leading-snug"
-            >
-              <span className="sm:hidden">Load account version</span>
-              <span className="hidden sm:inline">Load account version (keep draft backup)</span>
-            </button>
-          )}
         </div>
-      </div>
+      )}
 
       {statusBanner && (
         <div
           role="status"
-          className="px-4 sm:px-5 py-3.5 rounded-2xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/40 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex items-center justify-between gap-4 min-w-0"
+          className="px-4 sm:px-5 py-3 rounded-xl bg-[#E6F7F0] dark:bg-emerald-950/40 border border-[#109E6C]/35 text-[#0D7A53] dark:text-emerald-300 font-sans text-xs flex items-center justify-between gap-4 min-w-0"
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <Check size={14} className="shrink-0" />
@@ -2440,163 +2529,149 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             type="button"
             aria-label="Dismiss status message"
             onClick={() => setStatusBanner(null)}
-            className="min-h-[40px] min-w-[40px] shrink-0 flex items-center justify-center rounded-full text-[#0D7A53] dark:text-emerald-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            className="min-h-[36px] min-w-[36px] shrink-0 flex items-center justify-center rounded-lg text-[#0D7A53] dark:text-emerald-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X size={14} />
           </button>
         </div>
       )}
 
-      {/* GUIDED FORMULATION FLOW (Progressive Disclosure Default) */}
-      {tailorExperienceMode === 'guided' && (
-        <div className="space-y-6 min-w-0 max-w-full">
-          <AnimatePresence mode="wait" initial={false}>
-            {guidedStage === 'inquiry' && (
-              <motion.div
-                key="guided-inquiry"
-                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0.1 }
-                    : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
-                }
-                className="min-w-0 max-w-full"
-              >
-                <TailorGuidedInquiry
-                  calibration={effectiveCalibration}
-                  commencerSlots={commencerSlots}
-                  questions={inquiryQuestions}
-                  refineQuestions={refineQuestions}
-                  responses={inquiryResponses}
-                  isRefineMode={isRefineMode}
-                  recentFeedback={refineFeedback}
-                  onRecentFeedbackChange={setRefineFeedback}
-                  onToggleRefineMode={setIsRefineMode}
-                  onAnswerQuestion={handleAnswerInquiry}
-                  onSkipQuestion={handleSkipInquiry}
-                  onRejectInterpretation={handleRejectInquiry}
-                  onResetInquiryProgress={() => {
-                    setInquiryResponses({});
-                    setIsRefineMode(false);
-                    setStatusBanner('Inquiry progress reset. Your existing canonical fields remain intact.');
-                  }}
-                  onProceedToDossier={() => setGuidedStage('dossier')}
-                  onJumpToCommencer={() => setGuidedStage('commencer')}
-                  journalExtraction={journalExtraction}
-                  selectedJournalIds={selectedJournalSourceIds}
-                  onToggleJournalSource={handleToggleJournalSource}
-                  onClearJournalFilter={() => setSelectedJournalSourceIds([])}
-                  onPopulateFromJournals={handlePopulateFromJournals}
-                />
-              </motion.div>
-            )}
+      {/* UNIFIED 2-COLUMN WORKSPACE: Active Step or Fine-Tune Group (Left) + Persistent Live Editorial Spread (Right) */}
+      <div
+        data-testid="tailor-desktop-workspace"
+        className="tailor-chamber-grid grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start"
+      >
+        <div className="lg:col-span-7 2xl:col-span-8 min-w-0 space-y-5 xl:space-y-6">
+          {/* GUIDED FORMULATION STAGES (Questions & Review & Apply) */}
+          {tailorExperienceMode === 'guided' && (guidedStage === 'inquiry' || guidedStage === 'dossier') && (
+            <div className="space-y-5 min-w-0 max-w-full">
+              <AnimatePresence mode="wait" initial={false}>
+                {guidedStage === 'inquiry' && (
+                  <motion.div
+                    key="guided-inquiry"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.1 }
+                        : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
+                    }
+                    className="min-w-0 max-w-full"
+                  >
+                    <TailorGuidedInquiry
+                      calibration={effectiveCalibration}
+                      commencerSlots={commencerSlots}
+                      questions={inquiryQuestions}
+                      refineQuestions={refineQuestions}
+                      responses={inquiryResponses}
+                      isRefineMode={isRefineMode}
+                      recentFeedback={refineFeedback}
+                      onRecentFeedbackChange={setRefineFeedback}
+                      onToggleRefineMode={setIsRefineMode}
+                      onAnswerQuestion={handleAnswerInquiry}
+                      onSkipQuestion={handleSkipInquiry}
+                      onRejectInterpretation={handleRejectInquiry}
+                      onResetInquiryProgress={() => {
+                        setInquiryResponses({});
+                        setIsRefineMode(false);
+                        setStatusBanner('Question progress reset. Your existing style fields remain intact.');
+                      }}
+                      onProceedToDossier={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('dossier');
+                      }}
+                      onJumpToCommencer={() => {
+                        userNavigatedRef.current = true;
+                        setGuidedStage('commencer');
+                      }}
+                      journalExtraction={journalExtraction}
+                      selectedJournalIds={selectedJournalSourceIds}
+                      onToggleJournalSource={handleToggleJournalSource}
+                      onClearJournalFilter={() => setSelectedJournalSourceIds([])}
+                      onPopulateFromJournals={handlePopulateFromJournals}
+                    />
+                  </motion.div>
+                )}
 
-            {guidedStage === 'dossier' && (
-              <motion.div
-                key="guided-dossier"
-                initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-                animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0.1 }
-                    : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
-                }
-                className="min-w-0 max-w-full"
-              >
-                <TailorCompiledDossier
-                  compiled={compiledThreeReps}
-                  includeBrandOverlay={includeBrandOverlayInDossier}
-                  onToggleBrandOverlay={setIncludeBrandOverlayInDossier}
-                  includeBrandKitAssets={includeBrandKitInDossier}
-                  onToggleBrandKitAssets={(next) => {
-                    setIncludeBrandKitInDossier(next);
-                    setCalibration((prev) => ({
-                      ...prev,
-                      brandIdentity: {
-                        ...prev.brandIdentity,
-                        brandName,
-                        applyBrandKitAssets: next,
-                      },
-                    }));
-                  }}
-                  includeCelestialSymbolic={includeCelestialInDossier}
-                  onToggleCelestialSymbolic={setIncludeCelestialInDossier}
-                  onApproveSection={(fieldKey) => {
-                    setCalibration((prev) => approveDossierSection(prev, fieldKey));
-                    setApprovalStatus('draft');
-                    setStatusBanner('Section promoted to Approved Law in your working draft. Lock proof to persist.');
-                  }}
-                  onSeparateBrandFromPersonalIntent={() => {
-                    setCalibration((prev) => stripEmbeddedBrandApparatusFromIntent(prev));
-                    setApprovalStatus('draft');
-                    setStatusBanner('Separated Apparatus Dossier block from Personal Editorial Intent. Brand Identity remains intact.');
-                  }}
-                  onApproveAndLockProof={() => {
-                    void handleApproveVersion();
-                  }}
-                  onApplyToStudio={() => {
-                    void handleApplyToStudio();
-                  }}
-                  onOpenAdvancedCalibration={() => setTailorExperienceMode('advanced')}
-                  onOpenRefineTaste={() => {
-                    setIsRefineMode(true);
-                    setGuidedStage('inquiry');
-                  }}
-                  previousProofSummary={previousProofSummary}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Contextual Refinement Modules (Progressive Disclosure — never cluttering initial onboarding) */}
-          <div
-            data-testid="tailor-contextual-refinements"
-            className="rounded-2xl border border-black/10 dark:border-white/10 bg-white/70 dark:bg-zinc-900/50 p-4 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 min-w-0 max-w-full"
-          >
-            <span className="font-mono text-[10px] uppercase tracking-[0.14em] sm:tracking-[0.18em] text-zinc-500 dark:text-zinc-400">
-              Contextual Refinement Modules
-            </span>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-sans min-w-0">
-              <button
-                type="button"
-                onClick={() => openContextualRefinement('tailor-axis-04')}
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Technical Production Mechanics
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsFontModalOpen(true)}
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Foundry Typography
-              </button>
-              <button
-                type="button"
-                onClick={() => openContextualRefinement('tailor-axis-09')}
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Celestial Calibration
-              </button>
-              <button
-                type="button"
-                onClick={() => openContextualRefinement('tailor-apparatus')}
-                className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-md border border-black/12 dark:border-white/12 bg-[#FAF8F5] dark:bg-zinc-950 hover:border-[#0D7A53] text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Brand Likeness &amp; Publication
-              </button>
+                {guidedStage === 'dossier' && (
+                  <motion.div
+                    key="guided-dossier"
+                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0.1 }
+                        : { ...TAILOR_LAYOUT_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
+                    }
+                    className="min-w-0 max-w-full"
+                  >
+                    <TailorCompiledDossier
+                      compiled={compiledThreeReps}
+                      includeBrandOverlay={includeBrandOverlayInDossier}
+                      onToggleBrandOverlay={setIncludeBrandOverlayInDossier}
+                      includeBrandKitAssets={includeBrandKitInDossier}
+                      onToggleBrandKitAssets={(next) => {
+                        setIncludeBrandKitInDossier(next);
+                        setCalibration((prev) => ({
+                          ...prev,
+                          brandIdentity: {
+                            ...prev.brandIdentity,
+                            brandName,
+                            applyBrandKitAssets: next,
+                          },
+                        }));
+                      }}
+                      includeCelestialSymbolic={includeCelestialInDossier}
+                      onToggleCelestialSymbolic={setIncludeCelestialInDossier}
+                      onApproveSection={(fieldKey) => {
+                        setCalibration((prev) => approveDossierSection(prev, fieldKey));
+                        setApprovalStatus('draft');
+                        setStatusBanner('Section confirmed in your working draft. Apply to Studio when ready.');
+                      }}
+                      onSeparateBrandFromPersonalIntent={() => {
+                        setCalibration((prev) => stripEmbeddedBrandApparatusFromIntent(prev));
+                        setApprovalStatus('draft');
+                        setStatusBanner('Separated Brand Likeness from your personal editorial intent.');
+                      }}
+                      onApproveAndLockProof={() => {
+                        void handleApplyToStudio();
+                      }}
+                      onApplyToStudio={() => {
+                        void handleApplyToStudio();
+                      }}
+                      onOpenAdvancedCalibration={() => {
+                        userNavigatedRef.current = true;
+                        setTailorExperienceMode('advanced');
+                      }}
+                      onOpenRefineTaste={() => {
+                        userNavigatedRef.current = true;
+                        setIsRefineMode(true);
+                        setGuidedStage('inquiry');
+                      }}
+                      studioStatusLine={studioStatusLine}
+                      hasUnsavedDraftChanges={hasUnsavedDraftChanges}
+                      onOpenCompare={
+                        versions.length > 0
+                          ? () => {
+                              setHistoryInitialCompare(true);
+                              setIsHistoryDrawerOpen(true);
+                            }
+                          : undefined
+                      }
+                      previousProofSummary={previousProofSummary}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      {/* 00. THE CONTACT SHEET — Shown in Advanced Calibration or Guided Commencer stage */}
-      <section
-        id="tailor-commencer"
-        hidden={tailorExperienceMode === 'guided' && guidedStage !== 'commencer'}
+          {/* 01 REFERENCES — Concept Board (Shown when in References step) */}
+          <section
+            id="tailor-commencer"
+            hidden={!(tailorExperienceMode === 'guided' && guidedStage === 'commencer')}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDraggingOverGrid(true);
@@ -2659,15 +2734,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 Commencer — Personal Taste Concept Board
               </h2>
               <p className="font-sans text-xs sm:text-sm text-nous-subtle leading-relaxed">
-                Formulate your personal aesthetic baseline from up to 9 visual references, film frames, or pins. House / Brand Likeness stays separate in{' '}
+                Gather up to 9 visual references, film frames, or pins to seed your personal aesthetic. House / Brand Likeness stays separate in{' '}
                 <button
                   type="button"
-                  onClick={() =>
-                    document.getElementById('tailor-apparatus')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                  }
+                  onClick={() => openContextualRefinement('tailor-apparatus')}
                   className="text-[#0D7A53] dark:text-emerald-400 underline underline-offset-2 cursor-pointer"
                 >
-                  Axis 10 Brand Likeness
+                  Brand &amp; Extras
                 </button>{' '}
                 and can be toggled on or off per session inside Studio.
               </p>
@@ -3770,32 +3843,37 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             })()}
           </div>
         )}
+          {/* Continue to Questions bar for References step */}
+          {tailorExperienceMode === 'guided' && guidedStage === 'commencer' && (
+            <div className="pt-4 border-t border-nous-border/70 flex flex-wrap items-center justify-between gap-3">
+              <span className="font-sans text-xs text-nous-subtle">
+                Ready to shape voice, spacing, and typography?
+              </span>
+              <button
+                type="button"
+                data-testid="tailor-references-next-btn"
+                onClick={() => {
+                  userNavigatedRef.current = true;
+                  setIsRefineMode(false);
+                  setGuidedStage('inquiry');
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <span>Continue to Questions</span>
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            </div>
+          )}
       </section>
 
-      {/* Split-Screen Tailor Layout: Retained in full under Advanced Calibration */}
-      <motion.div
-        data-testid="tailor-desktop-workspace"
-        hidden={tailorExperienceMode === 'guided'}
-        initial={false}
-        animate={
-          prefersReducedMotion
-            ? { opacity: tailorExperienceMode === 'advanced' ? 1 : 0, y: 0 }
-            : tailorExperienceMode === 'advanced'
-              ? { opacity: 1, y: 0 }
-              : { opacity: 0, y: 14 }
-        }
-        transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
-        layout="position"
-        className="tailor-chamber-grid grid grid-cols-1 lg:grid-cols-12 gap-6 xl:gap-8 items-start"
+      {/* FINE-TUNE 5-GROUP WORKBENCH (Left column inside unified 2-column grid) */}
+      <div
+        hidden={tailorExperienceMode !== 'advanced'}
+        data-testid="tailor-calibration-column"
+        className="space-y-5 xl:space-y-6 min-w-0"
       >
-        {/* LEFT COLUMN: 8 Calibration Sections + Celestial Calibration */}
-        <motion.div
-          layout="position"
-          transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
-          data-testid="tailor-calibration-column"
-          className="lg:col-span-7 2xl:col-span-8 min-w-0 space-y-5 xl:space-y-6"
-        >
-          {/* 01. Visual Vocabulary */}
+          {/* Visual & Material Group: Aura & Ontology + Visual Vocabulary */}
+          <div hidden={activeFineTuneGroup !== 'visual-material'} className="space-y-5 xl:space-y-6 min-w-0">
           <AestheticAuraAndOntologyPanel
             calibration={effectiveCalibration}
             onUpdateOntology={(nextOntology) => {
@@ -3826,52 +3904,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle block">
-                  01. Visual Vocabulary (Artists, Films, Aesthetics)
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle block">
+                  Visual Vocabulary (Artists, Films, Aesthetics)
                 </span>
-                <div
-                  data-testid="tailor-pl01-proof-meta"
-                  className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-nous-subtle tabular-nums"
-                >
-                  <span>Save: {persistenceCopy.label}</span>
-                  <span aria-hidden="true">·</span>
-                  <span
-                    className={
-                      effectiveProofState === 'approved'
-                        ? 'text-[#0D7A53] font-semibold'
-                        : 'text-nous-text font-medium'
-                    }
-                  >
-                    Proof:{' '}
-                    {effectiveProofState === 'approved'
-                      ? `${activeProofCode || 'P/01'} Approved`
-                      : effectiveProofState === 'anchored'
-                      ? `${activeProofCode || 'P/01'} Anchored (Unapproved)`
-                      : 'Draft (Editable)'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="tailor-anchor-pl01-btn"
-                  onClick={() => handleAnchorPlate('PL-01', 'Visual Vocabulary')}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[10px] text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer transition-colors flex items-center gap-1.5 shadow-2xs whitespace-nowrap"
-                >
-                  <Save size={11} />
-                  <span>Anchor Proof</span>
-                </button>
-                {effectiveProofState === 'anchored' && activeProofRecord && (
-                  <button
-                    type="button"
-                    data-testid="tailor-approve-pl01-btn"
-                    onClick={() => handleApproveSpecificProof(activeProofRecord.id)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] font-semibold hover:opacity-90 cursor-pointer transition-opacity flex items-center gap-1 whitespace-nowrap"
-                  >
-                    <Check size={11} />
-                    <span>Approve {activeProofCode}</span>
-                  </button>
-                )}
               </div>
             </div>
 
@@ -3983,26 +4018,18 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               testIdPrefix="tailor-axis01-provenance"
             />
           </section>
+          </div>
 
-          {/* 02. Chromatics */}
-          <section id="tailor-axis-02" className="porcelain-card rounded-3xl p-6 space-y-5">
+          {/* Palette & Type Group: Chromatics */}
+          <section
+            id="tailor-axis-02"
+            hidden={activeFineTuneGroup !== 'palette-type'}
+            className="porcelain-card rounded-3xl p-6 space-y-5"
+          >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                02 // CHROMATICS (PALETTE, WARMTH, CONTRAST & EXCLUSIONS)
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                Palette, Warmth, Contrast &amp; Exclusions
               </span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-2 py-0.5 rounded-md font-bold">
-                  [PL-02]
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleAnchorPlate('PL-02', 'Chromatics')}
-                  className="px-2.5 py-1 rounded-lg border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer transition-colors flex items-center gap-1 shadow-xs"
-                >
-                  <Save size={10} />
-                  <span>Anchor Plate</span>
-                </button>
-              </div>
             </div>
 
             <div className="border-b border-nous-border pb-5">
@@ -4313,18 +4340,17 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             />
           </section>
 
-          {/* 03. Material & Sensory Language & 04.5 Foundry Typography (balanced 2-col row on xl desktop) */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
-            <section id="tailor-axis-03" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  03 // MATERIAL &amp; SENSORY LANGUAGE
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-03]</span>
-                  <button type="button" onClick={() => handleAnchorPlate('PL-03', 'Materiality')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
-                </div>
-              </div>
+          {/* Visual & Material Group: Material & Sensory Language */}
+          <section
+            id="tailor-axis-03"
+            hidden={activeFineTuneGroup !== 'visual-material'}
+            className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                Material &amp; Sensory Language
+              </span>
+            </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
                   'Honed travertine',
@@ -4406,18 +4432,22 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   className="w-full rounded-xl bg-[#F7F4EE] dark:bg-zinc-800 border border-nous-border px-3 py-2 text-xs text-nous-text focus:outline-none focus:border-[#109E6C]"
                 />
               </div>
-            </section>
+          </section>
 
-            {/* 04.5 // Typography & Foundry Studio (Fetch & Upload) */}
-            <section className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  04.5 // FOUNDRY · TYPOGRAPHY
-                </span>
-                <span className="font-mono text-[8.5px] text-[#0D7A53] font-bold shrink-0">
-                  {customFonts.length} ACTIVE FONTS
-                </span>
-              </div>
+          {/* Palette & Type Group: Typography & Foundry */}
+          <section
+            id="tailor-foundry-typography"
+            hidden={activeFineTuneGroup !== 'palette-type'}
+            className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                Typography &amp; Foundry
+              </span>
+              <span className="font-mono text-[10px] text-[#0D7A53] font-medium shrink-0 tabular-nums">
+                {customFonts.length} loaded
+              </span>
+            </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -4467,23 +4497,19 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 onChange={handleUploadFontFile}
                 className="hidden"
               />
-            </section>
-          </div>
+          </section>
 
-          {/* 04 // Composition & Typography Layout Plate — full width across calibration rail */}
+          {/* Layout & Imagery Group: Editorial Presentation & Image Subjects */}
           <section
             id="tailor-axis-04"
+            hidden={activeFineTuneGroup !== 'layout-imagery'}
             data-testid="tailor-layout-plate"
             className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                04 // COMPOSITION &amp; TYPOGRAPHY · LAYOUT PLATE
+              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                Layout, Typography &amp; Image Subjects
               </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] dark:bg-emerald-950/60 dark:text-emerald-300 px-1.5 py-0.5 rounded font-bold">[PL-04]</span>
-                <button type="button" onClick={() => handleAnchorPlate('PL-04', 'Composition')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Anchor</span></button>
-              </div>
             </div>
 
             <EditorialPresentationControl
@@ -4537,28 +4563,17 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             />
           </section>
 
-          {/* 05. Narrative Register & 06. Cultural Lineage */}
+          {/* Voice & Boundaries Group: Register, Lineage, Boundaries, Intent & Frequency */}
+          <div hidden={activeFineTuneGroup !== 'voice-boundaries'} className="space-y-5 xl:space-y-6 min-w-0">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 xl:gap-6 items-stretch">
             <section id="tailor-axis-05" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-nous-border/60 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                    05 // NARRATIVE REGISTER
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full font-mono text-[8px] font-bold tracking-wider ${
-                      calibration.narrativeRegister.length >= 9
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
-                        : 'bg-[#E6F7F0] text-[#0D7A53] dark:bg-emerald-950/80 dark:text-emerald-300'
-                    }`}
-                  >
-                    {calibration.narrativeRegister.length}/9 ACTIVE
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-05]</span>
-                  <button type="button" onClick={() => handleAnchorPlate('PL-05', 'Register')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Tear Off</span></button>
-                </div>
+                <span className="block font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                  Narrative Register
+                </span>
+                <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                  {calibration.narrativeRegister.length}/9 active
+                </span>
               </div>
 
               {/* Architectural Definition & Guidance */}
@@ -4763,13 +4778,9 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
 
             <section id="tailor-axis-06" className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
-                  06 // CULTURAL LINEAGE (MOVEMENTS & ERAS)
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
+                  Cultural Lineage (Movements &amp; Eras)
                 </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="font-mono text-[9px] uppercase text-[#0D7A53] bg-[#E6F7F0] px-1.5 py-0.5 rounded font-bold">[PL-06]</span>
-                  <button type="button" onClick={() => handleAnchorPlate('PL-06', 'Lineage')} className="px-2 py-0.5 rounded border border-nous-border bg-white dark:bg-zinc-800 font-mono text-[9px] uppercase text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] cursor-pointer flex items-center gap-1"><Save size={9} /><span>Tear Off</span></button>
-                </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {calibration.culturalLineage.map((era, i) => (
@@ -5033,8 +5044,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               })}
             </div>
           </section>
+          </div>
 
-          {/* 09. CELESTIAL CALIBRATION (Inside Tailor, matching Spec Section 3 & IMG_8165_979b1e65.png) */}
+          {/* Brand & Extras Group: Celestial Calibration & Brand Likeness */}
+          <div hidden={activeFineTuneGroup !== 'brand-extras'} className="space-y-5 xl:space-y-6 min-w-0">
           <section id="tailor-axis-09" className="porcelain-card rounded-3xl p-6 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -6093,1135 +6106,167 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               )}
             </div>
           </section>
-        </motion.div>
+          </div>
+        </div>
+        </div>
 
-        {/* RIGHT COLUMN: Sticky, Viewport-Bounded Living Visual Manifestation + A/B Comparison + Version History */}
-        <motion.aside
-          layout="position"
-          transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
+        {/* RIGHT COLUMN: Persistent Live Editorial Spread (Updates under the user's hand across Guided & Fine-tune) */}
+        <aside
           data-testid="tailor-visualizer-column"
-          className="lg:col-span-5 2xl:col-span-4 min-w-0 space-y-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-7.5rem)] lg:overflow-y-auto lg:pr-1"
+          className="lg:col-span-5 2xl:col-span-4 min-w-0 space-y-4 lg:sticky lg:top-20 lg:self-start"
         >
           <div
             data-testid="tailor-illustrative-preview"
-            data-provenance-card="true"
-            onClick={(e) => {
-              if (isInteractiveCardClick(e.target)) return;
-              setPreviewProvenanceExpanded((prev) => !prev);
-            }}
             className="porcelain-card rounded-3xl p-5 xl:p-6 space-y-4 min-w-0"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <span className="block font-mono text-[9px] uppercase tracking-[0.24em] text-nous-subtle truncate">
-                  LIVING VISUAL MANIFESTATION
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="block font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+                  Live editorial spread
                 </span>
-                <h2 className="font-serif italic text-2xl text-nous-text leading-tight">
-                  Style DNA Plate Preview
-                </h2>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-nous-surface border border-nous-border font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle max-w-full truncate">
-                  {tailorLifecycle.previewLabel}
-                </span>
+                <p className="font-sans text-xs text-nous-subtle mt-0.5">
+                  Updates instantly as you adjust type, palette, or ratio.
+                </p>
               </div>
-
-              <button
-                type="button"
-                onClick={handleRegenerateManifestation}
-                disabled={isGenerating}
-                className="min-h-[42px] px-3.5 py-2 rounded-full bg-[#141413] text-white font-sans text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0 whitespace-nowrap"
-              >
-                {isGenerating ? (
-                  <Loader2 size={12} className="animate-spin" />
-                ) : (
-                  <RefreshCw size={12} />
-                )}
-                <span>{isGenerating ? 'RENDERING...' : 'REGENERATE'}</span>
-              </button>
+              {versions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryInitialCompare(true);
+                    setIsHistoryDrawerOpen(true);
+                  }}
+                  className="min-h-[34px] px-2.5 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Columns2 size={13} aria-hidden="true" />
+                  <span>Compare</span>
+                </button>
+              )}
             </div>
 
-            <p className="font-sans text-[11px] text-nous-subtle leading-relaxed bg-nous-surface/70 border border-nous-border/70 rounded-xl px-3.5 py-2.5">
-              {tailorLifecycle.previewNotice}
-            </p>
+            <TailorLiveSpreadPreview
+              calibration={effectiveCalibration}
+              compiledDna={compiledDna}
+              manifestationUrl={manifestationUrl}
+              referencePreviewUrl={firstCommencerImageUrl}
+              isGeneratingMood={isGenerating}
+              onGenerateMoodRender={handleRegenerateManifestation}
+              showMoodAction
+              showSpecsFooter
+            />
 
-            {/* Single or A/B Comparison Canvas */}
-            <AnimatePresence mode="wait" initial={false}>
-              {compareMode && previousVersion ? (
-                <motion.div
-                  key={`compare-${previousVersion.id}-${activeProofId || 'draft'}`}
-                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.988, y: 6 }}
-                  animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.992, y: -4 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.1 }
-                      : { ...TAILOR_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
-                  }
-                  className="grid grid-cols-2 gap-3"
-                >
-                  <div className="space-y-1.5 min-w-0">
-                    <span className="block font-mono text-[9px] uppercase tracking-wider text-nous-subtle truncate">
-                      PREVIOUS ({(previousVersion.label || 'Version').slice(0, 14)})
-                    </span>
-                    <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]">
-                      {previousVersion.manifestationImageUrl?.trim() && (
-                        <img
-                          src={previousVersion.manifestationImageUrl.trim()}
-                          alt="Previous Style DNA"
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                    </div>
-                  </div>
-                  <div className="space-y-1.5 min-w-0">
-                    <span className="block font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] font-semibold truncate">
-                      CURRENT WORKING DNA
-                    </span>
-                    <div className="aspect-[3/4] max-h-[320px] rounded-2xl overflow-hidden border-2 border-[#109E6C] bg-[#F7F4EE]">
-                      {manifestationUrl?.trim() && (
-                        <img
-                          src={manifestationUrl.trim()}
-                          alt="Current Working Style DNA"
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  key={`preview-${activeProofId || 'draft'}-${manifestationUrl ? manifestationUrl.slice(-24) : 'empty'}`}
-                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.985, y: 8 }}
-                  animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
-                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.992, y: -6 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.1 }
-                      : { ...TAILOR_SPRING, opacity: { duration: 0.18, ease: ARCHIVAL_EASE } }
-                  }
-                  className="relative aspect-[3/4] max-h-[380px] xl:max-h-[430px] w-full rounded-2xl overflow-hidden border border-nous-border bg-[#F7F4EE]"
-                >
-                  {manifestationUrl?.trim() && (
-                    <img
-                      src={manifestationUrl.trim()}
-                      alt="Living Visual Manifestation"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                  <div className="absolute bottom-3 left-3 right-3 p-2.5 rounded-xl bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-black/10 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {compiledDna.paletteHexes.slice(0, 5).map((hex, idx) => (
-                        <span
-                          key={idx}
-                          className="w-4 h-4 rounded-full border border-black/15 transition-colors duration-300"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                    <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle truncate">
-                      {compiledDna.typographicCadence}
-                    </span>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {/* Plain Studio-vs-Draft Status Line */}
+            <div
+              data-testid="tailor-spread-status-line"
+              className="pt-3 border-t border-nous-border/70 flex items-start gap-2.5"
+            >
+              <span
+                aria-hidden="true"
+                className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${
+                  hasUnsavedDraftChanges
+                    ? 'bg-amber-500'
+                    : activeStudioProof
+                    ? 'bg-[#109E6C]'
+                    : 'bg-nous-border'
+                }`}
+              />
+              <p className="font-sans text-xs text-nous-text leading-relaxed">
+                {studioStatusLine}
+              </p>
+            </div>
 
-            {/* Active Layout Plate Translation Readout */}
-            {(() => {
-              const activeLayout = derivePresentationFromTailorCalibration(calibration);
-              const layoutTokens = resolveEditorialPresentationTokens(activeLayout);
-              const spread = layoutTokens.getPlateGridSpans(0);
-              return (
-                <motion.div
-                  key={`${layoutTokens.presetDef.id}-${spread.mediaSpan}-${activeLayout.spacing}-${activeLayout.readingMode}`}
-                  initial={prefersReducedMotion ? false : { opacity: 0.55, y: 3 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: ARCHIVAL_EASE }}
-                  data-testid="tailor-preview-layout-summary"
-                  className="p-3 rounded-xl bg-nous-surface border border-nous-border/80 flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.14em]"
-                >
-                  <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
-                    {layoutTokens.presetDef.name}
-                  </span>
-                  <span className="text-nous-subtle tabular-nums">
-                    {spread.isFullPlate
-                      ? '12/12 Plate'
-                      : `${spread.mediaSpan}/${spread.proseSpan} Split`}{' '}
-                    · {activeLayout.spacing} ·{' '}
-                    {activeLayout.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}
-                  </span>
-                </motion.div>
-              );
-            })()}
-
-            {/* Toggleable Prompt Preview */}
-            <div className="space-y-2">
+            {/* Quiet Footer Utilities: Prompt Block Inspection & History Link */}
+            <div className="pt-2 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 aria-expanded={showPromptPreview}
                 onClick={() => setShowPromptPreview(!showPromptPreview)}
-                className="min-h-[44px] font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle hover:text-nous-text flex items-center gap-1.5 underline cursor-pointer"
+                className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Eye size={12} />
-                <span>
-                  {showPromptPreview
-                    ? 'HIDE COMPILED PROMPT BLOCK'
-                    : 'INSPECT COMPILED PROMPT BLOCK'}
-                </span>
+                <Eye size={12} aria-hidden="true" />
+                <span>{showPromptPreview ? 'Hide prompt block' : 'Inspect prompt block'}</span>
               </button>
 
-              <AnimatePresence initial={false}>
-                {showPromptPreview && (
-                  <motion.div
-                    key="tailor-prompt-preview"
-                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                    animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
-                    exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                    transition={{ duration: prefersReducedMotion ? 0.12 : 0.26, ease: ARCHIVAL_EASE }}
-                    className="overflow-hidden"
-                  >
-                    <div className="p-3.5 rounded-2xl bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
-                      {compiledDna.compiledPromptBlock}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryInitialCompare(false);
+                  setIsHistoryDrawerOpen(true);
+                }}
+                className="min-h-[36px] font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <History size={12} aria-hidden="true" />
+                <span>
+                  {versions.length > 0
+                    ? `Proof archive (${versions.length})`
+                    : 'History & Reset'}
+                </span>
+              </button>
             </div>
 
-            {/* Proof Archive: Draft / Anchored / Approved + Compare & Rollback */}
-            {versions.length > 0 && (
-              <div
-                data-testid="tailor-proof-archive"
-                className="pt-4 border-t border-nous-border space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
-                  <div className="flex items-center gap-1.5">
-                    <History size={12} />
-                    <span>Proof Archive ({versions.length})</span>
-                  </div>
-                  {activeApprovedProof && (
-                    <span className="text-[#0D7A53] font-medium">
-                      Active for Studio:{' '}
-                      {activeApprovedProof.proofCode ||
-                        formatProofCode(activeApprovedProof.versionNumber)}
-                    </span>
-                  )}
-                </div>
-
-                {(() => {
-                  const defaultProofIds = versions.map((v) => v.id);
-                  const orderedVersions = applyCardOrder(versions, (v) => v.id, proofOrder);
-                  const orderedProofIds = orderedVersions.map((v) => v.id);
-                  const isProofOrderCustom = hasCustomCardOrder(orderedProofIds, defaultProofIds);
-                  const matchesProofCategory = (ver: TasteProfileVersion, category: TailorCardCategory) => {
-                    if (category === 'all') return true;
-                    const vState = resolveVersionProofState(ver);
-                    if (category === 'active') return activeProofId === ver.id || vState === 'approved';
-                    if (category === 'archived') return vState === 'anchored';
-                    return vState === 'draft';
-                  };
-                  const getProofFacets = (ver: TasteProfileVersion) => ({
-                    domains: [
-                      ...(Array.isArray(ver.calibration?.narrativeRegister)
-                        ? ver.calibration.narrativeRegister.slice(0, 2)
-                        : []),
-                      ...(Array.isArray(ver.calibration?.materiality)
-                        ? ver.calibration.materiality.slice(0, 2)
-                        : []),
-                    ],
-                    lineages: Array.isArray(ver.calibration?.culturalLineage)
-                      ? ver.calibration.culturalLineage.slice(0, 3)
-                      : [],
-                    traits: [
-                      ...(Array.isArray(ver.calibration?.visualVocabulary)
-                        ? ver.calibration.visualVocabulary.slice(0, 3)
-                        : []),
-                      resolveVersionProofState(ver),
-                    ],
-                  });
-                  const proofFacetOptions = extractFacetOptions(
-                    orderedVersions,
-                    getProofFacets
-                  );
-                  const getProofResonanceTags = (
-                    ver: TasteProfileVersion
-                  ): TailorResonanceTagId[] =>
-                    resolveResonanceTags({
-                      texts: [
-                        ver.label,
-                        ver.proofCode,
-                        ver.calibration?.editorialIntent,
-                        ver.calibration?.visualVocabulary,
-                        ver.calibration?.materiality,
-                        ver.calibration?.culturalLineage,
-                        ver.calibration?.narrativeRegister,
-                        ver.calibration?.creativeBoundaries,
-                        ver.calibration?.brandIdentity?.brandThesis,
-                      ],
-                      hexes: ver.styleDna?.paletteHexes,
-                    });
-                  const proofResonanceTagCounts = countResonanceTags(
-                    orderedVersions,
-                    getProofResonanceTags,
-                    proofResonanceTags
-                  );
-                  const queryAndFacetVersions = orderedVersions.filter((ver) => {
-                    if (
-                      !matchesResonanceTags(getProofResonanceTags(ver), proofResonanceTags)
-                    ) {
-                      return false;
-                    }
-                    if (
-                      !matchesSelectedFacets(
-                        getProofFacets(ver),
-                        proofSelectedFacets,
-                        proofFacetMatchMode
-                      )
-                    ) {
-                      return false;
-                    }
-                    const vState = resolveVersionProofState(ver);
-                    const vCode = ver.proofCode || formatProofCode(ver.versionNumber) || 'P/01';
-                    const vSave = describePersistenceHonesty(ver.saveState || 'saved_local');
-                    return matchesTailorQuery(proofSearchQuery, [
-                      vCode,
-                      ver.label,
-                      ver.ownerId,
-                      profile?.handle,
-                      profile?.displayName,
-                      ver.calibration?.brandIdentity?.brandName,
-                      ver.calibration?.brandIdentity?.monogramText,
-                      vState,
-                      vSave.label,
-                      ver.calibration?.editorialIntent,
-                      ver.calibration?.visualVocabulary,
-                      ver.calibration?.materiality,
-                      ver.calibration?.culturalLineage,
-                      ver.calibration?.narrativeRegister,
-                      ver.calibration?.creativeBoundaries,
-                      ver.styleDna?.paletteHexes,
-                    ]);
-                  });
-                  const proofCategoryCounts = {
-                    all: queryAndFacetVersions.length,
-                    active: queryAndFacetVersions.filter((v) => matchesProofCategory(v, 'active')).length,
-                    archived: queryAndFacetVersions.filter((v) => matchesProofCategory(v, 'archived')).length,
-                    calibration: queryAndFacetVersions.filter((v) => matchesProofCategory(v, 'calibration')).length,
-                  };
-                  const filteredVersions = queryAndFacetVersions.filter((ver) =>
-                    matchesProofCategory(ver, proofCategory)
-                  );
-                  return (
-                    <>
-                      <TailorCategoryFilterPills
-                        value={proofCategory}
-                        onChange={setProofCategory}
-                        counts={proofCategoryCounts}
-                        layoutGroupId="tailor-proof-category"
-                        labels={{ active: 'Active', calibration: 'Calibration', archived: 'Archived' }}
-                        ariaLabel="Filter tailor proof profiles by role type"
-                        testId="tailor-proof-category-pills"
-                        compact
-                      />
-                      <TailorResonanceTagBar
-                        tags={proofResonanceTagCounts}
-                        selectedTags={proofResonanceTags}
-                        totalCount={orderedVersions.length}
-                        onToggle={(tag) =>
-                          setProofResonanceTags((prev) => toggleResonanceTag(prev, tag))
-                        }
-                        onClear={() => setProofResonanceTags([])}
-                        layoutGroupId="tailor-proof-resonance-tags"
-                        ariaLabel="Filter proof profiles by resonance tag"
-                        testId="tailor-proof-resonance-tags"
-                        compact
-                      />
-                      <TailorMultiSelectFilterBar
-                        options={proofFacetOptions}
-                        selectedIds={proofSelectedFacets}
-                        onToggle={(id) =>
-                          setProofSelectedFacets((prev) => toggleFacetSelection(prev, id))
-                        }
-                        onClear={() => setProofSelectedFacets([])}
-                        matchMode={proofFacetMatchMode}
-                        onMatchModeChange={setProofFacetMatchMode}
-                        ariaLabel="Filter proof profiles by calibration domain, lineage, or trait tags"
-                        testId="tailor-proof-facet-bar"
-                        compact
-                      />
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <TailorGridSearchInput
-                          value={proofSearchQuery}
-                          onChange={setProofSearchQuery}
-                          placeholder="Search by @handle, proof code, label, or keyword..."
-                          ariaLabel="Search tailor proof profiles"
-                          matchCount={filteredVersions.length}
-                          totalCount={versions.length}
-                          testId="tailor-proof-search"
-                          compact
-                          className="flex-1"
-                        />
-                        {versions.length > 1 && (
-                          <TailorGridSortBar
-                            testId="tailor-proof-sort"
-                            compact
-                            activeSort={isProofOrderCustom ? proofSortMode : 'default'}
-                            hasCustomOrder={isProofOrderCustom}
-                            onSortTouchpoints={() => {
-                              const nextDir =
-                                isProofOrderCustom && proofSortMode === 'touchpoints_desc'
-                                  ? 'asc'
-                                  : 'desc';
-                              commitProofOrder(
-                                sortCardIdsByTouchpoints(
-                                  versions,
-                                  (v) => v.id,
-                                  (v) => {
-                                    const vocab = Array.isArray(v.calibration?.visualVocabulary)
-                                      ? v.calibration.visualVocabulary.slice(0, 4)
-                                      : [];
-                                    const materials = Array.isArray(v.calibration?.materiality)
-                                      ? v.calibration.materiality.slice(0, 3)
-                                      : [];
-                                    const lineage = Array.isArray(v.calibration?.culturalLineage)
-                                      ? v.calibration.culturalLineage.slice(0, 3)
-                                      : [];
-                                    const boundaries = Array.isArray(v.calibration?.creativeBoundaries)
-                                      ? v.calibration.creativeBoundaries.slice(0, 2)
-                                      : [];
-                                    const linkedJournal = matchLinkedJournalTouchpoints(
-                                      [vocab, materials, lineage, boundaries, v.calibration?.editorialIntent],
-                                      journalExtraction.touchpoints
-                                    );
-                                    return collectCardTouchpoints([
-                                      vocab,
-                                      materials,
-                                      lineage,
-                                      boundaries,
-                                      linkedJournal,
-                                    ]).length;
-                                  },
-                                  nextDir,
-                                  (v) => v.label
-                                ),
-                                nextDir === 'desc' ? 'touchpoints_desc' : 'touchpoints_asc'
-                              );
-                            }}
-                            onSortResonance={(explicitDir) => {
-                              const nextDir =
-                                explicitDir ||
-                                (isProofOrderCustom && proofSortMode === 'resonance_desc'
-                                  ? 'asc'
-                                  : 'desc');
-                              const activeTerms = new Set(
-                                [
-                                  ...(calibration.visualVocabulary || []),
-                                  ...(calibration.materiality || []),
-                                  ...(calibration.culturalLineage || []),
-                                  ...(calibration.narrativeRegister || []),
-                                ].map((term) => String(term || '').trim().toLowerCase())
-                              );
-                              commitProofOrder(
-                                sortCardIdsByScore(
-                                  versions,
-                                  (v) => v.id,
-                                  (v) => {
-                                    const linkedJournalCount = matchLinkedJournalTouchpoints(
-                                      [
-                                        v.calibration?.visualVocabulary,
-                                        v.calibration?.materiality,
-                                        v.calibration?.culturalLineage,
-                                        v.calibration?.creativeBoundaries,
-                                        v.calibration?.editorialIntent,
-                                      ],
-                                      journalExtraction.touchpoints
-                                    ).length;
-                                    return scoreProofVersionResonance(
-                                      {
-                                        id: v.id,
-                                        proofState: resolveVersionProofState(v),
-                                        visualVocabulary: v.calibration?.visualVocabulary,
-                                        materiality: v.calibration?.materiality,
-                                        culturalLineage: v.calibration?.culturalLineage,
-                                        narrativeRegister: v.calibration?.narrativeRegister,
-                                      },
-                                      activeProofId,
-                                      activeTerms,
-                                      linkedJournalCount
-                                    );
-                                  },
-                                  nextDir,
-                                  (v) => v.label
-                                ),
-                                nextDir === 'desc' ? 'resonance_desc' : 'resonance_asc'
-                              );
-                            }}
-                            onSortDate={(explicitDir) => {
-                              const nextDir =
-                                explicitDir ||
-                                (isProofOrderCustom && proofSortMode === 'date_desc'
-                                  ? 'asc'
-                                  : 'desc');
-                              commitProofOrder(
-                                sortCardIdsByDate(
-                                  versions,
-                                  (v) => v.id,
-                                  (v) =>
-                                    v.updatedAt ||
-                                    v.approvedAt ||
-                                    v.anchoredAt ||
-                                    v.createdAt,
-                                  nextDir,
-                                  (v) => v.label
-                                ),
-                                nextDir === 'desc' ? 'date_desc' : 'date_asc'
-                              );
-                            }}
-                            onSortAsc={() =>
-                              commitProofOrder(
-                                sortCardIdsByLabel(versions, (v) => v.id, (v) => v.label, 'asc'),
-                                'alpha_asc'
-                              )
-                            }
-                            onSortDesc={() =>
-                              commitProofOrder(
-                                sortCardIdsByLabel(versions, (v) => v.id, (v) => v.label, 'desc'),
-                                'alpha_desc'
-                              )
-                            }
-                            onResetOrder={() => commitProofOrder([], 'default')}
-                          />
-                        )}
-                        <TailorExportMenu
-                          collectionTitle="Proof Archive"
-                          collectionSlug="tailor-proof-archive"
-                          records={filteredVersions.map((ver): TailorExportProfileRecord => {
-                            const vCode =
-                              ver.proofCode || formatProofCode(ver.versionNumber) || 'P/01';
-                            const vState = resolveVersionProofState(ver);
-                            const activeTerms = new Set(
-                              [
-                                ...(calibration.visualVocabulary || []),
-                                ...(calibration.materiality || []),
-                                ...(calibration.culturalLineage || []),
-                                ...(calibration.narrativeRegister || []),
-                              ].map((term) => String(term || '').trim().toLowerCase())
-                            );
-                            const linkedJournal = matchLinkedJournalTouchpoints(
-                              [
-                                ver.calibration?.visualVocabulary,
-                                ver.calibration?.materiality,
-                                ver.calibration?.culturalLineage,
-                                ver.calibration?.creativeBoundaries,
-                                ver.calibration?.editorialIntent,
-                              ],
-                              journalExtraction.touchpoints
-                            );
-                            return {
-                              id: ver.id,
-                              kind: 'Proof Profile',
-                              title: ver.label || vCode,
-                              handleOrOwner: profile?.handle
-                                ? profile.handle.startsWith('@')
-                                  ? profile.handle
-                                  : `@${profile.handle}`
-                                : ver.ownerId,
-                              codeOrVersion: vCode,
-                              status: vState,
-                              resonanceScore: scoreProofVersionResonance(
-                                {
-                                  id: ver.id,
-                                  proofState: vState,
-                                  visualVocabulary: ver.calibration?.visualVocabulary,
-                                  materiality: ver.calibration?.materiality,
-                                  culturalLineage: ver.calibration?.culturalLineage,
-                                  narrativeRegister: ver.calibration?.narrativeRegister,
-                                },
-                                activeProofId,
-                                activeTerms,
-                                linkedJournal.length
-                              ),
-                              resonanceTags: getProofResonanceTags(ver).map(
-                                (t) => t.charAt(0).toUpperCase() + t.slice(1)
-                              ),
-                              paletteHexes: Array.isArray(ver.styleDna?.paletteHexes)
-                                ? ver.styleDna.paletteHexes.slice(0, 6)
-                                : [],
-                              touchpoints: collectCardTouchpoints([
-                                ver.calibration?.visualVocabulary,
-                                ver.calibration?.materiality,
-                                ver.calibration?.culturalLineage,
-                                ver.calibration?.creativeBoundaries,
-                                linkedJournal,
-                              ]),
-                              summary: ver.calibration?.editorialIntent,
-                              updatedAt: ver.updatedAt || ver.createdAt,
-                            };
-                          })}
-                          selectedIds={proofSelectedExportIds}
-                          onSelectAll={() =>
-                            setProofSelectedExportIds(filteredVersions.map((v) => v.id))
-                          }
-                          onClearSelection={() => setProofSelectedExportIds([])}
-                          getMetaKey={(r) => `tailor-proof-actions-${r.codeOrVersion || r.id}`}
-                          sortMode={isProofOrderCustom ? proofSortMode : 'default'}
-                          testId="tailor-proof-export"
-                          compact
-                        />
-                      </div>
-
-                      {filteredVersions.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-nous-border bg-nous-surface/50 p-4 text-center space-y-2">
-                          <p className="font-serif italic text-xs text-nous-subtle">
-                            {proofSearchQuery
-                              ? `No proof profiles match “${proofSearchQuery}”.`
-                              : proofResonanceTags.length > 0 || proofSelectedFacets.length > 0
-                              ? 'No proof profiles match the selected filters.'
-                              : `No proof profiles in the ${proofCategory} category yet.`}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProofSearchQuery('');
-                              setProofCategory('all');
-                              setProofResonanceTags([]);
-                              setProofSelectedFacets([]);
-                            }}
-                            className="px-3 py-1 rounded-full border border-nous-border bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C] cursor-pointer"
-                          >
-                            Show All
-                          </button>
-                        </div>
-                      ) : (
-                <LayoutGroup id="tailor-proof-archive-list">
+            <AnimatePresence initial={false}>
+              {showPromptPreview && (
                 <motion.div
-                  layout
-                  layoutDependency={filteredVersions.map((v) => v.id).join('|')}
-                  transition={prefersReducedMotion ? { duration: 0 } : TAILOR_LAYOUT_SPRING}
-                  onPointerMove={handleTailorTiltPointerMove}
-                  onPointerLeave={handleTailorTiltPointerLeave}
-                  onPointerCancel={handleTailorTiltPointerLeave}
-                  className="tailor-chamber-grid space-y-3.5 max-h-80 overflow-y-auto px-2.5 pt-4 pb-3"
+                  key="tailor-prompt-preview"
+                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                  animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, height: 'auto' }}
+                  exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0.12 : 0.24, ease: ARCHIVAL_EASE }}
+                  className="overflow-hidden"
                 >
-                  {filteredVersions.map((ver, idx) => {
-                    const vState = resolveVersionProofState(ver);
-                    const vCode = ver.proofCode || formatProofCode(ver.versionNumber) || 'P/01';
-                    const vSave = describePersistenceHonesty(ver.saveState || 'saved_local');
-                    const isCompareBase = compareBaseId === ver.id;
-                    const isActiveProof = activeProofId === ver.id;
-                    const isExpanded = expandedProofId === ver.id;
-                    const isDragging = draggedProofId === ver.id;
-                    const isDropTarget = dragOverProofId === ver.id && draggedProofId !== ver.id;
-                    const verPalette = Array.isArray(ver.styleDna?.paletteHexes)
-                      ? ver.styleDna.paletteHexes.slice(0, 6)
-                      : [];
-                    const verVocab = Array.isArray(ver.calibration?.visualVocabulary)
-                      ? ver.calibration.visualVocabulary.slice(0, 4)
-                      : [];
-                    const verMaterials = Array.isArray(ver.calibration?.materiality)
-                      ? ver.calibration.materiality.slice(0, 3)
-                      : [];
-                    const verInfluence =
-                      ver.calibration?.expressiveOntology?.influenceCalibration;
-                    const verLineage = Array.isArray(ver.calibration?.culturalLineage)
-                      ? ver.calibration.culturalLineage.slice(0, 3)
-                      : [];
-                    const verRegister = Array.isArray(ver.calibration?.narrativeRegister)
-                      ? ver.calibration.narrativeRegister.slice(0, 3)
-                      : [];
-                    const verBoundaries = Array.isArray(ver.calibration?.creativeBoundaries)
-                      ? ver.calibration.creativeBoundaries.slice(0, 2)
-                      : [];
-                    const verLinkedJournal = matchLinkedJournalTouchpoints(
-                      [
-                        verVocab,
-                        verMaterials,
-                        verLineage,
-                        verBoundaries,
-                        ver.calibration?.editorialIntent,
-                      ],
-                      journalExtraction.touchpoints
-                    );
-                    const verTouchpoints = collectCardTouchpoints([
-                      verVocab,
-                      verMaterials,
-                      verLineage,
-                      verBoundaries,
-                      verLinkedJournal,
-                    ]);
-                    const activeProofTerms = new Set(
-                      [
-                        ...(calibration.visualVocabulary || []),
-                        ...(calibration.materiality || []),
-                        ...(calibration.culturalLineage || []),
-                        ...(calibration.narrativeRegister || []),
-                      ].map((term) => String(term || '').trim().toLowerCase())
-                    );
-                    const verResonanceScore = scoreProofVersionResonance(
-                      {
-                        id: ver.id,
-                        proofState: vState,
-                        visualVocabulary: ver.calibration?.visualVocabulary,
-                        materiality: ver.calibration?.materiality,
-                        culturalLineage: ver.calibration?.culturalLineage,
-                        narrativeRegister: ver.calibration?.narrativeRegister,
-                      },
-                      activeProofId,
-                      activeProofTerms,
-                      verLinkedJournal.length
-                    );
-                    return (
-                      <motion.div
-                        key={ver.id}
-                        layout="position"
-                        layoutDependency={filteredVersions.map((v) => v.id).join('|')}
-                        initial={prefersReducedMotion ? false : { opacity: 0, y: 8, scale: 0.99 }}
-                        animate={{
-                          opacity: isDragging ? 0.55 : 1,
-                          y: 0,
-                          scale: 1,
-                          zIndex: isDragging ? 30 : 0,
-                          ...(prefersReducedMotion ? {} : { boxShadow: TAILOR_CARD_REST_SHADOW }),
-                        }}
-                        whileHover={prefersReducedMotion || isDragging ? undefined : TAILOR_ROW_HOVER}
-                        whileTap={prefersReducedMotion || isDragging ? undefined : TAILOR_CARD_TAP}
-                        transition={prefersReducedMotion ? { duration: 0 } : TAILOR_REORDER_TRANSITION}
-                        data-testid={`tailor-proof-row-${vCode}`}
-                        data-active={isActiveProof ? 'true' : 'false'}
-                        data-drop-target={isDropTarget ? 'true' : 'false'}
-                        className={`tailor-luminous-card relative will-change-transform rounded-xl ${isDragging ? 'z-30' : ''}`}
-                      >
-                        <TailorCardSelectCheckbox
-                          selected={proofSelectedExportIds.includes(ver.id)}
-                          label={ver.label || vCode}
-                          onToggle={() =>
-                            setProofSelectedExportIds((prev) => toggleSelectedCardId(prev, ver.id))
-                          }
-                          testId={`tailor-proof-select-${vCode}`}
-                        />
-                        <TailorResonanceBadge
-                          score={verResonanceScore}
-                          testId={`tailor-proof-resonance-${vCode}`}
-                          bookmarkKey={`tailor-proof-actions-${vCode}`}
-                          bookmarkLabel={ver.label || vCode}
-                          bookmarkTestId={`tailor-proof-favorite-${vCode}`}
-                        />
-                        <div
-                          draggable={versions.length > 1}
-                          onDragStart={(e) => {
-                            setDraggedProofId(ver.id);
-                            e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData('text/plain', ver.id);
-                          }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = 'move';
-                            if (dragOverProofId !== ver.id) setDragOverProofId(ver.id);
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverProofId === ver.id) setDragOverProofId(null);
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            const sourceId = draggedProofId || e.dataTransfer.getData('text/plain');
-                            if (sourceId && sourceId !== ver.id) {
-                              commitProofOrder(
-                                moveCardById(orderedProofIds, sourceId, ver.id),
-                                'custom'
-                              );
-                            }
-                            setDraggedProofId(null);
-                            setDragOverProofId(null);
-                          }}
-                          onDragEnd={() => {
-                            setDraggedProofId(null);
-                            setDragOverProofId(null);
-                          }}
-                          onClick={() =>
-                            setExpandedProofId((prev) => (prev === ver.id ? null : ver.id))
-                          }
-                          role="button"
-                          tabIndex={0}
-                          aria-expanded={isExpanded}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setExpandedProofId((prev) => (prev === ver.id ? null : ver.id));
-                            }
-                          }}
-                          className={`relative p-2.5 rounded-xl border transition-[border-color,background-color] duration-200 cursor-pointer ${
-                            isDropTarget
-                              ? 'border-[#109E6C] ring-2 ring-[#109E6C]/50 bg-[#E6F7F0]/60 dark:bg-emerald-950/40'
-                              : isActiveProof
-                              ? 'bg-[#E6F7F0]/55 dark:bg-emerald-950/35 border-[#109E6C]/60 shadow-xs'
-                              : 'bg-[#FBF9F5] dark:bg-zinc-800/60 border-nous-border hover:border-[#109E6C]/40'
-                          }`}
-                        >
-                        {isActiveProof && (
-                          <motion.span
-                            layoutId="tailor-active-proof-indicator"
-                            aria-hidden="true"
-                            transition={prefersReducedMotion ? { duration: 0 } : TAILOR_SPRING}
-                            className="pointer-events-none absolute -inset-[1px] rounded-xl ring-1 ring-[#109E6C]/70"
-                          />
-                        )}
-                        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] tabular-nums">
-                              <span className="font-semibold text-nous-text">{vCode}</span>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className={
-                                  vState === 'approved'
-                                    ? 'text-[#0D7A53] font-semibold'
-                                    : 'text-nous-subtle'
-                                }
-                              >
-                                {vState === 'approved'
-                                  ? 'Approved (Usable)'
-                                  : vState === 'anchored'
-                                  ? 'Anchored (Versioned)'
-                                  : 'Draft'}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-nous-subtle">{vSave.label}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="block font-serif italic text-sm text-nous-text truncate">
-                                {ver.label}
-                              </span>
-                              <ChevronDown
-                                size={12}
-                                className={`text-nous-subtle shrink-0 transition-transform duration-200 ${
-                                  isExpanded ? 'rotate-180 text-[#0D7A53]' : ''
-                                }`}
-                              />
-                            </div>
-                          </div>
-                          <div
-                            className="relative z-10 flex flex-wrap items-center gap-1.5 shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <TailorTouchpointBadge
-                              touchpoints={verTouchpoints}
-                              journalCount={verLinkedJournal.length}
-                              active={isExpanded}
-                              testId={`tailor-proof-touchpoints-${vCode}`}
-                              onInspect={() =>
-                                setExpandedProofId((prev) => (prev === ver.id ? null : ver.id))
-                              }
-                            />
-                            {versions.length > 1 && (
-                              <TailorCardOrderControls
-                                label={ver.label}
-                                orientation="vertical"
-                                canMovePrev={idx > 0}
-                                canMoveNext={idx < filteredVersions.length - 1}
-                                testIdPrefix={`tailor-proof-move-${vCode}`}
-                                onMovePrev={() => {
-                                  const prevItem = filteredVersions[idx - 1];
-                                  if (prevItem) {
-                                    commitProofOrder(
-                                      moveCardById(orderedProofIds, ver.id, prevItem.id),
-                                      'custom'
-                                    );
-                                  }
-                                }}
-                                onMoveNext={() => {
-                                  const nextItem = filteredVersions[idx + 1];
-                                  if (nextItem) {
-                                    commitProofOrder(
-                                      moveCardById(orderedProofIds, ver.id, nextItem.id),
-                                      'custom'
-                                    );
-                                  }
-                                }}
-                              />
-                            )}
-                            {vState !== 'approved' && (
-                              <motion.button
-                                type="button"
-                                whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                                onClick={() => handleApproveSpecificProof(ver.id)}
-                                className="px-2.5 py-1 rounded-lg bg-[#0D7A53] text-white font-mono text-[10px] font-medium hover:opacity-90 cursor-pointer whitespace-nowrap"
-                              >
-                                Approve
-                              </motion.button>
-                            )}
-                            {versions.length > 1 && (
-                              <motion.button
-                                type="button"
-                                whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                                onClick={() =>
-                                  setCompareBaseId((prev) => (prev === ver.id ? null : ver.id))
-                                }
-                                className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
-                                  isCompareBase
-                                    ? 'border-nous-text bg-nous-text text-nous-base'
-                                    : 'border-nous-border text-nous-subtle hover:text-nous-text'
-                                }`}
-                              >
-                                {isCompareBase ? 'Comparing' : 'Compare'}
-                              </motion.button>
-                            )}
-                            <motion.button
-                              type="button"
-                              whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                              onClick={() => handleRollbackVersion(ver)}
-                              className={`px-2.5 py-1 rounded-lg border font-mono text-[10px] transition-colors cursor-pointer whitespace-nowrap ${
-                                isActiveProof
-                                  ? 'border-[#109E6C] bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                                  : 'border-nous-border hover:border-nous-text text-nous-text'
-                              }`}
-                            >
-                              {isActiveProof ? 'Active' : 'Load'}
-                            </motion.button>
-                          </div>
-                        </div>
-                        <TailorCardActionBar
-                          profileName={ver.label}
-                          testIdPrefix={`tailor-proof-actions-${vCode}`}
-                          onClone={() => handleCloneProofVersion(ver)}
-                          onExportDna={() => handleExportProofDna(ver)}
-                          className="relative z-10"
-                        />
-
-                        <TailorCardAccordionDrawer
-                          isOpen={isExpanded}
-                          drawerKey={`proof-drawer-${ver.id}`}
-                          testId={`tailor-proof-drawer-${vCode}`}
-                          summaryNote={ver.calibration?.editorialIntent}
-                          weights={[
-                            {
-                              label: 'Conceptual Identity',
-                              value: verInfluence?.conceptualIdentityWeight ?? 78,
-                            },
-                            {
-                              label: 'Expressive Conventions',
-                              value: verInfluence?.expressiveConventionsWeight ?? 58,
-                            },
-                            {
-                              label: 'Execution Fidelity',
-                              value: verInfluence?.executionFidelityWeight ?? 52,
-                            },
-                            {
-                              label: 'Touchpoint Density',
-                              value: Math.min(100, verTouchpoints.length * 14),
-                            },
-                          ]}
-                          toneTags={[vState, ...verRegister]}
-                          touchpoints={verTouchpoints}
-                          footer={
-                            <div className="space-y-2">
-                              {verPalette.length > 0 && (
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {verPalette.map((hex, i) => (
-                                    <span
-                                      key={`${hex}-${i}`}
-                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-nous-border bg-white/90 dark:bg-zinc-900 font-mono text-[8.5px] text-nous-subtle"
-                                    >
-                                      <span
-                                        className="w-2.5 h-2.5 rounded-full border border-black/15"
-                                        style={{ backgroundColor: hex }}
-                                      />
-                                      <span>{hex}</span>
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                              <div className="flex justify-end">
-                                <button
-                                  type="button"
-                                  data-testid={`tailor-proof-inspect-${vCode}`}
-                                  onClick={() => setInspectedProofId(ver.id)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-[#109E6C]/45 bg-white dark:bg-zinc-900 font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0] dark:hover:bg-emerald-950/50 transition-colors cursor-pointer"
-                                >
-                                  <Eye size={11} />
-                                  <span>Inspect Full Profile</span>
-                                </button>
-                              </div>
-                            </div>
-                          }
-                        />
-                        </div>
-                      </motion.div>
-                    );
-                  })}
+                  <div className="p-3.5 rounded-2xl bg-nous-surface border border-nous-border font-mono text-[10px] text-nous-text leading-relaxed">
+                    {compiledDna.compiledPromptBlock}
+                  </div>
                 </motion.div>
-                </LayoutGroup>
-                      )}
-                    </>
-                  );
-                })()}
-
-                {/* Proof Diff Callback (Original Proof vs Latest Direction) */}
-                {versions.length > 1 && (() => {
-                  const base =
-                    versions.find((v) => v.id === compareBaseId) ||
-                    versions[versions.length - 1];
-                  const latest = versions[0];
-                  if (!base || !latest || base.id === latest.id) return null;
-                  const diff = compareProofVersions(base, latest);
-                  return (
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
-                        key={`${base.id}-${latest.id}`}
-                        initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-                        animate={prefersReducedMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                        exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                        transition={{ duration: prefersReducedMotion ? 0.1 : 0.22, ease: ARCHIVAL_EASE }}
-                        data-testid="tailor-proof-diff"
-                        className="p-2.5 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] text-nous-subtle tabular-nums"
-                      >
-                        <span className="text-nous-text font-medium">{diff.summary}</span>
-                      </motion.div>
-                    </AnimatePresence>
-                  );
-                })()}
-              </div>
-            )}
-
-            {(() => {
-              const activeLayout = derivePresentationFromTailorCalibration(calibration);
-              const layoutTokens = resolveEditorialPresentationTokens(activeLayout);
-              const aura = calibration.expressiveOntology?.aestheticAura;
-              const previewNotes = [
-                {
-                  heading: 'Manifestation & Lifecycle Notice',
-                  body: tailorLifecycle.previewNotice,
-                },
-                ...(calibration.editorialIntent
-                  ? [{ heading: 'Editorial Intent', body: calibration.editorialIntent }]
-                  : []),
-                ...(aura?.ambientIdentity
-                  ? [
-                      {
-                        heading: 'Aesthetic Aura',
-                        body: `${aura.ambientIdentity}${aura.emotionalAtmosphere ? ` — ${aura.emotionalAtmosphere}` : ''}`,
-                      },
-                    ]
-                  : []),
-                ...(calibration.creativeBoundaries.length > 0
-                  ? [
-                      {
-                        heading: 'Creative Boundaries & Exclusions',
-                        body: calibration.creativeBoundaries.join(' · '),
-                      },
-                    ]
-                  : []),
-              ];
-              const previewProvenance = [
-                {
-                  label: 'Active Proof',
-                  value: activeApprovedProof
-                    ? `${activeApprovedProof.proofCode || formatProofCode(activeApprovedProof.versionNumber)} Approved`
-                    : effectiveProofState === 'anchored'
-                    ? `${activeProofCode || 'P/01'} Anchored`
-                    : 'Working Draft',
-                  accent: Boolean(activeApprovedProof),
-                },
-                { label: 'Persistence', value: persistenceCopy.label || 'Local Draft' },
-                { label: 'Layout Engine', value: layoutTokens.presetDef.name || 'Editorial' },
-                { label: 'Typography', value: compiledDna.typographicCadence || 'Editorial Serif' },
-                { label: 'Proof Revisions', value: `${versions.length} archived` },
-                {
-                  label: 'References',
-                  value: `${calibration.visualVocabulary.length} visual · ${calibration.culturalLineage.length} lineage`,
-                },
-              ];
-
-              return (
-                <PorcelainProvenanceDrawer
-                  eyebrow="TAILOR DOSSIER · STYLE DNA PROVENANCE"
-                  title="Style DNA Plate Preview"
-                  subtitle="Click anywhere on this plate card to expand calibration notes, proof lineage, and the compiled prompt specification."
-                  expanded={previewProvenanceExpanded}
-                  onExpandedChange={setPreviewProvenanceExpanded}
-                  notes={previewNotes}
-                  provenance={previewProvenance}
-                  lineageItems={[
-                    ...calibration.visualVocabulary.slice(0, 6),
-                    ...calibration.culturalLineage.slice(0, 6),
-                  ]}
-                  paletteHexes={compiledDna.paletteHexes}
-                  excerptLabel="03 // Compiled Style DNA Prompt Block"
-                  excerptText={compiledDna.compiledPromptBlock}
-                  triggerHint={`${activeApprovedProof ? activeApprovedProof.proofCode || formatProofCode(activeApprovedProof.versionNumber) : 'Draft'} · ${versions.length} proofs`}
-                  testIdPrefix="tailor-preview-provenance"
-                />
-              );
-            })()}
+              )}
+            </AnimatePresence>
           </div>
-        </motion.aside>
-      </motion.div>
+        </aside>
+      </div>
 
-      {/* Bottom Proof State Summary Bar & Approve / Apply Controls */}
-      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-5xl pb-[env(safe-area-inset-bottom)]">
+      {/* Streamlined Bottom Apply Bar: Plain Studio Status + Single Apply to Studio Action */}
+      <div className="fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-4xl pb-[env(safe-area-inset-bottom)]">
         <div
           data-testid="tailor-proof-status-bar"
-          className="porcelain-card rounded-3xl sm:rounded-full px-4 sm:px-7 py-3 sm:py-3.5 bg-white/95 dark:bg-[#121110]/95 backdrop-blur-xl border border-nous-border/80 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3 shadow-lg"
+          className="porcelain-card rounded-2xl px-4 sm:px-5 py-2.5 sm:py-3 bg-white/95 dark:bg-[#121110]/95 backdrop-blur-xl border border-nous-border/80 flex items-center justify-between gap-3 shadow-lg"
         >
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-nous-subtle tabular-nums">
-                <Sliders size={12} className="text-[#109E6C] shrink-0" />
-                <span className="font-semibold text-nous-text">
-                  {tailorLifecycle.badgeLabel}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{persistenceCopy.label}</span>
-              </div>
-              <p
-                className={`font-serif italic text-sm sm:text-base text-nous-text truncate max-w-xl ${
-                  isMobileProofBarCollapsed ? 'hidden sm:block' : 'block'
-                }`}
-              >
-                {compiledDna.summaryStatement}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              data-testid="tailor-mobile-bar-toggle"
-              aria-expanded={!isMobileProofBarCollapsed}
-              aria-label={isMobileProofBarCollapsed ? 'Expand proof actions' : 'Minimize proof bar'}
-              onClick={() => setIsMobileProofBarCollapsed((prev) => !prev)}
-              className="sm:hidden min-h-[40px] min-w-[40px] rounded-full border border-nous-border bg-nous-surface flex items-center justify-center text-nous-subtle hover:text-nous-text shrink-0 cursor-pointer"
-            >
-              {isMobileProofBarCollapsed ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-            </button>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full shrink-0 ${
+                hasUnsavedDraftChanges
+                  ? 'bg-amber-500'
+                  : activeStudioProof
+                  ? 'bg-[#109E6C]'
+                  : 'bg-nous-border'
+              }`}
+            />
+            <p className="font-sans text-xs sm:text-sm text-nous-text truncate">
+              {studioStatusLine}
+            </p>
           </div>
 
-          <div
-            className={`${
-              isMobileProofBarCollapsed ? 'hidden sm:flex' : 'flex'
-            } flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5 w-full sm:w-auto sm:shrink-0`}
-          >
-            <button
-              type="button"
-              data-testid="tailor-approve-dna-btn"
-              onClick={handleApproveVersion}
-              className={`flex-1 sm:flex-none justify-center min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full font-sans text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                effectiveProofState === 'approved'
-                  ? 'bg-[#109E6C] text-white shadow-sm'
-                  : 'bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] hover:bg-[#109E6C] hover:text-white'
-              }`}
-            >
-              <Check size={13} className="shrink-0" />
-              <span>
-                {effectiveProofState === 'approved'
-                  ? `${activeProofCode || 'P/01'} Approved`
-                  : effectiveProofState === 'anchored'
-                  ? `Approve ${activeProofCode || 'Proof'}`
-                  : 'Approve Proof'}
-              </span>
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {versions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryInitialCompare(true);
+                  setIsHistoryDrawerOpen(true);
+                }}
+                className="hidden sm:inline-flex min-h-[38px] px-3 py-2 rounded-lg border border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text font-sans text-xs font-medium items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Columns2 size={13} aria-hidden="true" />
+                <span>Compare</span>
+              </button>
+            )}
 
             <button
               type="button"
+              data-testid="tailor-apply-studio-btn"
               onClick={handleApplyToStudio}
-              className="flex-1 sm:flex-none justify-center min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-4 py-2 rounded-full bg-[#141413] text-white font-sans text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] px-4 sm:px-5 py-2 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Sparkles size={13} className="shrink-0" />
+              <Sparkles size={13} className="shrink-0" aria-hidden="true" />
               <span>Apply to Studio</span>
             </button>
           </div>
@@ -7601,6 +6646,23 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           </TailorAttributeModal>
         );
       })()}
+      <TailorHistoryDrawer
+        open={isHistoryDrawerOpen}
+        onClose={() => setIsHistoryDrawerOpen(false)}
+        versions={versions}
+        activeStudioProof={activeStudioProof}
+        currentCalibration={effectiveCalibration}
+        currentStyleDna={compiledDna}
+        currentManifestationUrl={manifestationUrl}
+        hasUnsavedDraftChanges={hasUnsavedDraftChanges}
+        isSignedIn={!uid.startsWith('ghost_')}
+        initialCompareMode={historyInitialCompare}
+        onLoadProofIntoDraft={handleRollbackVersion}
+        onExportProofJson={handleExportProofDna}
+        onLoadAccountVersion={persistTailor.loadAccountVersion}
+        onDiscardDraftToActive={handleDiscardDraftToActive}
+        onResetToDefaults={handleResetToDefaults}
+      />
     </ChamberInterior>
   );
 };

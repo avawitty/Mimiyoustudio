@@ -29,6 +29,9 @@ interface TailorCompiledDossierProps {
   onApplyToStudio: () => void;
   onOpenAdvancedCalibration: () => void;
   onOpenRefineTaste: () => void;
+  studioStatusLine?: string;
+  hasUnsavedDraftChanges?: boolean;
+  onOpenCompare?: () => void;
   previousProofSummary?: {
     proofCode: string;
     label: string;
@@ -46,7 +49,7 @@ const EPISTEMIC_STYLES: Record<EpistemicStatus, { label: string; className: stri
     className: 'text-amber-800 dark:text-amber-300 border-amber-500/35 bg-amber-50/80 dark:bg-amber-950/35',
   },
   approved: {
-    label: 'Approved Law',
+    label: 'Confirmed',
     className: 'text-[#0D7A53] dark:text-emerald-400 border-[#0D7A53]/35 bg-[#E6F7F0]/70 dark:bg-emerald-950/40',
   },
 };
@@ -65,6 +68,9 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
   onApplyToStudio,
   onOpenAdvancedCalibration,
   onOpenRefineTaste,
+  studioStatusLine,
+  hasUnsavedDraftChanges = false,
+  onOpenCompare,
   previousProofSummary,
 }) => {
   const [view, setView] = useState<'dossier' | 'prompt' | 'canonical'>('dossier');
@@ -150,6 +156,27 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
           })}
         </div>
       </div>
+
+      {/* Clear Active Studio vs Draft Status Line */}
+      {studioStatusLine && (
+        <div
+          data-testid="tailor-review-status-line"
+          className="rounded-xl border border-[#0D7A53]/25 bg-white dark:bg-zinc-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+        >
+          <p className="font-sans text-xs sm:text-[13px] text-[#141413] dark:text-zinc-100 leading-relaxed">
+            {studioStatusLine}
+          </p>
+          {onOpenCompare && previousProofSummary && (
+            <button
+              type="button"
+              onClick={onOpenCompare}
+              className="text-xs font-sans font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Compare spreads
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Explicit Identity Separation Strip */}
       <div
@@ -405,26 +432,17 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
         </div>
       )}
 
-      {/* Footer Actions: Review & Approval -> Studio */}
+      {/* Footer Actions: Single Clear Apply to Studio CTA */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-black/10 dark:border-white/10 min-w-0">
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full sm:w-auto">
           <button
             type="button"
-            data-testid="tailor-dossier-approve-lock-btn"
-            onClick={onApproveAndLockProof}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-4 py-2.5 rounded-lg bg-[#0D7A53] hover:bg-[#0a6343] text-white font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Check size={13} className="shrink-0" />
-            <span>Approve &amp; Lock Proof</span>
-          </button>
-
-          <button
-            type="button"
             data-testid="tailor-dossier-apply-studio-btn"
             onClick={onApplyToStudio}
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-4 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-[40px] justify-center px-5 py-2.5 rounded-lg bg-[#141413] dark:bg-[#FAF8F5] text-white dark:text-[#141413] font-sans text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
           >
-            <span>Send to Studio</span>
+            <Check size={13} className="shrink-0" />
+            <span>{hasUnsavedDraftChanges ? 'Apply to Studio' : 'Apply to Studio'}</span>
             <ArrowRight size={13} className="shrink-0" />
           </button>
         </div>
@@ -435,7 +453,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             onClick={onOpenRefineTaste}
             className="min-h-[36px] sm:min-h-0 text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
           >
-            Refine Your Taste
+            Refine taste
           </button>
           <span aria-hidden="true" className="text-zinc-300">
             ·
@@ -446,7 +464,7 @@ export const TailorCompiledDossier: React.FC<TailorCompiledDossierProps> = ({
             className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-zinc-600 dark:text-zinc-400 hover:text-[#141413] dark:hover:text-zinc-100 cursor-pointer whitespace-nowrap"
           >
             <SlidersHorizontal size={12} className="shrink-0" />
-            <span>Advanced Calibration</span>
+            <span>Fine-tune</span>
           </button>
         </div>
       </div>
