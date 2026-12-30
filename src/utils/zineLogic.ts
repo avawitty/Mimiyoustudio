@@ -1007,10 +1007,18 @@ export function synthesizeCommencerBaselineDeterministically(
       slot.justification?.trim() ||
       slot.visionNote?.trim() ||
       `Slot 0${slot.slotIndex + 1} (${cleanName}): ${roleMeta.note}`;
+    const suggestedRoleTag =
+      slot.roleTag && !ROLE_OBSERVATIONS[slot.roleTag] && slot.roleTag.toLowerCase() !== 'specimen' && slot.roleTag.toLowerCase() !== 'web reference'
+        ? toEditorialTitleCase(slot.roleTag)
+        : roleMeta.motifs[0];
+    const suggestedJustification =
+      `Anchors this contact sheet through ${suggestedRoleTag.toLowerCase()} and ${roleMeta.material.toLowerCase()}, grounding the palette around ${hex}. ${roleMeta.note}`;
     return {
       slotIndex: slot.slotIndex,
       roleTag: slot.roleTag || 'object_texture',
+      suggestedRoleTag,
       observation,
+      suggestedJustification,
       extractedMotifs: [
         slot.roleTag && !ROLE_OBSERVATIONS[slot.roleTag]
           ? toEditorialTitleCase(slot.roleTag)

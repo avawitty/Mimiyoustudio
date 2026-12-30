@@ -3138,7 +3138,9 @@ export interface CommencerAnalysisResult {
   slotReadings: {
     slotIndex: number;
     roleTag: CommencerSlotRole;
+    suggestedRoleTag?: string;
     observation: string;
+    suggestedJustification?: string;
     extractedMotifs: string[];
     dominantHex: string;
   }[];

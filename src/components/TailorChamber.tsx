@@ -282,6 +282,21 @@ const DEFAULT_SLOT_ROLES: CommencerSlotRole[] = [
   'cinema_reference',
 ];
 
+const GENERIC_COMMENCER_ROLE_TAGS = new Set([
+  '',
+  'specimen',
+  'web reference',
+  'self_silhouette',
+  'space_architecture',
+  'object_texture',
+  'cinema_reference',
+  'color_mood',
+]);
+
+function isGenericCommencerRoleTag(tag?: string): boolean {
+  return GENERIC_COMMENCER_ROLE_TAGS.has((tag || '').trim().toLowerCase());
+}
+
 function createInitialCommencerSlots(saved?: CommencerGridSlot[]): CommencerGridSlot[] {
   if (saved && saved.some((s) => Boolean(s.imageUrl))) {
     return Array.from({ length: 9 }, (_, idx) => {
@@ -428,6 +443,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     })())
   );
   const [isAnalyzingCommencer, setIsAnalyzingCommencer] = useState(false);
+  const [draftingCommencerSlotIndex, setDraftingCommencerSlotIndex] = useState<number | null>(null);
   const [commencerResult, setCommencerResult] = useState<CommencerAnalysisResult | null>(null);
   const [activeSlotUploadIndex, setActiveSlotUploadIndex] = useState<number | null>(null);
   const [selectedCommencerSlotIndex, setSelectedCommencerSlotIndex] = useState<number>(0);
@@ -1717,23 +1733,67 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     try {
       const result = await analyzeCommencerGrid(commencerSlots, calibration);
       setCommencerResult(result);
-      // Sync per-slot observations back onto slots
-      setCommencerSlots((prev) =>
-        prev.map((slot) => {
-          const reading = result.slotReadings.find((r) => r.slotIndex === slot.slotIndex);
-          if (!reading) return slot;
-          return {
-            ...slot,
-            dominantHex: reading.dominantHex || slot.dominantHex,
-            visionNote: reading.observation || slot.visionNote,
-          };
-        })
-      );
+      // Sync per-slot observations and auto-draft empty/generic intent & justification without overwriting user edits
+      let draftedCount = 0;
+      const nextSlots = commencerSlots.map((slot) => {
+        const reading = result.slotReadings.find((r) => r.slotIndex === slot.slotIndex);
+        if (!reading) return slot;
+        const shouldFillRole =
+          isGenericCommencerRoleTag(slot.roleTag) && Boolean(reading.suggestedRoleTag?.trim());
+        const shouldFillJustification =
+          !slot.justification?.trim() && Boolean(reading.suggestedJustification?.trim());
+        if (shouldFillRole || shouldFillJustification) draftedCount += 1;
+        return {
+          ...slot,
+          dominantHex: reading.dominantHex || slot.dominantHex,
+          visionNote: reading.observation || slot.visionNote,
+          roleTag: shouldFillRole ? reading.suggestedRoleTag!.trim() : slot.roleTag,
+          justification: shouldFillJustification
+            ? reading.suggestedJustification!.trim()
+            : slot.justification,
+        };
+      });
+      setCommencerSlots(nextSlots);
+      setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
       setStatusBanner(
-        `Contact Sheet analyzed ${result.slotCount} reference specimen${result.slotCount === 1 ? '' : 's'}. Review the extracted profile diff below to Apply as Baseline or Merge.`
+        `Contact Sheet analyzed ${result.slotCount} reference specimen${result.slotCount === 1 ? '' : 's'}${draftedCount > 0 ? ` and drafted intent & curatorial justification for ${draftedCount}` : ''}. Review the extracted profile diff below to Apply as Baseline or Merge.`
       );
     } finally {
       setIsAnalyzingCommencer(false);
+    }
+  };
+
+  const handleDraftSingleSpecimenWithVision = async (slotIdx: number) => {
+    const targetSlot = commencerSlots[slotIdx];
+    if (!targetSlot?.imageUrl) return;
+    setDraftingCommencerSlotIndex(slotIdx);
+    try {
+      const result = await analyzeCommencerGrid([targetSlot], calibration);
+      const reading =
+        result.slotReadings.find((r) => r.slotIndex === targetSlot.slotIndex) ||
+        result.slotReadings[0];
+      if (!reading) return;
+      const nextSlots = commencerSlots.map((slot, i) => {
+        if (i !== slotIdx) return slot;
+        return {
+          ...slot,
+          dominantHex: reading.dominantHex || slot.dominantHex,
+          visionNote: reading.observation || slot.visionNote,
+          roleTag: reading.suggestedRoleTag?.trim() || slot.roleTag,
+          justification:
+            reading.suggestedJustification?.trim() ||
+            reading.observation?.trim() ||
+            slot.justification,
+        };
+      });
+      setCommencerSlots(nextSlots);
+      setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
+      const frameLabel = FILM_FRAME_SPECS[slotIdx]?.frameCode || `0${slotIdx + 1}A`;
+      setStatusBanner(
+        `Drafted Specimen Intent & Curatorial Justification for Frame ${frameLabel} using vision analysis. Edit freely to make it yours.`
+      );
+    } finally {
+      setDraftingCommencerSlotIndex(null);
     }
   };
 
@@ -3541,7 +3601,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
 
               {/* Source Upload and Extracted Palette */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-nous-border">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -3553,6 +3613,29 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     <Upload size={10} className="text-[#109E6C]" />
                     <span>{hasActiveImage ? 'Replace Specimen Image' : 'Upload Specimen Image'}</span>
                   </button>
+
+                  {hasActiveImage && (
+                    <button
+                      type="button"
+                      data-testid="tailor-draft-specimen-vision-btn"
+                      onClick={() => handleDraftSingleSpecimenWithVision(activeIdx)}
+                      disabled={draftingCommencerSlotIndex === activeIdx || isAnalyzingCommencer}
+                      className="px-3 py-1.5 rounded-lg bg-[#E6F7F0] dark:bg-emerald-950/60 border border-[#109E6C]/45 hover:bg-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:text-white font-mono text-[9px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                    >
+                      {draftingCommencerSlotIndex === activeIdx ? (
+                        <Loader2 size={10} className="animate-spin" />
+                      ) : (
+                        <Sparkles size={10} />
+                      )}
+                      <span>
+                        {draftingCommencerSlotIndex === activeIdx
+                          ? 'Drafting...'
+                          : activeSlot?.justification?.trim()
+                            ? 'Re-draft with Vision'
+                            : 'Draft with Vision'}
+                      </span>
+                    </button>
+                  )}
 
                   {hasActiveImage && (
                     <button

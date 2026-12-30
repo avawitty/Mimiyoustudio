@@ -5662,7 +5662,7 @@ Pre-Compiled Upload Signal Telemetry:
 
 Analyze all provided visual specimens and curatorial justifications, and return a JSON object matching the responseSchema:
 1. collectiveSummary: A 2-3 sentence curatorial synthesis explaining the overarching aesthetic, optical signature, materiality, and mood across the 3x3 contact sheet.
-2. slotReadings: One entry per slot with a sharp 1-sentence visual observation, 2 concrete extractedMotifs, and a dominantHex (#RRGGBB).
+2. slotReadings: One entry per slot with a sharp 1-sentence visual observation, a concise 2-4 word suggestedRoleTag describing the specimen's visible editorial role (e.g., "Sculptural Form", "Architectural Shadow", "Botanical Specimen", "Textile Weave", keeping meaningful custom tags), a 1-2 sentence suggestedJustification explaining why this image belongs on the contact sheet and how its materiality, geometry, light, or mood guides the zine/taste baseline, 2 concrete extractedMotifs, and a dominantHex (#RRGGBB).
 3. visualVocabulary: 4-6 evocative visual motifs observed across the grid.
 4. materiality: 4-5 tactile materials and print substrates implied by the images.
 5. narrativeRegister: 2-3 tone tags from ['Chic', 'Cryptic', 'Romantic', 'Editorial', 'Academic', 'Melancholic', 'Brutalist', 'Calculated', 'Obsessive', 'Playful'].
@@ -5714,11 +5714,21 @@ Analyze all provided visual specimens and curatorial justifications, and return 
                   properties: {
                     slotIndex: { type: Type.INTEGER },
                     roleTag: { type: Type.STRING },
+                    suggestedRoleTag: { type: Type.STRING },
                     observation: { type: Type.STRING },
+                    suggestedJustification: { type: Type.STRING },
                     extractedMotifs: { type: Type.ARRAY, items: { type: Type.STRING } },
                     dominantHex: { type: Type.STRING },
                   },
-                  required: ["slotIndex", "roleTag", "observation", "extractedMotifs", "dominantHex"],
+                  required: [
+                    "slotIndex",
+                    "roleTag",
+                    "suggestedRoleTag",
+                    "observation",
+                    "suggestedJustification",
+                    "extractedMotifs",
+                    "dominantHex",
+                  ],
                 },
               },
               visualVocabulary: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -5880,7 +5890,43 @@ Analyze all provided visual specimens and curatorial justifications, and return 
         collectiveSummary: parsed.collectiveSummary || fallbackResult.collectiveSummary,
         slotReadings:
           Array.isArray(parsed.slotReadings) && parsed.slotReadings.length > 0
-            ? parsed.slotReadings
+            ? parsed.slotReadings.map((reading: any) => {
+                const slotFallback = fallbackResult.slotReadings.find(
+                  (f) => f.slotIndex === reading?.slotIndex
+                );
+                return {
+                  slotIndex:
+                    typeof reading?.slotIndex === "number"
+                      ? reading.slotIndex
+                      : (slotFallback?.slotIndex ?? 0),
+                  roleTag:
+                    typeof reading?.roleTag === "string" && reading.roleTag.trim()
+                      ? reading.roleTag.trim()
+                      : (slotFallback?.roleTag || "object_texture"),
+                  suggestedRoleTag:
+                    typeof reading?.suggestedRoleTag === "string" && reading.suggestedRoleTag.trim()
+                      ? reading.suggestedRoleTag.trim()
+                      : slotFallback?.suggestedRoleTag,
+                  observation:
+                    typeof reading?.observation === "string" && reading.observation.trim()
+                      ? reading.observation.trim()
+                      : (slotFallback?.observation || ""),
+                  suggestedJustification:
+                    typeof reading?.suggestedJustification === "string" &&
+                    reading.suggestedJustification.trim()
+                      ? reading.suggestedJustification.trim()
+                      : slotFallback?.suggestedJustification,
+                  extractedMotifs:
+                    Array.isArray(reading?.extractedMotifs) && reading.extractedMotifs.length > 0
+                      ? reading.extractedMotifs
+                      : (slotFallback?.extractedMotifs || []),
+                  dominantHex:
+                    typeof reading?.dominantHex === "string" &&
+                    /^#[0-9A-Fa-f]{6}$/.test(reading.dominantHex)
+                      ? reading.dominantHex.toUpperCase()
+                      : (slotFallback?.dominantHex || "#1C1917"),
+                };
+              })
             : fallbackResult.slotReadings,
         proposedAestheticAura,
         proposedExpressiveWriteIns,
