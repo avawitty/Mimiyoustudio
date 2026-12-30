@@ -13,6 +13,8 @@ import {
   TAILOR_SPRING,
 } from './EditorialPlateMotion';
 import { TailorAttributeModal } from './tailor/TailorAttributeModal';
+import { CompositionSubjectSection } from './tailor/CompositionSubjectSection';
+import { normalizeCompositionSubject } from '../utils/preGenPromptAutocomplete';
 import { TailorGridSearchInput } from './tailor/TailorGridSearchInput';
 import { TailorCardOrderControls, TailorGridSortBar } from './tailor/TailorGridSortBar';
 import {
@@ -336,6 +338,9 @@ function normalizeTailorCalibration(
     composition: {
       ...DEFAULT_CALIBRATION.composition,
       ...rawComposition,
+      ...(rawComposition.subject
+        ? { subject: normalizeCompositionSubject(rawComposition.subject) }
+        : {}),
     },
     detailing: safeRaw.detailing || DEFAULT_TAILOR_DETAILING,
     editorialFrequency:
@@ -4511,6 +4516,20 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     imageCadence: nextPresentation.imageCadence,
                     layoutPreset: nextPresentation.preset,
                     readingMode: nextPresentation.readingMode,
+                  },
+                }));
+                setApprovalStatus('draft');
+              }}
+            />
+
+            <CompositionSubjectSection
+              value={calibration.composition?.subject}
+              onChange={(nextSubject) => {
+                setCalibration((prev) => ({
+                  ...prev,
+                  composition: {
+                    ...prev.composition,
+                    subject: nextSubject,
                   },
                 }));
                 setApprovalStatus('draft');

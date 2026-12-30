@@ -19,9 +19,14 @@ import type {
   MonographEnclosureWardrobeCue,
   StudioPlateBinding,
   StudioPlateSlotKey,
+  TailorCalibrationInput,
   TreatmentRecipe,
   VerifiedDollConditioningBinding,
 } from '../types';
+import {
+  buildPreGenAutocompleteSuggestions,
+  buildPreGenOraclePrompt,
+} from '../utils/preGenPromptAutocomplete';
 import {
   type DetectedAutoDollMention,
   getApprovedManifestations,
@@ -45,6 +50,10 @@ interface StudioPlateBindingsStripProps {
   availableTreatments: TreatmentRecipe[];
   activeTreatment: TreatmentRecipe | null;
   defaultExpanded?: boolean;
+  draftText?: string;
+  draftTitle?: string;
+  selectedTone?: string;
+  tailorCalibration?: TailorCalibrationInput | null;
   autoRevealImagesOnOpen?: boolean;
   onToggleAutoRevealImagesOnOpen?: (enabled: boolean) => void;
   autoAddUploadsToPassport?: boolean;
@@ -82,6 +91,10 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   availableTreatments,
   activeTreatment,
   defaultExpanded = true,
+  draftText = '',
+  draftTitle = '',
+  selectedTone = '',
+  tailorCalibration = null,
   autoRevealImagesOnOpen = true,
   onToggleAutoRevealImagesOnOpen,
   autoAddUploadsToPassport = true,
@@ -106,6 +119,7 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
   const [isStudioCastDrawerOpen, setIsStudioCastDrawerOpen] = useState(false);
   const [openCastSlot, setOpenCastSlot] = useState<StudioPlateSlotKey | null>(null);
   const [openStyleSlot, setOpenStyleSlot] = useState<StudioPlateSlotKey | null>(null);
+  const [openSuggestSlot, setOpenSuggestSlot] = useState<StudioPlateSlotKey | null>(null);
   const [uploadingRefSlot, setUploadingRefSlot] = useState<StudioPlateSlotKey | null>(null);
   const [passportSyncBySlot, setPassportSyncBySlot] = useState<
     Partial<Record<StudioPlateSlotKey, { status: 'saving' | 'saved' | 'error'; message?: string }>>
@@ -225,6 +239,73 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
         nextEnabled && currentRefs.length === 0 && dollBinding ? [dollBinding] : currentRefs;
       onUpdateSlot(slot, buildPlateBindingSubjectPatch(targetRefs, nextEnabled));
     }
+  };
+
+  const originalOraclePromptBySlot = useMemo(() => {
+    const out: Record<StudioPlateSlotKey, string> = {
+      cover: '',
+      act_1: '',
+      act_2: '',
+      conclusion: '',
+    };
+    for (const { slot, label } of STUDIO_PLATE_SLOTS) {
+      const slotBinding =
+        bindings.find((b) => b.slot === slot) || {
+          slot,
+          label,
+          includeSubject: false,
+          treatmentMode: 'inherit' as const,
+        };
+      out[slot] = buildPreGenOraclePrompt({
+        slot,
+        binding: slotBinding,
+        draftText,
+        draftTitle,
+        selectedTone,
+        activeTreatment,
+        dollBinding,
+        tailorCalibration,
+      });
+    }
+    return out;
+  }, [
+    bindings,
+    draftText,
+    draftTitle,
+    selectedTone,
+    activeTreatment,
+    dollBinding,
+    tailorCalibration,
+  ]);
+
+  const emptyPromptSlotsCount = STUDIO_PLATE_SLOTS.filter(
+    ({ slot }) => !bindings.find((b) => b.slot === slot)?.imagePrompt?.trim()
+  ).length;
+
+  const handleAutoFillEmptyPrompts = () => {
+    for (const { slot } of STUDIO_PLATE_SLOTS) {
+      const existing = bindings.find((b) => b.slot === slot);
+      if (existing?.imagePrompt?.trim()) continue;
+      const synthesized = originalOraclePromptBySlot[slot];
+      if (synthesized) {
+        onUpdateSlot(slot, {
+          imagePrompt: synthesized,
+          promptMode: existing?.promptMode || 'direct',
+        });
+      }
+    }
+  };
+
+  const handleAppendSuggestion = (slot: StudioPlateSlotKey, snippet: string) => {
+    const existing = bindings.find((b) => b.slot === slot);
+    const current = existing?.imagePrompt?.trim() || '';
+    if (!current) {
+      onUpdateSlot(slot, { imagePrompt: snippet });
+      return;
+    }
+    if (current.toLowerCase().includes(snippet.toLowerCase())) return;
+    const sep = current.endsWith('.') || current.endsWith(',') ? ' ' : ', ';
+    onUpdateSlot(slot, { imagePrompt: `${current}${sep}${snippet}` });
   };
 
   const resolveOptionToBinding = (
@@ -632,7 +713,22 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="studio-plate-autofill-prompts-btn"
+                  onClick={handleAutoFillEmptyPrompts}
+                  disabled={emptyPromptSlotsCount === 0}
+                  title="Auto-fill empty plate prompts with the synthesized original Oracle prompts so you can inspect and tailor them before rendering"
+                  className="min-h-[36px] sm:min-h-[30px] px-2.5 inline-flex items-center gap-1.5 rounded-md border border-[#109E6C]/45 bg-[#E6F7F0]/70 dark:bg-emerald-950/35 font-sans text-[11px] font-medium text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-default"
+                >
+                  <Sparkles size={11} aria-hidden="true" />
+                  <span>
+                    {emptyPromptSlotsCount > 0
+                      ? `Auto-Fill Originals (${emptyPromptSlotsCount})`
+                      : 'All Prompts Filled'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   data-testid="studio-plate-toggle-all-subjects"
@@ -890,19 +986,33 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                     </div>
                   </div>
 
-                  {/* Primary Pre-Generation Image Prompt Input */}
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`${instanceId}-plate-prompt-${slot}`}
-                      className="block font-sans text-[11px] font-medium text-[#524E48] dark:text-stone-300"
-                    >
-                      Image Generation Prompt
-                    </label>
+                  {/* Primary Pre-Generation Image Prompt Input + Original Preview & Autocomplete */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor={`${instanceId}-plate-prompt-${slot}`}
+                        className="block font-sans text-[11px] font-medium text-[#524E48] dark:text-stone-300"
+                      >
+                        Image Generation Prompt
+                      </label>
+                      <button
+                        type="button"
+                        data-testid={`studio-plate-suggest-toggle-${slot}`}
+                        aria-expanded={openSuggestSlot === slot}
+                        onClick={() =>
+                          setOpenSuggestSlot((prev) => (prev === slot ? null : slot))
+                        }
+                        className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] dark:text-emerald-400 hover:underline underline-offset-2 cursor-pointer whitespace-nowrap"
+                      >
+                        {openSuggestSlot === slot ? 'Hide cues' : 'Autocomplete'}
+                      </button>
+                    </div>
                     <textarea
                       id={`${instanceId}-plate-prompt-${slot}`}
                       data-testid={`studio-plate-image-prompt-${slot}`}
                       rows={2}
                       value={binding.imagePrompt || ''}
+                      onFocus={() => setOpenSuggestSlot(slot)}
                       onChange={(e) => onUpdateSlot(slot, { imagePrompt: e.target.value })}
                       placeholder={
                         binding.referenceImageUrl
@@ -910,11 +1020,76 @@ export const StudioPlateBindingsStrip: React.FC<StudioPlateBindingsStripProps> =
                             ? `Describe how to reference or reinterpret the uploaded image for ${label}…`
                             : `Describe how the oracle should draw from the uploaded reference for ${label}…`
                           : promptMode === 'direct'
-                          ? `Describe the exact image to generate for ${label} (or leave blank for oracle)…`
+                          ? `Describe the exact image to generate for ${label} (or fill the original below)…`
                           : `Optional visual seed to blend with the oracle for ${label}…`
                       }
                       className="w-full px-2.5 py-2 rounded-lg border border-[#D8D3CA] dark:border-stone-700 bg-[#FAF8F5] dark:bg-stone-900 font-serif text-[13px] leading-snug text-[#141413] dark:text-stone-100 placeholder:text-[#969188] focus:outline-none focus:border-[#109E6C]"
                     />
+
+                    {/* Original Oracle Prompt Preview when empty — inspect & adopt before render */}
+                    {!binding.imagePrompt?.trim() && originalOraclePromptBySlot[slot] && (
+                      <div
+                        data-testid={`studio-plate-original-preview-${slot}`}
+                        className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pt-1.5 border-t border-dashed border-[#D8D3CA] dark:border-stone-800"
+                      >
+                        <p className="font-serif italic text-[12px] leading-snug text-[#6E6A63] dark:text-stone-400 line-clamp-2 flex-1 min-w-0">
+                          <span className="not-italic font-mono text-[9px] uppercase tracking-[0.12em] text-[#524E48] dark:text-stone-300 mr-1.5">
+                            Original:
+                          </span>
+                          “{originalOraclePromptBySlot[slot]}”
+                        </p>
+                        <button
+                          type="button"
+                          data-testid={`studio-plate-use-original-${slot}`}
+                          onClick={() => {
+                            onUpdateSlot(slot, {
+                              imagePrompt: originalOraclePromptBySlot[slot],
+                              promptMode: binding.promptMode || 'direct',
+                            });
+                            setOpenSuggestSlot(slot);
+                          }}
+                          className="min-h-[30px] sm:min-h-[24px] px-2 rounded border border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] cursor-pointer whitespace-nowrap shrink-0 self-start"
+                        >
+                          Use &amp; Tailor
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Contextual Autocomplete Cues (Tailor subject/type, framing, materiality, bindings) */}
+                    {openSuggestSlot === slot && (() => {
+                      const suggestions = buildPreGenAutocompleteSuggestions(
+                        {
+                          slot,
+                          binding,
+                          draftText,
+                          draftTitle,
+                          selectedTone,
+                          activeTreatment,
+                          dollBinding,
+                          tailorCalibration,
+                        },
+                        binding.imagePrompt || ''
+                      );
+                      if (suggestions.length === 0) return null;
+                      return (
+                        <div
+                          data-testid={`studio-plate-autocomplete-${slot}`}
+                          className="flex flex-wrap items-center gap-1 pt-1"
+                        >
+                          {suggestions.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleAppendSuggestion(slot, item.snippet)}
+                              title={`Append: ${item.snippet}`}
+                              className="px-2 py-1 rounded border border-[#D8D3CA] dark:border-stone-700 bg-white dark:bg-zinc-900 hover:border-[#0D7A53] font-sans text-[10.5px] text-[#3E3B36] dark:text-stone-300 hover:text-[#0D7A53] dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              + {item.label}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Compact Action Row: Reference Image Upload + Passport Cast Picker + Style Toggle */}

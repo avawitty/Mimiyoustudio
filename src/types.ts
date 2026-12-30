@@ -3398,6 +3398,17 @@ export interface TailorBrandLikenessConditioning {
   customStatements?: ExpressiveStatement[];
 }
 
+export interface TailorCompositionSubject {
+  /** Baseline primary subject/type archetypes guiding image generation thematics (up to 3). */
+  primaryTypes: string[];
+  /** Optional recurring focal subjects or visual motifs to favor. */
+  subjectFocus?: string;
+  /** Optional thematic exclusions specific to generated imagery. */
+  subjectAvoid?: string;
+  /** Optional framing baseline (e.g. 'mixed-cadence', 'editorial-wide', 'intimate-close'). */
+  framingBias?: string;
+}
+
 export interface TailorCalibrationInput {
   tonePreference?: ToneTag;
   visualWeight?: string;
@@ -3428,6 +3439,8 @@ export interface TailorCalibrationInput {
     imageCadence?: string;
     layoutPreset?: string;
     readingMode?: string;
+    /** Baseline subject/type thematics guiding image generations and pre-gen autocomplete. */
+    subject?: TailorCompositionSubject;
   };
   editorialPresentation?: EditorialPresentation;
   editorialIntent?: string;

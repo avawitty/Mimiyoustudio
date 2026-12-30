@@ -8,6 +8,7 @@ import {
   normalizeExpressiveOntology,
 } from './tailorExpressiveOntology';
 import { enrichSemioticTouchpointsWithGroundingLinks } from './semioticGrounding';
+import { compileCompositionSubjectDirective } from './preGenPromptAutocomplete';
 import {
   Anchor,
   AspectRatio,
@@ -377,6 +378,10 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
       : ' Technical optical/print mechanics treated as optional contextual refinements.'
   } Lineage: ${lineage}.`;
 
+  const compositionSubjectDirective = compileCompositionSubjectDirective(
+    calibration.composition?.subject
+  );
+
   const compiledPromptBlock = [
     `STYLE DNA DIRECTIVE: ${summaryStatement}`,
     adaptiveContract.auraDirective || '',
@@ -389,6 +394,9 @@ export function compileStyleDna(calibration: TailorCalibrationInput): StyleDNA {
       ontology.sensoryLanguageWriteIn ? ` ${ontology.sensoryLanguageWriteIn}` : ''
     }`,
     `COMPOSITION & TYPOGRAPHY: ${spacing} spacing, ${typography}, ${symmetry}% symmetry.`,
+    compositionSubjectDirective
+      ? `COMPOSITION SUBJECT & IMAGE THEMATICS: ${compositionSubjectDirective}.`
+      : '',
     includeTechMechanics ? `OPTICAL & LIGHTING SIGNATURE: ${opticalDirective}.` : '',
     includeTechMechanics ? `PRINT FINISHING & BORDER RULES: ${printFinishingDirective}.` : '',
     includeTechMechanics ? `PROSE CADENCE & MARGINALIA: ${proseVoiceDirective}.` : '',
@@ -689,6 +697,10 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
           .join('\n')
       : '';
 
+  const compositionSubjectDirective = compileCompositionSubjectDirective(
+    cal?.composition?.subject
+  );
+
   const imagesDirective =
     personalActive && guide.applyToImages && resolvedDna
       ? [
@@ -702,6 +714,11 @@ export function compileTailorGuidePromptBlocks(guide?: TailorStudioGuideConfig |
                 ', '
               )}). ${exclusions}`
             : `[TAILOR PROFILE GUIDE — IMAGES & PLATES ACTIVE | OPEN LENS ${weightPct}%]: Gently inflect visual plates with Material & Sensory Language (${materials}) and Visual & Perceptual Grammar (${vocab}) without constraining the subject, palette, or medium of the user's prompt. ${exclusions}`,
+          compositionSubjectDirective
+            ? weightBand === 'subtle'
+              ? `Baseline Image Thematics (subtle cue): ${compositionSubjectDirective}.`
+              : `Baseline Image Thematics (Subject / Type): ${compositionSubjectDirective}.`
+            : '',
           ontology.sensoryLanguageWriteIn
             ? `Material & Sensory Note: ${ontology.sensoryLanguageWriteIn}.`
             : '',
