@@ -125,8 +125,12 @@ export const CHAMBER_ROUTES: ChamberRouteDescriptor[] = [
 
 export function isPublishedOrStandalonePath(pathname: string, hash: string): boolean {
   const cleanPath = String(pathname || '/').trim().toLowerCase();
+  const normalizedPath =
+    cleanPath.length > 1 ? cleanPath.replace(/\/+$/, '') : cleanPath;
   const cleanHash = String(hash || '').trim().toLowerCase();
   return (
+    normalizedPath === '/privacy' ||
+    normalizedPath === '/tos' ||
     cleanPath.startsWith('/z/') ||
     cleanPath.startsWith('/s/') ||
     cleanPath.startsWith('/embed/') ||

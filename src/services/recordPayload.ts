@@ -33,19 +33,131 @@ export async function decodeRecordPayload(payload: string, download: (url: strin
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
 
-/** Materialize session-only media before a record can be called saved (copy-on-write to avoid multi-MB clones). */
-export async function preserveRecordMedia<T>(value: T): Promise<T> {
+export const MIN_INLINE_MEDIA_OFFLOAD_CHARS = 32_000;
+
+const OFFLOADABLE_DATA_MEDIA_RE = /^data:(?:image\/(?!svg\+xml)|audio\/|video\/)/i;
+
+/** Returns true for large non-SVG inline data URIs (raster images, audio, video) that belong in object storage. */
+export function isOffloadableDataMediaUrl(
+  value: string,
+  minChars = MIN_INLINE_MEDIA_OFFLOAD_CHARS
+): boolean {
+  return value.length >= minChars && OFFLOADABLE_DATA_MEDIA_RE.test(value);
+}
+
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error || new Error('Could not preserve attached media.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function runWithDedupedCache(
+  cache: Map<string, Promise<string>>,
+  key: string,
+  factory: () => Promise<string>
+): Promise<string> {
+  const existing = cache.get(key);
+  if (existing) return existing;
+  const promise = factory();
+  cache.set(key, promise);
+  return promise;
+}
+
+/**
+ * Recursively offloads `blob:` URLs and large inline base64 media data URIs to durable
+ * object storage URLs (copy-on-write, deduplicated per pass).
+ * If uploading an asset fails (e.g., offline), safely retains/falls back to the local data URL
+ * so user media is never lost.
+ */
+export async function offloadRecordInlineMedia<T>(
+  value: T,
+  upload: (media: Blob | string) => Promise<string>,
+  options?: { minDataUrlChars?: number; cache?: Map<string, Promise<string>> }
+): Promise<T> {
+  const minDataUrlChars = options?.minDataUrlChars ?? MIN_INLINE_MEDIA_OFFLOAD_CHARS;
+  const cache = options?.cache ?? new Map<string, Promise<string>>();
+
+  if (typeof value === 'string') {
+    if (value.startsWith('blob:')) {
+      return (await runWithDedupedCache(cache, value, async () => {
+        const response = await fetch(value);
+        if (!response.ok) throw new Error('Could not preserve attached media. Keep this page open and retry.');
+        const blob = await response.blob();
+        try {
+          const uploadedUrl = await upload(blob);
+          if (uploadedUrl && !uploadedUrl.startsWith('blob:')) return uploadedUrl;
+        } catch {
+          // Fall back to inline data URL when offline or upload fails so media is never dropped
+        }
+        return await readBlobAsDataUrl(blob);
+      })) as T;
+    }
+    if (isOffloadableDataMediaUrl(value, minDataUrlChars)) {
+      return (await runWithDedupedCache(cache, value, async () => {
+        try {
+          const uploadedUrl = await upload(value);
+          if (uploadedUrl && !uploadedUrl.startsWith('blob:')) return uploadedUrl;
+        } catch {
+          // Retain original inline data URL safely on transient upload failure
+        }
+        return value;
+      })) as T;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = new Array(value.length);
+    for (let i = 0; i < value.length; i += 1) {
+      const item = value[i];
+      const preserved = await offloadRecordInlineMedia(item, upload, { minDataUrlChars, cache });
+      if (preserved !== item) changed = true;
+      next[i] = preserved;
+    }
+    return (changed ? next : value) as T;
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    let changed = false;
+    const next: Record<string, unknown> = {};
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      const item = record[key];
+      if (item === undefined) {
+        changed = true;
+        continue;
+      }
+      const preserved = await offloadRecordInlineMedia(item, upload, { minDataUrlChars, cache });
+      if (preserved !== item) changed = true;
+      next[key] = preserved;
+    }
+    return (changed ? next : value) as T;
+  }
+  return value;
+}
+
+/**
+ * Materialize session-only media before a record can be called saved (copy-on-write to avoid multi-MB clones).
+ * When an `upload` handler is provided (signed-in cloud users), offloads `blob:` and large inline media
+ * directly to Storage/CDN URLs instead of converting them into base64 strings.
+ */
+export async function preserveRecordMedia<T>(
+  value: T,
+  upload?: (media: Blob | string) => Promise<string>
+): Promise<T> {
+  if (upload) {
+    return offloadRecordInlineMedia(value, upload);
+  }
   if (typeof value === 'string') {
     if (!value.startsWith('blob:')) return value;
     const response = await fetch(value);
     if (!response.ok) throw new Error('Could not preserve attached media. Keep this page open and retry.');
     const blob = await response.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error || new Error('Could not preserve attached media.'));
-      reader.readAsDataURL(blob);
-    }) as T;
+    return (await readBlobAsDataUrl(blob)) as T;
   }
   if (Array.isArray(value)) {
     let changed = false;

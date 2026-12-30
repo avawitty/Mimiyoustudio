@@ -12,7 +12,7 @@ const MAX_HISTORY_PER_RECORD: Partial<Record<RecordFamily, number>> = {
   worktable: 1,
   wardrobeDrafts: 1,
 };
-const DEFAULT_MAX_HISTORY_PER_RECORD = 2;
+const DEFAULT_MAX_HISTORY_PER_RECORD = 1;
 
 function pruneHistoryKeysInStore(
   store: IDBObjectStore,

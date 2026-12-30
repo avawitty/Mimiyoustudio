@@ -261,6 +261,9 @@ const ShadowMemoryView = lazyWithRetry(() =>
 const ColophonChamber = lazyWithRetry(() =>
   import('./components/ColophonChamber').then((m) => ({ default: m.ColophonChamber }))
 );
+const LegalDocumentView = lazyWithRetry(() =>
+  import('./components/LegalDocumentView').then((m) => ({ default: m.LegalDocumentView }))
+);
 const TheLoomChamber = lazyWithRetry(() =>
   import('./components/TheLoomChamber').then((m) => ({ default: m.TheLoomChamber }))
 );
@@ -720,7 +723,8 @@ const MainApp: React.FC<MainAppProps> = ({
       window.location.search.includes('stripe_success=') ||
       window.location.search.includes('stripe_cancel=') ||
       window.location.search.includes('billing_portal_return=') ||
-      window.location.search.includes('autostart=')
+      window.location.search.includes('autostart=') ||
+      (viewMode === 'colophon' && window.location.search.includes('tab='))
         ? window.location.search
         : '';
 
@@ -2242,6 +2246,12 @@ const MainApp: React.FC<MainAppProps> = ({
                 onOpenPatronageModal={(tab = 'plans') =>
                   setPatronageModalState({ open: true, tab })
                 }
+                onNavigatePath={(path) => {
+                  if (typeof window !== 'undefined') {
+                    window.history.pushState({}, '', path);
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }
+                }}
               />
             )}
             {viewMode === 'the_loom' && !userLoading && (
@@ -2399,6 +2409,30 @@ const MainApp: React.FC<MainAppProps> = ({
               >
                 Home Screen
               </button>
+              <a
+                href="/privacy"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  window.history.pushState({}, '', '/privacy');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                className="min-h-[44px] flex items-center hover:text-nous-text hover:underline transition-colors"
+              >
+                Privacy
+              </a>
+              <a
+                href="/tos"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  window.history.pushState({}, '', '/tos');
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }}
+                className="min-h-[44px] flex items-center hover:text-nous-text hover:underline transition-colors"
+              >
+                Terms
+              </a>
             </nav>
 
             <div className="pt-3 border-t border-nous-border/40 flex flex-wrap items-center justify-between gap-2">
@@ -2515,12 +2549,52 @@ const MainApp: React.FC<MainAppProps> = ({
               </nav>
             </div>
 
-            <div className="pt-2.5 border-t border-nous-border/40 flex flex-wrap items-center justify-start gap-x-5 gap-y-2 pr-44">
-              <span className="text-[9.5px] tracking-[0.16em] text-nous-subtle/80">
-                @themimizine · @mimiyoustudio
-              </span>
-              <span className="h-3 w-px bg-nous-border/70" aria-hidden="true" />
-              <MimiSocialLinks variant="footer" />
+            <div className="pt-2.5 border-t border-nous-border/40 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 pr-44">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span className="text-[9.5px] tracking-[0.16em] text-nous-subtle/80">
+                  @themimizine · @mimiyoustudio
+                </span>
+                <span className="h-3 w-px bg-nous-border/70" aria-hidden="true" />
+                <MimiSocialLinks variant="footer" />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[9.5px] tracking-[0.14em]">
+                <a
+                  href="/colophon?tab=licenses"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/colophon?tab=licenses');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+                >
+                  Licenses
+                </a>
+                <a
+                  href="/privacy"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/privacy');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+                >
+                  Privacy
+                </a>
+                <a
+                  href="/tos"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/tos');
+                    window.dispatchEvent(new PopStateEvent('popstate'));
+                  }}
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+                >
+                  Terms
+                </a>
+              </div>
             </div>
           </div>
         </footer>
@@ -2737,6 +2811,25 @@ const AppRoutes: React.FC = () => {
       setSearchQuery('');
     }
   }, [pathname, searchParams]);
+
+  const normalizedLegalPath =
+    pathname.length > 1 ? pathname.replace(/\/+$/, '').toLowerCase() : pathname;
+  if (normalizedLegalPath === '/privacy' || normalizedLegalPath === '/tos') {
+    const legalDoc = normalizedLegalPath === '/privacy' ? 'privacy' : 'tos';
+    return (
+      <Suspense fallback={<ChamberLoadingFallback />}>
+        <LegalDocumentView
+          document={legalDoc}
+          onNavigate={(targetPath) => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', targetPath);
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
 
   if (pathname.startsWith('/embed/stand/')) {
     const rest = pathname.replace('/embed/stand/', '').split('/').filter(Boolean);

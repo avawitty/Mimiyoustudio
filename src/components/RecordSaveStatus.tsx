@@ -283,12 +283,20 @@ export function RecordSaveStatus() {
     setRetryError(null);
     setSyncMessage('Clearing browser caches & stale temp mirrors (your cloud data and saved zines stay safe)…');
     try {
-      const [{ clearVerifiedOverflowMemoryCache }, { pruneLocalRecordHistory }] =
-        await Promise.all([
-          import('../services/controlledOverflow'),
-          import('../services/recordLocalStore'),
-        ]);
+      const [
+        { clearVerifiedOverflowMemoryCache },
+        { clearLocalReadMemoCache },
+        { clearCollectionCacheMemo },
+        { pruneLocalRecordHistory },
+      ] = await Promise.all([
+        import('../services/controlledOverflow'),
+        import('../services/localArchive'),
+        import('../services/collectionPersistence'),
+        import('../services/recordLocalStore'),
+      ]);
       clearVerifiedOverflowMemoryCache();
+      clearLocalReadMemoCache();
+      clearCollectionCacheMemo();
       revokeAllCachedBlobUrls();
       evictEphemeralLocalStorageCaches();
       await pruneLocalRecordHistory(0).catch(() => {});

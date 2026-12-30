@@ -74,7 +74,27 @@ export function compactCollectionForLocalCache<T>(family: string, values: T[]): 
 }
 
 const inFlightCollectionFetches = new Map<string, Promise<unknown[]>>();
-const lastCollectionCacheJson = new Map<string, string>();
+const lastCollectionCacheFingerprint = new Map<string, string>();
+
+function fingerprintCollectionJson(raw: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const len = raw.length;
+  const step = len <= 16_384 ? 1 : Math.max(64, Math.floor(len / 512));
+  for (let i = 0; i < len; i += step) {
+    const ch = raw.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${len}:${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+}
+
+/** Releases in-memory collection cache fingerprints so recovery handlers clear all module-level caches. */
+export function clearCollectionCacheMemo(): void {
+  lastCollectionCacheFingerprint.clear();
+}
 
 function cacheCollection(
   uid: string,
@@ -85,7 +105,8 @@ function cacheCollection(
   // Compatibility caches are never authoritative and never overwrite unscoped originals.
   const key = scopedCollectionKey(uid, family);
   const fullJson = JSON.stringify(values);
-  const changed = lastCollectionCacheJson.get(key) !== fullJson;
+  const nextFingerprint = fingerprintCollectionJson(fullJson);
+  const changed = lastCollectionCacheFingerprint.get(key) !== nextFingerprint;
   let storedJson = fullJson;
   if (changed) {
     let writeResult =
@@ -97,8 +118,12 @@ function cacheCollection(
       storedJson = JSON.stringify(compacted);
       safeStorageSet(key, storedJson);
     }
-    if (family === 'editReports') safeStorageSet(`mimi_saved_edits_v1_${uid}`, fullJson);
-    lastCollectionCacheJson.set(key, fullJson);
+    if (family === 'editReports') safeStorageSet(`mimi_saved_edits_v1_${uid}`, storedJson);
+    if (lastCollectionCacheFingerprint.size > 32) {
+      const oldestKey = lastCollectionCacheFingerprint.keys().next().value;
+      if (oldestKey) lastCollectionCacheFingerprint.delete(oldestKey);
+    }
+    lastCollectionCacheFingerprint.set(key, nextFingerprint);
   }
   if (options?.emitEvent !== false && changed && typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('mimi:collections-hydrated', { detail: { uid, family } }));

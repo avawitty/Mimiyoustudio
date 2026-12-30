@@ -1,6 +1,7 @@
 import { resolveZineFeaturedLinks } from '../utils/zineFeaturedLinks';
 import { createForkedZineDraft } from '../utils/continuumBridge';
 import { evictEphemeralLocalStorageCaches } from './ephemeralCacheEviction';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import {
   Anchor,
   ApprovalState,
@@ -121,6 +122,7 @@ import {
   isColdBootRevisionStub,
   isZinePointerHydratedInCache,
   isRevisionPointerHydratedInCache,
+  getOverflowCacheEpoch,
 } from './controlledOverflow';
 
 const LOCAL_ZINES_KEY = 'mimi_local_zines_v3';
@@ -147,14 +149,77 @@ export const LOCAL_WORKTABLE_DRAFTS_KEY = 'mimi_local_worktable_drafts_v1';
 const scopedKey = (base: string, uid?: string | null) =>
   uid ? `${base}_${uid}` : base;
 
-// Bounded raw-string-keyed read cache to prevent repeated multi-MB JSON.parse + sanitization churn during boot.
-const localReadMemoCache = new Map<string, { raw: string; epoch: number; value: unknown[] }>();
+const DESKTOP_READ_MEMO_MAX_ENTRIES = 16;
+const DESKTOP_READ_MEMO_MAX_BYTES = 4 * 1024 * 1024; // 4 MiB RAM budget
+const MOBILE_READ_MEMO_MAX_ENTRIES = 6;
+const MOBILE_READ_MEMO_MAX_BYTES = 1 * 1024 * 1024; // 1 MiB mobile RAM budget
+
+function getReadMemoBudgets(): { maxEntries: number; maxBytes: number } {
+  if (isConstrainedMobileBrowser()) {
+    return {
+      maxEntries: MOBILE_READ_MEMO_MAX_ENTRIES,
+      maxBytes: MOBILE_READ_MEMO_MAX_BYTES,
+    };
+  }
+  return {
+    maxEntries: DESKTOP_READ_MEMO_MAX_ENTRIES,
+    maxBytes: DESKTOP_READ_MEMO_MAX_BYTES,
+  };
+}
+
+function computeRawMemoFingerprint(raw: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const len = raw.length;
+  const mixChar = (ch: number, idx: number) => {
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + idx;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  };
+  if (len <= 16_384) {
+    for (let i = 0; i < len; i += 1) mixChar(raw.charCodeAt(i), i);
+  } else {
+    // Sample head, middle, tail, and evenly spaced interior points so we never retain raw multi-MB strings in RAM
+    const headEnd = 2048;
+    const midStart = Math.max(0, (len >> 1) - 1024);
+    const tailStart = Math.max(0, len - 2048);
+    for (let i = 0; i < headEnd; i += 1) mixChar(raw.charCodeAt(i), i);
+    for (let i = midStart; i < midStart + 2048; i += 1) mixChar(raw.charCodeAt(i), i);
+    for (let i = tailStart; i < len; i += 1) mixChar(raw.charCodeAt(i), i);
+    const stride = Math.max(256, Math.floor(len / 512));
+    for (let i = headEnd; i < tailStart; i += stride) {
+      mixChar(raw.charCodeAt(i), i);
+    }
+  }
+  return `${len}:${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+}
+
+// Byte-budgeted LRU read cache storing compact fingerprints (never raw multi-MB JSON strings).
+const localReadMemoCache = new Map<
+  string,
+  { fingerprint: string; byteLength: number; epoch: number; value: unknown[] }
+>();
+let localReadMemoCacheBytes = 0;
 let localOverflowMemoEpoch = 0;
+
+function deleteReadMemoEntry(storageKey: string): void {
+  const existing = localReadMemoCache.get(storageKey);
+  if (!existing) return;
+  localReadMemoCache.delete(storageKey);
+  localReadMemoCacheBytes = Math.max(0, localReadMemoCacheBytes - existing.byteLength);
+}
+
+/** Releases all cached parsed localStorage archive lists from RAM (e.g., on mobile backgrounding or low-memory recovery). */
+export function clearLocalReadMemoCache(): void {
+  localReadMemoCache.clear();
+  localReadMemoCacheBytes = 0;
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('mimi:vault-overflow-hydrated', () => {
     localOverflowMemoEpoch += 1;
-    localReadMemoCache.clear();
+    clearLocalReadMemoCache();
   });
 }
 
@@ -164,17 +229,38 @@ function readMemoizedList<T>(
   parseFn: (rawStr: string) => T[],
   useOverflowEpoch = false
 ): T[] {
-  const epoch = useOverflowEpoch ? localOverflowMemoEpoch : 0;
+  const epoch = useOverflowEpoch ? getOverflowCacheEpoch() : 0;
+  const fingerprint = computeRawMemoFingerprint(raw);
   const cached = localReadMemoCache.get(storageKey);
-  if (cached && cached.raw === raw && cached.epoch === epoch) {
+  if (cached && cached.fingerprint === fingerprint && cached.epoch === epoch) {
+    // Refresh LRU position on hit
+    localReadMemoCache.delete(storageKey);
+    localReadMemoCache.set(storageKey, cached);
     return [...(cached.value as T[])];
   }
   const parsed = parseFn(raw);
-  if (localReadMemoCache.size > 32) {
-    const oldestKey = localReadMemoCache.keys().next().value;
-    if (oldestKey) localReadMemoCache.delete(oldestKey);
+  const estimatedBytes = raw.length * 2;
+  const { maxEntries, maxBytes } = getReadMemoBudgets();
+  deleteReadMemoEntry(storageKey);
+  // Skip pinning single entries larger than the entire memo cache budget
+  if (estimatedBytes <= maxBytes) {
+    while (
+      localReadMemoCache.size > 0 &&
+      (localReadMemoCache.size >= maxEntries ||
+        localReadMemoCacheBytes + estimatedBytes > maxBytes)
+    ) {
+      const oldestKey = localReadMemoCache.keys().next().value;
+      if (!oldestKey) break;
+      deleteReadMemoEntry(oldestKey);
+    }
+    localReadMemoCache.set(storageKey, {
+      fingerprint,
+      byteLength: estimatedBytes,
+      epoch,
+      value: parsed,
+    });
+    localReadMemoCacheBytes += estimatedBytes;
   }
-  localReadMemoCache.set(storageKey, { raw, epoch, value: parsed });
   return [...parsed];
 }
 
@@ -315,6 +401,7 @@ export const safeStorageSet = (
 
   try {
     localStorage.setItem(key, value);
+    deleteReadMemoEntry(key);
     return {
       ok: true,
       key,
@@ -329,6 +416,7 @@ export const safeStorageSet = (
       if (freedBytes > 0) {
         try {
           localStorage.setItem(key, value);
+          deleteReadMemoEntry(key);
           return {
             ok: true,
             key,

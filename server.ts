@@ -14621,6 +14621,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       lower.startsWith("/z/") ||
       lower.startsWith("/s/") ||
       lower.startsWith("/embed/") ||
+      lower === "/privacy" ||
+      lower === "/tos" ||
       lower === "/feed.xml" ||
       lower === "/feed.json" ||
       lower === "/robots.txt" ||

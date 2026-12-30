@@ -61,8 +61,21 @@ export interface MediaBlobVaultStats {
 
 const INLINE_DATA_IMAGE_REGEX = /data:image\/(?:png|jpeg|jpg|webp|heic|heif);base64,[A-Za-z0-9+/=]+/g;
 
-// Synchronous in-memory cache of hydrated `mimi-blob://<sha256>` -> `blob:...` object URLs
-const resolvedObjectUrls = new Map<string, string>();
+const DESKTOP_BLOB_URL_MAX_ENTRIES = 24;
+const DESKTOP_BLOB_URL_MAX_BYTES = 16 * 1024 * 1024; // 16 MiB desktop backing budget
+const MOBILE_BLOB_URL_MAX_ENTRIES = 8;
+const MOBILE_BLOB_URL_MAX_BYTES = 4 * 1024 * 1024; // 4 MiB mobile backing budget
+
+function getBlobUrlCacheBudgets(): { maxEntries: number; maxBytes: number } {
+  if (isConstrainedMobileBrowser()) {
+    return { maxEntries: MOBILE_BLOB_URL_MAX_ENTRIES, maxBytes: MOBILE_BLOB_URL_MAX_BYTES };
+  }
+  return { maxEntries: DESKTOP_BLOB_URL_MAX_ENTRIES, maxBytes: DESKTOP_BLOB_URL_MAX_BYTES };
+}
+
+// Byte-budgeted LRU in-memory cache of hydrated `mimi-blob://<sha256>` -> `blob:...` object URLs
+const resolvedObjectUrls = new Map<string, { url: string; byteLength: number }>();
+let resolvedObjectUrlBytes = 0;
 let hydrationPromise: Promise<number> | null = null;
 
 function measureUtf8Bytes(str: string): number {
@@ -174,12 +187,46 @@ function openMediaBlobVaultDb(idbFactory?: IDBFactory): Promise<IDBDatabase | nu
   });
 }
 
+function revokeObjectUrlSafe(url?: string): void {
+  if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore revocation errors
+    }
+  }
+}
+
+function deleteCachedObjectUrl(ref: string): void {
+  const existing = resolvedObjectUrls.get(ref);
+  if (!existing) return;
+  resolvedObjectUrls.delete(ref);
+  resolvedObjectUrlBytes = Math.max(0, resolvedObjectUrlBytes - existing.byteLength);
+  revokeObjectUrlSafe(existing.url);
+}
+
 function createCachedObjectUrl(ref: string, blob: Blob): string {
   const existing = resolvedObjectUrls.get(ref);
-  if (existing) return existing;
+  if (existing) {
+    resolvedObjectUrls.delete(ref);
+    resolvedObjectUrls.set(ref, existing);
+    return existing.url;
+  }
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const incomingBytes = Number(blob.size || 0);
+    const { maxEntries, maxBytes } = getBlobUrlCacheBudgets();
+    while (
+      resolvedObjectUrls.size > 0 &&
+      (resolvedObjectUrls.size >= maxEntries ||
+        resolvedObjectUrlBytes + incomingBytes > maxBytes)
+    ) {
+      const oldestRef = resolvedObjectUrls.keys().next().value;
+      if (!oldestRef) break;
+      deleteCachedObjectUrl(oldestRef);
+    }
     const objectUrl = URL.createObjectURL(blob);
-    resolvedObjectUrls.set(ref, objectUrl);
+    resolvedObjectUrls.set(ref, { url: objectUrl, byteLength: incomingBytes });
+    resolvedObjectUrlBytes += incomingBytes;
     return objectUrl;
   }
   return ref;
@@ -196,7 +243,12 @@ export function isMediaBlobRef(value?: string | null): value is string {
 export function resolveMediaBlobUrl(url?: string | null): string {
   if (!url) return '';
   if (!isMediaBlobRef(url)) return url;
-  return resolvedObjectUrls.get(url) || url;
+  const cached = resolvedObjectUrls.get(url);
+  if (!cached) return url;
+  // Refresh LRU position on read
+  resolvedObjectUrls.delete(url);
+  resolvedObjectUrls.set(url, cached);
+  return cached.url;
 }
 
 /**
@@ -297,17 +349,12 @@ export async function storeMediaInBlobVault(
  */
 export function revokeAllCachedBlobUrls(): number {
   let revoked = 0;
-  for (const [, url] of resolvedObjectUrls.entries()) {
-    if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-      try {
-        URL.revokeObjectURL(url);
-      } catch {
-        // Ignore revocation errors
-      }
-    }
+  for (const [, entry] of resolvedObjectUrls.entries()) {
+    revokeObjectUrlSafe(entry.url);
     revoked += 1;
   }
   resolvedObjectUrls.clear();
+  resolvedObjectUrlBytes = 0;
   hydrationPromise = null;
   return revoked;
 }
@@ -323,9 +370,7 @@ export function hydrateMediaBlobVault(idbFactory?: IDBFactory): Promise<number> 
     const db = await openMediaBlobVaultDb(idbFactory);
     if (!db) return 0;
     try {
-      const mobile = isConstrainedMobileBrowser();
-      const maxEntries = mobile ? 12 : 48;
-      const maxBytes = mobile ? 8 * 1024 * 1024 : 32 * 1024 * 1024;
+      const { maxEntries, maxBytes } = getBlobUrlCacheBudgets();
 
       const records = await new Promise<MediaBlobVaultRecord[]>((resolve) => {
         try {
@@ -425,36 +470,59 @@ export async function sweepOrphanedMediaBlobs(
   if (!db) return 0;
   try {
     const cutoff = Date.now() - maxAgeMs;
-    const records = await new Promise<MediaBlobVaultRecord[]>((resolve) => {
-      const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
-      const req = tx.objectStore(MEDIA_BLOB_STORE_NAME).getAll();
-      req.onsuccess = () => resolve((req.result as MediaBlobVaultRecord[]) || []);
-      req.onerror = () => resolve([]);
+    const toDeleteKeys = await new Promise<string[]>((resolve) => {
+      try {
+        const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
+        const store = tx.objectStore(MEDIA_BLOB_STORE_NAME);
+        if (typeof store.openCursor !== 'function') {
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const all = (req.result as MediaBlobVaultRecord[]) || [];
+            resolve(
+              all
+                .filter((rec) => {
+                  const ref = `${MEDIA_BLOB_REF_PREFIX}${rec.sha256}`;
+                  return !referencedRefs.has(ref) && (rec.lastAccessedAt || rec.createdAt || 0) < cutoff;
+                })
+                .map((rec) => rec.sha256)
+            );
+          };
+          req.onerror = () => resolve([]);
+          return;
+        }
+        const stale: string[] = [];
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result as IDBCursorWithValue | null;
+          if (!cursor) {
+            resolve(stale);
+            return;
+          }
+          const rec = cursor.value as MediaBlobVaultRecord;
+          if (rec?.sha256) {
+            const ref = `${MEDIA_BLOB_REF_PREFIX}${rec.sha256}`;
+            if (!referencedRefs.has(ref) && (rec.lastAccessedAt || rec.createdAt || 0) < cutoff) {
+              stale.push(rec.sha256);
+            }
+          }
+          cursor.continue();
+        };
+        cursorReq.onerror = () => resolve(stale);
+      } catch {
+        resolve([]);
+      }
     });
 
-    const toDelete = records.filter((rec) => {
-      const ref = `${MEDIA_BLOB_REF_PREFIX}${rec.sha256}`;
-      return !referencedRefs.has(ref) && (rec.lastAccessedAt || rec.createdAt || 0) < cutoff;
-    });
-
-    if (toDelete.length === 0) return 0;
+    if (toDeleteKeys.length === 0) return 0;
 
     return await new Promise<number>((resolve) => {
       const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readwrite');
       const store = tx.objectStore(MEDIA_BLOB_STORE_NAME);
       let removed = 0;
-      for (const rec of toDelete) {
-        store.delete(rec.sha256);
-        const ref = `${MEDIA_BLOB_REF_PREFIX}${rec.sha256}`;
-        const url = resolvedObjectUrls.get(ref);
-        if (url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
-          try {
-            URL.revokeObjectURL(url);
-          } catch {
-            // ignore
-          }
-        }
-        resolvedObjectUrls.delete(ref);
+      for (const sha256 of toDeleteKeys) {
+        store.delete(sha256);
+        const ref = `${MEDIA_BLOB_REF_PREFIX}${sha256}`;
+        deleteCachedObjectUrl(ref);
         removed += 1;
       }
       tx.oncomplete = () => resolve(removed);
@@ -466,7 +534,8 @@ export async function sweepOrphanedMediaBlobs(
 }
 
 /**
- * Returns the count and total binary footprint stored in the IndexedDB Media Blob Vault.
+ * Returns the count and total binary footprint stored in the IndexedDB Media Blob Vault
+ * using a streaming cursor so full binary blobs are never retained together in RAM.
  */
 export async function getMediaBlobVaultStats(
   idbFactory?: IDBFactory
@@ -474,17 +543,42 @@ export async function getMediaBlobVaultStats(
   const db = await openMediaBlobVaultDb(idbFactory);
   if (!db) return { blobCount: 0, totalBytes: 0 };
   try {
-    const records = await new Promise<MediaBlobVaultRecord[]>((resolve) => {
-      const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
-      const req = tx.objectStore(MEDIA_BLOB_STORE_NAME).getAll();
-      req.onsuccess = () => resolve((req.result as MediaBlobVaultRecord[]) || []);
-      req.onerror = () => resolve([]);
+    return await new Promise<MediaBlobVaultStats>((resolve) => {
+      try {
+        const tx = db.transaction(MEDIA_BLOB_STORE_NAME, 'readonly');
+        const store = tx.objectStore(MEDIA_BLOB_STORE_NAME);
+        if (typeof store.openCursor !== 'function') {
+          const req = store.getAll();
+          req.onsuccess = () => {
+            const records = (req.result as MediaBlobVaultRecord[]) || [];
+            let totalBytes = 0;
+            for (const rec of records) {
+              totalBytes += Number(rec?.byteLength || rec?.blob?.size || 0);
+            }
+            resolve({ blobCount: records.length, totalBytes });
+          };
+          req.onerror = () => resolve({ blobCount: 0, totalBytes: 0 });
+          return;
+        }
+        let blobCount = 0;
+        let totalBytes = 0;
+        const cursorReq = store.openCursor();
+        cursorReq.onsuccess = () => {
+          const cursor = cursorReq.result as IDBCursorWithValue | null;
+          if (!cursor) {
+            resolve({ blobCount, totalBytes });
+            return;
+          }
+          const rec = cursor.value as MediaBlobVaultRecord;
+          blobCount += 1;
+          totalBytes += Number(rec?.byteLength || rec?.blob?.size || 0);
+          cursor.continue();
+        };
+        cursorReq.onerror = () => resolve({ blobCount, totalBytes });
+      } catch {
+        resolve({ blobCount: 0, totalBytes: 0 });
+      }
     });
-    let totalBytes = 0;
-    for (const rec of records) {
-      totalBytes += Number(rec?.byteLength || rec?.blob?.size || 0);
-    }
-    return { blobCount: records.length, totalBytes };
   } finally {
     db.close();
   }
@@ -647,7 +741,7 @@ export async function reclaimLocalStorageSpace(options: {
 
   // 3. Re-compress oversized inline base64 images inside localStorage records into compact WebP
   let compressedImageCount = 0;
-  const minInlineImageChars = options.minInlineImageChars ?? 90_000;
+  const minInlineImageChars = options.minInlineImageChars ?? 64_000;
   const mobileBrowser = isConstrainedMobileBrowser();
   const maxImagesPerPass = mobileBrowser ? 4 : 24;
   const compressionMaxEdge = options.maxEdge ?? (mobileBrowser ? 1024 : 1280);
@@ -758,11 +852,32 @@ export async function reclaimLocalStorageSpace(options: {
   return report;
 }
 
+function hasLocalStorageMediaBlobRefs(storage?: Storage | null): boolean {
+  const store =
+    storage !== undefined
+      ? storage
+      : typeof localStorage !== 'undefined'
+      ? localStorage
+      : null;
+  if (!store) return false;
+  try {
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (!key) continue;
+      const val = store.getItem(key);
+      if (val && val.includes(MEDIA_BLOB_REF_PREFIX)) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 /**
  * Silent boot-time storage hygiene:
- * - Hydrates recent IndexedDB binary blobs into fast ObjectURL cache (bounded on mobile)
+ * - Hydrates recent IndexedDB binary blobs into fast ObjectURL cache only when referenced (bounded on mobile)
  * - Clears stale regenerable caches & history snapshots
- * - Automatically compresses bloated inline localStorage images on desktop if usage > 65%
+ * - Automatically compresses bloated inline localStorage images on desktop if usage > 50%
  *   (skipped automatically at boot on mobile to prevent post-boot canvas RAM spikes)
  */
 export async function runBootStorageHygiene(options?: {
@@ -778,18 +893,18 @@ export async function runBootStorageHygiene(options?: {
       evictEphemeralLocalStorageCaches(options?.storage);
       return null;
     }
-    if (!mobile) {
+    if (!mobile && hasLocalStorageMediaBlobRefs(options?.storage)) {
       await hydrateMediaBlobVault();
     }
     const summary = getLocalStorageUsageSummary(options?.storage, { scanInlineMedia: false });
-    if (summary.ephemeralCacheKeys.length > 0 || (!mobile && summary.usagePct >= 65)) {
+    if (summary.ephemeralCacheKeys.length > 0 || (!mobile && summary.usagePct >= 50)) {
       return await reclaimLocalStorageSpace({
         storage: options?.storage,
-        compressInlineImages: !mobile && summary.usagePct >= 65,
+        compressInlineImages: !mobile && summary.usagePct >= 50,
       });
     }
     const { pruneLocalRecordHistory } = await import('./recordLocalStore');
-    await pruneLocalRecordHistory(mobile ? 1 : 2);
+    await pruneLocalRecordHistory(1);
     return null;
   } catch {
     return null;

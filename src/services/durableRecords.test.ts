@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
 import { DurableRecordRepository, RecordConflictError, recordKey, type DurableRecord, type RecordLocalStore, type RecordCloudStore, type RecordSaveStatus } from './durableRecords';
 import { recordLocalStore } from './recordLocalStore';
-import { encodeRecordPayload, decodeRecordPayload } from './recordPayload';
+import { encodeRecordPayload, decodeRecordPayload, offloadRecordInlineMedia, isOffloadableDataMediaUrl, preserveRecordMedia } from './recordPayload';
 
 function memoryStore(): RecordLocalStore {
   const data = new Map<string, DurableRecord>();
@@ -253,3 +253,36 @@ test('publication confirmation cannot advance to a new unreviewed local revision
   await assert.rejects(repo.confirmSynced('alice', 'issues', 'review-race', reviewed.changeId), /reviewed revision changed/);
   assert.equal((await repo.records('alice', 'issues'))[0].data.title, 'New unseen edit');
 });
+
+test('offloadRecordInlineMedia uploads large inline media once, skips small/SVG data URIs, and retains data on failure', async () => {
+  const largeJpeg = `data:image/jpeg;base64,${'A'.repeat(34_000)}`;
+  const smallPng = 'data:image/png;base64,iVBORw0KGgo=';
+  const largeSvg = `data:image/svg+xml;base64,${'B'.repeat(40_000)}`;
+  assert.equal(isOffloadableDataMediaUrl(largeJpeg), true);
+  assert.equal(isOffloadableDataMediaUrl(smallPng), false);
+  assert.equal(isOffloadableDataMediaUrl(largeSvg), false);
+
+  const calls: Array<Blob | string> = [];
+  const source = {
+    cover: largeJpeg,
+    pages: [{ image: largeJpeg }, { image: smallPng }, { image: largeSvg }],
+    remote: 'https://cdn.example.com/already-uploaded.webp',
+  };
+  const offloaded = await preserveRecordMedia(source, async (media) => {
+    calls.push(media);
+    return 'https://cdn.example.com/uploaded-1.webp';
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(offloaded.cover, 'https://cdn.example.com/uploaded-1.webp');
+  assert.equal(offloaded.pages[0].image, 'https://cdn.example.com/uploaded-1.webp');
+  assert.equal(offloaded.pages[1].image, smallPng);
+  assert.equal(offloaded.pages[2].image, largeSvg);
+  assert.equal(offloaded.remote, 'https://cdn.example.com/already-uploaded.webp');
+
+  const retained = await offloadRecordInlineMedia(source, async () => {
+    throw new Error('Offline');
+  });
+  assert.equal(retained.cover, largeJpeg);
+  assert.equal(retained.pages[0].image, largeJpeg);
+});
+

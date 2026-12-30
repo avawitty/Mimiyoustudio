@@ -113,15 +113,15 @@ export interface OverflowMigrationSummary {
   belowThresholdUnchanged: number;
 }
 
-const DESKTOP_VERIFIED_ZINE_CACHE_ENTRIES = 24;
-const DESKTOP_VERIFIED_ZINE_CACHE_BYTES = 24 * 1024 * 1024; // 24 MiB RAM budget
-const DESKTOP_VERIFIED_REVISION_CACHE_ENTRIES = 16;
-const DESKTOP_VERIFIED_REVISION_CACHE_BYTES = 12 * 1024 * 1024; // 12 MiB RAM budget
+const DESKTOP_VERIFIED_ZINE_CACHE_ENTRIES = 12;
+const DESKTOP_VERIFIED_ZINE_CACHE_BYTES = 12 * 1024 * 1024; // 12 MiB RAM budget
+const DESKTOP_VERIFIED_REVISION_CACHE_ENTRIES = 8;
+const DESKTOP_VERIFIED_REVISION_CACHE_BYTES = 6 * 1024 * 1024; // 6 MiB RAM budget
 
-const MOBILE_VERIFIED_ZINE_CACHE_ENTRIES = 6;
-const MOBILE_VERIFIED_ZINE_CACHE_BYTES = 6 * 1024 * 1024; // 6 MiB mobile RAM budget
-const MOBILE_VERIFIED_REVISION_CACHE_ENTRIES = 4;
-const MOBILE_VERIFIED_REVISION_CACHE_BYTES = 3 * 1024 * 1024; // 3 MiB mobile RAM budget
+const MOBILE_VERIFIED_ZINE_CACHE_ENTRIES = 4;
+const MOBILE_VERIFIED_ZINE_CACHE_BYTES = 3 * 1024 * 1024; // 3 MiB mobile RAM budget
+const MOBILE_VERIFIED_REVISION_CACHE_ENTRIES = 2;
+const MOBILE_VERIFIED_REVISION_CACHE_BYTES = 1.5 * 1024 * 1024; // 1.5 MiB mobile RAM budget
 
 export function getOverflowCacheBudgets(): {
   maxZineEntries: number;
@@ -213,11 +213,19 @@ function evictRevisionCacheToBudget(incomingBytes: number): void {
   }
 }
 
+let overflowCacheEpoch = 0;
+
+/** Monotonic version counter bumped whenever verified overflow records are cached or cleared. */
+export function getOverflowCacheEpoch(): number {
+  return overflowCacheEpoch;
+}
+
 export function clearVerifiedOverflowMemoryCache(): void {
   verifiedZineOverflowCache.clear();
   verifiedZineOverflowCacheBytes = 0;
   verifiedRevisionOverflowCache.clear();
   verifiedRevisionOverflowCacheBytes = 0;
+  overflowCacheEpoch += 1;
 }
 
 export function cacheVerifiedZineRecord(
@@ -243,6 +251,7 @@ export function cacheVerifiedZineRecord(
     record: cacheOpts?.skipClone ? cleanRecord : structuredClone(cleanRecord),
   });
   verifiedZineOverflowCacheBytes += byteLength;
+  overflowCacheEpoch += 1;
 }
 
 export function cacheVerifiedRevisionRecord(
@@ -268,6 +277,7 @@ export function cacheVerifiedRevisionRecord(
     record: cacheOpts?.skipClone ? cleanRecord : structuredClone(cleanRecord),
   });
   verifiedRevisionOverflowCacheBytes += byteLength;
+  overflowCacheEpoch += 1;
 }
 
 export function stripOverflowPointer<T extends object>(record: T): T {

@@ -2,6 +2,7 @@ import { DurableRecordRepository, fingerprintRecordData, type RecordFamily, type
 import { getSingleLocalRecord, recordLocalStore } from './recordLocalStore';
 import { recordCloudStore } from './recordCloudStore';
 import { preserveRecordMedia } from './recordPayload';
+import { uploadMediaToStorage } from './firebase';
 import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import {
   getLocalPocket,
@@ -51,7 +52,7 @@ const lazyCloudStore: import('./durableRecords').RecordCloudStore = {
     typeof recordCloudStore.get === 'function'
       ? recordCloudStore.get(uid, family, id)
       : Promise.resolve(null),
-  list: (uid, family) => recordCloudStore.list(uid, family),
+  list: (uid, family, knownLocal) => recordCloudStore.list(uid, family, knownLocal),
   save: (record) => recordCloudStore.save(record),
 };
 
@@ -90,7 +91,12 @@ export async function retryWorkspaceSync(uid: string) {
   }
 }
 export async function saveWorkspaceRecord<T extends { id: string }>(uid: string, family: RecordFamily, value: T, options?: RecordSaveOptions): Promise<T> {
-  const saved = await workspaceRecords.save(uid, family, await preserveRecordMedia(value), false, options);
+  const prepared = recordCloudStore.available(uid)
+    ? await preserveRecordMedia(value, media =>
+        uploadMediaToStorage(uid, 'specimens', media, undefined, { scope: 'private' })
+      )
+    : await preserveRecordMedia(value);
+  const saved = await workspaceRecords.save(uid, family, prepared, false, options);
   if (family === 'issues') await saveZineWithControlledOverflow(saved as unknown as ZineMetadata, uid);
   return saved;
 }
@@ -136,15 +142,36 @@ export async function saveCompletePocketItem(uid: string, item: PocketItem): Pro
   savePocketItemLocally(saved, uid);
   return saved;
 }
+const inFlightFamilyFetches = new Map<string, Promise<unknown>>();
+function dedupeFamilyFetch<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const existing = inFlightFamilyFetches.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = run().finally(() => {
+    if (inFlightFamilyFetches.get(key) === promise) {
+      inFlightFamilyFetches.delete(key);
+    }
+  });
+  inFlightFamilyFetches.set(key, promise);
+  return promise;
+}
 export async function fetchCompletePocket(uid: string, legacyCloud: PocketItem[] = []): Promise<PocketItem[]> {
+  if (legacyCloud.length === 0) {
+    return dedupeFamilyFetch(`pocket:${uid}`, async () => {
+      const combined = new Map<string, PocketItem>();
+      getLocalPocket(uid).forEach(item => combined.set(item.id, item));
+      return (await workspaceRecords.list<PocketItem>(uid, 'pocket', [...combined.values()])).sort((a, b) => b.savedAt - a.savedAt);
+    });
+  }
   const combined = new Map(legacyCloud.map(item => [item.id, { ...item, __mimiLegacySummary: true } as PocketItem]));
   getLocalPocket(uid).forEach(item => combined.set(item.id, item));
   return (await workspaceRecords.list<PocketItem>(uid, 'pocket', [...combined.values()])).sort((a, b) => b.savedAt - a.savedAt);
 }
 export async function fetchCompleteFolders(uid: string): Promise<PocketFolder[]> {
-  const folders = await workspaceRecords.list<PocketFolder>(uid, 'folders', getLocalPocketFolders(uid));
-  saveLocalPocketFolders(folders, uid);
-  return folders;
+  return dedupeFamilyFetch(`folders:${uid}`, async () => {
+    const folders = await workspaceRecords.list<PocketFolder>(uid, 'folders', getLocalPocketFolders(uid));
+    saveLocalPocketFolders(folders, uid);
+    return folders;
+  });
 }
 export async function saveCompleteFolder(uid: string, folder: PocketFolder): Promise<void> {
   await saveWorkspaceRecord(uid, 'folders', folder);
@@ -165,15 +192,17 @@ async function applyPocketPatch(uid: string, id: string, patch: Partial<PocketIt
   return items.map(item => item.id === id ? { ...current, ...patch, id, userId: uid } : item);
 }
 export async function fetchCompleteDrafts(uid: string): Promise<WorktableDraft[]> {
-  const records = await workspaceRecords.list<WorktableDraft>(uid, 'worktable', getLocalWorktableDrafts(uid));
-  return records.filter(
-    (item) =>
-      item?.id !== 'mimi_destination_registry_v1' &&
-      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1' &&
-      item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v2' &&
-      !item?.id?.startsWith('mimi_archive_sync_v1_') &&
-      !item?.id?.startsWith('mimi_salon_storyboard_v1_')
-  );
+  return dedupeFamilyFetch(`worktable:${uid}`, async () => {
+    const records = await workspaceRecords.list<WorktableDraft>(uid, 'worktable', getLocalWorktableDrafts(uid));
+    return records.filter(
+      (item) =>
+        item?.id !== 'mimi_destination_registry_v1' &&
+        item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v1' &&
+        item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v2' &&
+        !item?.id?.startsWith('mimi_archive_sync_v1_') &&
+        !item?.id?.startsWith('mimi_salon_storyboard_v1_')
+    );
+  });
 }
 export async function saveCompleteDraft(uid: string, draft: WorktableDraft): Promise<WorktableDraft[]> {
   await saveWorkspaceRecord(uid, 'worktable', draft);
@@ -204,38 +233,40 @@ export async function migrateWorkspaceIdentity(fromUid: string, toUid: string): 
 }
 
 export async function fetchCompleteTreatmentRecipes(uid: string): Promise<TreatmentRecipe[]> {
-  const local = getLocalTreatmentRecipes(uid);
-  let records: TreatmentRecipe[];
-  try {
-    records = await workspaceRecords.list<TreatmentRecipe>(uid, 'treatmentRecipes', local);
-  } catch {
-    records = local;
-  }
-  const byId = new Map<string, TreatmentRecipe>();
-  for (const item of local) {
-    if (item?.id) byId.set(item.id, item);
-  }
-  for (const item of records) {
-    if (!item?.id) continue;
-    const prev = byId.get(item.id);
-    if (!prev || (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
-      byId.set(item.id, item);
-    }
-  }
-  const merged = Array.from(byId.values()).sort((a, b) => {
-    const aCustom = a.id.startsWith('recipe_monolith_') || a.id.startsWith('recipe_velvet_') || a.id.startsWith('recipe_silver_') ? 0 : 1;
-    const bCustom = b.id.startsWith('recipe_monolith_') || b.id.startsWith('recipe_velvet_') || b.id.startsWith('recipe_silver_') ? 0 : 1;
-    if (aCustom !== bCustom) return bCustom - aCustom;
-    return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
-  });
-  saveLocalTreatmentRecipes(merged, uid);
-  const defaultRecipe = merged.find((r) => r.isAccountDefault && r.status !== 'archived');
-  if (defaultRecipe) {
+  return dedupeFamilyFetch(`treatmentRecipes:${uid}`, async () => {
+    const local = getLocalTreatmentRecipes(uid);
+    let records: TreatmentRecipe[];
     try {
-      localStorage.setItem(`mimi_account_default_treatment_v1_${uid}`, defaultRecipe.id);
-    } catch {}
-  }
-  return merged;
+      records = await workspaceRecords.list<TreatmentRecipe>(uid, 'treatmentRecipes', local);
+    } catch {
+      records = local;
+    }
+    const byId = new Map<string, TreatmentRecipe>();
+    for (const item of local) {
+      if (item?.id) byId.set(item.id, item);
+    }
+    for (const item of records) {
+      if (!item?.id) continue;
+      const prev = byId.get(item.id);
+      if (!prev || (item.updatedAt || item.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+        byId.set(item.id, item);
+      }
+    }
+    const merged = Array.from(byId.values()).sort((a, b) => {
+      const aCustom = a.id.startsWith('recipe_monolith_') || a.id.startsWith('recipe_velvet_') || a.id.startsWith('recipe_silver_') ? 0 : 1;
+      const bCustom = b.id.startsWith('recipe_monolith_') || b.id.startsWith('recipe_velvet_') || b.id.startsWith('recipe_silver_') ? 0 : 1;
+      if (aCustom !== bCustom) return bCustom - aCustom;
+      return (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0);
+    });
+    saveLocalTreatmentRecipes(merged, uid);
+    const defaultRecipe = merged.find((r) => r.isAccountDefault && r.status !== 'archived');
+    if (defaultRecipe) {
+      try {
+        localStorage.setItem(`mimi_account_default_treatment_v1_${uid}`, defaultRecipe.id);
+      } catch {}
+    }
+    return merged;
+  });
 }
 
 export async function saveCompleteTreatmentRecipe(

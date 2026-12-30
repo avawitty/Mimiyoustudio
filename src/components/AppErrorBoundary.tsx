@@ -2,6 +2,8 @@ import React from 'react';
 import { RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 import { pruneLocalRecordHistory } from '../services/recordLocalStore';
 import { clearVerifiedOverflowMemoryCache } from '../services/controlledOverflow';
+import { clearLocalReadMemoCache } from '../services/localArchive';
+import { clearCollectionCacheMemo } from '../services/collectionPersistence';
 import {
   evictEphemeralLocalStorageCaches,
   revokeAllCachedBlobUrls,
@@ -92,6 +94,8 @@ export class AppErrorBoundary extends React.Component<
     this.setState({ isRecovering: true });
     try {
       clearVerifiedOverflowMemoryCache();
+      clearLocalReadMemoCache();
+      clearCollectionCacheMemo();
       revokeAllCachedBlobUrls();
       evictEphemeralLocalStorageCaches();
     } catch {

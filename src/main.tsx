@@ -19,6 +19,12 @@ installMobileRuntimeGuards({
     void import('./services/controlledOverflow')
       .then((m) => m.clearVerifiedOverflowMemoryCache())
       .catch(() => {});
+    void import('./services/localArchive')
+      .then((m) => m.clearLocalReadMemoCache())
+      .catch(() => {});
+    void import('./services/collectionPersistence')
+      .then((m) => m.clearCollectionCacheMemo())
+      .catch(() => {});
     try {
       revokeAllCachedBlobUrls();
     } catch {

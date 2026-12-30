@@ -1,7 +1,7 @@
 import { collection, doc, documentId, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, startAfter } from 'firebase/firestore';
 import { db, handleFirestoreError, isCloudUser, OperationType, uploadMediaToStorage } from './firebase';
 import { RecordConflictError, recordKey, type DurableRecord, type RecordCloudStore } from './durableRecords';
-import { encodeRecordPayload, decodeRecordPayload } from './recordPayload';
+import { encodeRecordPayload, decodeRecordPayload, offloadRecordInlineMedia } from './recordPayload';
 
 const collectionFor = (uid: string, family: string) => collection(db, 'users', uid, 'records', family, 'items');
 const CLOUD_READ_TIMEOUT_MS = 6000;
@@ -36,6 +36,8 @@ const fetchMediaBytes = async (url: string): Promise<Uint8Array> => {
     clearTimeout(timer);
   }
 };
+const inFlightCloudLists = new Map<string, Promise<DurableRecord[]>>();
+
 export const recordCloudStore: RecordCloudStore = {
   available(uid) { return isCloudUser(uid); },
   async get(uid, family, id) {
@@ -66,41 +68,68 @@ export const recordCloudStore: RecordCloudStore = {
       throw error;
     }
   },
-  async list(uid, family) {
-    const records: DurableRecord[] = [];
-    const path = `users/${uid}/records/${family}/items`;
-    const MAX_RECORD_PAGES = 10;
-    let cursor: any = null;
-    let pageCount = 0;
-    try {
-      do {
-        const page = await withCloudReadTimeout(
-          getDocs(
-            query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100))
-          ),
-          'Cloud archive read'
-        );
-        for (const snapshot of page.docs) {
-          const data = snapshot.data();
-          const payload = await decodeRecordPayload(data.payload, fetchMediaBytes);
-          records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
-            data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
-            deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });
+  async list(uid, family, knownLocal) {
+    const fetchKey = `${uid}:${family}`;
+    const existingFetch = inFlightCloudLists.get(fetchKey);
+    if (existingFetch) return existingFetch;
+    const run = (async (): Promise<DurableRecord[]> => {
+      const records: DurableRecord[] = [];
+      const path = `users/${uid}/records/${family}/items`;
+      const MAX_RECORD_PAGES = 10;
+      let cursor: any = null;
+      let pageCount = 0;
+      try {
+        do {
+          const page = await withCloudReadTimeout(
+            getDocs(
+              query(collectionFor(uid, family), orderBy(documentId()), ...(cursor ? [startAfter(cursor)] : []), limit(100))
+            ),
+            'Cloud archive read'
+          );
+          for (const snapshot of page.docs) {
+            const data = snapshot.data();
+            const localMatch = knownLocal?.get(snapshot.id);
+            if (
+              localMatch &&
+              !localMatch.pending &&
+              localMatch.changeId === data.changeId &&
+              localMatch.revision >= data.revision &&
+              Boolean(localMatch.deleted) === Boolean(data.deleted)
+            ) {
+              records.push(localMatch);
+              continue;
+            }
+            const payload = await decodeRecordPayload(data.payload, fetchMediaBytes);
+            records.push({ mutationId: recordKey(uid, family, snapshot.id), uid, recordFamily: family, id: snapshot.id,
+              data: payload, revision: data.revision, changeId: data.changeId, writerId: 'cloud', pending: false,
+              deleted: data.deleted, createdAt: data.updatedAt?.toMillis?.() || 0 });
+          }
+          pageCount += 1;
+          cursor = page.size === 100 && pageCount < MAX_RECORD_PAGES ? page.docs.at(-1) : null;
+        } while (cursor);
+        return records;
+      } catch (error) {
+        if (isPermissionDenied(error)) {
+          handleFirestoreError(error, OperationType.LIST, path);
         }
-        pageCount += 1;
-        cursor = page.size === 100 && pageCount < MAX_RECORD_PAGES ? page.docs.at(-1) : null;
-      } while (cursor);
-      return records;
-    } catch (error) {
-      if (isPermissionDenied(error)) {
-        handleFirestoreError(error, OperationType.LIST, path);
+        throw error;
       }
-      throw error;
+    })();
+    inFlightCloudLists.set(fetchKey, run);
+    try {
+      return await run;
+    } finally {
+      if (inFlightCloudLists.get(fetchKey) === run) {
+        inFlightCloudLists.delete(fetchKey);
+      }
     }
   },
   async save(record) {
     if (!isCloudUser(record.uid)) throw new Error('Account sync is unavailable. This record is saved on your device.');
-    const payload = await encodeRecordPayload(record.data, blob => uploadMediaToStorage(record.uid, 'exports', blob, `record_${crypto.randomUUID()}.json`));
+    const offloadedData = await offloadRecordInlineMedia(record.data, media =>
+      uploadMediaToStorage(record.uid, 'specimens', media, undefined, { scope: 'private' })
+    );
+    const payload = await encodeRecordPayload(offloadedData, blob => uploadMediaToStorage(record.uid, 'exports', blob, `record_${crypto.randomUUID()}.json`));
     const path = `users/${record.uid}/records/${record.recordFamily}/items/${record.id}`;
     const ref = doc(collectionFor(record.uid, record.recordFamily), record.id);
     try {

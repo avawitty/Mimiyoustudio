@@ -1,10 +1,11 @@
 import { CHAMBER_ARCHITECTURE, INTERIOR_TYPOLOGIES, type InteriorChamberId } from '../data/chamberArchitecture';
 import { ChamberInterior, ChamberInstruments } from './ChamberInterior';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ArrowUpRight, Check, Copy, Search, X } from 'lucide-react';
 import type { ViewMode } from './NavigationMenu';
 import { MimiWordmark } from './MimiWordmark';
 import { McpSetupAssistant } from './McpSetupAssistant';
+import { ColophonLicensesPanel } from './ColophonLicensesPanel';
 import {
   COLOPHON_CHAMBERS,
   COLOPHON_ESSAY,
@@ -20,18 +21,64 @@ import {
 } from '../data/colophonData';
 import { describeColophonCapability } from '../utils/interiorContinuity';
 
+type ColophonTopTab = 'overview' | 'licenses';
+
+function resolveInitialColophonTab(): ColophonTopTab {
+  if (typeof window === 'undefined') return 'overview';
+  const params = new URLSearchParams(window.location.search);
+  const tabParam = (params.get('tab') || '').toLowerCase();
+  const hash = (window.location.hash || '').toLowerCase();
+  if (tabParam === 'licenses' || hash === '#licenses') {
+    return 'licenses';
+  }
+  return 'overview';
+}
+
 interface ColophonChamberProps {
   onSelectView: (view: ViewMode) => void;
   onOpenPatronageModal?: (tab?: 'plans' | 'mimi-key') => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 export const ColophonChamber: React.FC<ColophonChamberProps> = ({
   onSelectView,
   onOpenPatronageModal,
+  onNavigatePath,
 }) => {
+  const [activeTopTab, setActiveTopTab] = useState<ColophonTopTab>(resolveInitialColophonTab);
   const [selectedPhase, setSelectedPhase] = useState<ColophonPhaseId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedMcpSnippet, setCopiedMcpSnippet] = useState(false);
+
+  useEffect(() => {
+    const syncTabFromLocation = () => {
+      setActiveTopTab(resolveInitialColophonTab());
+    };
+    window.addEventListener('popstate', syncTabFromLocation);
+    window.addEventListener('hashchange', syncTabFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncTabFromLocation);
+      window.removeEventListener('hashchange', syncTabFromLocation);
+    };
+  }, []);
+
+  const selectTopTab = (nextTab: ColophonTopTab) => {
+    setActiveTopTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const nextUrl = nextTab === 'licenses' ? '/colophon?tab=licenses' : '/colophon';
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        window.history.replaceState({}, '', nextUrl);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleLegalLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (!onNavigatePath) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onNavigatePath(path);
+  };
 
   const mcpEndpointUrl = useMemo(() => {
     if (typeof window !== 'undefined' && window.location?.origin) {
@@ -82,8 +129,88 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
   return (
     <ChamberInterior chamber="colophon"
       data-testid="colophon-chamber"
-      className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8 sm:py-12 space-y-12 text-nous-text"
+      className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-8 sm:py-12 space-y-10 text-nous-text"
     >
+      {/* Top-Level Section Tabs: Colophon & Guide vs. License Notices */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-nous-border/70 pb-4">
+        <div
+          role="tablist"
+          aria-label="Colophon sections"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              selectTopTab(activeTopTab === 'overview' ? 'licenses' : 'overview');
+            }
+          }}
+          className="inline-flex items-center gap-1 p-1 rounded-xl bg-nous-surface/70 border border-nous-border/70 self-start"
+        >
+          <button
+            id="colophon-tab-overview"
+            type="button"
+            role="tab"
+            aria-selected={activeTopTab === 'overview'}
+            aria-controls="colophon-overview-panel"
+            data-testid="colophon-tab-overview"
+            onClick={() => selectTopTab('overview')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTopTab === 'overview'
+                ? 'bg-white dark:bg-[#1E1D1B] text-nous-text shadow-2xs'
+                : 'text-nous-subtle hover:text-nous-text'
+            }`}
+          >
+            Colophon &amp; Guide
+          </button>
+          <button
+            id="colophon-tab-licenses"
+            type="button"
+            role="tab"
+            aria-selected={activeTopTab === 'licenses'}
+            aria-controls="colophon-licenses-panel"
+            data-testid="colophon-tab-licenses"
+            onClick={() => selectTopTab('licenses')}
+            className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTopTab === 'licenses'
+                ? 'bg-white dark:bg-[#1E1D1B] text-nous-text shadow-2xs'
+                : 'text-nous-subtle hover:text-nous-text'
+            }`}
+          >
+            License Notices
+          </button>
+        </div>
+
+        <nav
+          aria-label="Legal policy links"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle"
+        >
+          <a
+            href="/privacy"
+            onClick={(e) => handleLegalLinkClick(e, '/privacy')}
+            data-testid="colophon-top-privacy-link"
+            className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+          >
+            Privacy Policy
+          </a>
+          <span aria-hidden="true">·</span>
+          <a
+            href="/tos"
+            onClick={(e) => handleLegalLinkClick(e, '/tos')}
+            data-testid="colophon-top-tos-link"
+            className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+          >
+            Terms of Service
+          </a>
+        </nav>
+      </div>
+
+      {activeTopTab === 'licenses' ? (
+        <ColophonLicensesPanel onNavigatePath={onNavigatePath} />
+      ) : (
+      <div
+        id="colophon-overview-panel"
+        role="tabpanel"
+        aria-labelledby="colophon-tab-overview"
+        className="space-y-12"
+      >
       {/* SECTION 01: COLOPHON ESSAY PLATE — MIMI, IN SEVERAL SENSES */}
       <article
         id="colophon-essay"
@@ -1141,7 +1268,38 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
             </p>
           </div>
         </div>
+
+        <div className="pt-5 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-3 font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle">
+          <span>Attribution &amp; Legal Records</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <button
+              type="button"
+              onClick={() => selectTopTab('licenses')}
+              className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              License Notices
+            </button>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/privacy"
+              onClick={(e) => handleLegalLinkClick(e, '/privacy')}
+              className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+            >
+              Privacy Policy
+            </a>
+            <span aria-hidden="true">·</span>
+            <a
+              href="/tos"
+              onClick={(e) => handleLegalLinkClick(e, '/tos')}
+              className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+            >
+              Terms of Service
+            </a>
+          </div>
+        </div>
       </footer>
+      </div>
+      )}
     </ChamberInterior>
   );
 };

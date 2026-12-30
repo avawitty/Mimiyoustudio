@@ -23,7 +23,7 @@ export interface RecordLocalStore {
 export interface RecordCloudStore {
   available(uid: string): boolean;
   get?(uid: string, family: RecordFamily, id: string): Promise<DurableRecord | null>;
-  list(uid: string, family: RecordFamily): Promise<DurableRecord[]>;
+  list(uid: string, family: RecordFamily, knownLocal?: ReadonlyMap<string, DurableRecord>): Promise<DurableRecord[]>;
   save(record: DurableRecord): Promise<number>;
 }
 export interface RecordSaveStatus {
@@ -158,8 +158,18 @@ export class DurableRecordRepository {
       let readError: unknown;
       if (this.cloud.available(uid)) {
         try {
-          for (const remote of await this.cloud.list(uid, family)) {
+          for (const remote of await this.cloud.list(uid, family, byId)) {
             const current = byId.get(remote.id);
+            // Skip redundant readwrite IDB transactions when local state already matches the remote snapshot.
+            if (
+              current &&
+              !current.pending &&
+              current.revision >= remote.revision &&
+              (current.revision > remote.revision ||
+                (current.changeId === remote.changeId && current.deleted === remote.deleted))
+            ) {
+              continue;
+            }
             // Pending local work always survives an older/newer server snapshot.
             if (!current || !current.pending) {
               const saved = await this.local.update(uid, family, remote.id, previous => previous && (previous.pending || previous.revision >= remote.revision) ? previous : { ...remote, mutationId: recordKey(uid, family, remote.id), pending: false });
