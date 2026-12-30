@@ -1,4 +1,4 @@
-import type { AspectRatio, ZineMetadata } from '../types';
+import type { AspectRatio, StudioPlateBinding, ZineMetadata } from '../types';
 import { hasConceptualOrFictionalStaging } from './compositionalIntentCompiler';
 
 export interface BatchImageTarget {
@@ -8,6 +8,20 @@ export interface BatchImageTarget {
   prompt: string;
   aspectRatio: AspectRatio;
   hasDevelopedPhoto: boolean;
+  isDirectPhotoLocked?: boolean;
+}
+
+/**
+ * Returns true if a plate binding uses an uploaded user photo directly
+ * (so batch rendering keeps the user's photo and skips AI image generation for that plate).
+ */
+export function isDirectPhotoLocked(binding?: StudioPlateBinding | null): boolean {
+  return Boolean(
+    binding &&
+      binding.imageUsage === 'direct' &&
+      binding.referenceImageUrl &&
+      binding.referenceImageUrl.trim().length > 0
+  );
 }
 
 /**
@@ -26,7 +40,8 @@ export function isDevelopedImageUrl(url?: string | null): boolean {
 
 /**
  * Collects all visual plates across a zine (Cover, every Act spread, and Screenwrite frame)
- * so the "Generate Images" batch action renders the entire spread rather than a single plate.
+ * so batch rendering or the Plate Proofing sheet can target the full spread or individual plates.
+ * Direct-photo plates (`imageUsage === 'direct'`) are skipped during batch generation.
  */
 export function collectZineBatchImageTargets(
   metadata: ZineMetadata,
@@ -34,6 +49,7 @@ export function collectZineBatchImageTargets(
     includeAlreadyDeveloped?: boolean;
     defaultActAspectRatios?: AspectRatio[];
     forceFullSpread?: boolean;
+    includeDirectPhotoLocked?: boolean;
   }
 ): BatchImageTarget[] {
   const targets: BatchImageTarget[] = [];
@@ -42,9 +58,15 @@ export function collectZineBatchImageTargets(
     : '';
 
   const coverBinding = metadata.content.studioPlateBindings?.find((b) => b.slot === 'cover');
-  const coverUrl = metadata.coverImageUrl || metadata.content.coverMediaUrl;
+  const coverDirectLocked = isDirectPhotoLocked(coverBinding);
+  const coverUrl =
+    (coverDirectLocked ? coverBinding?.referenceImageUrl : undefined) ||
+    metadata.coverImageUrl ||
+    metadata.content.coverMediaUrl;
+  const coverExactPrompt =
+    coverBinding?.promptMode === 'direct' ? coverBinding.imagePrompt?.trim() : undefined;
   const coverPrompt = (
-    (coverBinding?.promptMode !== 'oracle_seed' && coverBinding?.imagePrompt?.trim()) ||
+    coverExactPrompt ||
     metadata.coverImagePrompt ||
     metadata.content.coverImagePrompt ||
     coverBinding?.imagePrompt?.trim() ||
@@ -58,18 +80,23 @@ export function collectZineBatchImageTargets(
     label: 'Cover Plate',
     prompt: `${coverPrompt}${creativeSuffix}`.trim(),
     aspectRatio: '3:4',
-    hasDevelopedPhoto: isDevelopedImageUrl(coverUrl),
+    hasDevelopedPhoto: coverDirectLocked || isDevelopedImageUrl(coverUrl),
+    isDirectPhotoLocked: coverDirectLocked,
   });
 
   const pages = Array.isArray(metadata.content.pages) ? metadata.content.pages : [];
   pages.forEach((page, idx) => {
-    const pageUrl = page.originalMediaUrl || (page as any).imageUrl;
-    const directBindingPrompt =
-      page.studioPlateBinding?.promptMode !== 'oracle_seed'
-        ? page.studioPlateBinding?.imagePrompt?.trim()
+    const pageDirectLocked = isDirectPhotoLocked(page.studioPlateBinding);
+    const pageUrl =
+      (pageDirectLocked ? page.studioPlateBinding?.referenceImageUrl : undefined) ||
+      page.originalMediaUrl ||
+      (page as any).imageUrl;
+    const exactBindingPrompt =
+      page.studioPlateBinding?.promptMode === 'direct'
+        ? page.studioPlateBinding.imagePrompt?.trim()
         : undefined;
     const prompt = (
-      directBindingPrompt ||
+      exactBindingPrompt ||
       page.imagePrompt ||
       (page as any).visualPrompt ||
       page.studioPlateBinding?.imagePrompt?.trim() ||
@@ -85,7 +112,8 @@ export function collectZineBatchImageTargets(
       label: `Plate ${String(page.pageNumber || idx + 1).padStart(2, '0')}`,
       prompt: `${prompt}${creativeSuffix}`.trim(),
       aspectRatio,
-      hasDevelopedPhoto: isDevelopedImageUrl(pageUrl),
+      hasDevelopedPhoto: pageDirectLocked || isDevelopedImageUrl(pageUrl),
+      isDirectPhotoLocked: pageDirectLocked,
     });
   });
 
@@ -102,15 +130,20 @@ export function collectZineBatchImageTargets(
       prompt: `${swPrompt}${creativeSuffix}`.trim(),
       aspectRatio: '4:3',
       hasDevelopedPhoto: isDevelopedImageUrl(screenwrite.imageUrl),
+      isDirectPhotoLocked: false,
     });
   }
 
+  const eligible = options?.includeDirectPhotoLocked
+    ? targets
+    : targets.filter((t) => !t.isDirectPhotoLocked);
+
   if (options?.includeAlreadyDeveloped || options?.forceFullSpread) {
-    return targets;
+    return eligible;
   }
-  const undeveloped = targets.filter((t) => !t.hasDevelopedPhoto);
-  // If every plate already has a developed image, regenerate all plates across the spread fresh
-  return undeveloped.length > 0 ? undeveloped : targets;
+  const undeveloped = eligible.filter((t) => !t.hasDevelopedPhoto);
+  // If every eligible plate already has a developed image, regenerate eligible plates fresh (still skipping direct user photos)
+  return undeveloped.length > 0 ? undeveloped : eligible;
 }
 
 /**

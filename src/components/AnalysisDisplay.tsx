@@ -27,6 +27,7 @@ import {
   PlateReference,
   AttractionCuriositySynthesis,
   MarketResearchBriefPlate,
+  StudioPlateBinding,
 } from '../types';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
@@ -45,7 +46,11 @@ import {
   editImageWithTreatmentSpec,
   requestMarketResearchBrief,
 } from '../services/geminiService';
-import { isResolvableConditioningImageUrl } from '../utils/studioInheritance';
+import {
+  assignDirectionToZinePage,
+  isResolvableConditioningImageUrl,
+} from '../utils/studioInheritance';
+import { EditionPlateProofingPanel } from './EditionPlateProofingPanel';
 import {
   addToPocket,
   saveZineToProfile,
@@ -2077,6 +2082,414 @@ export const AnalysisDisplay: React.FC<{
     setRevisionNotice('Stopping remaining image generations…');
   };
 
+  const [showProofingPanel, setShowProofingPanel] = useState(false);
+
+  const persistEditionMutation = (nextMeta: ZineMetadata) => {
+    latestMetadata.current = nextMeta;
+    setMetadata(nextMeta);
+    saveZineLocally(nextMeta, uid);
+    if (user && nextMeta.userId === uid) {
+      issuePersistence.saveNow(nextMeta).catch(() => {});
+      saveZineToProfile(
+        uid,
+        nextMeta.userHandle || profile?.handle || 'subject_01',
+        nextMeta.userAvatar || profile?.photoURL,
+        nextMeta.content,
+        nextMeta.tone,
+        nextMeta.coverImageUrl || undefined,
+        nextMeta.isDeepThinking,
+        {
+          existing: nextMeta,
+          existingId: nextMeta.id,
+          lifecycleState: nextMeta.lifecycleState,
+        }
+      ).catch(() => {});
+    }
+  };
+
+  const applyGeneratedUrlToMeta = (
+    prev: ZineMetadata,
+    target: 'cover' | 'screenwrite' | number,
+    generatedUrl: string
+  ): ZineMetadata => {
+    if (target === 'cover') {
+      return {
+        ...prev,
+        coverImageUrl: generatedUrl,
+        content: {
+          ...prev.content,
+          coverMediaUrl: generatedUrl,
+        },
+      };
+    }
+    if (target === 'screenwrite') {
+      const sw = prev.content.screenwritePlate || screenwritePlate;
+      return {
+        ...prev,
+        content: {
+          ...prev.content,
+          screenwritePlate: {
+            ...sw,
+            imageUrl: generatedUrl,
+          },
+        },
+      };
+    }
+    const nextPages = [...prev.content.pages];
+    if (nextPages[target]) {
+      nextPages[target] = {
+        ...nextPages[target],
+        originalMediaUrl: generatedUrl,
+        imageUrl: generatedUrl,
+      } as ZinePage;
+    }
+    return {
+      ...prev,
+      content: {
+        ...prev.content,
+        pages: nextPages,
+      },
+    };
+  };
+
+  const renderSingleBatchTarget = async (
+    currentMeta: ZineMetadata,
+    target: ReturnType<typeof collectZineBatchImageTargets>[number]
+  ): Promise<string> => {
+    const targetPlate =
+      typeof target.target === 'number'
+        ? currentMeta.content.pages?.[target.target]
+        : undefined;
+    const targetBinding =
+      target.target === 'cover'
+        ? currentMeta.content.studioPlateBindings?.find((b) => b.slot === 'cover')
+        : targetPlate?.studioPlateBinding;
+    const coverBoundTreatment =
+      target.target === 'cover' &&
+      targetBinding?.treatmentMode === 'override' &&
+      targetBinding.treatmentRecipeId
+        ? [...getLocalTreatmentRecipes(uid), ...CANONICAL_TREATMENT_SETS].find(
+            (t) => t.id === targetBinding.treatmentRecipeId
+          ) || null
+        : null;
+    const plateLevelTreatment =
+      targetBinding?.treatmentMode === 'none'
+        ? null
+        : coverBoundTreatment ?? targetPlate?.treatmentOverride ?? zineTreatmentObject;
+
+    const rawTargetRefs =
+      target.target === 'cover'
+        ? currentMeta.content.coverConditioningReferences || []
+        : targetPlate?.references || [];
+
+    const verifiedVisualRefs = rawTargetRefs
+      .filter(
+        (ref) =>
+          ref.allowGeneration !== false &&
+          isResolvableConditioningImageUrl(ref.thumbnailUrl)
+      )
+      .map((ref) => ({
+        objectId: ref.specimenId,
+        handle: ref.handle,
+        title: ref.displayName || ref.handle,
+        role: ref.translationRole || 'character',
+        imageInput: ref.thumbnailUrl!,
+        allowGeneration: true,
+        preserveDirectives: ref.preserveDirectives,
+        excludeDirectives: ref.excludeDirectives,
+      }));
+
+    const manifestSnapshots = (
+      currentMeta.referenceManifest ||
+      (currentMeta.content as any)?.referenceManifest ||
+      []
+    ) as import('../types').ZineReferenceSnapshot[];
+    const imageRoutedPlateDirectives = compileImagePlateReferenceDirectives(
+      manifestSnapshots.map((snap) => ({
+        id: snap.id,
+        sourceObjectId: snap.specimenId || snap.id,
+        sourceType: 'specimen' as const,
+        objectName: snap.title,
+        previewUrl: snap.imageUrl,
+        roles: [],
+        scope: 'zine' as const,
+        influenceStrength: 0.85,
+        userInstruction: snap.directive || '',
+        starTag: snap.starTag,
+        originSourceType: snap.sourceType,
+        applicationTarget: snap.applicationTarget,
+        directive: snap.directive,
+        paletteHex: snap.paletteHex,
+        materialNotes: snap.materialNotes,
+        conceptualBrief: snap.conceptualBrief,
+        visibility: snap.visibility,
+      })),
+      {
+        isCover: target.target === 'cover',
+        plateIndex: typeof target.target === 'number' ? target.target : undefined,
+        plateTitle: targetPlate?.headline,
+      }
+    );
+
+    const routedPrompt = imageRoutedPlateDirectives.promptBlock
+      ? `${target.prompt}\n\n${imageRoutedPlateDirectives.promptBlock}`
+      : target.prompt;
+
+    const manifestVisualRefs = imageRoutedPlateDirectives.matchedBindings
+      .filter((b) => isResolvableConditioningImageUrl(b.previewUrl))
+      .map((b) => ({
+        objectId: b.sourceObjectId,
+        handle: b.starTag || b.objectName,
+        title: b.objectName,
+        role: 'object' as const,
+        imageInput: b.previewUrl!,
+        allowGeneration: true,
+        preserveDirectives: b.directive ? [b.directive] : undefined,
+      }));
+
+    const combinedVisualRefs = [
+      ...verifiedVisualRefs,
+      ...manifestVisualRefs.filter(
+        (mv) => !verifiedVisualRefs.some((vr) => vr.objectId === mv.objectId)
+      ),
+    ];
+
+    if (combinedVisualRefs.length > 0) {
+      const translated = await translateVisualAssetWithProvider({
+        prompt: routedPrompt,
+        aspectRatio: target.aspectRatio,
+        size: '1K',
+        studioQuality: false,
+        translationMode: 'translation',
+        referenceImages: combinedVisualRefs,
+        allowFallbackToInterpretation: false,
+      });
+      if (plateLevelTreatment) {
+        try {
+          const treated = await editImageWithTreatmentSpec({
+            imageUrl: translated.imageUrl,
+            treatment: plateLevelTreatment,
+            intensity: currentMeta.content.treatmentIntensity ?? 80,
+            aspectRatio: target.aspectRatio,
+          });
+          return treated.imageUrl;
+        } catch {
+          return translated.imageUrl;
+        }
+      }
+      return translated.imageUrl;
+    }
+
+    if (plateLevelTreatment) {
+      const res = await generateAndTreatZineImage({
+        prompt: routedPrompt,
+        aspectRatio: target.aspectRatio,
+        size: '1K',
+        studioQuality: false,
+        treatment: plateLevelTreatment,
+        intensity: currentMeta.content.treatmentIntensity ?? 80,
+        executionMode: currentMeta.content.treatmentExecutionMode,
+      });
+      return res.imageUrl;
+    }
+    return generateZineImage(routedPrompt, target.aspectRatio, '1K', false);
+  };
+
+  // Single-plate render (renders ONLY the chosen scene/cover without generating Cover or touching any other plate)
+  const handleGenerateSinglePlate = async (plateTarget: 'cover' | number) => {
+    if (isBatchGeneratingImages) return;
+    const currentMeta = latestMetadata.current;
+    const defaultActAspectRatios = (currentMeta.content.pages || []).map(
+      (_, idx) => activePresentationTokens.getPlateGridSpans(idx).mediaAspectRatio
+    );
+    const allTargets = collectZineBatchImageTargets(currentMeta, {
+      defaultActAspectRatios,
+      includeAlreadyDeveloped: true,
+      includeDirectPhotoLocked: false,
+    });
+    const matched = allTargets.find((t) => t.target === plateTarget);
+    if (!matched) {
+      setRevisionNotice(
+        plateTarget === 'cover'
+          ? 'Cover is locked to your uploaded photo. Switch it to AI reference first to render.'
+          : 'This plate is locked to your uploaded photo.'
+      );
+      return;
+    }
+
+    setBatchActiveKeys((prev) => {
+      const next = new Set(prev);
+      next.add(matched.key);
+      return next;
+    });
+    setRevisionNotice(`Rendering ${matched.label}…`);
+
+    try {
+      const generatedUrl = await renderSingleBatchTarget(currentMeta, matched);
+      if (generatedUrl) {
+        const updatedMeta = applyGeneratedUrlToMeta(
+          latestMetadata.current,
+          matched.target,
+          generatedUrl
+        );
+        persistEditionMutation(updatedMeta);
+        setRevisionNotice(`Rendered ${matched.label}. Other plates untouched.`);
+      } else {
+        setRevisionNotice(`Could not render ${matched.label}. Please try again.`);
+      }
+    } catch (err) {
+      console.warn(`Single plate generation failed for ${matched.label}:`, err);
+      setRevisionNotice(`Render failed for ${matched.label}. Please try again.`);
+    } finally {
+      setBatchActiveKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(matched.key);
+        return next;
+      });
+    }
+  };
+
+  const handleUpdateProofPrompt = (target: 'cover' | number, nextPrompt: string) => {
+    const prev = latestMetadata.current;
+    if (target === 'cover') {
+      const nextBindings = (prev.content.studioPlateBindings || []).map((b) =>
+        b.slot === 'cover'
+          ? {
+              ...b,
+              ...(b.promptMode === 'direct' ? { imagePrompt: nextPrompt } : {}),
+            }
+          : b
+      );
+      const nextMeta: ZineMetadata = {
+        ...prev,
+        content: {
+          ...prev.content,
+          coverImagePrompt: nextPrompt,
+          ...(prev.content.studioPlateBindings ? { studioPlateBindings: nextBindings } : {}),
+        },
+      };
+      persistEditionMutation(nextMeta);
+      return;
+    }
+    const nextPages = [...(prev.content.pages || [])];
+    const page = nextPages[target];
+    if (!page) return;
+    nextPages[target] = {
+      ...page,
+      imagePrompt: nextPrompt,
+      ...(page.studioPlateBinding
+        ? {
+            studioPlateBinding: {
+              ...page.studioPlateBinding,
+              ...(page.studioPlateBinding.promptMode === 'direct'
+                ? { imagePrompt: nextPrompt }
+                : {}),
+            },
+          }
+        : {}),
+    };
+    persistEditionMutation({
+      ...prev,
+      content: {
+        ...prev.content,
+        pages: nextPages,
+      },
+    });
+  };
+
+  const handleSwitchCoverUsage = (usage: 'direct' | 'reference') => {
+    const prev = latestMetadata.current;
+    const bindings = prev.content.studioPlateBindings || [];
+    const existingCover = bindings.find((b) => b.slot === 'cover');
+    if (!existingCover) return;
+    const nextBindings = bindings.map((b) =>
+      b.slot === 'cover' ? { ...b, imageUsage: usage } : b
+    );
+    const nextCoverRefs =
+      usage === 'reference' && existingCover.referenceImageUrl
+        ? [
+            ...(prev.content.coverConditioningReferences || []).filter(
+              (r) => !String(r.specimenId || '').startsWith('plate_ref_')
+            ),
+            {
+              specimenId: `plate_ref_cover_${existingCover.referenceImageName || 'photo'}`,
+              handle: existingCover.referenceImageName || 'Cover Photo',
+              displayName: existingCover.referenceImageName || 'Cover Photo',
+              kind: 'artwork' as const,
+              sourceChamber: 'upload' as const,
+              usage: ['image', 'style'] as PlateReference['usage'],
+              strength: 'strong' as const,
+              thumbnailUrl: existingCover.referenceImageUrl,
+              translationRole: 'image' as const,
+              allowGeneration: true,
+              allowPublication: false,
+            },
+          ]
+        : (prev.content.coverConditioningReferences || []).filter(
+            (r) => !String(r.specimenId || '').startsWith('plate_ref_')
+          );
+
+    const nextMeta: ZineMetadata = {
+      ...prev,
+      coverImageUrl:
+        usage === 'direct' && existingCover.referenceImageUrl
+          ? existingCover.referenceImageUrl
+          : prev.coverImageUrl,
+      content: {
+        ...prev.content,
+        coverMediaUrl:
+          usage === 'direct' && existingCover.referenceImageUrl
+            ? existingCover.referenceImageUrl
+            : prev.content.coverMediaUrl,
+        studioPlateBindings: nextBindings,
+        coverConditioningReferences: nextCoverRefs,
+      },
+    };
+    persistEditionMutation(nextMeta);
+    setRevisionNotice(
+      usage === 'direct'
+        ? 'Cover locked to your photo (skipped on render).'
+        : 'Cover photo switched to AI visual reference. You can now render Cover.'
+    );
+  };
+
+  const handleAssignUnmatchedDirection = (
+    direction: StudioPlateBinding,
+    pageIndex: number
+  ) => {
+    const prev = latestMetadata.current;
+    const nextContent = assignDirectionToZinePage({
+      content: prev.content,
+      direction,
+      pageIndex,
+      availableDolls: getLocalDolls(uid),
+      availableTreatments: [...getLocalTreatmentRecipes(uid), ...CANONICAL_TREATMENT_SETS],
+    });
+    persistEditionMutation({
+      ...prev,
+      content: nextContent,
+    });
+    setRevisionNotice(
+      `Assigned "${direction.sceneLabel || direction.label}" to Plate ${String(
+        pageIndex + 1
+      ).padStart(2, '0')}.`
+    );
+  };
+
+  const handleDismissUnmatchedDirection = (direction: StudioPlateBinding) => {
+    const prev = latestMetadata.current;
+    const remaining = (prev.content.unmatchedPlateDirections || []).filter(
+      (d) => (d.id || d.slot) !== (direction.id || direction.slot)
+    );
+    persistEditionMutation({
+      ...prev,
+      content: {
+        ...prev.content,
+        unmatchedPlateDirections: remaining.length > 0 ? remaining : undefined,
+      },
+    });
+  };
+
   const handleGenerateAllImages = async () => {
     if (isBatchGeneratingImages) return;
     const baseMeta = latestMetadata.current;
@@ -2093,8 +2506,9 @@ export const AnalysisDisplay: React.FC<{
     let targets = collectZineBatchImageTargets(currentMeta, {
       defaultActAspectRatios,
     });
-    // If only Screenwrite looked undeveloped because Cover/Acts held uploaded refs or prefilled URLs
-    // and no AI spread generation has occurred yet, generate the full spread (Cover + all Acts + Screenwrite).
+    // If only Screenwrite looked undeveloped because non-direct plates held prefilled URLs
+    // and no AI spread generation has occurred yet, generate non-direct spread plates
+    // (direct-photo Cover stays skipped automatically).
     const hasOnlyScreenwrite =
       targets.length === 1 &&
       targets[0].key === 'screenwrite' &&
@@ -2111,196 +2525,11 @@ export const AnalysisDisplay: React.FC<{
     batchCancelRef.current = false;
     setIsBatchGeneratingImages(true);
     setBatchImageProgress({ completed: 0, total: targets.length, failed: 0 });
-    setRevisionNotice(`Generating ${targets.length} spread images…`);
+    setRevisionNotice(`Rendering ${targets.length} plates…`);
 
     let completedCount = 0;
     let failedCount = 0;
     let workingMeta: ZineMetadata = currentMeta;
-
-    const applyGeneratedUrlToMeta = (
-      prev: ZineMetadata,
-      target: (typeof targets)[number]['target'],
-      generatedUrl: string
-    ): ZineMetadata => {
-      if (target === 'cover') {
-        return {
-          ...prev,
-          coverImageUrl: generatedUrl,
-          content: {
-            ...prev.content,
-            coverMediaUrl: generatedUrl,
-          },
-        };
-      }
-      if (target === 'screenwrite') {
-        const sw = prev.content.screenwritePlate || screenwritePlate;
-        return {
-          ...prev,
-          content: {
-            ...prev.content,
-            screenwritePlate: {
-              ...sw,
-              imageUrl: generatedUrl,
-            },
-          },
-        };
-      }
-      const nextPages = [...prev.content.pages];
-      if (nextPages[target]) {
-        nextPages[target] = {
-          ...nextPages[target],
-          originalMediaUrl: generatedUrl,
-          imageUrl: generatedUrl,
-        } as ZinePage;
-      }
-      return {
-        ...prev,
-        content: {
-          ...prev.content,
-          pages: nextPages,
-        },
-      };
-    };
-
-    const generateSingleTarget = async (target: (typeof targets)[number]): Promise<string> => {
-      const targetPlate =
-        typeof target.target === 'number'
-          ? currentMeta.content.pages?.[target.target]
-          : undefined;
-      const targetBinding =
-        target.target === 'cover'
-          ? currentMeta.content.studioPlateBindings?.find((b) => b.slot === 'cover')
-          : targetPlate?.studioPlateBinding;
-      const coverBoundTreatment =
-        target.target === 'cover' &&
-        targetBinding?.treatmentMode === 'override' &&
-        targetBinding.treatmentRecipeId
-          ? [...getLocalTreatmentRecipes(uid), ...CANONICAL_TREATMENT_SETS].find(
-              (t) => t.id === targetBinding.treatmentRecipeId
-            ) || null
-          : null;
-      const plateLevelTreatment =
-        targetBinding?.treatmentMode === 'none'
-          ? null
-          : coverBoundTreatment ?? targetPlate?.treatmentOverride ?? zineTreatmentObject;
-
-      const rawTargetRefs =
-        target.target === 'cover'
-          ? currentMeta.content.coverConditioningReferences || []
-          : targetPlate?.references || [];
-
-      const verifiedVisualRefs = rawTargetRefs
-        .filter(
-          (ref) =>
-            ref.allowGeneration !== false &&
-            isResolvableConditioningImageUrl(ref.thumbnailUrl)
-        )
-        .map((ref) => ({
-          objectId: ref.specimenId,
-          handle: ref.handle,
-          title: ref.displayName || ref.handle,
-          role: ref.translationRole || 'character',
-          imageInput: ref.thumbnailUrl!,
-          allowGeneration: true,
-          preserveDirectives: ref.preserveDirectives,
-          excludeDirectives: ref.excludeDirectives,
-        }));
-
-      const manifestSnapshots = (
-        currentMeta.referenceManifest ||
-        (currentMeta.content as any)?.referenceManifest ||
-        []
-      ) as import('../types').ZineReferenceSnapshot[];
-      const imageRoutedPlateDirectives = compileImagePlateReferenceDirectives(
-        manifestSnapshots.map((snap) => ({
-          id: snap.id,
-          sourceObjectId: snap.specimenId || snap.id,
-          sourceType: 'specimen' as const,
-          objectName: snap.title,
-          previewUrl: snap.imageUrl,
-          roles: [],
-          scope: 'zine' as const,
-          influenceStrength: 0.85,
-          userInstruction: snap.directive || '',
-          starTag: snap.starTag,
-          originSourceType: snap.sourceType,
-          applicationTarget: snap.applicationTarget,
-          directive: snap.directive,
-          paletteHex: snap.paletteHex,
-          materialNotes: snap.materialNotes,
-          conceptualBrief: snap.conceptualBrief,
-          visibility: snap.visibility,
-        })),
-        {
-          isCover: target.target === 'cover',
-          plateIndex: typeof target.target === 'number' ? target.target : undefined,
-          plateTitle: targetPlate?.headline,
-        }
-      );
-
-      const routedPrompt = imageRoutedPlateDirectives.promptBlock
-        ? `${target.prompt}\n\n${imageRoutedPlateDirectives.promptBlock}`
-        : target.prompt;
-
-      const manifestVisualRefs = imageRoutedPlateDirectives.matchedBindings
-        .filter((b) => isResolvableConditioningImageUrl(b.previewUrl))
-        .map((b) => ({
-          objectId: b.sourceObjectId,
-          handle: b.starTag || b.objectName,
-          title: b.objectName,
-          role: 'object' as const,
-          imageInput: b.previewUrl!,
-          allowGeneration: true,
-          preserveDirectives: b.directive ? [b.directive] : undefined,
-        }));
-
-      const combinedVisualRefs = [
-        ...verifiedVisualRefs,
-        ...manifestVisualRefs.filter(
-          (mv) => !verifiedVisualRefs.some((vr) => vr.objectId === mv.objectId)
-        ),
-      ];
-
-      if (combinedVisualRefs.length > 0) {
-        const translated = await translateVisualAssetWithProvider({
-          prompt: routedPrompt,
-          aspectRatio: target.aspectRatio,
-          size: '1K',
-          studioQuality: false,
-          translationMode: 'translation',
-          referenceImages: combinedVisualRefs,
-          allowFallbackToInterpretation: false,
-        });
-        if (plateLevelTreatment) {
-          try {
-            const treated = await editImageWithTreatmentSpec({
-              imageUrl: translated.imageUrl,
-              treatment: plateLevelTreatment,
-              intensity: currentMeta.content.treatmentIntensity ?? 80,
-              aspectRatio: target.aspectRatio,
-            });
-            return treated.imageUrl;
-          } catch {
-            return translated.imageUrl;
-          }
-        }
-        return translated.imageUrl;
-      }
-
-      if (plateLevelTreatment) {
-        const res = await generateAndTreatZineImage({
-          prompt: routedPrompt,
-          aspectRatio: target.aspectRatio,
-          size: '1K',
-          studioQuality: false,
-          treatment: plateLevelTreatment,
-          intensity: currentMeta.content.treatmentIntensity ?? 80,
-          executionMode: currentMeta.content.treatmentExecutionMode,
-        });
-        return res.imageUrl;
-      }
-      return generateZineImage(routedPrompt, target.aspectRatio, '1K', false);
-    };
 
     try {
       await runWithConcurrency(
@@ -2315,11 +2544,11 @@ export const AnalysisDisplay: React.FC<{
           try {
             let generatedUrl = '';
             try {
-              generatedUrl = await generateSingleTarget(target);
+              generatedUrl = await renderSingleBatchTarget(currentMeta, target);
             } catch (firstErr) {
               if (batchCancelRef.current) throw firstErr;
               await new Promise((resolve) => setTimeout(resolve, 850));
-              generatedUrl = await generateSingleTarget(target);
+              generatedUrl = await renderSingleBatchTarget(currentMeta, target);
             }
 
             if (generatedUrl) {
@@ -2360,33 +2589,14 @@ export const AnalysisDisplay: React.FC<{
       );
 
       // Persist the complete accumulated metadata with every generated image to local + cloud storage
-      const finalMeta = workingMeta;
-      latestMetadata.current = finalMeta;
-      saveZineLocally(finalMeta, uid);
-      if (user && finalMeta.userId === uid) {
-        issuePersistence.saveNow(finalMeta).catch(() => {});
-        saveZineToProfile(
-          uid,
-          finalMeta.userHandle || profile?.handle || 'subject_01',
-          finalMeta.userAvatar || profile?.photoURL,
-          finalMeta.content,
-          finalMeta.tone,
-          finalMeta.coverImageUrl || undefined,
-          finalMeta.isDeepThinking,
-          {
-            existing: finalMeta,
-            existingId: finalMeta.id,
-            lifecycleState: finalMeta.lifecycleState,
-          }
-        ).catch(() => {});
-      }
+      persistEditionMutation(workingMeta);
 
       setRevisionNotice(
         batchCancelRef.current
-          ? `Stopped batch generation (${completedCount} of ${targets.length} images rendered).`
+          ? `Stopped rendering (${completedCount} of ${targets.length} plates rendered).`
           : failedCount > 0
-          ? `Generated ${completedCount} of ${targets.length} images (${failedCount} skipped).`
-          : `Generated all ${completedCount} spread images.`
+          ? `Rendered ${completedCount} of ${targets.length} plates (${failedCount} skipped).`
+          : `Rendered all ${completedCount} plates.`
       );
     } finally {
       setIsBatchGeneratingImages(false);
@@ -2394,29 +2604,32 @@ export const AnalysisDisplay: React.FC<{
     }
   };
 
-  // Oracle Auto-Reveal: when opening a zine with undeveloped plates, render them altogether like an oracle reveal
+  // Default to post-compose Prompt Proofing unless the user explicitly turned on "Render automatically" for this session
   const autoRevealedZineIdsRef = useRef<Set<string>>(new Set());
+  const autoOpenedProofingZineIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const zineId = metadata.id;
-    if (!zineId || autoRevealedZineIdsRef.current.has(zineId)) return;
-    if (metadata.userId !== uid) return;
-    const savedOraclePref =
-      typeof window !== 'undefined' && window.localStorage
-        ? window.localStorage.getItem('mimi_oracle_auto_reveal_v1')
-        : null;
-    const oracleEnabled =
-      metadata.content.autoRevealImagesOnOpen !== undefined
-        ? metadata.content.autoRevealImagesOnOpen
-        : savedOraclePref !== 'false';
-    if (!oracleEnabled) return;
+    if (!zineId || metadata.userId !== uid) return;
 
-    const allTargets = collectZineBatchImageTargets(metadata, {
-      includeAlreadyDeveloped: true,
-    });
-    const hasUndevelopedCorePlate = allTargets.some(
-      (t) => t.key !== 'screenwrite' && !t.hasDevelopedPhoto
+    const oracleEnabled = metadata.content.autoRevealImagesOnOpen === true;
+    const pendingTargets = collectZineBatchImageTargets(metadata).filter(
+      (t) => t.key !== 'screenwrite'
     );
-    if (!hasUndevelopedCorePlate) {
+    const hasUnmatched = (metadata.content.unmatchedPlateDirections || []).length > 0;
+
+    if (!oracleEnabled) {
+      if (
+        !autoOpenedProofingZineIdsRef.current.has(zineId) &&
+        (hasUnmatched || pendingTargets.length > 0)
+      ) {
+        autoOpenedProofingZineIdsRef.current.add(zineId);
+        setShowProofingPanel(true);
+      }
+      return;
+    }
+
+    if (autoRevealedZineIdsRef.current.has(zineId)) return;
+    if (pendingTargets.length === 0) {
       autoRevealedZineIdsRef.current.add(zineId);
       return;
     }
@@ -4717,6 +4930,26 @@ export const AnalysisDisplay: React.FC<{
 
             <button
               type="button"
+              data-testid="zine-proof-plates-toggle-btn"
+              aria-expanded={showProofingPanel}
+              onClick={() => setShowProofingPanel((prev) => !prev)}
+              className={`px-3 py-1.5 border font-mono text-[9.5px] font-semibold uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                showProofingPanel
+                  ? 'border-[#0D7A53] bg-[#E6F7F0] dark:bg-emerald-950/40 text-[#0D7A53] dark:text-emerald-300'
+                  : 'border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] text-nous-text'
+              }`}
+            >
+              <Edit3 size={11} />
+              <span>
+                {showProofingPanel ? 'Hide Proofing' : 'Proof Plates'}
+                {(metadata.content.unmatchedPlateDirections?.length || 0) > 0
+                  ? ` (${metadata.content.unmatchedPlateDirections!.length})`
+                  : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
               data-testid="zine-generate-all-images-btn"
               onClick={handleGenerateAllImages}
               disabled={isBatchGeneratingImages}
@@ -4729,8 +4962,8 @@ export const AnalysisDisplay: React.FC<{
               )}
               <span>
                 {isBatchGeneratingImages
-                  ? `Generating Images (${batchImageProgress.completed}/${batchImageProgress.total})…`
-                  : 'Generate Images'}
+                  ? `Rendering Plates (${batchImageProgress.completed}/${batchImageProgress.total})…`
+                  : 'Render Plates'}
               </span>
             </button>
 
@@ -5088,6 +5321,21 @@ export const AnalysisDisplay: React.FC<{
               <X size={12} />
             </button>
           </div>
+        )}
+
+        {showProofingPanel && (
+          <EditionPlateProofingPanel
+            metadata={metadata}
+            isBatchGenerating={isBatchGeneratingImages}
+            activeRenderingKeys={batchActiveKeys}
+            onClose={() => setShowProofingPanel(false)}
+            onRenderAllPlates={handleGenerateAllImages}
+            onRenderSinglePlate={handleGenerateSinglePlate}
+            onUpdatePrompt={handleUpdateProofPrompt}
+            onSwitchCoverUsage={handleSwitchCoverUsage}
+            onAssignUnmatchedDirection={handleAssignUnmatchedDirection}
+            onDismissUnmatchedDirection={handleDismissUnmatchedDirection}
+          />
         )}
 
         {showRestyleDrawer && (

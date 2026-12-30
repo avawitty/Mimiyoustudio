@@ -1020,7 +1020,7 @@ const MainApp: React.FC<MainAppProps> = ({
             ? { referenceManifest: options.referenceManifest }
             : {}),
           ...(options.continuumBridge ? { continuumBridge: options.continuumBridge } : {}),
-          autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? true,
+          autoRevealImagesOnOpen: options.autoRevealImagesOnOpen ?? false,
           editorialPresentation: resolvedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
@@ -1222,7 +1222,7 @@ const MainApp: React.FC<MainAppProps> = ({
           ...(Array.isArray(preservedReferenceManifest) && preservedReferenceManifest.length > 0
             ? { referenceManifest: preservedReferenceManifest }
             : {}),
-          autoRevealImagesOnOpen: resolvedOptions.autoRevealImagesOnOpen ?? true,
+          autoRevealImagesOnOpen: resolvedOptions.autoRevealImagesOnOpen ?? false,
           editorialPresentation: preservedPresentation,
         };
         const neutralHandle = profile?.handle || 'subject_01';
@@ -1979,6 +1979,14 @@ const MainApp: React.FC<MainAppProps> = ({
                   isThinking={appState === AppState.THINKING}
                   onOpenTailor={() => setViewMode('tailor')}
                   onOpenAnchors={() => setViewMode('archive')}
+                  onOpenDollPassport={() => {
+                    try {
+                      sessionStorage.setItem('mimi_pending_archive_tab', 'dolls');
+                    } catch {
+                      // Ignore storage errors
+                    }
+                    setViewMode('archive');
+                  }}
                   onOpenScry={(seedQuery) => handleLaunchScryWithSeed(seedQuery || '')}
                   onOpenDossier={() => setViewMode('dossier')}
                   onOpenFoundry={() => setViewMode('foundry')}

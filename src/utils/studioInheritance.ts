@@ -338,8 +338,126 @@ export function resolvePlateBindingSubjects(
 }
 
 /**
+ * Normalizes a persisted or legacy plate binding:
+ * - Folds any legacy `sceneNote` into the single `imagePrompt` (Visual direction) field so older drafts never lose framing notes.
+ * - Defaults `promptMode` to `'oracle_seed'` (Guide Mimi) unless explicitly set to `'direct'` (Exact prompt).
+ * - Preserves `imageUsage` ('direct' for Cover when explicitly set, 'reference' otherwise).
+ */
+export function normalizePlateBindingForStudio(binding: StudioPlateBinding): StudioPlateBinding {
+  const existingPrompt = (binding.imagePrompt || '').trim();
+  const legacyNote = (binding.sceneNote || '').trim();
+  let mergedPrompt = existingPrompt;
+  if (legacyNote) {
+    if (!existingPrompt) {
+      mergedPrompt = legacyNote;
+    } else if (!existingPrompt.toLowerCase().includes(legacyNote.toLowerCase())) {
+      mergedPrompt = `${existingPrompt} · ${legacyNote}`;
+    }
+  }
+  return {
+    ...binding,
+    id: binding.id || binding.slot,
+    imagePrompt: mergedPrompt || undefined,
+    promptMode: binding.promptMode || 'oracle_seed',
+    imageUsage:
+      binding.imageUsage ||
+      (binding.referenceImageUrl
+        ? binding.slot === 'cover'
+          ? 'direct'
+          : 'reference'
+        : undefined),
+    // Clear legacy sceneNote once folded into imagePrompt so it is not duplicated in UI or prompt appendices
+    sceneNote: undefined,
+  };
+}
+
+/**
+ * Creates the minimal default Studio plate bindings list:
+ * starts compact with Cover only, letting the user add named scenes via "+ Direct another plate".
+ */
+export function createMinimalCoverPlateBindings(options?: {
+  dollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+  includeSubject?: boolean;
+  primaryTreatmentId?: string;
+  primaryTreatmentLabel?: string;
+  includeTreatment?: boolean;
+}): StudioPlateBinding[] {
+  const doll = options?.dollBinding || null;
+  const includeSubject = Boolean(options?.includeSubject ?? false);
+  const subjectLabel = doll ? formatDollSubjectDisplayName(doll) : undefined;
+  return [
+    {
+      id: 'cover',
+      slot: 'cover',
+      label: 'Cover',
+      includeSubject,
+      ...(doll && includeSubject
+        ? {
+            subjectRefs: [doll],
+            subjectDollId: doll.dollId,
+            subjectManifestationId: doll.manifestationId,
+            subjectLabel,
+            subjectImageUrl: doll.isVerifiedImageBound ? doll.conditioningImageUrl : undefined,
+          }
+        : { subjectRefs: [] }),
+      treatmentMode: options?.includeTreatment === false ? 'none' : 'inherit',
+      ...(options?.primaryTreatmentId
+        ? {
+            treatmentRecipeId: options.primaryTreatmentId,
+            treatmentLabel: options.primaryTreatmentLabel,
+          }
+        : {}),
+      promptMode: 'oracle_seed',
+    },
+  ];
+}
+
+/**
+ * Creates a new user-named scene direction row (e.g. "the orchid auction")
+ * carried into Compose and semantically matched against generated passages at Proofing.
+ */
+export function createNamedScenePlateBinding(
+  sceneLabel: string = '',
+  options?: {
+    dollBinding?: import('../types').VerifiedDollConditioningBinding | null;
+    includeSubject?: boolean;
+    primaryTreatmentId?: string;
+    primaryTreatmentLabel?: string;
+  }
+): StudioPlateBinding {
+  const id = `scene_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` as StudioPlateSlotKey;
+  const doll = options?.dollBinding || null;
+  const includeSubject = Boolean(options?.includeSubject && doll);
+  const cleanLabel = sceneLabel.trim();
+  return {
+    id,
+    slot: id,
+    label: cleanLabel || 'Key scene',
+    sceneLabel: cleanLabel,
+    includeSubject,
+    ...(includeSubject && doll
+      ? {
+          subjectRefs: [doll],
+          subjectDollId: doll.dollId,
+          subjectManifestationId: doll.manifestationId,
+          subjectLabel: formatDollSubjectDisplayName(doll),
+          subjectImageUrl: doll.isVerifiedImageBound ? doll.conditioningImageUrl : undefined,
+        }
+      : { subjectRefs: [] }),
+    ...(options?.primaryTreatmentId
+      ? {
+          treatmentRecipeId: options.primaryTreatmentId,
+          treatmentLabel: options.primaryTreatmentLabel,
+        }
+      : {}),
+    treatmentMode: 'inherit',
+    promptMode: 'oracle_seed',
+  };
+}
+
+/**
  * Creates the 4 canonical pre-generation plate binding slots
- * (Cover · Act I · Act II · Conclusion).
+ * (Cover · Act I · Act II · Conclusion) used by inherited Monograph Enclosures.
  */
 export function createDefaultPlateBindings(options?: {
   dollBinding?: import('../types').VerifiedDollConditioningBinding | null;
@@ -387,6 +505,7 @@ export function createDefaultPlateBindings(options?: {
     const slotIncludesSubject = includeSubject && slot !== 'conclusion';
 
     return {
+      id: slot,
       slot,
       label,
       includeSubject: slotIncludesSubject,
@@ -414,7 +533,8 @@ export function createDefaultPlateBindings(options?: {
             treatmentLabel: options.primaryTreatmentLabel,
           }
         : {}),
-      sceneNote: defaultSceneNote,
+      promptMode: 'oracle_seed',
+      ...(defaultSceneNote ? { imagePrompt: defaultSceneNote } : {}),
     };
   });
 }
@@ -543,10 +663,15 @@ export function buildDollPlateReference(
 export function buildUploadedPlateReference(
   binding: StudioPlateBinding
 ): PlateReference | null {
+  // When imageUsage is 'direct', the user's photo IS the plate itself (not an AI generation reference)
+  if (binding.imageUsage === 'direct') {
+    return null;
+  }
   if (!isResolvableConditioningImageUrl(binding.referenceImageUrl)) {
     return null;
   }
-  const rawName = (binding.referenceImageName || `${binding.label} Reference`).trim();
+  const displaySlot = binding.sceneLabel?.trim() || binding.label || 'Plate';
+  const rawName = (binding.referenceImageName || `${displaySlot} Reference`).trim();
   const baseName = rawName.replace(/\.[^/.]+$/, '').trim() || `${binding.slot}_reference`;
   const cleanHandle =
     baseName
@@ -569,9 +694,9 @@ export function buildUploadedPlateReference(
     allowGeneration: true,
     allowPublication: false,
     preserveDirectives: [
-      `Use uploaded reference image "${rawName}" as direct visual grounding for ${binding.label}`,
+      `Use uploaded reference image "${rawName}" as direct visual grounding for ${displaySlot}`,
       ...(promptDirection
-        ? [`Follow plate prompt direction referencing this image: ${promptDirection}`]
+        ? [`Follow plate visual direction referencing this image: ${promptDirection}`]
         : []),
     ],
     excludeDirectives: [
@@ -584,7 +709,7 @@ export interface CompiledStudioInheritanceDirectives {
   promptAppendix: string;
   activeLayerKeys: StudioInheritanceLayerKey[];
   attribution: InheritedEnclosureAttribution | null;
-  plateReferencesBySlot: Record<StudioPlateSlotKey, PlateReference[]>;
+  plateReferencesBySlot: Record<string, PlateReference[]>;
   checkpointSummary: {
     inheritedEnclosureSummary?: string;
     dollConditioningSummary?: string;
@@ -737,8 +862,8 @@ export function compileStudioInheritanceDirectives(params: {
     }
   }
 
-  // Per-plate bindings (supports selecting any Doll Passport subject or multiple dolls per plate)
-  const plateReferencesBySlot: Record<StudioPlateSlotKey, PlateReference[]> = {
+  // Per-plate bindings (supports Cover, legacy Act slots, and dynamic user-named scenes like "the orchid auction")
+  const plateReferencesBySlot: Record<string, PlateReference[]> = {
     cover: [],
     act_1: [],
     act_2: [],
@@ -760,8 +885,14 @@ export function compileStudioInheritanceDirectives(params: {
   const slotLines: string[] = [];
 
   if (effectivePlateBindings.length > 0) {
-    for (const binding of effectivePlateBindings) {
+    for (const rawBinding of effectivePlateBindings) {
+      const binding = normalizePlateBindingForStudio(rawBinding);
+      if (!plateReferencesBySlot[binding.slot]) {
+        plateReferencesBySlot[binding.slot] = [];
+      }
       const parts: string[] = [];
+      const displayLabel = binding.sceneLabel?.trim() || binding.label || 'Plate';
+      const isNamedScene = String(binding.slot).startsWith('scene_') || Boolean(binding.sceneLabel?.trim());
       const resolvedSubjects = binding.includeSubject
         ? resolvePlateBindingSubjects(binding, fallbackSubjectBinding, availableDolls)
         : [];
@@ -786,16 +917,20 @@ export function compileStudioInheritanceDirectives(params: {
         const subjectList = [...slotVerifiedNames, ...slotTextOnlyNames].join(' + ');
         parts.push(
           resolvedSubjects.length > 1
-            ? `Subjects(${resolvedSubjects.length})=${subjectList}`
-            : `Subject=${subjectList}`
+            ? `Cast(${resolvedSubjects.length})=${subjectList}`
+            : `Cast=${subjectList}`
         );
       }
 
-      const uploadedPlateRef = buildUploadedPlateReference(binding);
-      if (uploadedPlateRef && !seenSpecimenIds.has(uploadedPlateRef.specimenId)) {
-        seenSpecimenIds.add(uploadedPlateRef.specimenId);
-        plateReferencesBySlot[binding.slot].push(uploadedPlateRef);
-        parts.push(`ReferenceImage="${uploadedPlateRef.displayName}" [verified image]`);
+      if (binding.imageUsage === 'direct' && binding.referenceImageUrl) {
+        parts.push(`DirectUserPhoto="${binding.referenceImageName || 'uploaded photo'}" (keep as final image; skip AI render)`);
+      } else {
+        const uploadedPlateRef = buildUploadedPlateReference(binding);
+        if (uploadedPlateRef && !seenSpecimenIds.has(uploadedPlateRef.specimenId)) {
+          seenSpecimenIds.add(uploadedPlateRef.specimenId);
+          plateReferencesBySlot[binding.slot].push(uploadedPlateRef);
+          parts.push(`ReferenceImage="${uploadedPlateRef.displayName}" [guide AI render]`);
+        }
       }
 
       if (binding.wardrobeLabel) {
@@ -810,28 +945,36 @@ export function compileStudioInheritanceDirectives(params: {
       }
       if (binding.imagePrompt?.trim()) {
         const modeTag =
-          binding.promptMode === 'oracle_seed' ? 'OraclePromptSeed' : 'DirectImagePrompt';
+          binding.promptMode === 'direct' ? 'ExactImagePrompt' : 'VisualDirectionSeed';
         parts.push(`${modeTag}="${binding.imagePrompt.trim()}"`);
       }
-      if (binding.sceneNote?.trim()) {
-        parts.push(`Scene="${binding.sceneNote.trim()}"`);
-      }
 
-      if (parts.length > 0) {
-        slotLines.push(`- ${binding.label}: ${parts.join(' · ')}`);
+      if (parts.length > 0 || isNamedScene) {
+        const scenePrefix = isNamedScene
+          ? `Dedicated Scene "${displayLabel}" (include a dedicated passage for this scene and align its imagePrompt with this direction)`
+          : displayLabel;
+        slotLines.push(`- ${scenePrefix}: ${parts.length > 0 ? parts.join(' · ') : 'Direct editorial scene'}`);
         const subjectCount = resolvedSubjects.filter((s) => s.isVerifiedImageBound).length;
         const subjectBadge =
           subjectCount > 1
-            ? `${subjectCount} Subjects+`
+            ? `${subjectCount} Cast · `
             : subjectCount === 1
-            ? 'Subject+'
+            ? `${resolvedSubjects[0].dollName} · `
             : '';
         activeSlotSummaries.push(
-          `${binding.label} (${subjectBadge}${
-            binding.treatmentMode === 'none' ? 'Raw' : binding.treatmentLabel || 'Studio'
-          }${binding.wardrobeLabel ? ' · Wardrobe' : ''}${
-            uploadedPlateRef ? ' · Ref Image' : ''
-          }${binding.imagePrompt?.trim() ? ' · Prompt' : ''})`
+          `${displayLabel} (${subjectBadge}${
+            binding.imageUsage === 'direct' && binding.referenceImageUrl
+              ? 'Direct photo'
+              : binding.referenceImageUrl
+              ? 'AI ref'
+              : binding.imagePrompt?.trim()
+              ? binding.promptMode === 'direct'
+                ? 'Exact prompt'
+                : 'Guided'
+              : binding.treatmentMode === 'none'
+              ? 'Raw'
+              : binding.treatmentLabel || 'Studio'
+          })`
         );
       }
     }
@@ -916,12 +1059,217 @@ export function compileStudioInheritanceDirectives(params: {
   };
 }
 
+const SCENE_MATCH_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'under',
+  'about', 'after', 'before', 'scene', 'plate', 'shot', 'frame', 'photo', 'image',
+  'editorial', 'spread', 'passage', 'study', 'view', 'near', 'inside', 'outside',
+]);
+
+function extractMatchTokens(text: string): string[] {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !SCENE_MATCH_STOPWORDS.has(w));
+}
+
 /**
- * Attaches compiled Phase 2 selective inheritance attribution, verified Doll
- * Passport `PlateReference`s, and per-plate bindings (`cover`, `act_1`, `act_2`,
- * `conclusion`) onto a freshly generated `ZineContent` so `Visualizer.tsx`,
- * `AnalysisDisplay.tsx` batch generation, and `StructuredPlateEditorModal.tsx`
- * (Edit Plate) immediately receive verified visual conditioning inputs.
+ * Semantically matches user-named scene directions (e.g. "the orchid auction")
+ * against generated passages. Never silently assigns an unmatched direction to Act II.
+ */
+export function matchNamedSceneDirectionsToPages(
+  namedDirections: StudioPlateBinding[],
+  pages: ZineContent['pages']
+): {
+  matchedByPageIndex: Map<number, StudioPlateBinding>;
+  unmatched: StudioPlateBinding[];
+} {
+  const matchedByPageIndex = new Map<number, StudioPlateBinding>();
+  const unmatched: StudioPlateBinding[] = [];
+  if (!Array.isArray(pages) || pages.length === 0) {
+    return {
+      matchedByPageIndex,
+      unmatched: namedDirections.map((d) => ({
+        ...d,
+        matchedPageIndex: null,
+        matchConfidence: 'unmatched',
+      })),
+    };
+  }
+
+  const pageCorpora = pages.map((page) => {
+    const headlineText = `${page.headline || ''} ${page.subhead || ''} ${(page as any).actTitle || ''}`.toLowerCase();
+    const fullText = `${headlineText} ${page.bodyCopy || ''} ${page.imagePrompt || ''}`.toLowerCase();
+    const fullTokens = new Set(extractMatchTokens(fullText));
+    return { headlineText, fullText, fullTokens };
+  });
+
+  const usedPageIndices = new Set<number>();
+
+  for (const dir of namedDirections) {
+    const labelPhrase = (dir.sceneLabel || dir.label || '').trim().toLowerCase();
+    const querySource = `${dir.sceneLabel || ''} ${dir.imagePrompt || ''}`.trim();
+    const labelTokens = extractMatchTokens(dir.sceneLabel || dir.label || '');
+    const allQueryTokens = Array.from(new Set([...labelTokens, ...extractMatchTokens(querySource)]));
+
+    if (!labelPhrase && allQueryTokens.length === 0) {
+      unmatched.push({ ...dir, matchedPageIndex: null, matchConfidence: 'unmatched' });
+      continue;
+    }
+
+    let bestIdx = -1;
+    let bestScore = 0;
+
+    pageCorpora.forEach((corpus, idx) => {
+      if (usedPageIndices.has(idx)) return;
+      let score = 0;
+
+      // Exact phrase match in headline or body is a strong signal
+      if (labelPhrase.length >= 4 && corpus.headlineText.includes(labelPhrase)) {
+        score += 6;
+      } else if (labelPhrase.length >= 4 && corpus.fullText.includes(labelPhrase)) {
+        score += 4;
+      }
+
+      // Token hits weighted higher when coming from the user's sceneLabel
+      let labelHits = 0;
+      for (const tok of labelTokens) {
+        if (corpus.fullTokens.has(tok) || corpus.fullText.includes(tok)) {
+          labelHits += 1;
+          score += corpus.headlineText.includes(tok) ? 2.5 : 1.5;
+        }
+      }
+      if (labelTokens.length > 0 && labelHits === labelTokens.length) {
+        score += 2;
+      }
+
+      // Secondary hits from visual direction text
+      for (const tok of allQueryTokens) {
+        if (labelTokens.includes(tok)) continue;
+        if (corpus.fullTokens.has(tok)) {
+          score += 0.5;
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = idx;
+      }
+    });
+
+    // Require clear semantic evidence (score >= 1.5) so unrelated scenes stay unmatched instead of guessing
+    if (bestIdx >= 0 && bestScore >= 1.5) {
+      usedPageIndices.add(bestIdx);
+      matchedByPageIndex.set(bestIdx, {
+        ...dir,
+        matchedPageIndex: bestIdx,
+        matchConfidence: bestScore >= 4 ? 'exact' : 'matched',
+      });
+    } else {
+      unmatched.push({
+        ...dir,
+        matchedPageIndex: null,
+        matchConfidence: 'unmatched',
+      });
+    }
+  }
+
+  return { matchedByPageIndex, unmatched };
+}
+
+/**
+ * Assigns a pre-compose (or unmatched) plate direction directly onto a specific generated page
+ * during post-compose Proofing, wiring its Doll cast, reference/direct photo, and visual direction cleanly.
+ */
+export function assignDirectionToZinePage(params: {
+  content: ZineContent;
+  direction: StudioPlateBinding;
+  pageIndex: number;
+  availableDolls?: DollRecord[];
+  availableTreatments?: TreatmentRecipe[];
+}): ZineContent {
+  const { content, direction, pageIndex, availableDolls = [], availableTreatments = [] } = params;
+  const pages = Array.isArray(content.pages) ? [...content.pages] : [];
+  if (pageIndex < 0 || pageIndex >= pages.length) return content;
+
+  const normalized = normalizePlateBindingForStudio(direction);
+  const resolvedSubjects = normalized.includeSubject
+    ? resolvePlateBindingSubjects(normalized, null, availableDolls)
+    : [];
+
+  const nextRefs: PlateReference[] = Array.isArray(pages[pageIndex].references)
+    ? [...pages[pageIndex].references!]
+    : [];
+  const pushRef = (ref: PlateReference | null) => {
+    if (!ref) return;
+    if (!nextRefs.some((r) => r.specimenId === ref.specimenId)) {
+      nextRefs.unshift(ref);
+    }
+  };
+  for (const subj of resolvedSubjects) {
+    pushRef(buildDollPlateReference(subj));
+  }
+  pushRef(buildUploadedPlateReference(normalized));
+
+  let resolvedTreatmentOverride = pages[pageIndex].treatmentOverride ?? null;
+  if (normalized.treatmentMode === 'override' && normalized.treatmentRecipeId) {
+    const matched = availableTreatments.find((t) => t.id === normalized.treatmentRecipeId);
+    if (matched) resolvedTreatmentOverride = matched;
+  }
+
+  const assignedBinding: StudioPlateBinding = {
+    ...normalized,
+    matchedPageIndex: pageIndex,
+    matchConfidence: 'exact',
+    ...(normalized.subjectRefs
+      ? { subjectRefs: normalized.subjectRefs.map((r) => ({ ...r })) }
+      : {}),
+  };
+
+  const isDirectPhoto =
+    assignedBinding.imageUsage === 'direct' && Boolean(assignedBinding.referenceImageUrl);
+  const resolvedPrompt =
+    assignedBinding.promptMode === 'direct' && assignedBinding.imagePrompt?.trim()
+      ? assignedBinding.imagePrompt.trim()
+      : pages[pageIndex].imagePrompt || assignedBinding.imagePrompt?.trim() || '';
+
+  pages[pageIndex] = {
+    ...pages[pageIndex],
+    imagePrompt: resolvedPrompt || pages[pageIndex].imagePrompt,
+    ...(isDirectPhoto && assignedBinding.referenceImageUrl
+      ? {
+          originalMediaUrl: assignedBinding.referenceImageUrl,
+          imageUrl: assignedBinding.referenceImageUrl,
+        }
+      : {}),
+    ...(nextRefs.length > 0 ? { references: nextRefs } : {}),
+    ...(resolvedTreatmentOverride ? { treatmentOverride: resolvedTreatmentOverride } : {}),
+    ...(nextRefs.length > 0 ? { translationMode: 'translation' as const } : {}),
+    studioPlateBinding: assignedBinding,
+  };
+
+  const remainingUnmatched = (content.unmatchedPlateDirections || []).filter(
+    (d) => (d.id || d.slot) !== (direction.id || direction.slot)
+  );
+  const existingBindings = (content.studioPlateBindings || []).map((b) =>
+    (b.id || b.slot) === (direction.id || direction.slot) ? assignedBinding : b
+  );
+  const hasInBindings = existingBindings.some(
+    (b) => (b.id || b.slot) === (direction.id || direction.slot)
+  );
+
+  return {
+    ...content,
+    pages,
+    studioPlateBindings: hasInBindings ? existingBindings : [...existingBindings, assignedBinding],
+    unmatchedPlateDirections: remainingUnmatched,
+  };
+}
+
+/**
+ * Attaches compiled selective inheritance attribution, verified Doll Passport
+ * `PlateReference`s, Cover assignment (direct photo OR AI guide), and semantically
+ * matched named scene directions onto a freshly generated `ZineContent`.
  */
 export function applyStudioBindingsToZineContent(params: {
   content: ZineContent;
@@ -950,48 +1298,39 @@ export function applyStudioBindingsToZineContent(params: {
     activeTreatment,
   });
 
-  const bindings = inheritanceState?.plateBindings || standalonePlateBindings;
+  const rawBindings = inheritanceState?.plateBindings || standalonePlateBindings;
+  const bindings = rawBindings.map(normalizePlateBindingForStudio);
   if (!compiled.attribution && bindings.length === 0 && !standaloneDollBinding) {
     return content;
   }
 
+  // Only 'direct' (Exact prompt) overrides Oracle's generated wording.
+  // 'oracle_seed' (Guide Mimi, default) lets Oracle's wording stand, falling back only if Oracle was empty.
   const resolveBoundPlatePrompt = (
     slotBinding: StudioPlateBinding | undefined,
     existingPrompt?: string
   ): string | undefined => {
     if (!slotBinding) return existingPrompt;
     const customPrompt = slotBinding.imagePrompt?.trim() || '';
-    const promptMode = slotBinding.promptMode || (customPrompt ? 'direct' : 'oracle_seed');
+    const isExactPrompt = slotBinding.promptMode === 'direct';
     const basePrompt =
-      customPrompt && promptMode === 'direct'
+      customPrompt && isExactPrompt
         ? customPrompt
-        : customPrompt
-        ? existingPrompt?.trim() && !existingPrompt.includes(customPrompt)
-          ? `${customPrompt} · ${existingPrompt.trim()}`
-          : customPrompt
-        : existingPrompt?.trim() || '';
+        : existingPrompt?.trim() || customPrompt || '';
 
-    const directionFragments: string[] = [];
     if (
       slotBinding.wardrobeLabel?.trim() &&
-      !basePrompt.includes(slotBinding.wardrobeLabel.trim())
+      basePrompt &&
+      !basePrompt.toLowerCase().includes(slotBinding.wardrobeLabel.trim().toLowerCase())
     ) {
-      directionFragments.push(`Wardrobe: ${slotBinding.wardrobeLabel.trim()}`);
+      return `${basePrompt} · Wardrobe: ${slotBinding.wardrobeLabel.trim()}`.trim();
     }
-    if (
-      slotBinding.sceneNote?.trim() &&
-      !basePrompt.includes(slotBinding.sceneNote.trim())
-    ) {
-      directionFragments.push(`Scene direction: ${slotBinding.sceneNote.trim()}`);
-    }
-
-    if (directionFragments.length === 0) {
-      return basePrompt || existingPrompt;
-    }
-    return `${basePrompt}${basePrompt ? ' · ' : ''}${directionFragments.join(' · ')}`.trim();
+    return basePrompt || existingPrompt;
   };
 
   const coverBinding = bindings.find((b) => b.slot === 'cover');
+  const coverIsDirectPhoto =
+    coverBinding?.imageUsage === 'direct' && Boolean(coverBinding.referenceImageUrl?.trim());
   const resolvedCoverPrompt = resolveBoundPlatePrompt(
     coverBinding,
     content.coverImagePrompt || content.pages?.[0]?.imagePrompt
@@ -1009,18 +1348,21 @@ export function applyStudioBindingsToZineContent(params: {
           })),
         }
       : {}),
-    ...(compiled.plateReferencesBySlot.cover.length > 0
+    ...(coverIsDirectPhoto && coverBinding?.referenceImageUrl
+      ? { coverMediaUrl: coverBinding.referenceImageUrl }
+      : {}),
+    ...(!coverIsDirectPhoto && (compiled.plateReferencesBySlot.cover || []).length > 0
       ? { coverConditioningReferences: compiled.plateReferencesBySlot.cover }
       : {}),
     ...(resolvedCoverPrompt ? { coverImagePrompt: resolvedCoverPrompt } : {}),
-    ...(coverBinding?.imagePrompt?.trim() && resolvedCoverPrompt
+    ...(coverBinding?.promptMode === 'direct' && coverBinding?.imagePrompt?.trim() && resolvedCoverPrompt
       ? {
           coverPromptHistory: [
             {
               id: `pv_binding_cover_${nowTs}`,
               prompt: resolvedCoverPrompt,
               headline: content.title,
-              label: 'Pre-Gen Plate Binding',
+              label: 'Exact Pre-Gen Prompt',
               source: 'initial' as const,
               createdAt: nowTs,
             },
@@ -1031,30 +1373,52 @@ export function applyStudioBindingsToZineContent(params: {
   };
 
   if (Array.isArray(next.pages) && next.pages.length > 0 && bindings.length > 0) {
-    const act1Binding = bindings.find((b) => b.slot === 'act_1');
-    const act2Binding = bindings.find((b) => b.slot === 'act_2');
-    const conclusionBinding = bindings.find((b) => b.slot === 'conclusion');
+    const namedScenes = bindings.filter(
+      (b) => b.slot !== 'cover' && (String(b.slot).startsWith('scene_') || Boolean(b.sceneLabel?.trim()))
+    );
+    const legacyAct1 = bindings.find((b) => b.slot === 'act_1' && !b.sceneLabel?.trim());
+    const legacyAct2 = bindings.find((b) => b.slot === 'act_2' && !b.sceneLabel?.trim());
+    const legacyConclusion = bindings.find((b) => b.slot === 'conclusion' && !b.sceneLabel?.trim());
+
+    const { matchedByPageIndex, unmatched } = matchNamedSceneDirectionsToPages(
+      namedScenes,
+      next.pages
+    );
+
+    if (unmatched.length > 0) {
+      next.unmatchedPlateDirections = unmatched;
+    }
 
     next.pages = next.pages.map((page, idx) => {
-      const slotKey: StudioPlateSlotKey | null =
-        idx === 0
-          ? 'act_1'
-          : idx === 1
-          ? 'act_2'
-          : idx === next.pages.length - 1 && idx >= 2
-          ? 'conclusion'
-          : null;
-      const slotBinding =
-        slotKey === 'act_1'
-          ? act1Binding
-          : slotKey === 'act_2'
-          ? act2Binding
-          : slotKey === 'conclusion'
-          ? conclusionBinding
-          : undefined;
-      if (!slotKey || !slotBinding) return page;
+      // 1. Prefer semantically matched user-named scene direction (e.g. "the orchid auction")
+      let slotBinding: StudioPlateBinding | undefined = matchedByPageIndex.get(idx);
 
-      const slotRefs = compiled.plateReferencesBySlot[slotKey] || [];
+      // 2. Fallback to legacy fixed slots ONLY if those legacy slots were explicitly populated (e.g. inherited enclosure)
+      if (!slotBinding) {
+        const legacyCandidate =
+          idx === 0
+            ? legacyAct1
+            : idx === 1
+            ? legacyAct2
+            : idx === next.pages.length - 1 && idx >= 2
+            ? legacyConclusion
+            : undefined;
+        if (
+          legacyCandidate &&
+          (legacyCandidate.includeSubject ||
+            legacyCandidate.imagePrompt?.trim() ||
+            legacyCandidate.referenceImageUrl ||
+            legacyCandidate.wardrobeLabel ||
+            legacyCandidate.treatmentMode !== 'inherit')
+        ) {
+          slotBinding = legacyCandidate;
+        }
+      }
+
+      // 3. If no per-plate override matched, still apply Edition-wide Doll cast if standaloneDollBinding is set on an explicit legacy includeSubject or keep untouched
+      if (!slotBinding) return page;
+
+      const slotRefs = compiled.plateReferencesBySlot[slotBinding.slot] || [];
       const existingRefs = Array.isArray(page.references) ? page.references : [];
       const mergedRefs: PlateReference[] = [...existingRefs];
       for (const ref of slotRefs) {
@@ -1070,20 +1434,28 @@ export function applyStudioBindingsToZineContent(params: {
       }
 
       const resolvedPlatePrompt = resolveBoundPlatePrompt(slotBinding, page.imagePrompt);
+      const isDirectPhoto =
+        slotBinding.imageUsage === 'direct' && Boolean(slotBinding.referenceImageUrl?.trim());
 
       return {
         ...page,
         imagePrompt: resolvedPlatePrompt || page.imagePrompt,
-        ...(slotBinding.imagePrompt?.trim() && resolvedPlatePrompt
+        ...(isDirectPhoto && slotBinding.referenceImageUrl
+          ? {
+              originalMediaUrl: slotBinding.referenceImageUrl,
+              imageUrl: slotBinding.referenceImageUrl,
+            }
+          : {}),
+        ...(slotBinding.promptMode === 'direct' && slotBinding.imagePrompt?.trim() && resolvedPlatePrompt
           ? {
               promptHistory: [
                 {
-                  id: `pv_binding_${slotKey}_${nowTs}`,
+                  id: `pv_binding_${slotBinding.slot}_${nowTs}`,
                   prompt: resolvedPlatePrompt,
                   headline: page.headline,
                   subhead: page.subhead,
                   bodyCopy: page.bodyCopy,
-                  label: 'Pre-Gen Plate Binding',
+                  label: 'Exact Pre-Gen Prompt',
                   source: 'initial' as const,
                   createdAt: nowTs,
                 },
@@ -1096,12 +1468,27 @@ export function applyStudioBindingsToZineContent(params: {
         ...(slotRefs.length > 0 ? { translationMode: 'translation' as const } : {}),
         studioPlateBinding: {
           ...slotBinding,
+          matchedPageIndex: idx,
           ...(slotBinding.subjectRefs
             ? { subjectRefs: slotBinding.subjectRefs.map((r) => ({ ...r })) }
             : {}),
         },
       };
     });
+
+    // Update studioPlateBindings with match results so Proofing knows matched vs unmatched
+    if (next.studioPlateBindings) {
+      const matchedMapById = new Map<string, StudioPlateBinding>();
+      matchedByPageIndex.forEach((b) => matchedMapById.set(b.id || b.slot, b));
+      unmatched.forEach((b) => matchedMapById.set(b.id || b.slot, b));
+      next.studioPlateBindings = next.studioPlateBindings.map(
+        (b) => matchedMapById.get(b.id || b.slot) || b
+      );
+    }
+  } else if (bindings.some((b) => String(b.slot).startsWith('scene_') || Boolean(b.sceneLabel?.trim()))) {
+    next.unmatchedPlateDirections = bindings.filter(
+      (b) => b.slot !== 'cover' && (String(b.slot).startsWith('scene_') || Boolean(b.sceneLabel?.trim()))
+    );
   }
 
   return next;

@@ -714,12 +714,14 @@ export interface ZineContent {
   brandGovernance?: BrandHouseGovernanceManifest;
   /** Immutable source attribution when composed via Reinterpret or Fork Edition */
   inheritedEnclosureAttribution?: InheritedEnclosureAttribution;
-  /** Pre-generation per-plate Studio bindings (Cover / Act I / Act II / Conclusion) — private conditioning metadata */
+  /** Pre-generation per-plate Studio bindings (Cover + optional named scenes) — private conditioning metadata */
   studioPlateBindings?: StudioPlateBinding[];
+  /** Named pre-compose scene directions that did not clearly match a generated passage, preserved for proofing assignment */
+  unmatchedPlateDirections?: StudioPlateBinding[];
   /** Verified visual conditioning references bound specifically to the cover plate (private by default) */
   coverConditioningReferences?: PlateReference[];
   coverPromptHistory?: PlatePromptVersion[];
-  /** When true (default), opening a zine with undeveloped plates triggers the Oracle full-spread image reveal. */
+  /** When true, opening a zine with undeveloped plates triggers automatic image rendering. Defaults to false (review prompts first). */
   autoRevealImagesOnOpen?: boolean;
   /** Saved Archivist & Oracle attraction/curiosity synthesis packets feeding The Continuum */
   archivistOracleSyntheses?: AttractionCuriositySynthesis[];
@@ -2260,7 +2262,7 @@ export type StudioInheritanceLayerKey =
   | 'foundry'
   | 'lexicon';
 
-export type StudioPlateSlotKey = 'cover' | 'act_1' | 'act_2' | 'conclusion';
+export type StudioPlateSlotKey = 'cover' | 'act_1' | 'act_2' | 'conclusion' | `scene_${string}`;
 
 export interface VerifiedDollConditioningBinding {
   dollId: string;
@@ -2279,8 +2281,11 @@ export interface VerifiedDollConditioningBinding {
 }
 
 export interface StudioPlateBinding {
+  id?: string;
   slot: StudioPlateSlotKey;
   label: string;
+  /** User-authored scene description (e.g. "the orchid auction") carried into Compose & matched at Proofing. */
+  sceneLabel?: string;
   includeSubject: boolean;
   /** Multiple Doll Passport subject references bound specifically to this plate. */
   subjectRefs?: VerifiedDollConditioningBinding[];
@@ -2294,14 +2299,22 @@ export interface StudioPlateBinding {
   treatmentLabel?: string;
   /** 'inherit' uses Studio's active Darkroom treatment; 'override' uses treatmentRecipeId; 'none' keeps plate raw. */
   treatmentMode: 'inherit' | 'override' | 'none';
-  /** Direct pre-generation image generation prompt for this plate (used on Oracle auto-reveal & plate rendering). */
+  /** Visual direction or exact prompt for this plate. */
   imagePrompt?: string;
-  /** 'direct' uses imagePrompt directly as the plate's image prompt; 'oracle_seed' blends it with the generated editorial prompt. */
+  /** 'oracle_seed' (Guide Mimi, default) weaves with Oracle's passage; 'direct' (Exact prompt) overrides Oracle wording. */
   promptMode?: 'direct' | 'oracle_seed';
-  /** Optional uploaded reference image bound to this plate so the prompt can visually reference or reinterpret it. */
+  /** Single image assignment on this plate (used directly or as an AI reference depending on imageUsage). */
   referenceImageUrl?: string;
   referenceImageName?: string;
+  /** 'direct' = Use photo directly (skips AI generation for this plate); 'reference' = Guide AI render. */
+  imageUsage?: 'direct' | 'reference';
+  /** Optional linked StudioMediaItem id when assigned from Composer Materials. */
+  sourceMediaId?: string;
+  /** Legacy framing note (automatically folded into imagePrompt when reopening older drafts). */
   sceneNote?: string;
+  /** Passage index matched after Compose (0-based into ZineContent.pages), or null if unmatched. */
+  matchedPageIndex?: number | null;
+  matchConfidence?: 'exact' | 'matched' | 'unmatched';
 }
 
 export interface InheritedEnclosureAttribution {

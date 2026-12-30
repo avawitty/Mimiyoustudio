@@ -44,6 +44,11 @@ import {
   describeLikenessUsageSummary,
   extractDollLikenessUsagePolicy,
 } from '../utils/likenessUsage';
+import {
+  loadPassportWorkflowPreferences,
+  savePassportWorkflowPreferences,
+  type PassportWorkflowPreferences,
+} from '../utils/passportPreferences';
 import { useUser } from '../contexts/UserContext';
 import { useTheme } from '../contexts/ThemeContext';
 import {
@@ -98,7 +103,34 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const uid = user?.uid || profile?.uid || 'ghost_user';
   const [activeTab, setActiveTab] = useState<
     'pocket' | 'issues' | 'anchors' | 'specimens' | 'dolls' | 'mint_tin'
-  >('pocket');
+  >(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const pending = sessionStorage.getItem('mimi_pending_archive_tab');
+        if (
+          pending === 'pocket' ||
+          pending === 'issues' ||
+          pending === 'anchors' ||
+          pending === 'specimens' ||
+          pending === 'dolls' ||
+          pending === 'mint_tin'
+        ) {
+          sessionStorage.removeItem('mimi_pending_archive_tab');
+          return pending;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    return 'pocket';
+  });
+  const [passportPrefs, setPassportPrefs] = useState<PassportWorkflowPreferences>(() =>
+    loadPassportWorkflowPreferences()
+  );
+  const handleUpdatePassportPref = (patch: Partial<PassportWorkflowPreferences>) => {
+    const next = savePassportWorkflowPreferences(patch);
+    setPassportPrefs(next);
+  };
 
   const [copiedStarTag, setCopiedStarTag] = useState<string | null>(null);
 
@@ -768,6 +800,90 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
               <span>Open Doll Suite</span>
             </button>
           </header>
+
+          {/* Passport Preferences (moved out of Studio into Doll Passport) */}
+          <section
+            data-testid="doll-passport-preferences"
+            aria-label="Doll Passport preferences"
+            className="rounded-2xl border border-nous-border bg-white dark:bg-[#121110] p-4 sm:p-5 space-y-3"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle font-semibold">
+                Passport Preferences
+              </span>
+              <span className="font-sans text-xs text-nous-subtle">
+                Studio plate composition references are never added to Doll Passport automatically.
+              </span>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 pt-1">
+              <div className="p-3 rounded-xl border border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/60 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-medium text-nous-text">
+                    Auto-Passport portraits
+                  </p>
+                  <p className="font-sans text-[11px] text-nous-subtle leading-snug mt-0.5">
+                    Save portraits uploaded through Doll conditioning directly to this Passport (private by default).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  data-testid="passport-pref-auto-portraits"
+                  aria-checked={passportPrefs.autoAddPortraitsToPassport}
+                  onClick={() =>
+                    handleUpdatePassportPref({
+                      autoAddPortraitsToPassport: !passportPrefs.autoAddPortraitsToPassport,
+                    })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    passportPrefs.autoAddPortraitsToPassport
+                      ? 'bg-[#109E6C] border-[#109E6C]'
+                      : 'bg-stone-200 dark:bg-stone-800 border-nous-border'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                      passportPrefs.autoAddPortraitsToPassport ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl border border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/60 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-sans text-xs font-medium text-nous-text">
+                    Auto-Doll @Mentions
+                  </p>
+                  <p className="font-sans text-[11px] text-nous-subtle leading-snug mt-0.5">
+                    Create draft Passport entries for uncatalogued @Name mentions when composing an edition.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  data-testid="passport-pref-auto-mentions"
+                  aria-checked={passportPrefs.autoCreateDollsFromMentions}
+                  onClick={() =>
+                    handleUpdatePassportPref({
+                      autoCreateDollsFromMentions: !passportPrefs.autoCreateDollsFromMentions,
+                    })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    passportPrefs.autoCreateDollsFromMentions
+                      ? 'bg-[#109E6C] border-[#109E6C]'
+                      : 'bg-stone-200 dark:bg-stone-800 border-nous-border'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                      passportPrefs.autoCreateDollsFromMentions ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          </section>
 
           {dollSaveNotice && (
             <div

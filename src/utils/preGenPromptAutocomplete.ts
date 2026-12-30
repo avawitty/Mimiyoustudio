@@ -204,7 +204,7 @@ export interface PreGenOraclePromptContext {
 }
 
 const SLOT_DRAMATURGY: Record<
-  StudioPlateSlotKey,
+  'cover' | 'act_1' | 'act_2' | 'conclusion',
   { role: string; framingHint: string }
 > = {
   cover: {
@@ -225,9 +225,27 @@ const SLOT_DRAMATURGY: Record<
   },
 };
 
+export const PLATE_FRAMING_QUICK_CUES: Array<{ id: string; label: string; snippet: string }> = [
+  { id: 'cue_wide_shot', label: 'Wide shot', snippet: 'wide shot with architectural breathing room' },
+  { id: 'cue_cropped_portrait', label: 'Cropped portrait', snippet: 'tightly cropped editorial portrait' },
+  { id: 'cue_close_detail', label: 'Close-up detail', snippet: 'tactile close-up detail, shallow depth of field' },
+  { id: 'cue_overhead', label: 'Overhead still', snippet: 'overhead tabletop still life in soft directional light' },
+  { id: 'cue_35mm', label: '35mm candid', snippet: 'natural 35mm documentary candid frame' },
+];
+
+function getSlotDramaturgy(slot: StudioPlateSlotKey, sceneLabel?: string) {
+  if (slot === 'cover' || slot === 'act_1' || slot === 'act_2' || slot === 'conclusion') {
+    return SLOT_DRAMATURGY[slot];
+  }
+  return {
+    role: sceneLabel?.trim() ? `editorial scene plate for ${sceneLabel.trim()}` : 'key editorial scene plate',
+    framingHint: 'composed medium-wide frame grounded in tactile light and atmosphere',
+  };
+}
+
 /**
- * Synthesizes a transparent, editable "original" Oracle image generation prompt
- * for a single pre-generation plate slot so users can preview and tailor it before render.
+ * Synthesizes a transparent, editable "suggested starting point" visual direction
+ * for a single pre-generation plate slot so users can preview and tailor it before Compose.
  */
 export function buildPreGenOraclePrompt(ctx: PreGenOraclePromptContext): string {
   const {
@@ -241,7 +259,7 @@ export function buildPreGenOraclePrompt(ctx: PreGenOraclePromptContext): string 
     tailorCalibration,
   } = ctx;
 
-  const dramaturgy = SLOT_DRAMATURGY[slot];
+  const dramaturgy = getSlotDramaturgy(slot, binding.sceneLabel);
   const compSubject = normalizeCompositionSubject(tailorCalibration?.composition?.subject);
   const presetById = new Map(COMPOSITION_SUBJECT_PRESETS.map((p) => [p.id, p]));
   const primaryPreset = compSubject.primaryTypes[0]
@@ -253,8 +271,9 @@ export function buildPreGenOraclePrompt(ctx: PreGenOraclePromptContext): string 
 
   const clauses: string[] = [];
 
-  // 1. Opening framing + subject type
+  // 1. Opening framing + subject type (prefer user's named sceneLabel first)
   const subjectAnchor =
+    binding.sceneLabel?.trim() ||
     binding.sceneNote?.trim() ||
     draftTitle?.trim() ||
     extractDraftFocusPhrase(draftText, 12);
@@ -263,7 +282,7 @@ export function buildPreGenOraclePrompt(ctx: PreGenOraclePromptContext): string 
     const castName = binding.subjectLabel || dollBinding?.dollName;
     clauses.push(
       `Editorial ${dramaturgy.role} featuring ${castName}${
-        subjectAnchor ? ` in a scene inspired by “${subjectAnchor}”` : ''
+        subjectAnchor ? ` in “${subjectAnchor}”` : ''
       }`
     );
   } else if (subjectAnchor) {
@@ -395,14 +414,15 @@ export function buildPreGenAutocompleteSuggestions(
     });
   }
 
-  // Slot-specific framing suggestion
-  const slotMeta = SLOT_DRAMATURGY[ctx.slot];
-  push({
-    id: `slot_framing_${ctx.slot}`,
-    label: ctx.slot === 'cover' ? 'Cover framing' : ctx.slot === 'conclusion' ? 'Closing void' : 'Spread framing',
-    source: 'slot',
-    snippet: slotMeta.framingHint,
-  });
+  // Crisp framing quick-cues (wide shot, cropped portrait, etc.)
+  for (const cue of PLATE_FRAMING_QUICK_CUES.slice(0, 3)) {
+    push({
+      id: cue.id,
+      label: cue.label,
+      source: 'framing',
+      snippet: cue.snippet,
+    });
+  }
 
   // Framing bias from Tailor
   const framingOpt = COMPOSITION_FRAMING_OPTIONS.find((f) => f.id === compSubject.framingBias);
@@ -433,16 +453,14 @@ export function buildPreGenAutocompleteSuggestions(
     });
   }
 
-  // Fallback architectural/editorial presets if Tailor isn't loaded yet
-  if (suggestions.length < 4) {
-    for (const preset of COMPOSITION_SUBJECT_PRESETS.slice(0, 3)) {
-      push({
-        id: `fallback_${preset.id}`,
-        label: preset.label,
-        source: 'subject',
-        snippet: preset.promptPhrase,
-      });
-    }
+  // Remaining framing cues if room
+  for (const cue of PLATE_FRAMING_QUICK_CUES.slice(3)) {
+    push({
+      id: cue.id,
+      label: cue.label,
+      source: 'framing',
+      snippet: cue.snippet,
+    });
   }
 
   return suggestions.slice(0, 6);

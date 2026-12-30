@@ -263,7 +263,7 @@ import {
   CANONICAL_TREATMENT_SETS,
 } from '../utils/editorialIntelligence';
 import { StudioInheritedEnclosurePanel } from './StudioInheritedEnclosurePanel';
-import { StudioPlateBindingsStrip } from './StudioPlateBindingsStrip';
+import { StudioEditionPlatesPanel } from './StudioEditionPlatesPanel';
 import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
 import {
   attachUploadedImageToDollPassport,
@@ -272,10 +272,17 @@ import {
   extractAutoDollMentionsFromText,
 } from '../utils/dollPassport';
 import {
+  loadPassportWorkflowPreferences,
+  PASSPORT_PREFERENCES_CHANGED_EVENT,
+} from '../utils/passportPreferences';
+import {
   buildPlateBindingSubjectPatch,
   compileStudioInheritanceDirectives,
   createDefaultPlateBindings,
   createInitialInheritanceState,
+  createMinimalCoverPlateBindings,
+  createNamedScenePlateBinding,
+  normalizePlateBindingForStudio,
   resolvePlateBindingSubjects,
   resolveVerifiedDollConditioning,
   STUDIO_PLATE_SLOTS,
@@ -566,6 +573,7 @@ interface InputStudioProps {
   isThinking: boolean;
   onOpenTailor?: () => void;
   onOpenAnchors?: () => void;
+  onOpenDollPassport?: () => void;
   onOpenScry?: (seedQuery?: string) => void;
   onOpenDossier?: () => void;
   onOpenFoundry?: () => void;
@@ -584,6 +592,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   isThinking,
   onOpenTailor,
   onOpenAnchors,
+  onOpenDollPassport,
   onOpenScry,
   onOpenDossier,
   onOpenFoundry,
@@ -1278,6 +1287,17 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         };
         if (isFacade) {
           setFacadeFile(media);
+          const patch: Partial<StudioPlateBinding> = {
+            referenceImageUrl: result,
+            referenceImageName: file.name,
+            imageUsage: 'direct',
+            sourceMediaId: itemId,
+          };
+          setStandalonePlateBindings((prev) =>
+            prev.some((pb) => pb.slot === 'cover')
+              ? prev.map((pb) => (pb.slot === 'cover' ? { ...pb, ...patch } : pb))
+              : [{ slot: 'cover', label: 'Cover', includeSubject: false, treatmentMode: 'inherit', promptMode: 'oracle_seed', ...patch }, ...prev]
+          );
         } else {
           setMediaFiles((prev) => [...prev, media]);
         }
@@ -2035,59 +2055,38 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [standaloneDollBinding, setStandaloneDollBinding] =
     useState<VerifiedDollConditioningBinding | null>(null);
   const [standalonePlateBindings, setStandalonePlateBindings] = useState<StudioPlateBinding[]>(() =>
-    createDefaultPlateBindings()
+    createMinimalCoverPlateBindings()
   );
-  const [autoRevealImagesOnOpen, setAutoRevealImagesOnOpen] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.localStorage) return true;
-    const saved = window.localStorage.getItem('mimi_oracle_auto_reveal_v1');
-    return saved === null ? true : saved !== 'false';
-  });
+  const [isEditionPlatesDrawerOpen, setIsEditionPlatesDrawerOpen] = useState(false);
+  const [isComposerDragOver, setIsComposerDragOver] = useState(false);
+
+  // Keep Edition & Plates drawer closed when entering Focus Mode until requested
+  useEffect(() => {
+    if (isFocusMode) {
+      setIsEditionPlatesDrawerOpen(false);
+    }
+  }, [isFocusMode]);
+
+  // Default to reviewing real Oracle prompts after Compose before rendering (per-session shortcut)
+  const [autoRevealImagesOnOpen, setAutoRevealImagesOnOpen] = useState<boolean>(false);
   const handleToggleAutoRevealImagesOnOpen = (enabled: boolean) => {
     setAutoRevealImagesOnOpen(enabled);
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem('mimi_oracle_auto_reveal_v1', enabled ? 'true' : 'false');
-      } catch {
-        // Ignore storage errors
-      }
-    }
   };
-  const [autoAddUploadsToPassport, setAutoAddUploadsToPassport] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.localStorage) return true;
-    const saved = window.localStorage.getItem('mimi_studio_auto_add_passport_v1');
-    return saved === null ? true : saved !== 'false';
-  });
-  const handleToggleAutoAddUploadsToPassport = (enabled: boolean) => {
-    setAutoAddUploadsToPassport(enabled);
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem(
-          'mimi_studio_auto_add_passport_v1',
-          enabled ? 'true' : 'false'
-        );
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  };
-  const [autoCreateDollsFromMentions, setAutoCreateDollsFromMentions] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !window.localStorage) return true;
-    const saved = window.localStorage.getItem('mimi_studio_auto_doll_mentions_v1');
-    return saved === null ? true : saved !== 'false';
-  });
-  const handleToggleAutoCreateDollsFromMentions = (enabled: boolean) => {
-    setAutoCreateDollsFromMentions(enabled);
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        window.localStorage.setItem(
-          'mimi_studio_auto_doll_mentions_v1',
-          enabled ? 'true' : 'false'
-        );
-      } catch {
-        // Ignore storage errors
-      }
-    }
-  };
+
+  // Passport workflow preferences live in Doll Passport settings (both default to false)
+  const [passportPrefs, setPassportPrefs] = useState(() => loadPassportWorkflowPreferences());
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncPrefs = () => setPassportPrefs(loadPassportWorkflowPreferences());
+    window.addEventListener(PASSPORT_PREFERENCES_CHANGED_EVENT, syncPrefs);
+    window.addEventListener('storage', syncPrefs);
+    return () => {
+      window.removeEventListener(PASSPORT_PREFERENCES_CHANGED_EVENT, syncPrefs);
+      window.removeEventListener('storage', syncPrefs);
+    };
+  }, []);
+  const autoAddUploadsToPassport = passportPrefs.autoAddPortraitsToPassport;
+  const autoCreateDollsFromMentions = passportPrefs.autoCreateDollsFromMentions;
 
   const availableStudioTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
@@ -2707,31 +2706,110 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     slot: StudioPlateSlotKey,
     patch: Partial<StudioPlateBinding>
   ) => {
+    const updateList = (prev: StudioPlateBinding[]) =>
+      prev.map((pb) => (pb.slot === slot ? { ...pb, ...patch } : pb));
+
     if (inheritedEnclosureState) {
-      setInheritedEnclosureState((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          plateBindings: prev.plateBindings.map((pb) =>
-            pb.slot === slot ? { ...pb, ...patch } : pb
-          ),
-        };
-      });
-    } else {
-      setStandalonePlateBindings((prev) =>
-        prev.map((pb) => (pb.slot === slot ? { ...pb, ...patch } : pb))
+      setInheritedEnclosureState((prev) =>
+        prev ? { ...prev, plateBindings: updateList(prev.plateBindings) } : prev
       );
+    } else {
+      setStandalonePlateBindings(updateList);
+    }
+  };
+
+  // Single source of truth for Cover / plate photo assignments (never auto-adds to Doll Passport)
+  const handleAssignImageToSlot = (
+    slot: StudioPlateSlotKey,
+    payload: {
+      url: string;
+      name: string;
+      usage: 'direct' | 'reference';
+      sourceMediaId?: string;
+    }
+  ) => {
+    handleUpdatePlateBindingSlot(slot, {
+      referenceImageUrl: payload.url,
+      referenceImageName: payload.name,
+      imageUsage: payload.usage,
+      sourceMediaId: payload.sourceMediaId,
+    });
+
+    if (slot === 'cover') {
+      if (payload.usage === 'direct') {
+        const extracted = extractPureBase64AndMime(payload.url, 'image/jpeg');
+        setFacadeFile({
+          type: 'image',
+          url: payload.url,
+          data: extracted.pureBase64 || (payload.url.includes(',') ? payload.url.split(',')[1] : ''),
+          mimeType: extracted.normalizedMimeType || 'image/jpeg',
+          name: payload.name,
+          isFacade: true,
+          targetSection: 'cover',
+          accessionId: payload.sourceMediaId,
+        });
+      } else {
+        // Switching cover photo to Guide AI render removes direct cover lock
+        setFacadeFile(null);
+      }
+    }
+  };
+
+  const handleClearSlotImage = (slot: StudioPlateSlotKey) => {
+    handleUpdatePlateBindingSlot(slot, {
+      referenceImageUrl: undefined,
+      referenceImageName: undefined,
+      imageUsage: undefined,
+      sourceMediaId: undefined,
+    });
+    if (slot === 'cover') {
+      setFacadeFile(null);
+    }
+  };
+
+  const handleAddScenePlate = (initialLabel?: string): StudioPlateSlotKey => {
+    const currentTreatment = activeTreatment || accountDefaultTreatment;
+    const nextBinding = createNamedScenePlateBinding(initialLabel || '', {
+      primaryTreatmentId: currentTreatment?.id,
+      primaryTreatmentLabel: currentTreatment?.name,
+    });
+    if (inheritedEnclosureState) {
+      setInheritedEnclosureState((prev) =>
+        prev
+          ? { ...prev, plateBindings: [...prev.plateBindings, nextBinding] }
+          : prev
+      );
+    } else {
+      setStandalonePlateBindings((prev) => [...prev, nextBinding]);
+    }
+    return nextBinding.slot;
+  };
+
+  const handleRemoveScenePlate = (slot: StudioPlateSlotKey) => {
+    if (slot === 'cover') return;
+    if (inheritedEnclosureState) {
+      setInheritedEnclosureState((prev) =>
+        prev
+          ? {
+              ...prev,
+              plateBindings: prev.plateBindings.filter((pb) => pb.slot !== slot),
+            }
+          : prev
+      );
+    } else {
+      setStandalonePlateBindings((prev) => prev.filter((pb) => pb.slot !== slot));
     }
   };
 
   const handleResetPlateBindings = () => {
     const currentTreatment = activeTreatment || accountDefaultTreatment;
+    setFacadeFile(null);
     if (inheritedEnclosureState) {
       setInheritedEnclosureState((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
-          plateBindings: createDefaultPlateBindings({
+          plateBindings: createMinimalCoverPlateBindings({
             dollBinding: prev.layers.subject ? prev.dollBinding : null,
             includeSubject: false,
             primaryTreatmentId: currentTreatment?.id,
@@ -2742,7 +2820,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       });
     } else {
       setStandalonePlateBindings(
-        createDefaultPlateBindings({
+        createMinimalCoverPlateBindings({
           dollBinding: standaloneDollBinding,
           includeSubject: false,
           primaryTreatmentId: currentTreatment?.id,
@@ -3330,7 +3408,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     setCompositionalIntent(createDefaultCompositionalIntent());
     setInheritedEnclosureState(null);
     setStandalonePlateBindings(
-      createDefaultPlateBindings({
+      createMinimalCoverPlateBindings({
         dollBinding: standaloneDollBinding,
         includeSubject: false,
       })
@@ -3621,7 +3699,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       setActiveTreatment(null);
     }
     if (Array.isArray(draft.studioPlateBindings) && draft.studioPlateBindings.length > 0) {
-      setStandalonePlateBindings(draft.studioPlateBindings);
+      setStandalonePlateBindings(draft.studioPlateBindings.map(normalizePlateBindingForStudio));
     }
     if (draft.studioSubjectDollId !== undefined) {
       if (!draft.studioSubjectDollId) {
@@ -4228,7 +4306,9 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           setActiveConcordanceReferences(parsed.concordanceReferences);
         }
         if (Array.isArray(parsed.studioPlateBindings) && parsed.studioPlateBindings.length > 0) {
-          setStandalonePlateBindings(parsed.studioPlateBindings);
+          setStandalonePlateBindings(
+            parsed.studioPlateBindings.map(normalizePlateBindingForStudio)
+          );
           const firstSubjectSlot = parsed.studioPlateBindings.find(
             (pb: StudioPlateBinding) => Boolean(pb?.subjectDollId)
           );
@@ -5529,17 +5609,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 .toLowerCase()
                 .includes(mention.rawToken.toLowerCase())
             );
-            const refSlot =
-              matchingSlot?.referenceImageUrl
-                ? matchingSlot
-                : submitPlateBindings.find(
-                    (b) => b.slot === 'cover' && Boolean(b.referenceImageUrl)
-                  );
+            // Never borrow plate composition ref photos as Doll Passport portraits
             const autoDoll = buildAutoDollRecordFromMention({
               mention,
               uid,
-              portraitDataUrl: refSlot?.referenceImageUrl,
-              portraitFileName: refSlot?.referenceImageName,
               editionSlug: finalInheritedState?.handoff.sourceEditionSlug,
               editionTitle:
                 finalInheritedState?.handoff.sourceEditionTitle ||
@@ -5550,7 +5623,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             const resolvedAutoBinding = resolveVerifiedDollConditioning(
               autoDoll,
               autoDoll.activeManifestationId || null,
-              refSlot?.referenceImageUrl || null
+              null
             );
             if (resolvedAutoBinding) {
               const attachTo = (prev: StudioPlateBinding[]) =>
@@ -5985,8 +6058,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: EASE_EDITORIAL }}
+              onDragOver={(e) => {
+                if (Array.from(e.dataTransfer.types || []).includes('Files')) {
+                  e.preventDefault();
+                  setIsComposerDragOver(true);
+                }
+              }}
+              onDragLeave={() => setIsComposerDragOver(false)}
+              onDrop={(e) => {
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                  e.preventDefault();
+                  setIsComposerDragOver(false);
+                  // Dropping a photo into the composer adds it to Materials until assigned
+                  ingestFilesThroughAperture(e.dataTransfer.files, 'native_picker', false);
+                } else {
+                  setIsComposerDragOver(false);
+                }
+              }}
               className={`bg-white dark:bg-[#111010] paper-container paper-card p-5 sm:p-8 lg:p-10 rounded-md border shadow-[0_1px_2px_rgba(20,20,19,0.04),0_20px_48px_-32px_rgba(20,20,19,0.16)] relative transition-[border-color,box-shadow] duration-200 focus-within:border-[#141413]/45 dark:focus-within:border-white/35 focus-within:shadow-[0_14px_40px_-24px_rgba(20,20,19,0.2)] ${
-                isPromptHighlighted
+                isComposerDragOver
+                  ? 'border-[#109E6C] ring-2 ring-[#109E6C]/25'
+                  : isPromptHighlighted
                   ? 'border-[#141413] dark:border-white ring-1 ring-[#141413]/25 dark:ring-white/25'
                   : 'border-[#141413]/14 dark:border-white/14'
               }`}
@@ -6038,6 +6130,38 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
 
             <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+              {/* Collapsed Edition & Plates control (drawer trigger in Quiet/Focus, and mobile in Full Atelier) */}
+              {(() => {
+                const coverBindingNow = activePlateBindingsList.find((b) => b.slot === 'cover');
+                const namedScenesCount = activePlateBindingsList.filter((b) => b.slot !== 'cover').length;
+                const hasCoverPhoto = Boolean(coverBindingNow?.referenceImageUrl);
+                const statusPieces = [
+                  hasCoverPhoto ? 'Cover photo' : null,
+                  namedScenesCount > 0 ? `${namedScenesCount} ${namedScenesCount === 1 ? 'scene' : 'scenes'}` : null,
+                  studioMediaItems.length > 0 && !hasCoverPhoto ? `${studioMediaItems.length} attached` : null,
+                ].filter(Boolean);
+                return (
+                  <button
+                    type="button"
+                    data-testid="studio-edition-plates-trigger"
+                    aria-expanded={isEditionPlatesDrawerOpen}
+                    onClick={() => setIsEditionPlatesDrawerOpen((prev) => !prev)}
+                    className={`${isQuietView ? 'inline-flex' : 'inline-flex lg:hidden'} items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap ${
+                      isEditionPlatesDrawerOpen || statusPieces.length > 0
+                        ? 'border-[#109E6C]/50 bg-[#E6F7F0]/55 dark:bg-emerald-950/30 text-[#0D7A53] dark:text-emerald-300 font-semibold'
+                        : 'border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 text-nous-text hover:border-[#109E6C]'
+                    }`}
+                  >
+                    <Layers size={11} aria-hidden="true" />
+                    <span>Edition &amp; Plates</span>
+                    {statusPieces.length > 0 && (
+                      <span className="hidden sm:inline font-normal opacity-80">
+                        · {statusPieces.slice(0, 2).join(' · ')}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 data-testid="studio-scribe-drawer-btn"
@@ -6995,6 +7119,129 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   : 'text-[22px] sm:text-[30px] md:text-[34px] leading-[1.32]'
               }`}
             />
+
+            {/* Inline Attached Photos Strip beside/below the draft so uploads land visibly */}
+            {(() => {
+              const coverBindingNow = activePlateBindingsList.find((b) => b.slot === 'cover');
+              const attachedImages = studioMediaItems.filter(
+                (m) =>
+                  m.type === 'image' &&
+                  m.mimeType !== 'text/uri-list' &&
+                  Boolean(m.url)
+              );
+              const coverOnlyUrl =
+                coverBindingNow?.referenceImageUrl &&
+                !attachedImages.some((m) => m.url === coverBindingNow.referenceImageUrl)
+                  ? coverBindingNow.referenceImageUrl
+                  : null;
+              if (attachedImages.length === 0 && !coverOnlyUrl) return null;
+
+              return (
+                <div
+                  data-testid="studio-inline-attached-photos"
+                  className="mt-3 pt-2.5 border-t border-nous-border/40 flex flex-wrap items-center gap-2.5"
+                >
+                  {coverOnlyUrl && (
+                    <div className="inline-flex items-center gap-2 pr-2 rounded-xl border border-[#109E6C]/45 bg-[#FAF8F5] dark:bg-stone-900/70 overflow-hidden">
+                      <img
+                        src={coverOnlyUrl}
+                        alt={coverBindingNow?.referenceImageName || 'Cover photo'}
+                        referrerPolicy="no-referrer"
+                        className="w-11 h-11 object-cover shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-sans text-xs font-medium text-nous-text truncate max-w-[140px]">
+                          {coverBindingNow?.referenceImageName || 'Cover photo'}
+                        </p>
+                        <p className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-400">
+                          {coverBindingNow?.imageUsage === 'reference'
+                            ? 'Cover AI ref'
+                            : 'Direct cover'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleClearSlotImage('cover')}
+                        aria-label="Remove cover photo"
+                        className="p-1 text-nous-subtle hover:text-rose-600 cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  )}
+                  {attachedImages.map((item) => {
+                    const isCover =
+                      coverBindingNow?.sourceMediaId === item.id ||
+                      (coverBindingNow?.referenceImageUrl &&
+                        coverBindingNow.referenceImageUrl === item.url);
+                    return (
+                      <div
+                        key={item.id}
+                        className={`inline-flex items-center gap-2 pr-2 rounded-xl border overflow-hidden ${
+                          isCover
+                            ? 'border-[#109E6C]/50 bg-[#E6F7F0]/40 dark:bg-emerald-950/25'
+                            : 'border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/70'
+                        }`}
+                      >
+                        <img
+                          src={item.url}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          className="w-11 h-11 object-cover shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-sans text-xs font-medium text-nous-text truncate max-w-[140px]">
+                            {item.name}
+                          </p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            {isCover ? (
+                              <span className="font-mono text-[9.5px] text-[#0D7A53] dark:text-emerald-400">
+                                {coverBindingNow?.imageUsage === 'reference'
+                                  ? 'Cover AI ref'
+                                  : 'Direct cover'}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleAssignImageToSlot('cover', {
+                                    url: item.url!,
+                                    name: item.name,
+                                    usage: 'direct',
+                                    sourceMediaId: item.id,
+                                  })
+                                }
+                                className="font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+                              >
+                                Use as cover
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setIsEditionPlatesDrawerOpen(true)}
+                              className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle hover:text-nous-text cursor-pointer"
+                            >
+                              Assign
+                            </button>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isCover) handleClearSlotImage('cover');
+                            removeReferenceItem(item.id);
+                          }}
+                          aria-label={`Remove ${item.name}`}
+                          className="p-1 text-nous-subtle hover:text-rose-600 cursor-pointer"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
 
             {/* Natural "Save your version" invitation — appears only once the visitor edits the prefilled prompt */}
             <AnimatePresence initial={false}>
@@ -9083,27 +9330,13 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         >
                           <span>Continuum{selectedContinuumIds.length > 0 ? ` (${selectedContinuumIds.length})` : ''}</span>
                         </button>
-
-                        <button
-                          type="button"
-                          data-testid="quick-access-grounding"
-                          onClick={() => setActiveContextPanel('grounding')}
-                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
-                            useSearch
-                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
-                          }`}
-                        >
-                          <Globe size={11} aria-hidden="true" />
-                          <span>Search Grounding{useSearch ? ' · On' : ''}</span>
-                        </button>
                       </div>
                     </div>
 
-                    {/* Group 2: Direction */}
+                    {/* Group 2: Look & Lenses (Tailor, Layout, Lyria live in the compact Direction bar) */}
                     <div className="space-y-1.5">
                       <span className="block font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle/80">
-                        Direction
+                        Look &amp; Lenses
                       </span>
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
@@ -9122,34 +9355,6 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                               : accountDefaultTreatment
                               ? `Look · ${accountDefaultTreatment.name}`
                               : 'Look'}
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="quick-access-dna"
-                          onClick={() => setActiveContextPanel('dna')}
-                          className={`font-mono text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap min-h-[34px] px-2.5 py-1 rounded-lg border ${
-                            rawModeActive
-                              ? 'border-nous-border/50 bg-[#FAF8F5]/60 dark:bg-stone-900/40 text-nous-subtle/60 line-through'
-                              : aestheticCalibrationSummary.mode === 'dual' ||
-                                aestheticCalibrationSummary.mode === 'brand_only' ||
-                                aestheticCalibrationSummary.mode === 'personal_only'
-                              ? 'border-[#109E6C]/45 bg-[#E6F7F0]/60 dark:bg-emerald-950/35 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                              : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-900/70 text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/50'
-                          }`}
-                        >
-                          <span>
-                            Tailor
-                            {aestheticCalibrationSummary.mode === 'dual'
-                              ? ' · Dual'
-                              : aestheticCalibrationSummary.mode === 'brand_only'
-                              ? ' · Brand'
-                              : activeApprovedProofCode
-                              ? ` · ${activeApprovedProofCode}`
-                              : aestheticCalibrationSummary.mode === 'neither'
-                              ? ' · Off'
-                              : ''}
                           </span>
                         </button>
 
@@ -9821,62 +10026,19 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           )}
             </motion.section>
 
-            {/* ALWAYS-PRESENT PRE-GENERATION PLATE BINDINGS & SELECTIVE INHERITANCE (All Studio entries, viewports & Focus Mode) */}
-            <div className="space-y-3">
-              {inheritedEnclosureState && (
-                <StudioInheritedEnclosurePanel
-                  state={inheritedEnclosureState}
-                  dolls={studioDolls}
-                  availableTreatments={availableStudioTreatments}
-                  activeTreatment={activeTreatment || accountDefaultTreatment}
-                  onToggleLayer={handleToggleInheritedLayer}
-                  onSelectDollOption={handleSelectInheritedDoll}
-                  onUploadConditioningPortrait={handleUploadConditioningPortrait}
-                  onDetach={handleDetachInheritedEnclosure}
-                />
-              )}
-              <StudioPlateBindingsStrip
-                key={
-                  inheritedEnclosureState
-                    ? inheritedEnclosureState.handoff.enclosureUrn
-                    : 'standalone_plate_bindings'
-                }
-                bindings={
-                  inheritedEnclosureState
-                    ? inheritedEnclosureState.plateBindings
-                    : standalonePlateBindings
-                }
-                dollBinding={
-                  inheritedEnclosureState
-                    ? inheritedEnclosureState.layers.subject
-                      ? inheritedEnclosureState.dollBinding
-                      : null
-                    : standaloneDollBinding
-                }
-                availableDolls={studioDolls}
-                wardrobeCues={effectivePlateWardrobeCues}
+            {/* Selective Inheritance banner when remixing/forking an enclosure; Plate direction now lives in Edition & Plates */}
+            {inheritedEnclosureState && (
+              <StudioInheritedEnclosurePanel
+                state={inheritedEnclosureState}
+                dolls={studioDolls}
                 availableTreatments={availableStudioTreatments}
                 activeTreatment={activeTreatment || accountDefaultTreatment}
-                defaultExpanded={true}
-                draftText={input}
-                draftTitle={customCoverTitle}
-                selectedTone={selectedTone}
-                tailorCalibration={activeTasteVersion?.calibration || null}
-                autoRevealImagesOnOpen={autoRevealImagesOnOpen}
-                onToggleAutoRevealImagesOnOpen={handleToggleAutoRevealImagesOnOpen}
-                autoAddUploadsToPassport={autoAddUploadsToPassport}
-                onToggleAutoAddUploadsToPassport={handleToggleAutoAddUploadsToPassport}
-                autoCreateDollsFromMentions={autoCreateDollsFromMentions}
-                onToggleAutoCreateDollsFromMentions={handleToggleAutoCreateDollsFromMentions}
-                onAutoAddPlateRefToPassport={handleAutoAddPlateRefToPassport}
-                detectedMentionDolls={detectedMentionDolls}
-                onCreateAutoDollFromMention={handleCreateAutoDollFromMention}
-                onSelectDoll={handleSelectInheritedDoll}
+                onToggleLayer={handleToggleInheritedLayer}
+                onSelectDollOption={handleSelectInheritedDoll}
                 onUploadConditioningPortrait={handleUploadConditioningPortrait}
-                onResetBindings={handleResetPlateBindings}
-                onUpdateSlot={handleUpdatePlateBindingSlot}
+                onDetach={handleDetachInheritedEnclosure}
               />
-            </div>
+            )}
           </div>
 
           {/* UNIFIED MOBILE DESK STRIP (<1024px) — Visible in Full Atelier mode */}
@@ -9904,24 +10066,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <button
                   type="button"
                   data-testid="studio-desk-open-desk-icon-btn"
-                  aria-expanded={isMobileDeskOpen}
+                  aria-expanded={isEditionPlatesDrawerOpen}
                   aria-controls="studio-material-desk-panel"
-                  onClick={() => setIsMobileDeskOpen((prev) => !prev)}
+                  onClick={() => setIsEditionPlatesDrawerOpen((prev) => !prev)}
                   className={`min-h-[42px] px-3 py-1.5 rounded-xl border font-sans text-xs font-medium cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 transition-colors ${
-                    isMobileDeskOpen
+                    isEditionPlatesDrawerOpen
                       ? 'border-[#141413] bg-[#141413] text-white dark:border-white dark:bg-white dark:text-black'
                       : 'border-nous-border bg-[#FAF8F5] dark:bg-stone-900/80 text-nous-text hover:border-[#109E6C]'
                   }`}
                 >
                   <DestinationGlyph
                     kind="open_desk"
-                    active={isMobileDeskOpen || canonicalOpenDeskRecords.length > 0}
+                    active={isEditionPlatesDrawerOpen || canonicalOpenDeskRecords.length > 0}
                     className="text-sm leading-none"
                   />
                   <span>
-                    {isMobileDeskOpen
-                      ? 'Hide Desk'
-                      : `Desk${canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}`}
+                    {isEditionPlatesDrawerOpen ? 'Hide Edition & Plates' : 'Edition & Plates'}
                   </span>
                 </button>
                 <button
@@ -10058,722 +10218,281 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           </MobileBottomSheet>
 
-          {/* RIGHT COLUMN: SINGLE UNIFIED EDITION DESK CARD (Visible in Full Atelier mode) */}
+          {/* RIGHT COLUMN: UNIFIED EDITION & PLATES RAIL (Open in Full Atelier; Drawer in Quiet/Focus) */}
           {!isQuietView && (
             <aside
               id="studio-material-desk-panel"
-              className={`${isMobileDeskOpen ? 'block' : 'hidden'} lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-24 lg:overflow-visible min-w-0`}
+              className="hidden lg:block lg:col-span-5 lg:self-start lg:sticky lg:top-24 lg:overflow-visible min-w-0"
             >
-              <section
-                data-testid="studio-accession-worktable"
-                className="p-4 sm:p-5 lg:p-5 rounded-3xl bg-white dark:bg-[#121110] paper-container paper-card border border-nous-border/80 shadow-xs space-y-4"
-              >
-                {/* Live Desktop Edition Preview Specimen (Compact Editorial Cover Proof) */}
-                <div
-                  data-testid="studio-edition-preview-card"
-                  className="hidden lg:flex items-center gap-4 rounded-2xl bg-[#FAF8F5] dark:bg-stone-900/60 border border-nous-border/70 p-3.5"
-                >
-                  <button
-                    type="button"
-                    onClick={() => facadeInputRef.current?.click()}
-                    title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
-                    className="w-28 shrink-0 aspect-[4/3] rounded-xl overflow-hidden border border-nous-border/80 bg-[#141413]/90 dark:bg-stone-800 flex items-center justify-center relative group cursor-pointer"
-                  >
-                    {facadeFile?.url?.trim() ? (
-                      <img
-                        src={facadeFile.url.trim()}
-                        alt="Edition cover preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : studioMediaItems.find(
-                        (m) =>
-                          m.type === 'image' &&
-                          m.url &&
-                          (m.url.startsWith('data:image/') ||
-                            m.url.startsWith('blob:') ||
-                            m.url.startsWith('http'))
-                      )?.url ? (
-                      <img
-                        src={
-                          studioMediaItems.find(
-                            (m) =>
-                              m.type === 'image' &&
-                              m.url &&
-                              (m.url.startsWith('data:image/') ||
-                                m.url.startsWith('blob:') ||
-                                m.url.startsWith('http'))
-                          )!.url
-                        }
-                        alt="Lead staged plate preview"
-                        className="w-full h-full object-cover opacity-90"
-                      />
-                    ) : (
-                      <span className="text-white/80 text-xl font-serif">{mimiIcons.specimens}</span>
-                    )}
-                    <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[8px] uppercase tracking-wider opacity-85 group-hover:opacity-100 transition-opacity">
-                      {facadeFile ? 'Swap' : '+ Cover'}
-                    </span>
-                  </button>
-                  <div className="min-w-0 flex-1 space-y-1.5 text-left">
-                    <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-nous-subtle block truncate">
-                      {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'}
-                    </span>
-                    <p className="font-serif italic text-base text-nous-text leading-snug line-clamp-1">
-                      {customCoverTitle.trim() ||
-                        (input.trim() ? input.trim().slice(0, 42) : 'Edition No. 01')}
-                    </p>
-                    <p className="font-serif text-[11px] text-nous-subtle line-clamp-2 leading-snug">
-                      {input.trim()
-                        ? input.trim()
-                        : 'Your composition premise and editorial plates assemble here before Compose.'}
-                    </p>
-                    <div className="flex items-center justify-between pt-1 border-t border-nous-border/50 font-mono text-[9px] uppercase tracking-wider text-nous-subtle">
-                      <span>{selectedTone}</span>
-                      <span>{editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Cover + Live Draft Summary */}
-                <div className="flex items-center gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => facadeInputRef.current?.click()}
-                    title={facadeFile ? 'Replace cover image' : 'Attach optional cover image'}
-                    aria-label={facadeFile ? 'Replace Facade Cover Image' : 'Attach Facade Cover Image'}
-                    className="lg:hidden relative w-20 h-20 rounded-2xl bg-[#141413] dark:bg-stone-900 flex items-center justify-center shrink-0 border border-nous-border overflow-hidden group cursor-pointer hover:border-[#109E6C] transition-colors"
-                  >
-                    {facadeFile?.url?.trim() ? (
-                      <img src={facadeFile.url.trim()} alt="Issue cover facade" className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-white text-2xl font-serif">{mimiIcons.specimens}</span>
-                    )}
-                    <span className="absolute inset-x-1 bottom-1 px-1.5 py-0.5 rounded-md bg-black/70 text-white font-mono text-[8px] uppercase tracking-wider text-center opacity-85 group-hover:opacity-100 transition-opacity">
-                      {facadeFile ? 'Swap' : '+ Cover'}
-                    </span>
-                  </button>
-
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-                        <DestinationGlyph
-                          kind="open_desk"
-                          active={canonicalOpenDeskRecords.length > 0}
-                          className="text-xs leading-none"
-                        />
-                        <span>Desk</span>
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setShowCoverTitleExtras((prev) => !prev)}
-                          className="font-mono text-[9px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
-                        >
-                          {showCoverTitleExtras ? 'Hide style' : 'Title style'}
-                        </button>
-                        {facadeFile && (
-                          <button
-                            type="button"
-                            onClick={() => setFacadeFile(null)}
-                            aria-label="Remove Facade Cover Image"
-                            className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle hover:text-red-500 cursor-pointer"
-                          >
-                            Remove cover
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <FastStudioTextInput
-                      ref={coverTitleFieldRef}
-                      type="text"
-                      data-testid="studio-cover-title-input"
-                      aria-label="Custom Zine Cover Title"
-                      value={customCoverTitle}
-                      onCommit={(nextVal) => setCustomCoverTitle(nextVal)}
-                      placeholder={
-                        input.trim()
-                          ? `Auto: ${input.trim().slice(0, 28)}…`
-                          : 'Add your own cover title (optional)...'
-                      }
-                      maxLength={120}
-                      className="w-full bg-transparent border-b border-nous-border/70 focus:border-[#109E6C] pb-0.5 font-serif italic font-normal text-xl text-nous-text placeholder:text-nous-subtle/60 focus:outline-none transition-colors"
-                    />
-                    <p className="font-mono text-[10px] text-nous-subtle tracking-wider capitalize truncate">
-                      {outputType} · {effortMode} · {selectedTone} · {privacyLevel}
-                      {brandLikenessState.enabled
-                        ? ` · Brand: ${brandLikenessState.overlay?.brandName || 'House'}`
-                        : ''}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Optional Cover Deck & Display Style Selector */}
-                {showCoverTitleExtras && (
-                  <div className="pt-2.5 border-t border-nous-border/50 space-y-2.5 animate-in fade-in duration-150">
-                    <FastStudioTextInput
-                      ref={coverSubtitleFieldRef}
-                      type="text"
-                      data-testid="studio-cover-subtitle-input"
-                      aria-label="Custom Cover Subtitle"
-                      value={customCoverSubtitle}
-                      onCommit={(nextVal) => setCustomCoverSubtitle(nextVal)}
-                      placeholder="Optional cover deck / subtitle..."
-                      maxLength={140}
-                      className="w-full px-3 py-1.5 rounded-xl border border-nous-border bg-[#FAF8F5] dark:bg-stone-900/60 font-sans text-xs text-nous-text placeholder:text-nous-subtle/65 focus:outline-none focus:border-[#109E6C]"
-                    />
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {EDITORIAL_TITLE_STYLE_OPTIONS.map((opt) => {
-                        const active = customTitleStyle === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() =>
-                              setCustomTitleStyle((prev) => (prev === opt.id ? '' : opt.id))
-                            }
-                            className={`px-2.5 py-1.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-nous-text text-nous-base border-nous-text'
-                                : 'bg-[#FAF8F5] dark:bg-stone-900/50 border-nous-border text-nous-text hover:border-[#109E6C]'
-                            }`}
-                          >
-                            <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] block">
-                              {opt.shortLabel}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Materials & References Dropzone */}
-                <div className="pt-3 border-t border-nous-border/50 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-                      Materials &amp; References
-                    </span>
-                    {studioMediaItems.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setIsMediaDrawerOpen(true)}
-                        aria-label="Open Artifact Drawer Inspector"
-                        className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        Manage ({studioMediaItems.length}) →
-                      </button>
-                    )}
-                  </div>
-
-                  <div
-                    onClick={() => setIsMediaDrawerOpen(true)}
-                    className="py-2.5 px-3.5 rounded-2xl border border-dashed border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/50 flex flex-col items-center justify-center text-center cursor-pointer hover:border-[#109E6C] transition-colors group"
-                  >
-                    <span className="font-serif italic text-sm text-nous-text">
-                      + Add material
-                    </span>
-                    <span className="font-sans text-[11px] text-nous-subtle mt-0.5">
-                      Images, links, audio, Drive files, or saved Pocket items
-                    </span>
-                  </div>
-
-                  {drivePickerStatus && (
-                    <div className="px-2.5 py-1.5 rounded-lg border border-[#109E6C]/35 bg-[#109E6C]/8 text-[11px] font-sans text-nous-text flex items-center justify-between gap-2">
-                      <span className="truncate">{drivePickerStatus}</span>
-                      <button
-                        type="button"
-                        onClick={() => setDrivePickerStatus(null)}
-                        aria-label="Dismiss Drive status"
-                        className="text-nous-subtle hover:text-nous-text shrink-0 cursor-pointer"
-                      >
-                        <X size={11} />
-                      </button>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-4 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => mediaInputRef.current?.click()}
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
-                    >
-                      Upload
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="studio-desktop-google-drive-btn"
-                      disabled={isPickingFromDrive}
-                      onClick={() => void handlePickFromGoogleDrive()}
-                      title="Pick images, PDFs, or Docs from Google Drive"
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1 disabled:opacity-50"
-                    >
-                      {isPickingFromDrive ? (
-                        <Loader2 size={11} className="animate-spin text-[#109E6C]" />
-                      ) : (
-                        <HardDrive size={11} className="text-[#0D7A53]" />
-                      )}
-                      <span>Drive</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleOpenLinkModal}
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer"
-                    >
-                      Link
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="studio-desktop-pocket-icon-btn"
-                      onClick={() => {
-                        setReferencePickerInitialTab('pocket');
-                        setIsPocketPickerOpen(true);
-                      }}
-                      title="Pocket (♡) — Open your Pocket archive from Desk"
-                      aria-label="Open Pocket archive from Desk"
-                      className="py-1.5 px-2 rounded-lg border border-nous-border bg-[#FAF8F5] dark:bg-stone-800/70 font-mono text-[10px] font-medium uppercase tracking-wider text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer flex items-center justify-center gap-1"
-                    >
-                      <DestinationGlyph
-                        kind="pocket"
-                        active={canonicalPocketRecords.length > 0}
-                        className="text-xs leading-none"
-                      />
-                      <span>
-                        Pocket{canonicalPocketRecords.length > 0 ? ` (${canonicalPocketRecords.length})` : ''}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Items Saved to Desk (♧) — Live Studio Desk Queue */}
-                  <div
-                    data-testid="studio-desk-saved-items"
-                    className="pt-2.5 border-t border-nous-border/45 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2 px-0.5">
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle">
-                        <DestinationGlyph
-                          kind="open_desk"
-                          active={canonicalOpenDeskRecords.length > 0}
-                          className="text-xs leading-none"
-                        />
-                        <span>
-                          Saved to Desk
-                          {canonicalOpenDeskRecords.length > 0 ? ` (${canonicalOpenDeskRecords.length})` : ''}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReferencePickerInitialTab('pocket');
-                          setIsPocketPickerOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-wider text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        <DestinationGlyph kind="pocket" active={canonicalPocketRecords.length > 0} className="text-[11px] leading-none" />
-                        <span>Pocket archive →</span>
-                      </button>
-                    </div>
-
-                    {canonicalOpenDeskRecords.length > 0 ? (
-                      <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
-                        {canonicalOpenDeskRecords.map((record) => {
-                          const isBoundInDraft =
-                            activeReferenceBindings.some((b) => b.sourceObjectId === record.canonicalObjectId) ||
-                            activeConcordanceReferences.some((r) => r.sourceId === record.canonicalObjectId);
-                          const chamberLabel =
-                            CHAMBER_DISPLAY_LABELS[record.sourceChamber] || record.sourceChamber;
-
-                          return (
-                            <div
-                              key={record.id}
-                              data-testid={`studio-desk-item-${record.canonicalObjectId}`}
-                              className={`p-2 rounded-xl border flex items-center gap-2.5 transition-colors ${
-                                isBoundInDraft
-                                  ? 'border-[#109E6C]/50 bg-[#E6F7F0]/45 dark:bg-emerald-950/25'
-                                  : 'border-nous-border/70 bg-[#FAF8F5] dark:bg-stone-800/70'
-                              }`}
-                            >
-                              {record.imageUrl ? (
-                                <img
-                                  src={record.imageUrl}
-                                  alt={record.title}
-                                  className="w-8 h-8 rounded-lg object-cover border border-nous-border/60 shrink-0"
-                                />
-                              ) : (
-                                <div className="w-8 h-8 rounded-lg bg-white dark:bg-stone-900 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle">
-                                  <DestinationGlyph kind="open_desk" active={true} className="text-xs leading-none" />
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="font-sans text-xs font-medium text-nous-text truncate">
-                                  {record.title}
-                                </p>
-                                <p className="font-mono text-[9px] uppercase tracking-wider text-nous-subtle truncate">
-                                  {chamberLabel}
-                                  {record.subtitle ? ` · ${record.subtitle}` : ''}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (isBoundInDraft) {
-                                    setActiveReferenceBindings((prev) =>
-                                      prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
-                                    );
-                                    setActiveConcordanceReferences((prev) =>
-                                      prev.filter((r) => r.sourceId !== record.canonicalObjectId)
-                                    );
-                                  } else {
-                                    const binding = destinationRecordToReferenceBinding(record);
-                                    const universalRef = destinationRecordToUniversalReference(record);
-                                    setActiveReferenceBindings((prev) => [
-                                      ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
-                                      binding,
-                                    ]);
-                                    setActiveConcordanceReferences((prev) =>
-                                      prev.some(
-                                        (r) =>
-                                          r.sourceId === universalRef.sourceId &&
-                                          r.sourceType === universalRef.sourceType
-                                      )
-                                        ? prev
-                                        : [...prev, universalRef]
-                                    );
-                                    setConcordanceRefreshTick((t) => t + 1);
-                                  }
-                                }}
-                                className={`px-2 py-1 rounded-lg border font-mono text-[9px] uppercase tracking-wider cursor-pointer transition-colors shrink-0 ${
-                                  isBoundInDraft
-                                    ? 'border-[#109E6C] bg-[#109E6C] text-white'
-                                    : 'border-nous-border bg-white dark:bg-stone-900 text-nous-text hover:border-[#109E6C]'
-                                }`}
-                              >
-                                {isBoundInDraft ? 'In Draft ✓' : 'Use'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  toggleDestinationRecord(uid, record, 'open_desk');
-                                  setActiveReferenceBindings((prev) =>
-                                    prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
-                                  );
-                                  setActiveConcordanceReferences((prev) =>
-                                    prev.filter((r) => r.sourceId !== record.canonicalObjectId)
-                                  );
-                                }}
-                                title="Remove from Studio Desk (keeps item in Pocket archive if saved)"
-                                aria-label={`Remove ${record.title} from Desk`}
-                                className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="font-sans text-[11px] leading-snug text-nous-subtle px-0.5">
-                        Items saved to Desk (♧) land here for active Studio work. Saved archive items live in Pocket (♡).
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Pre-Generation Plate Bindings & Selective Inheritance now render unconditionally in the primary Studio column across all viewports & Focus Mode */}
-
-                  {studioMediaItems.length > 0 && (
-                    <div className="pt-2 border-t border-nous-border/40 space-y-1.5">
-                      <div className="flex items-center justify-between px-0.5">
-                        <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-300 font-semibold">
-                          Pre-Map Media to Zine Plates
-                        </span>
-                        <span className="font-mono text-[8.5px] text-nous-subtle">
-                          Appears in generated plates
-                        </span>
-                      </div>
-                      {studioMediaItems.slice(0, 6).map((item) => {
-                        const hasPreviewImage =
-                          item.type === 'image' &&
-                          item.mimeType !== 'text/uri-list' &&
-                          Boolean(item.url) &&
-                          (item.url!.startsWith('data:image/') ||
-                            item.url!.startsWith('blob:') ||
-                            item.url!.startsWith('https://') ||
-                            item.url!.startsWith('http://'));
-                        const currentPlateMapping =
-                          item.targetSection === 'cover' ||
-                          item.role === 'facade' ||
-                          item.editorialRoles?.includes('facade')
-                            ? 'cover'
-                            : item.targetSection === 'semiotic'
-                            ? 'semiotic'
-                            : item.targetSection === 'conclusion'
-                            ? 'conclusion'
-                            : typeof item.targetPlateNumber === 'number'
-                            ? `act:${item.targetPlateNumber}`
-                            : 'auto';
-
-                        const handleQuickPlateMapChange = (val: string) => {
-                          setStudioMediaItems((prev) =>
-                            prev.map((m) => {
-                              if (m.id !== item.id) return m;
-                              if (val === 'auto') {
-                                return {
-                                  ...m,
-                                  role: m.role === 'facade' ? 'plate' : m.role,
-                                  editorialRoles: (m.editorialRoles || ['plate']).filter((r) => r !== 'facade'),
-                                  targetSection: undefined,
-                                  targetPlateNumber: undefined,
-                                };
-                              }
-                              if (val === 'cover') {
-                                setFacadeFile({
-                                  type: m.type,
-                                  url: m.url,
-                                  data: m.data,
-                                  mimeType: m.mimeType,
-                                  name: m.name,
-                                  isFacade: true,
-                                  targetSection: 'cover',
-                                  accessionId: m.id,
-                                  accessionCode: m.accessionCode,
-                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
-                                });
-                                return {
-                                  ...m,
-                                  role: 'facade',
-                                  editorialRoles: Array.from(
-                                    new Set([...(m.editorialRoles || []), 'facade'])
-                                  ) as ('facade' | 'plate' | 'reference')[],
-                                  targetSection: 'cover',
-                                  targetPlateNumber: undefined,
-                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
-                                };
-                              }
-                              if (val === 'semiotic' || val === 'conclusion') {
-                                return {
-                                  ...m,
-                                  role: 'plate',
-                                  editorialRoles: ['plate'],
-                                  targetSection: val,
-                                  targetPlateNumber: undefined,
-                                  permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
-                                };
-                              }
-                              const plateNum = Number(val.replace('act:', ''));
-                              return {
-                                ...m,
-                                role: 'plate',
-                                editorialRoles: ['plate'],
-                                targetSection: 'act',
-                                targetPlateNumber: Number.isFinite(plateNum) ? plateNum : 1,
-                                permissions: { ...(m.permissions || { analyze: true, transform: false }), publish: true },
-                              };
-                            })
-                          );
-                        };
-
-                        return (
-                          <div
-                            key={item.id}
-                            data-testid={`studio-media-ref-row-${item.id}`}
-                            className="p-2 rounded-xl bg-[#FAF8F5] dark:bg-stone-800/80 border border-nous-border/70 hover:border-[#109E6C] transition-colors space-y-1.5"
-                          >
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setIsMediaDrawerOpen(true)}
-                                className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-                              >
-                                {hasPreviewImage ? (
-                                  <img
-                                    src={item.url}
-                                    alt={item.name}
-                                    className="w-9 h-9 rounded-lg object-cover border border-nous-border/60 shrink-0 bg-stone-200 dark:bg-stone-700"
-                                  />
-                                ) : (
-                                  <div className="w-9 h-9 rounded-lg bg-stone-100 dark:bg-stone-700 border border-nous-border/60 flex items-center justify-center shrink-0 text-nous-subtle font-mono text-xs">
-                                    {item.type === 'audio' ? '♪' : item.type === 'video' ? '▶' : <Globe size={13} />}
-                                  </div>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <p className="font-sans text-xs font-medium text-nous-text truncate">
-                                    {item.name}
-                                  </p>
-                                  <p className="font-mono text-[9px] text-nous-subtle truncate">
-                                    {item.subjectContext || item.role}
-                                  </p>
-                                </div>
-                              </button>
-                              <DestinationControls
-                                canonicalObjectId={item.id}
-                                sourceType="pocket_item"
-                                sourceChamber="studio"
-                                title={item.name || 'Studio Reference'}
-                                subtitle={item.subjectContext || item.role}
-                                imageUrl={hasPreviewImage ? item.url : undefined}
-                                tags={[item.role, item.type].filter(Boolean) as string[]}
-                                visibility="private"
-                                publicationAuthorized={false}
-                                variant="inline"
-                                size="sm"
-                                uid={uid}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => removeReferenceItem(item.id)}
-                                aria-label={`Remove ${item.name}`}
-                                className="p-1 text-nous-subtle hover:text-rose-600 transition-colors shrink-0 cursor-pointer"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                            {item.type === 'image' && item.mimeType !== 'text/uri-list' && (
-                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-nous-border/40">
-                                <span className="font-mono text-[8.5px] uppercase tracking-wider text-nous-subtle">
-                                  Plate Slot
-                                </span>
-                                <select
-                                  aria-label={`Map ${item.name} to zine plate`}
-                                  data-testid={`studio-plate-map-select-${item.id}`}
-                                  value={currentPlateMapping}
-                                  onChange={(e) => handleQuickPlateMapChange(e.target.value)}
-                                  className={`px-2 py-0.5 rounded-md border font-mono text-[9.5px] cursor-pointer focus:outline-none focus:border-[#109E6C] ${
-                                    currentPlateMapping !== 'auto'
-                                      ? 'border-[#109E6C] bg-[#E6F7F0] dark:bg-emerald-950/50 text-[#0D7A53] dark:text-emerald-300 font-semibold'
-                                      : 'border-nous-border bg-white dark:bg-stone-900 text-nous-text'
-                                  }`}
-                                >
-                                  <option value="auto">Auto-assign</option>
-                                  <option value="cover">Cover / Façade</option>
-                                  <option value="act:1">Act I · Plate 01</option>
-                                  <option value="act:2">Act II · Plate 02</option>
-                                  <option value="act:3">Act III · Plate 03</option>
-                                  <option value="act:4">Act IV · Plate 04</option>
-                                  <option value="semiotic">Semiotic Object</option>
-                                  <option value="conclusion">Conclusion Plate</option>
-                                </select>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Quiet Brief Link */}
-                <div className="pt-2.5 border-t border-nous-border/50 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-nous-subtle">
-                  <span>
-                    {studioMediaItems.length} media · {resolvedStudioRefs.resolvedReferenceBindings.length} refs
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsReceiptOpen(true)}
-                    className="text-[#0D7A53] dark:text-emerald-400 hover:underline font-semibold cursor-pointer"
-                  >
-                    Preview brief →
-                  </button>
-                </div>
-              </section>
+              <StudioEditionPlatesPanel
+                mode="rail"
+                customCoverTitle={customCoverTitle}
+                onChangeCoverTitle={setCustomCoverTitle}
+                customCoverSubtitle={customCoverSubtitle}
+                onChangeCoverSubtitle={setCustomCoverSubtitle}
+                customTitleStyle={customTitleStyle}
+                onChangeTitleStyle={setCustomTitleStyle}
+                draftText={input}
+                presetName={
+                  EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'
+                }
+                readingModeLabel={
+                  editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'
+                }
+                editionMetaSummary={`${outputType} · ${effortMode} · ${selectedTone} · ${privacyLevel}${
+                  brandLikenessState.enabled
+                    ? ` · Brand: ${brandLikenessState.overlay?.brandName || 'House'}`
+                    : ''
+                }`}
+                bindings={activePlateBindingsList}
+                dollBinding={
+                  inheritedEnclosureState
+                    ? inheritedEnclosureState.layers.subject
+                      ? inheritedEnclosureState.dollBinding
+                      : null
+                    : standaloneDollBinding
+                }
+                availableDolls={studioDolls}
+                wardrobeCues={effectivePlateWardrobeCues}
+                availableTreatments={availableStudioTreatments}
+                activeTreatment={activeTreatment || accountDefaultTreatment}
+                selectedTone={selectedTone}
+                tailorCalibration={activeTasteVersion?.calibration || null}
+                onSelectEditionDoll={handleSelectInheritedDoll}
+                onOpenDollPassport={onOpenDollPassport}
+                onUpdateSlot={handleUpdatePlateBindingSlot}
+                onAssignImageToSlot={handleAssignImageToSlot}
+                onClearSlotImage={handleClearSlotImage}
+                onAddScenePlate={handleAddScenePlate}
+                onRemoveScenePlate={handleRemoveScenePlate}
+                autoRevealImagesOnOpen={autoRevealImagesOnOpen}
+                onToggleAutoRevealImagesOnOpen={handleToggleAutoRevealImagesOnOpen}
+                studioMediaItems={studioMediaItems}
+                onRemoveMediaItem={removeReferenceItem}
+                onOpenMediaDrawer={() => setIsMediaDrawerOpen(true)}
+                onTriggerUploadMedia={() => mediaInputRef.current?.click()}
+                onPickFromGoogleDrive={() => void handlePickFromGoogleDrive()}
+                isPickingFromDrive={isPickingFromDrive}
+                drivePickerStatus={drivePickerStatus}
+                onDismissDrivePickerStatus={() => setDrivePickerStatus(null)}
+                onOpenLinkModal={handleOpenLinkModal}
+                onOpenPocketPicker={() => {
+                  setReferencePickerInitialTab('pocket');
+                  setIsPocketPickerOpen(true);
+                }}
+                pocketCount={canonicalPocketRecords.length}
+                deskRecords={canonicalOpenDeskRecords}
+                isDeskRecordBound={(record) =>
+                  activeReferenceBindings.some(
+                    (b) => b.sourceObjectId === record.canonicalObjectId
+                  ) ||
+                  activeConcordanceReferences.some(
+                    (r) => r.sourceId === record.canonicalObjectId
+                  )
+                }
+                onToggleDeskRecordInDraft={(record) => {
+                  const bound =
+                    activeReferenceBindings.some(
+                      (b) => b.sourceObjectId === record.canonicalObjectId
+                    ) ||
+                    activeConcordanceReferences.some(
+                      (r) => r.sourceId === record.canonicalObjectId
+                    );
+                  if (bound) {
+                    setActiveReferenceBindings((prev) =>
+                      prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                    );
+                    setActiveConcordanceReferences((prev) =>
+                      prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                    );
+                  } else {
+                    const binding = destinationRecordToReferenceBinding(record);
+                    const universalRef = destinationRecordToUniversalReference(record);
+                    setActiveReferenceBindings((prev) => [
+                      ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
+                      binding,
+                    ]);
+                    setActiveConcordanceReferences((prev) =>
+                      prev.some(
+                        (r) =>
+                          r.sourceId === universalRef.sourceId &&
+                          r.sourceType === universalRef.sourceType
+                      )
+                        ? prev
+                        : [...prev, universalRef]
+                    );
+                    setConcordanceRefreshTick((t) => t + 1);
+                  }
+                }}
+                onRemoveDeskRecord={(record) => {
+                  toggleDestinationRecord(uid, record, 'open_desk');
+                  setActiveReferenceBindings((prev) =>
+                    prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                  );
+                  setActiveConcordanceReferences((prev) =>
+                    prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                  );
+                }}
+                resolvedReferencesCount={resolvedStudioRefs.resolvedReferenceBindings.length}
+                onOpenBriefPreview={() => setIsReceiptOpen(true)}
+              />
             </aside>
           )}
         </div>
 
-        {/* 3. FULL-WIDTH BOTTOM REFERENCES & CONTINUITY TRAY (Visible in Full Atelier mode) */}
-        {!isQuietView && (
-          <div
-            data-testid="studio-bottom-references-tray"
-            aria-label="Staged references and edition continuity bar"
-            className="hidden lg:flex items-center justify-between gap-3 rounded-2xl border border-nous-border/80 bg-nous-surface/95 paper-card px-4 py-3 shadow-2xs"
-          >
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 w-full lg:flex-1">
-              <span className="font-mono text-[10px] sm:text-[10.5px] font-semibold uppercase tracking-[0.18em] text-nous-text shrink-0">
-                REFERENCES
-              </span>
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
-                {studioMediaItems.slice(0, 5).map((item) => {
-                  const hasPreview =
-                    item.type === 'image' &&
-                    item.url &&
-                    (item.url.startsWith('data:image/') ||
-                      item.url.startsWith('blob:') ||
-                      item.url.startsWith('http'));
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setIsMediaDrawerOpen(true)}
-                      title={item.name}
-                      className="w-9 h-9 rounded-lg border border-nous-border bg-nous-base overflow-hidden flex items-center justify-center shrink-0 hover:border-[#109E6C] transition-colors cursor-pointer"
-                    >
-                      {hasPreview ? (
-                        <img src={item.url} alt={item.name} className="w-full h-full object-cover" />
-                      ) : (
-                        <span className="font-mono text-[10px] text-nous-subtle uppercase">
-                          {item.apertureCategory || item.type}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                {studioContinuityEntries.slice(0, 4).map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    onClick={() => setIsPocketPickerOpen(true)}
-                    title={`${entry.originChamber}: ${entry.label}`}
-                    className="h-9 px-2.5 rounded-lg border border-[#109E6C]/35 bg-[#E6F7F0]/45 dark:bg-emerald-950/30 font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 truncate max-w-[140px] hover:border-[#109E6C] transition-colors cursor-pointer shrink-0"
-                  >
-                    {entry.label}
-                  </button>
-                ))}
-                {studioMediaItems.length === 0 && studioContinuityEntries.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setIsPocketPickerOpen(true)}
-                    className="h-9 px-3 rounded-lg border border-dashed border-nous-border bg-nous-base/60 font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <span className="sm:hidden">+ Add reference</span>
-                    <span className="hidden sm:inline">+ Bind from Pocket or Material Desk</span>
-                  </button>
-                )}
-              </div>
+        {/* SLIDE-OVER EDITION & PLATES DRAWER (Quiet Studio, Focus Mode, and Mobile Full Atelier) */}
+        <AnimatePresence initial={false}>
+          {isEditionPlatesDrawerOpen && (
+            <div
+              className="fixed inset-0 z-50 flex justify-end"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Edition and Plates"
+            >
+              <motion.div
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setIsEditionPlatesDrawerOpen(false)}
+                className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+              />
+              <motion.div
+                initial={prefersReducedMotion ? false : { x: 40, opacity: 0 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { x: 40, opacity: 0 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: EASE_EDITORIAL }}
+                className="relative z-10 w-full max-w-md h-full shadow-2xl border-l border-nous-border bg-white dark:bg-[#121110]"
+              >
+                <StudioEditionPlatesPanel
+                  mode="drawer"
+                  onCloseDrawer={() => setIsEditionPlatesDrawerOpen(false)}
+                  customCoverTitle={customCoverTitle}
+                  onChangeCoverTitle={setCustomCoverTitle}
+                  customCoverSubtitle={customCoverSubtitle}
+                  onChangeCoverSubtitle={setCustomCoverSubtitle}
+                  customTitleStyle={customTitleStyle}
+                  onChangeTitleStyle={setCustomTitleStyle}
+                  draftText={input}
+                  presetName={
+                    EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Edition Proof'
+                  }
+                  readingModeLabel={
+                    editionPresentation.readingMode === 'spread' ? 'Lightbox' : 'Scroll'
+                  }
+                  editionMetaSummary={`${outputType} · ${effortMode} · ${selectedTone} · ${privacyLevel}${
+                    brandLikenessState.enabled
+                      ? ` · Brand: ${brandLikenessState.overlay?.brandName || 'House'}`
+                      : ''
+                  }`}
+                  bindings={activePlateBindingsList}
+                  dollBinding={
+                    inheritedEnclosureState
+                      ? inheritedEnclosureState.layers.subject
+                        ? inheritedEnclosureState.dollBinding
+                        : null
+                      : standaloneDollBinding
+                  }
+                  availableDolls={studioDolls}
+                  wardrobeCues={effectivePlateWardrobeCues}
+                  availableTreatments={availableStudioTreatments}
+                  activeTreatment={activeTreatment || accountDefaultTreatment}
+                  selectedTone={selectedTone}
+                  tailorCalibration={activeTasteVersion?.calibration || null}
+                  onSelectEditionDoll={handleSelectInheritedDoll}
+                  onOpenDollPassport={() => {
+                    setIsEditionPlatesDrawerOpen(false);
+                    onOpenDollPassport?.();
+                  }}
+                  onUpdateSlot={handleUpdatePlateBindingSlot}
+                  onAssignImageToSlot={handleAssignImageToSlot}
+                  onClearSlotImage={handleClearSlotImage}
+                  onAddScenePlate={handleAddScenePlate}
+                  onRemoveScenePlate={handleRemoveScenePlate}
+                  autoRevealImagesOnOpen={autoRevealImagesOnOpen}
+                  onToggleAutoRevealImagesOnOpen={handleToggleAutoRevealImagesOnOpen}
+                  studioMediaItems={studioMediaItems}
+                  onRemoveMediaItem={removeReferenceItem}
+                  onOpenMediaDrawer={() => {
+                    setIsEditionPlatesDrawerOpen(false);
+                    setIsMediaDrawerOpen(true);
+                  }}
+                  onTriggerUploadMedia={() => mediaInputRef.current?.click()}
+                  onPickFromGoogleDrive={() => void handlePickFromGoogleDrive()}
+                  isPickingFromDrive={isPickingFromDrive}
+                  drivePickerStatus={drivePickerStatus}
+                  onDismissDrivePickerStatus={() => setDrivePickerStatus(null)}
+                  onOpenLinkModal={() => {
+                    setIsEditionPlatesDrawerOpen(false);
+                    handleOpenLinkModal();
+                  }}
+                  onOpenPocketPicker={() => {
+                    setIsEditionPlatesDrawerOpen(false);
+                    setReferencePickerInitialTab('pocket');
+                    setIsPocketPickerOpen(true);
+                  }}
+                  pocketCount={canonicalPocketRecords.length}
+                  deskRecords={canonicalOpenDeskRecords}
+                  isDeskRecordBound={(record) =>
+                    activeReferenceBindings.some(
+                      (b) => b.sourceObjectId === record.canonicalObjectId
+                    ) ||
+                    activeConcordanceReferences.some(
+                      (r) => r.sourceId === record.canonicalObjectId
+                    )
+                  }
+                  onToggleDeskRecordInDraft={(record) => {
+                    const bound =
+                      activeReferenceBindings.some(
+                        (b) => b.sourceObjectId === record.canonicalObjectId
+                      ) ||
+                      activeConcordanceReferences.some(
+                        (r) => r.sourceId === record.canonicalObjectId
+                      );
+                    if (bound) {
+                      setActiveReferenceBindings((prev) =>
+                        prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                      );
+                      setActiveConcordanceReferences((prev) =>
+                        prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                      );
+                    } else {
+                      const binding = destinationRecordToReferenceBinding(record);
+                      const universalRef = destinationRecordToUniversalReference(record);
+                      setActiveReferenceBindings((prev) => [
+                        ...prev.filter((b) => b.sourceObjectId !== binding.sourceObjectId),
+                        binding,
+                      ]);
+                      setActiveConcordanceReferences((prev) =>
+                        prev.some(
+                          (r) =>
+                            r.sourceId === universalRef.sourceId &&
+                            r.sourceType === universalRef.sourceType
+                        )
+                          ? prev
+                          : [...prev, universalRef]
+                      );
+                      setConcordanceRefreshTick((t) => t + 1);
+                    }
+                  }}
+                  onRemoveDeskRecord={(record) => {
+                    toggleDestinationRecord(uid, record, 'open_desk');
+                    setActiveReferenceBindings((prev) =>
+                      prev.filter((b) => b.sourceObjectId !== record.canonicalObjectId)
+                    );
+                    setActiveConcordanceReferences((prev) =>
+                      prev.filter((r) => r.sourceId !== record.canonicalObjectId)
+                    );
+                  }}
+                  resolvedReferencesCount={resolvedStudioRefs.resolvedReferenceBindings.length}
+                  onOpenBriefPreview={() => {
+                    setIsEditionPlatesDrawerOpen(false);
+                    setIsReceiptOpen(true);
+                  }}
+                />
+              </motion.div>
             </div>
-
-            <div className="grid grid-cols-2 gap-2 w-full lg:w-auto lg:flex lg:items-center lg:shrink-0">
-              <button
-                type="button"
-                onClick={() => handleSaveCurrentDraft()}
-                disabled={isThinking}
-                className="hidden lg:inline-flex min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-[#109E6C] hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap items-center justify-center gap-1.5"
-              >
-                <Feather size={12} />
-                <span>Scribe</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsReceiptOpen(true)}
-                className="min-h-[42px] lg:min-h-[38px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center"
-              >
-                Inspect brief
-              </button>
-              <button
-                type="button"
-                onClick={handleRequestLift}
-                disabled={isThinking}
-                className="min-h-[42px] lg:min-h-[38px] px-4 py-1.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                {isThinking ? (
-                  <>
-                    <Loader2 size={13} className="animate-spin" />
-                    <span>Composing…</span>
-                  </>
-                ) : (
-                  <span>Compose edition</span>
-                )}
-              </button>
-            </div>
-          </div>
-        )}
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Voice Recorder Modal (App-controlled capture + Gemini 3.5 Transcribe into Scribe with Provenance) */}
