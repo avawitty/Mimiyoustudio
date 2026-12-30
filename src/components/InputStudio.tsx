@@ -133,6 +133,15 @@ import {
   stageStudioZineAttribution,
   type ZineSourceAttribution,
 } from '../utils/zineFeedPrompt';
+import {
+  formatShortDailyDate,
+  getTodayDateKey,
+  readCachedDailySparks,
+  selectDailyFallbackSparks,
+  writeCachedDailySparks,
+  type StudioSparkItem,
+  type StudioSparkSource,
+} from '../utils/dailySparks';
 const DocumentAnalysisPanel = lazy(() =>
   import('./DocumentAnalysisPanel').then((m) => ({ default: m.DocumentAnalysisPanel }))
 );
@@ -1358,6 +1367,101 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const [enableCelestialCalibration, setEnableCelestialCalibration] = useState(true);
   const [enableMarketResearch, setEnableMarketResearch] = useState(false);
   const [marketResearchFocus, setMarketResearchFocus] = useState('');
+
+  // Daily Rotating Starter Sparks (instant curated pool upgraded silently via /api/daily-sparks)
+  const [dailyDateKey, setDailyDateKey] = useState<string>(() => getTodayDateKey());
+  const [liveDailySparks, setLiveDailySparks] = useState<StudioSparkItem[] | null>(() => {
+    const cached = readCachedDailySparks(getTodayDateKey());
+    return cached?.sparks ?? null;
+  });
+  const [dailySparkSources, setDailySparkSources] = useState<StudioSparkSource[]>(() => {
+    const cached = readCachedDailySparks(getTodayDateKey());
+    return cached?.sources ?? [];
+  });
+  const [sparkShuffleOffset, setSparkShuffleOffset] = useState(0);
+
+  useEffect(() => {
+    const syncDateKey = () => {
+      const nextKey = getTodayDateKey();
+      setDailyDateKey((prev) => {
+        if (prev === nextKey) return prev;
+        const cached = readCachedDailySparks(nextKey);
+        setLiveDailySparks(cached?.sparks ?? null);
+        setDailySparkSources(cached?.sources ?? []);
+        setSparkShuffleOffset(0);
+        return nextKey;
+      });
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncDateKey();
+    };
+    window.addEventListener('focus', syncDateKey);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', syncDateKey);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    const cached = readCachedDailySparks(dailyDateKey);
+    if (cached?.sparks?.length) {
+      setLiveDailySparks(cached.sparks);
+      setDailySparkSources(cached.sources);
+      return;
+    }
+
+    const controller = new AbortController();
+    fetch(`/api/daily-sparks?date=${encodeURIComponent(dailyDateKey)}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          dateKey?: string;
+          source?: string;
+          sparks?: StudioSparkItem[];
+          sources?: StudioSparkSource[];
+        };
+      })
+      .then((data) => {
+        if (!data || data.source !== 'live' || !Array.isArray(data.sparks) || data.sparks.length === 0) {
+          return;
+        }
+        const safeSources = Array.isArray(data.sources)
+          ? data.sources.filter(
+              (s): s is StudioSparkSource => Boolean(s) && typeof s.url === 'string' && s.url.startsWith('http')
+            )
+          : [];
+        writeCachedDailySparks({
+          dateKey: dailyDateKey,
+          sparks: data.sparks.slice(0, 4),
+          sources: safeSources,
+          generatedAt: Date.now(),
+        });
+        setLiveDailySparks(data.sparks.slice(0, 4));
+        setDailySparkSources(safeSources);
+      })
+      .catch(() => {
+        // Silently retain curated daily rotation when offline or live endpoint is unavailable
+      });
+
+    return () => controller.abort();
+  }, [dailyDateKey]);
+
+  const isShowingLiveDailySparks =
+    sparkShuffleOffset === 0 && Boolean(liveDailySparks && liveDailySparks.length > 0);
+  const visibleStarterSparks = useMemo(() => {
+    if (sparkShuffleOffset === 0 && liveDailySparks && liveDailySparks.length > 0) {
+      return liveDailySparks;
+    }
+    return selectDailyFallbackSparks(dailyDateKey, sparkShuffleOffset);
+  }, [dailyDateKey, liveDailySparks, sparkShuffleOffset]);
+  const formattedDailySparkDate = useMemo(
+    () => formatShortDailyDate(dailyDateKey),
+    [dailyDateKey]
+  );
 
   // *Name-Tag Specimen / Marker / Asset Theme / Wardrobe Picker State
   const [isStarTagTrayOpen, setIsStarTagTrayOpen] = useState(false);
@@ -6972,43 +7076,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 })()}
             </AnimatePresence>
 
-            {/* Instant Clickable Starter Sparks when composer is blank */}
+            {/* Instant Clickable Daily Starter Sparks when composer is blank */}
             {!input.trim() && !inlineDictation.isListening && (
               <div
                 data-testid="studio-starter-sparks"
                 className="flex flex-wrap items-center gap-x-2 gap-y-2 pt-1"
               >
-                <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle/80 mr-1">
-                  Try a spark:
+                <span
+                  className="font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle/80 mr-1 whitespace-nowrap"
+                  title={
+                    isShowingLiveDailySparks && dailySparkSources.length > 0
+                      ? `Live selection for ${formattedDailySparkDate} grounded in ${dailySparkSources.length} web source${dailySparkSources.length === 1 ? '' : 's'}`
+                      : `Daily selection for ${formattedDailySparkDate}`
+                  }
+                >
+                  {isShowingLiveDailySparks
+                    ? `Today's sparks · ${formattedDailySparkDate}:`
+                    : `Try a spark · ${formattedDailySparkDate}:`}
                 </span>
-                {[
-                  {
-                    label: 'Architecture of quiet rooms',
-                    prompt:
-                      'Why travertine lobbies, cold espresso, and acoustic silence feel like luxury today — and what replaces them next.',
-                    marketBrief: false,
-                  },
-                  {
-                    label: 'Market brief: Rimowa vs Away',
-                    prompt:
-                      'Compare Rimowa, Away, and Tumi on brand positioning, pricing tiers, recent moves, and luxury travel resilience.',
-                    marketBrief: true,
-                  },
-                  {
-                    label: 'A question I keep avoiding',
-                    prompt:
-                      'What is a creative decision I keep postponing because polishing the plan feels safer than publishing?',
-                    marketBrief: false,
-                  },
-                  {
-                    label: 'Digital minimalism 2026',
-                    prompt:
-                      'The return of paper zines, slow magazines, and finite objects in an infinite-scroll culture.',
-                    marketBrief: false,
-                  },
-                ].map((spark) => (
+                {visibleStarterSparks.map((spark) => (
                   <button
-                    key={spark.label}
+                    key={spark.id}
                     type="button"
                     data-testid={`studio-spark-${spark.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                     onClick={() => {
@@ -7016,14 +7104,27 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                       setInput(spark.prompt);
                       if (spark.marketBrief) {
                         setEnableMarketResearch(true);
-                        setMarketResearchFocus(spark.label.replace(/^Market brief:\s*/i, ''));
+                        setMarketResearchFocus(
+                          spark.focus || spark.label.replace(/^Market brief:\s*/i, '')
+                        );
                       }
                     }}
-                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-nous-border/75 bg-[#FAF8F5] dark:bg-stone-900/70 hover:border-[#0D7A53] dark:hover:border-emerald-500 font-sans text-xs text-nous-text/85 hover:text-[#0D7A53] dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[34px] px-3 py-1.5 rounded-lg border border-nous-border/75 bg-[#FAF8F5] dark:bg-stone-900/70 hover:border-[#0D7A53] dark:hover:border-emerald-500 font-sans text-xs text-nous-text/85 hover:text-[#0D7A53] dark:hover:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     {spark.label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-testid="studio-sparks-shuffle-btn"
+                  aria-label="Show another set of daily sparks"
+                  title="Show another set of sparks"
+                  onClick={() => setSparkShuffleOffset((prev) => (prev + 1) % 8)}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-nous-subtle hover:text-nous-text hover:bg-nous-surface-alt/60 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw size={11} aria-hidden="true" />
+                  <span>Shuffle</span>
+                </button>
               </div>
             )}
 

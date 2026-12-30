@@ -2002,6 +2002,246 @@ export async function createMimiServer({
     });
   });
 
+  type DailySparkCategoryServer = "culture" | "market_brief" | "inquiry" | "craft";
+  interface DailySparkServerItem {
+    id: string;
+    label: string;
+    prompt: string;
+    marketBrief: boolean;
+    focus?: string;
+    category: DailySparkCategoryServer;
+    dateKey: string;
+    source: "live";
+  }
+  interface DailySparksServerPayload {
+    dateKey: string;
+    source: "live";
+    sparks: DailySparkServerItem[];
+    sources: Array<{ title?: string; url: string }>;
+    generatedAt: number;
+  }
+
+  let dailySparksCache: DailySparksServerPayload | null = null;
+  let inFlightDailySparks: {
+    dateKey: string;
+    promise: Promise<DailySparksServerPayload>;
+  } | null = null;
+
+  const ALLOWED_SPARK_CATEGORIES: DailySparkCategoryServer[] = [
+    "culture",
+    "market_brief",
+    "inquiry",
+    "craft",
+  ];
+
+  const resolveSafeDailyDateKey = (rawQueryDate: unknown): string => {
+    const nowUtc = new Date();
+    const utcKey = nowUtc.toISOString().slice(0, 10);
+    if (typeof rawQueryDate !== "string") return utcKey;
+    const trimmed = rawQueryDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return utcKey;
+    const parsed = new Date(`${trimmed}T12:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return utcKey;
+    // Allow ±1 day around UTC so user calendar dates stay accurate without cache abuse
+    const diffMs = Math.abs(parsed.getTime() - nowUtc.getTime());
+    if (diffMs > 36 * 60 * 60 * 1000) return utcKey;
+    return trimmed;
+  };
+
+  const extractJsonArrayFromText = (rawText: string): unknown[] | null => {
+    const cleaned = rawText
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/i, "")
+      .trim();
+    const tryParse = (candidate: string): unknown[] | null => {
+      try {
+        const parsed = JSON.parse(candidate);
+        if (Array.isArray(parsed)) return parsed;
+        if (parsed && Array.isArray((parsed as { sparks?: unknown }).sparks)) {
+          return (parsed as { sparks: unknown[] }).sparks;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    };
+    const direct = tryParse(cleaned);
+    if (direct) return direct;
+    const firstBracket = cleaned.indexOf("[");
+    const lastBracket = cleaned.lastIndexOf("]");
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      return tryParse(cleaned.slice(firstBracket, lastBracket + 1));
+    }
+    return null;
+  };
+
+  const extractCitationSources = (
+    interaction: any
+  ): Array<{ title?: string; url: string }> => {
+    const seen = new Set<string>();
+    const collected: Array<{ title?: string; url: string }> = [];
+    const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
+    for (const step of steps) {
+      if (step?.type !== "model_output" || !Array.isArray(step?.content)) continue;
+      for (const block of step.content) {
+        const annotations = Array.isArray(block?.annotations) ? block.annotations : [];
+        for (const ann of annotations) {
+          if (ann?.type !== "url_citation" || typeof ann?.url !== "string") continue;
+          const url = ann.url.trim();
+          if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
+          seen.add(url);
+          collected.push({
+            url,
+            title:
+              typeof ann?.title === "string" && ann.title.trim()
+                ? ann.title.trim().slice(0, 120)
+                : undefined,
+          });
+          if (collected.length >= 6) return collected;
+        }
+      }
+    }
+    return collected;
+  };
+
+  const generateLiveDailySparks = async (
+    dateKey: string
+  ): Promise<DailySparksServerPayload> => {
+    const ai = resolveAiClient(undefined, "managed");
+    const prompt = [
+      `Today's date is ${dateKey}.`,
+      `Use Google Search to identify timely, culturally interesting design, architecture, brand, media, and creative shifts relevant right now.`,
+      `Return strictly a JSON array of exactly 4 editorial zine starter sparks tailored for a thoughtful creative publication studio:`,
+      `1. category: "culture" — a timely exhibition, architectural movement, hospitality shift, or cultural design story happening now.`,
+      `2. category: "market_brief" — a sharp brand or market comparison currently in the news (set marketBrief: true and focus to a short 2–5 word comparison like "Salomon vs On").`,
+      `3. category: "inquiry" — a calm, reflective personal or creative question inspired by the current season or cultural mood.`,
+      `4. category: "craft" — a tactile object, print, industrial design, or calm media trend gaining notice right now.`,
+      `Each object MUST have: {"label": string (3–42 chars, crisp title case, no trailing period), "prompt": string (45–200 chars, ready to drop into an editorial studio composer), "marketBrief": boolean, "focus": string (optional, only for market_brief), "category": "culture" | "market_brief" | "inquiry" | "craft"}.`,
+      `No hype, no emojis, no markdown commentary — return ONLY the JSON array.`,
+    ].join("\n");
+
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      input: prompt,
+      tools: [{ type: "google_search" }],
+      generation_config: { thinking_level: "low" },
+      store: false,
+    } as any);
+
+    const outputText =
+      typeof (interaction as any)?.output_text === "string"
+        ? (interaction as any).output_text
+        : "";
+    const parsedItems = extractJsonArrayFromText(outputText);
+    if (!parsedItems || parsedItems.length === 0) {
+      throw new Error("Daily sparks response did not contain a valid JSON array.");
+    }
+
+    const sparks: DailySparkServerItem[] = [];
+    for (let i = 0; i < parsedItems.length; i += 1) {
+      const raw = parsedItems[i] as Record<string, unknown> | null;
+      if (!raw || typeof raw !== "object") continue;
+      const label =
+        typeof raw.label === "string" ? raw.label.replace(/\s+/g, " ").trim() : "";
+      const promptText =
+        typeof raw.prompt === "string" ? raw.prompt.replace(/\s+/g, " ").trim() : "";
+      if (label.length < 3 || label.length > 56) continue;
+      if (promptText.length < 24 || promptText.length > 280) continue;
+
+      const rawCategory =
+        typeof raw.category === "string" ? raw.category.trim().toLowerCase() : "";
+      const category: DailySparkCategoryServer = ALLOWED_SPARK_CATEGORIES.includes(
+        rawCategory as DailySparkCategoryServer
+      )
+        ? (rawCategory as DailySparkCategoryServer)
+        : ALLOWED_SPARK_CATEGORIES[i % ALLOWED_SPARK_CATEGORIES.length];
+
+      const marketBrief = Boolean(raw.marketBrief) || category === "market_brief";
+      const focus =
+        marketBrief && typeof raw.focus === "string" && raw.focus.trim()
+          ? raw.focus.trim().slice(0, 64)
+          : marketBrief
+          ? label.replace(/^Market brief:\s*/i, "").slice(0, 64)
+          : undefined;
+
+      const slug = label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 40);
+
+      sparks.push({
+        id: `live-${dateKey}-${slug || i}`,
+        label,
+        prompt: promptText,
+        marketBrief,
+        ...(focus ? { focus } : {}),
+        category,
+        dateKey,
+        source: "live",
+      });
+
+      if (sparks.length >= 4) break;
+    }
+
+    if (sparks.length < 3) {
+      throw new Error("Insufficient valid daily sparks returned from model.");
+    }
+
+    return {
+      dateKey,
+      source: "live",
+      sparks,
+      sources: extractCitationSources(interaction),
+      generatedAt: Date.now(),
+    };
+  };
+
+  app.get("/api/daily-sparks", async (req, res) => {
+    const dateKey = resolveSafeDailyDateKey(req.query.date);
+
+    if (dailySparksCache && dailySparksCache.dateKey === dateKey) {
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+      return res.json(dailySparksCache);
+    }
+
+    if (!aiClientOverride && !isGeminiConfigured()) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(503).json({
+        dateKey,
+        source: "unavailable",
+        error: "Live daily sparks are currently unavailable.",
+      });
+    }
+
+    try {
+      if (!inFlightDailySparks || inFlightDailySparks.dateKey !== dateKey) {
+        const promise = generateLiveDailySparks(dateKey);
+        inFlightDailySparks = { dateKey, promise };
+        promise.finally(() => {
+          if (inFlightDailySparks?.promise === promise) {
+            inFlightDailySparks = null;
+          }
+        });
+      }
+      const payload = await inFlightDailySparks.promise;
+      dailySparksCache = payload;
+      res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=3600");
+      return res.json(payload);
+    } catch (error) {
+      console.warn(
+        "[daily-sparks] Live generation failed:",
+        error instanceof Error ? error.message : String(error)
+      );
+      res.setHeader("Cache-Control", "no-store");
+      return res.status(503).json({
+        dateKey,
+        source: "unavailable",
+        error: "Live daily sparks are currently unavailable.",
+      });
+    }
+  });
+
   app.get("/api/ai/access-status", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
