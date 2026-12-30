@@ -103,9 +103,10 @@ import {
   formatDictationTimer,
   type CapturedVoiceMemoArtifact,
 } from '../hooks/useInlineDictation';
-import type {
-  MediaFile,
-  CalibratedDecisionResult,
+import {
+  performSonicDecoupling,
+  type MediaFile,
+  type CalibratedDecisionResult,
 } from '../services/geminiService';
 import { addToPocket, getCloudUserState } from '../services/firebase';
 import { readSavedState, type TailorDraft } from '../services/userStatePersistence';
@@ -153,6 +154,9 @@ const StudioLoomSpecPicker = lazy(() =>
 );
 const StudioFoundryPicker = lazy(() =>
   import('./StudioFoundryPicker').then((m) => ({ default: m.StudioFoundryPicker }))
+);
+const StudioShootPlatePanel = lazy(() =>
+  import('./StudioShootPlatePanel').then((m) => ({ default: m.StudioShootPlatePanel }))
 );
 import { resolveActiveFoundryPresetSync } from '../services/foundryStore';
 import {
@@ -585,6 +589,8 @@ interface InputStudioProps {
   onDismissGenerationError?: () => void;
   initialTreatment?: TreatmentRecipe | null;
   onConsumeInitialTreatment?: () => void;
+  initialStudioMode?: 'compose' | 'shoot_plate';
+  onConsumeInitialStudioMode?: () => void;
 }
 
 export const InputStudio: React.FC<InputStudioProps> = ({
@@ -604,6 +610,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   onDismissGenerationError,
   initialTreatment = null,
   onConsumeInitialTreatment,
+  initialStudioMode = 'compose',
+  onConsumeInitialStudioMode,
   openPocketPicker = false,
   onConsumePocketPickerRequest,
 }) => {
@@ -1538,8 +1546,16 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     loadTailorPresentationDefault(uid)
   );
   const [activeStudioInstrumentPanel, setActiveStudioInstrumentPanel] = useState<
-    'sonic' | 'layout' | 'brand' | null
+    'sonic' | 'layout' | 'brand' | 'look' | null
   >(null);
+  const [studioWorkspaceMode, setStudioWorkspaceMode] = useState<'compose' | 'shoot_plate'>(
+    initialStudioMode
+  );
+  const [transcribingMediaId, setTranscribingMediaId] = useState<string | null>(null);
+  const [mediaTranscripts, setMediaTranscripts] = useState<
+    Record<string, { transcript: string; tacticalManual?: string }>
+  >({});
+  const [mediaTranscribeErrors, setMediaTranscribeErrors] = useState<Record<string, string>>({});
 
   const wardrobeRefreshInFlightRef = useRef<Set<string>>(new Set());
 
@@ -1759,6 +1775,69 @@ export const InputStudio: React.FC<InputStudioProps> = ({
       onConsumeInitialTreatment?.();
     }
   }, [initialTreatment, onConsumeInitialTreatment]);
+
+  useEffect(() => {
+    if (initialStudioMode === 'shoot_plate') {
+      setStudioWorkspaceMode('shoot_plate');
+      onConsumeInitialStudioMode?.();
+    }
+  }, [initialStudioMode, onConsumeInitialStudioMode]);
+
+  const handleTranscribeAttachedMedia = async (item: StudioMediaItem) => {
+    if (!item.url && !item.data) return;
+    setTranscribingMediaId(item.id);
+    setMediaTranscribeErrors((prev) => {
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
+    try {
+      let base64 = item.data || '';
+      let mimeType =
+        item.mimeType || (item.type === 'video' ? 'video/mp4' : 'audio/mpeg');
+      if (!base64 && item.url) {
+        if (item.url.startsWith('data:')) {
+          const [header, body] = item.url.split(',');
+          const match = /data:([^;]+);/.exec(header || '');
+          if (match?.[1]) mimeType = match[1];
+          base64 = body || '';
+        } else {
+          const resp = await fetch(item.url);
+          const blob = await resp.blob();
+          mimeType = blob.type || mimeType;
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Could not read audio/video file'));
+            reader.readAsDataURL(blob);
+          });
+          base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+        }
+      }
+      const result = await performSonicDecoupling({
+        id: item.id,
+        name: item.name,
+        type: item.type === 'video' ? 'video' : 'audio',
+        url: item.url,
+        data: base64,
+        mimeType,
+      });
+      setMediaTranscripts((prev) => ({
+        ...prev,
+        [item.id]: {
+          transcript: result.transcript || '',
+          tacticalManual: result.tacticalManual,
+        },
+      }));
+    } catch (err: any) {
+      setMediaTranscribeErrors((prev) => ({
+        ...prev,
+        [item.id]: err?.message || 'Could not transcribe this file right now.',
+      }));
+    } finally {
+      setTranscribingMediaId((curr) => (curr === item.id ? null : curr));
+    }
+  };
 
   useEffect(() => {
     setAccountDefaultTreatment(
@@ -6092,6 +6171,22 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               <span aria-hidden="true" className="text-nous-border text-xs shrink-0">·</span>
               <button
                 type="button"
+                data-testid="studio-shoot-plate-toggle"
+                onClick={() =>
+                  setStudioWorkspaceMode((m) => (m === 'shoot_plate' ? 'compose' : 'shoot_plate'))
+                }
+                className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  studioWorkspaceMode === 'shoot_plate'
+                    ? 'text-[#0D7A53] dark:text-emerald-400 font-semibold underline underline-offset-4'
+                    : 'text-nous-subtle hover:text-[#0D7A53]'
+                }`}
+              >
+                <Camera size={11} />
+                <span>{studioWorkspaceMode === 'shoot_plate' ? 'Compose edition' : 'Shoot a plate'}</span>
+              </button>
+              <span aria-hidden="true" className="text-nous-border text-xs shrink-0">·</span>
+              <button
+                type="button"
                 onClick={() => setActiveContextPanel('generation')}
                 title="Change output format or apply a preset"
                 className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -6203,6 +6298,25 @@ export const InputStudio: React.FC<InputStudioProps> = ({
             </div>
           </div>
 
+          {studioWorkspaceMode === 'shoot_plate' ? (
+            <Suspense
+              fallback={
+                <div className="py-12 flex items-center justify-center gap-2 text-xs text-nous-subtle">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Opening plate bench…</span>
+                </div>
+              }
+            >
+              <StudioShootPlatePanel
+                uid={uid}
+                activeTreatment={activeTreatment || accountDefaultTreatment}
+                availableTreatments={availableStudioTreatments}
+                onSelectTreatment={(recipe) => setActiveTreatment(recipe)}
+                onBackToCompose={() => setStudioWorkspaceMode('compose')}
+              />
+            </Suspense>
+          ) : (
+            <>
           {/* ACTIVE CUSTOMIZATION CHIPS (Shown only for user-customized tools beyond defaults) */}
           {(() => {
             const visibleChips = compiledSession.activeChips.filter((chip) => {
@@ -6280,8 +6394,14 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               >
                 <span className="font-semibold text-nous-text shrink-0">Direction</span>
                 <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="truncate normal-case tracking-normal font-sans text-[11px] text-nous-subtle">
+                <span
+                  data-testid="studio-direction-summary"
+                  className="truncate normal-case tracking-normal font-sans text-[11px] text-nous-subtle"
+                >
                   {EDITORIAL_LAYOUT_PRESETS[editionPresentation.preset]?.name || 'Asymmetric Monograph'} · {aestheticCalibrationSummary.shortLabel}
+                  {(activeTreatment || accountDefaultTreatment)
+                    ? ` · ${(activeTreatment || accountDefaultTreatment)!.name}`
+                    : ''}
                   {editionSonicSpec
                     ? ` · ${editionSonicSpec.sourceMode === 'query_curated' ? 'Lyria Auto' : editionSonicSpec.registrationCode}`
                     : ''}
@@ -6389,6 +6509,35 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 >
                   <Stamp size={16} />
                 </motion.button>
+
+                {/* 4. Darkroom Look Trigger */}
+                <motion.button
+                  type="button"
+                  data-testid="studio-darkroom-look-toggle"
+                  aria-label="Darkroom Look"
+                  aria-expanded={activeStudioInstrumentPanel === 'look'}
+                  aria-pressed={activeStudioInstrumentPanel === 'look'}
+                  whileHover={prefersReducedMotion ? undefined : { y: -1 }}
+                  whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
+                  transition={{ duration: 0.14, ease: EASE_EDITORIAL }}
+                  title={
+                    activeTreatment || accountDefaultTreatment
+                      ? `Darkroom Look · ${(activeTreatment || accountDefaultTreatment)!.name}`
+                      : 'Darkroom Look · None selected'
+                  }
+                  onClick={() =>
+                    setActiveStudioInstrumentPanel((prev) => (prev === 'look' ? null : 'look'))
+                  }
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] focus-visible:ring-offset-1 ${
+                    activeStudioInstrumentPanel === 'look'
+                      ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                      : activeTreatment || accountDefaultTreatment
+                      ? 'bg-[#E6F7F0]/55 dark:bg-emerald-950/30 border-[#109E6C]/60 text-[#0D7A53] dark:text-emerald-300 hover:border-[#109E6C]'
+                      : 'bg-[#FAF8F5] dark:bg-stone-900 border-nous-border text-nous-subtle hover:text-nous-text hover:border-[#109E6C]/60'
+                  }`}
+                >
+                  <Sliders size={16} />
+                </motion.button>
               </div>
 
               {/* Quiet unboxed archival metadata readout */}
@@ -6405,8 +6554,15 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
                     Aesthetic Calibration · {aestheticCalibrationSummary.shortLabel}
                   </span>
+                ) : activeStudioInstrumentPanel === 'look' ? (
+                  <span className="text-[#0D7A53] dark:text-emerald-300 font-medium truncate">
+                    Darkroom Look · {(activeTreatment || accountDefaultTreatment)?.name || 'None'}
+                  </span>
                 ) : (
                   <span className="truncate">
+                    {(activeTreatment || accountDefaultTreatment)
+                      ? `${(activeTreatment || accountDefaultTreatment)!.name} · `
+                      : ''}
                     {editionSonicSpec
                       ? `${
                           editionSonicSpec.sourceMode === 'query_curated'
@@ -6486,6 +6642,70 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     title="Issue Layout Override"
                     subtitle="Inherits your Tailor default. Adjust layout, typography, spacing, or reading mode for this publication."
                   />
+                </div>
+              </div>
+            )}
+
+            {activeStudioInstrumentPanel === 'look' && (
+              <div
+                data-testid="studio-darkroom-look-panel"
+                className="rounded-2xl border border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75 p-4 space-y-3 animate-in fade-in duration-150"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="font-serif italic text-base text-nous-text font-medium block">
+                      Darkroom Look
+                    </span>
+                    <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 block truncate mt-0.5">
+                      {(activeTreatment || accountDefaultTreatment)?.name || 'No look selected'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(activeTreatment || accountDefaultTreatment) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTreatment(null)}
+                        className="text-xs font-sans text-nous-subtle hover:text-rose-600 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveStudioInstrumentPanel(null)}
+                      aria-label="Close Darkroom Look panel"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-nous-subtle hover:text-nous-text hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1 border-t border-nous-border/70">
+                  {availableStudioTreatments.map((recipe) => {
+                    const current = activeTreatment || accountDefaultTreatment;
+                    const isSelected = current?.id === recipe.id;
+                    return (
+                      <button
+                        key={recipe.id}
+                        type="button"
+                        onClick={() => setActiveTreatment(isSelected ? null : recipe)}
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs font-sans transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#109E6C] text-white border-[#109E6C]'
+                            : 'bg-white dark:bg-stone-900 text-nous-text border-nous-border hover:border-[#109E6C]'
+                        }`}
+                      >
+                        {recipe.palette?.[0] && (
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                            style={{ backgroundColor: recipe.palette[0] }}
+                          />
+                        )}
+                        <span>{recipe.name}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -7236,6 +7456,122 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                         >
                           <X size={12} />
                         </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {/* Inline Audio & Video Attachments with Sonic Decoupling (Transcribe right beside source) */}
+            {(() => {
+              const audioVideoItems = studioMediaItems.filter(
+                (m) => m.type === 'audio' || m.type === 'video'
+              );
+              if (audioVideoItems.length === 0) return null;
+
+              return (
+                <div
+                  data-testid="studio-inline-audio-video"
+                  className="mt-3 pt-2.5 border-t border-nous-border/40 space-y-2.5"
+                >
+                  {audioVideoItems.map((item) => {
+                    const transcriptEntry = mediaTranscripts[item.id];
+                    const transcribeErr = mediaTranscribeErrors[item.id];
+                    const isTranscribing = transcribingMediaId === item.id;
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900/70 p-3 space-y-2.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            {item.type === 'video' ? (
+                              <Film size={14} className="text-[#0D7A53] shrink-0" />
+                            ) : (
+                              <Headphones size={14} className="text-[#0D7A53] shrink-0" />
+                            )}
+                            <span className="font-sans text-xs font-medium text-nous-text truncate max-w-[220px]">
+                              {item.name}
+                            </span>
+                            <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                              {item.type}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isTranscribing}
+                              onClick={() => handleTranscribeAttachedMedia(item)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[#109E6C]/45 bg-white dark:bg-stone-900 text-xs font-sans text-[#0D7A53] dark:text-emerald-300 hover:bg-[#E6F7F0]/60 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {isTranscribing ? (
+                                <Loader2 size={11} className="animate-spin" />
+                              ) : (
+                                <FileText size={11} />
+                              )}
+                              <span>
+                                {isTranscribing
+                                  ? 'Transcribing…'
+                                  : transcriptEntry
+                                  ? 'Re-transcribe'
+                                  : 'Transcribe'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeReferenceItem(item.id)}
+                              aria-label={`Remove ${item.name}`}
+                              className="p-1 text-nous-subtle hover:text-rose-600 cursor-pointer"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {item.url && item.type === 'audio' && (
+                          <audio controls src={item.url} className="w-full h-8" />
+                        )}
+                        {item.url && item.type === 'video' && (
+                          <video
+                            controls
+                            src={item.url}
+                            className="max-h-40 rounded border border-nous-border/60 bg-black"
+                          />
+                        )}
+
+                        {transcribeErr && (
+                          <p className="text-xs text-rose-600 dark:text-rose-400">
+                            {transcribeErr}
+                          </p>
+                        )}
+
+                        {transcriptEntry && (
+                          <div className="p-2.5 rounded-lg bg-white dark:bg-stone-950/70 border border-nous-border/70 space-y-2">
+                            <p className="font-mono text-[9.5px] uppercase tracking-wider text-nous-subtle">
+                              Transcript
+                            </p>
+                            <p className="text-xs font-sans leading-relaxed text-nous-text whitespace-pre-wrap max-h-36 overflow-y-auto">
+                              {transcriptEntry.transcript}
+                            </p>
+                            <div className="flex items-center justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextText = latestInputRef.current.trim()
+                                    ? `${latestInputRef.current.trim()}\n\n${transcriptEntry.transcript}`
+                                    : transcriptEntry.transcript;
+                                  latestInputRef.current = nextText;
+                                  setInput(nextText);
+                                }}
+                                className="text-xs font-sans font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+                              >
+                                Insert into draft
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -10023,6 +10359,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 </p>
               )}
             </div>
+          )}
+            </>
           )}
             </motion.section>
 

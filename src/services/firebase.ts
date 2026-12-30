@@ -49,6 +49,16 @@ import {
 import defaultFirebaseConfig from '../../firebase-applet-config.json';
 import { resolveFirebaseConfig } from './firebaseConfig';
 import { assertRevision, serializeProfile, deserializeProfile } from './userStatePersistence';
+import {
+  MAX_TAILOR_INLINE_BYTES,
+  TAILOR_CHUNK_BATCH_SIZE,
+  buildFirestoreChunksUrl,
+  createTailorChunkSaveId,
+  isStoragePermissionFallbackError,
+  parseFirestoreChunksUrl,
+  splitPayloadIntoFirestoreChunks,
+  tailorChunkDocId,
+} from './tailorStateChunks';
 import { prepareZineSave, type ZineSaveOptions } from '../utils/zinePersistence';
 import {
   detectMimeTypeFromBytes,
@@ -471,6 +481,67 @@ export interface CloudUserState {
   payload: string;
 }
 
+let tailorStorageChunkFallbackActive = false;
+
+async function readChunkedCloudUserState(
+  uid: string,
+  kind: 'account' | 'tailor',
+  saveId: string,
+  count: number
+): Promise<string> {
+  const cleanUid = sanitizeId(uid);
+  const parts: string[] = new Array(count);
+  const readBatchSize = 10;
+  for (let start = 0; start < count; start += readBatchSize) {
+    const end = Math.min(count, start + readBatchSize);
+    const batch = Array.from({ length: end - start }, (_, offset) => start + offset);
+    const snaps = await Promise.all(
+      batch.map((index) =>
+        getDoc(doc(db, 'users', cleanUid, 'private_state', kind, 'chunks', tailorChunkDocId(saveId, index)))
+      )
+    );
+    for (let i = 0; i < snaps.length; i += 1) {
+      const snap = snaps[i];
+      const chunkData = snap.exists() ? snap.data()?.data : null;
+      if (typeof chunkData !== 'string') {
+        throw new Error('Could not load the saved profile chunks. Your local draft has been retained.');
+      }
+      parts[batch[i]] = chunkData;
+    }
+  }
+  return parts.join('');
+}
+
+async function writeChunkedTailorState(cleanUid: string, payload: string): Promise<string> {
+  const chunks = splitPayloadIntoFirestoreChunks(payload);
+  const saveId = createTailorChunkSaveId();
+  for (let start = 0; start < chunks.length; start += TAILOR_CHUNK_BATCH_SIZE) {
+    const batch = writeBatch(db);
+    const end = Math.min(chunks.length, start + TAILOR_CHUNK_BATCH_SIZE);
+    for (let index = start; index < end; index += 1) {
+      const chunkRef = doc(
+        db,
+        'users',
+        cleanUid,
+        'private_state',
+        'tailor',
+        'chunks',
+        tailorChunkDocId(saveId, index)
+      );
+      batch.set(chunkRef, {
+        ownerId: cleanUid,
+        schemaVersion: 1,
+        saveId,
+        index,
+        data: chunks[index],
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+  return buildFirestoreChunksUrl(saveId, chunks.length);
+}
+
 export async function getCloudUserState(uid: string, kind: 'account' | 'tailor'): Promise<CloudUserState | null> {
   if (!auth.currentUser || auth.currentUser.uid !== uid || uid.startsWith('ghost_')) return null;
   const snap = await getDoc(doc(db, 'users', uid, 'private_state', kind));
@@ -478,9 +549,14 @@ export async function getCloudUserState(uid: string, kind: 'account' | 'tailor')
   const data = snap.data();
   let payload = data.payload;
   if (data.payloadURL) {
-    const response = await fetch(data.payloadURL);
-    if (!response.ok) throw new Error('Could not load the saved profile. Your local draft has been retained.');
-    payload = await response.text();
+    const chunkRef = parseFirestoreChunksUrl(data.payloadURL);
+    if (chunkRef) {
+      payload = await readChunkedCloudUserState(uid, kind, chunkRef.saveId, chunkRef.count);
+    } else {
+      const response = await fetch(data.payloadURL);
+      if (!response.ok) throw new Error('Could not load the saved profile. Your local draft has been retained.');
+      payload = await response.text();
+    }
   }
   return { revision: data.revision, payload };
 }
@@ -564,11 +640,29 @@ export async function saveCloudUserState(
   if (!isCloudUser(uid)) return null;
   const byteLength = new TextEncoder().encode(payload).length;
   if (byteLength >= 50 * 1024 * 1024) throw new Error('This draft exceeds the 50 MB cloud asset limit. It remains saved on this device.');
-  let payloadURL = '';
-  if (byteLength > 700_000) {
-    payloadURL = await uploadMediaToStorage(uid, 'exports', new Blob([payload], { type: 'application/json' }), `tailor_${crypto.randomUUID()}.json`);
-  }
   const cleanUid = sanitizeId(uid);
+  let payloadURL = '';
+  if (byteLength > MAX_TAILOR_INLINE_BYTES) {
+    if (kind === 'tailor' && tailorStorageChunkFallbackActive) {
+      payloadURL = await writeChunkedTailorState(cleanUid, payload);
+    } else {
+      try {
+        payloadURL = await uploadMediaToStorage(
+          uid,
+          'exports',
+          new Blob([payload], { type: 'application/json' }),
+          `tailor_${crypto.randomUUID()}.json`
+        );
+      } catch (error) {
+        if (kind === 'tailor' && isStoragePermissionFallbackError(error)) {
+          tailorStorageChunkFallbackActive = true;
+          payloadURL = await writeChunkedTailorState(cleanUid, payload);
+        } else {
+          throw error;
+        }
+      }
+    }
+  }
   const ref = doc(db, 'users', cleanUid, 'private_state', kind);
   const allowFounderReserved = await checkIsServerAdminUser(cleanUid);
 

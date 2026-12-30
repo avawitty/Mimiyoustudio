@@ -1,23 +1,32 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ProcessedAssetProvenance,
-  TreatmentCalibrationParams,
+  AlertTriangle,
+  BookmarkPlus,
+  Check,
+  Download,
+  Loader2,
+  Maximize2,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import {
+  DollRecord,
   TreatmentRecipe,
 } from '../types';
+import { editImageWithTreatmentSpec } from '../services/geminiService';
 import {
-  editImageWithTreatmentSpec,
-  analyzeTreatmentBatchCoherence,
-} from '../services/geminiService';
-import {
-  saveLocalAssetProvenance,
-  saveLocalTreatmentDerivative,
-} from '../services/localArchive';
-import { addToPocket } from '../services/firebase';
-import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+  fetchCompleteDolls,
+  saveCompleteDoll,
+} from '../services/workspaceRecords';
 import { registerDollManifestationAndStamp } from '../utils/dollPassport';
-import { buildCanonicalUrn } from '../utils/canonicalEntityRef';
 import {
-  applyTreatmentNegativeToTargetImage,
   BatchCoherenceReport,
   compileTreatmentSpecFromCalibration,
   computeCalibrationCssPreview,
@@ -25,31 +34,19 @@ import {
   runBoundedBatchQueue,
 } from '../utils/treatmentCompiler';
 import {
-  createPngExportAsset,
-  distributePngAssets,
-  exportImageSourceAsPngBlob,
-  sanitizePngFilename,
-} from '../utils/pngExportEngine';
-import {
   auditBatchCoherenceLocally,
   renderTreatedImageLocally,
 } from '../utils/darkroomOpticalEngine';
-import { useTheme } from '../contexts/ThemeContext';
 import {
-  Check,
-  Download,
-  Loader2,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  Upload,
-  AlertTriangle,
-  Bookmark,
-  SplitSquareVertical,
-  Grid,
-} from 'lucide-react';
+  buildDarkroomSocialShareSpec,
+  openSocialShareCard9x16,
+} from '../utils/socialShareCard9x16';
+import {
+  createOmniLoopSampleBatchSeeds,
+  DarkroomSampleBatchSeed,
+  saveGradedPhotoToPocket,
+  saveLookToPocket,
+} from '../utils/darkroomOmniLoopSample';
 
 interface BatchQueueItem {
   id: string;
@@ -58,50 +55,47 @@ interface BatchQueueItem {
   treatedUrl?: string;
   status: 'queued' | 'processing' | 'completed' | 'failed';
   error?: string;
-  model?: string;
-  latencyMs?: number;
-  approved?: boolean;
+  method?: 'optical' | 'ai';
   savedToPocket?: boolean;
-  savedToPassport?: boolean;
-  provenanceId?: string;
-  catalogueCode?: string;
-  treatmentVersion?: number;
-  sourceImageId?: string;
+  savedToDollName?: string;
 }
 
 interface TreatmentBatchPanelProps {
   uid: string;
   recipes: TreatmentRecipe[];
   selectedRecipeId: string | null;
+  activeTreatmentOverride?: TreatmentRecipe | null;
+  sampleBatchSeeds?: DarkroomSampleBatchSeed[] | null;
   onSelectRecipe: (recipe: TreatmentRecipe) => void;
   onUseInStudio?: (recipe: TreatmentRecipe) => void;
   onOpenCabinet?: () => void;
 }
 
-const DEFAULT_BATCH_ITEMS: BatchQueueItem[] = [
-  {
-    id: 'batch_specimen_01',
-    name: 'Travertine Oculi Specimen 01.jpeg',
-    originalUrl: '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg',
+async function fileToBatchItem(file: File): Promise<BatchQueueItem> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to read image'));
+    reader.readAsDataURL(file);
+  });
+  return {
+    id: `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: file.name || 'Photo.jpg',
+    originalUrl: dataUrl,
     status: 'queued',
-  },
-  {
-    id: 'batch_specimen_02',
-    name: 'Silver Ring Mineral Form.jpeg',
-    originalUrl: '/assets/aistudio/239A82D9-7A63-4F79-AEDD-1A5E3818C7DA_763a7fa0.jpeg',
-    status: 'queued',
-  },
-];
+  };
+}
 
 export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
   uid,
   recipes,
   selectedRecipeId,
+  activeTreatmentOverride,
+  sampleBatchSeeds,
   onSelectRecipe,
   onUseInStudio,
   onOpenCabinet,
 }) => {
-  const { currentPalette } = useTheme();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeRecipes = useMemo(
@@ -113,936 +107,1020 @@ export const TreatmentBatchPanel: React.FC<TreatmentBatchPanelProps> = ({
     if (selectedRecipeId) {
       const found = activeRecipes.find((r) => r.id === selectedRecipeId);
       if (found) return found;
+      if (activeTreatmentOverride && activeTreatmentOverride.id === selectedRecipeId) {
+        return activeTreatmentOverride;
+      }
     }
-    return activeRecipes[0] || null;
-  }, [activeRecipes, selectedRecipeId]);
+    return activeTreatmentOverride || activeRecipes[0] || null;
+  }, [activeRecipes, selectedRecipeId, activeTreatmentOverride]);
 
-  const [overrideCal, setOverrideCal] = useState<TreatmentCalibrationParams | null>(null);
-  const [intensity, setIntensity] = useState<number>(85);
-  const [batchEngine, setBatchEngine] = useState<'local_optical' | 'nano_banana'>('local_optical');
-  const [customNote, setCustomNote] = useState<string>('');
-  const [queueItems, setQueueItems] = useState<BatchQueueItem[]>(DEFAULT_BATCH_ITEMS);
-  const [isBatchRunning, setIsBatchRunning] = useState(false);
-  const [batchStatusMsg, setBatchStatusMsg] = useState<string | null>(null);
-  const [showCompareItemId, setShowCompareItemId] = useState<string | null>(null);
-
-  const [isAuditing, setIsAuditing] = useState(false);
-  const [coherenceReport, setCoherenceReport] = useState<BatchCoherenceReport | null>(null);
-
-  // Reset inline tweak overrides when user picks a different preset card
-  React.useEffect(() => {
-    setOverrideCal(null);
-  }, [activeRecipe?.id, activeRecipe?.version]);
-
-  const effectiveCalibration = useMemo(() => {
-    if (overrideCal) return overrideCal;
-    if (!activeRecipe) return normalizeTreatmentCalibration(null);
-    return normalizeTreatmentCalibration(activeRecipe.calibration || activeRecipe.parameters);
-  }, [overrideCal, activeRecipe]);
-
-  const effectiveTreatment: TreatmentRecipe | null = useMemo(() => {
-    if (!activeRecipe) return null;
-    const spec = compileTreatmentSpecFromCalibration({
-      title: activeRecipe.name,
-      editorialCommentary: activeRecipe.editorialCommentary || activeRecipe.description,
-      calibration: effectiveCalibration,
-      positiveInstructions:
-        activeRecipe.machineEditSpec?.positiveInstructions ||
-        activeRecipe.generativePrompt ||
-        activeRecipe.modelTransformPrompt,
-      preservationConstraints: activeRecipe.machineEditSpec?.preservationConstraints,
-      negativeConstraints: activeRecipe.machineEditSpec?.negativeConstraints,
-      intensity,
-      targetModel: activeRecipe.machineEditSpec?.targetModel,
-    });
-    return {
-      ...activeRecipe,
-      calibration: effectiveCalibration,
-      machineEditSpec: spec,
-    };
-  }, [activeRecipe, effectiveCalibration, intensity]);
-
-  const cssPreview = useMemo(
-    () => computeCalibrationCssPreview(effectiveCalibration),
-    [effectiveCalibration]
+  const [queue, setQueue] = useState<BatchQueueItem[]>(() =>
+    sampleBatchSeeds && sampleBatchSeeds.length > 0
+      ? sampleBatchSeeds.map((seed) => ({
+          id: seed.id,
+          name: seed.name,
+          originalUrl: seed.originalUrl,
+          status: 'queued',
+        }))
+      : []
   );
 
-  const handleUploadFiles = (files: File[]) => {
-    files.forEach((f) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const dataUrl = String(ev.target?.result || '');
-        setQueueItems((prev) => [
-          ...prev,
-          {
-            id: `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-            name: f.name,
-            originalUrl: dataUrl,
-            status: 'queued',
-          },
-        ]);
-      };
-      reader.readAsDataURL(f);
-    });
+  // If sampleBatchSeeds arrive cleanly (user clicked Try an Omni Loop sample) and queue is empty, load them
+  useEffect(() => {
+    if (sampleBatchSeeds && sampleBatchSeeds.length > 0 && queue.length === 0) {
+      setQueue(
+        sampleBatchSeeds.map((seed) => ({
+          id: seed.id,
+          name: seed.name,
+          originalUrl: seed.originalUrl,
+          status: 'queued',
+        }))
+      );
+    }
+  }, [sampleBatchSeeds]);
+
+  const [intensity, setIntensity] = useState<number>(100);
+  const [gradeMethod, setGradeMethod] = useState<'optical' | 'ai'>('optical');
+  const [isRunning, setIsRunning] = useState(false);
+  const [isCheckingConsistency, setIsCheckingConsistency] = useState(false);
+  const [consistencyReport, setConsistencyReport] = useState<BatchCoherenceReport | null>(null);
+  const [isSavingLookToPocket, setIsSavingLookToPocket] = useState(false);
+  const [lookSavedNotice, setLookSavedNotice] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  // Lightbox inspection state (click any frame to open large & flip Before/After at exact crop)
+  const [inspectItemId, setInspectItemId] = useState<string | null>(null);
+  const [lightboxShowBefore, setLightboxShowBefore] = useState(false);
+
+  // Inline Doll Passport Picker state (per-frame, ALWAYS starts unselected even if archive has 1 Doll!)
+  const [passportOpenForId, setPassportOpenForId] = useState<string | null>(null);
+  const [dolls, setDolls] = useState<DollRecord[]>([]);
+  const [isLoadingDolls, setIsLoadingDolls] = useState(false);
+  const [selectedDollId, setSelectedDollId] = useState<string>('');
+  const [manifestationLabel, setManifestationLabel] = useState<string>('');
+  const [isSavingToPassport, setIsSavingToPassport] = useState(false);
+  const [passportError, setPassportError] = useState<string | null>(null);
+
+  const inspectItem = useMemo(
+    () => queue.find((i) => i.id === inspectItemId) || null,
+    [queue, inspectItemId]
+  );
+
+  const activeCalibration = useMemo(
+    () =>
+      normalizeTreatmentCalibration(
+        activeRecipe?.calibration || activeRecipe?.parameters
+      ),
+    [activeRecipe]
+  );
+
+  const sharedPreview = useMemo(
+    () =>
+      computeCalibrationCssPreview(
+        activeCalibration,
+        activeRecipe?.chromaticCalibration
+      ),
+    [activeCalibration, activeRecipe?.chromaticCalibration]
+  );
+
+  const completedItems = useMemo(
+    () => queue.filter((i) => i.status === 'completed' && Boolean(i.treatedUrl)),
+    [queue]
+  );
+
+  const handleFilesAdded = async (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+    const items = await Promise.all(imageFiles.map(fileToBatchItem));
+    setQueue((prev) => [...prev, ...items]);
   };
 
-  const processSingleItem = async (
-    item: BatchQueueItem,
-    treatment: TreatmentRecipe
-  ): Promise<BatchQueueItem> => {
-    let editedImageUrl: string;
-    let editedModel: string;
-    let editedLatencyMs: number;
-    let resolvedPrompt = treatment.machineEditSpec?.compiledPrompt || treatment.name;
+  const handleLoadSampleSet = () => {
+    const seeds = createOmniLoopSampleBatchSeeds();
+    setQueue(
+      seeds.map((s) => ({
+        id: `${s.id}_${Date.now()}`,
+        name: s.name,
+        originalUrl: s.originalUrl,
+        status: 'queued',
+      }))
+    );
+    setConsistencyReport(null);
+  };
 
-    if (batchEngine === 'local_optical') {
-      const localRes = await renderTreatedImageLocally({
+  const gradeSingleItem = async (item: BatchQueueItem): Promise<BatchQueueItem> => {
+    if (!activeRecipe) return item;
+    if (gradeMethod === 'optical') {
+      const rendered = await renderTreatedImageLocally({
         imageUrl: item.originalUrl,
-        calibration: treatment.calibration || treatment.parameters,
+        calibration: activeCalibration,
         intensity,
-        maxDimension: 1440,
-        outputMime: 'image/jpeg',
-        quality: 0.9,
+        maxDimension: 1600,
+        outputMime: 'image/png',
+        quality: 0.92,
       });
-      editedImageUrl = localRes.imageUrl;
-      editedModel = localRes.model;
-      editedLatencyMs = localRes.latencyMs;
-    } else {
-      const edited = await editImageWithTreatmentSpec({
-        imageUrl: item.originalUrl,
-        treatment,
-        intensity,
-        customAdjustment: customNote.trim() || undefined,
-      });
-      editedImageUrl = edited.imageUrl;
-      editedModel = edited.model;
-      editedLatencyMs = edited.latencyMs;
-      resolvedPrompt = edited.resolvedSpec.compiledPrompt;
+      return {
+        ...item,
+        treatedUrl: rendered.imageUrl,
+        status: 'completed',
+        error: undefined,
+        method: 'optical',
+      };
     }
 
-    const provRecord: ProcessedAssetProvenance = {
-      id: `prov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      originalAssetRef: item.originalUrl,
-      outputAssetRef: editedImageUrl,
-      treatmentId: treatment.id,
-      treatmentTitle: treatment.name,
-      treatmentVersion: treatment.version || 1,
-      resolvedSpec: resolvedPrompt,
-      model: editedModel,
-      executionMode: 'batch_edit',
-      status: 'completed',
-      latencyMs: editedLatencyMs,
-      approvalState: 'approved',
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    saveLocalAssetProvenance(uid, provRecord);
-
-    const derivativeRecord = applyTreatmentNegativeToTargetImage({
-      negative: treatment,
-      ownerId: uid,
-      targetImageId: item.id,
-      targetImageLabel: item.name,
-      targetImageUrl: item.originalUrl,
-      outputImageUrl: editedImageUrl,
+    // AI grade
+    const edited = await editImageWithTreatmentSpec({
+      imageUrl: item.originalUrl,
+      treatment: activeRecipe,
       intensity,
-      modelUsed: editedModel,
     });
-    saveLocalTreatmentDerivative(uid, derivativeRecord);
-
+    if (!edited?.imageUrl) {
+      throw new Error('AI grade did not return an image.');
+    }
     return {
       ...item,
+      treatedUrl: edited.imageUrl,
       status: 'completed',
-      treatedUrl: editedImageUrl,
       error: undefined,
-      model: editedModel,
-      latencyMs: editedLatencyMs,
-      approved: true,
-      provenanceId: provRecord.id,
-      catalogueCode: derivativeRecord.catalogueCode,
-      treatmentVersion: derivativeRecord.treatmentVersion,
-      sourceImageId: derivativeRecord.sourceImageId,
+      method: 'ai',
     };
   };
 
-  const handleRunBatch = async (targetIds?: string[]) => {
-    if (!effectiveTreatment || queueItems.length === 0) return;
-    const itemsToProcess = targetIds?.length
-      ? queueItems.filter((i) => targetIds.includes(i.id))
-      : queueItems;
-    if (itemsToProcess.length === 0) return;
+  const handleRunBatch = async () => {
+    if (!activeRecipe || queue.length === 0 || isRunning) return;
+    setIsRunning(true);
+    setConsistencyReport(null);
 
-    setIsBatchRunning(true);
-    setCoherenceReport(null);
-    setBatchStatusMsg(
-      `Applying "${effectiveTreatment.name}" v${effectiveTreatment.version || 1} via ${
-        batchEngine === 'local_optical' ? 'Local Optical Engine (Zero AI)' : 'Nano Banana AI'
-      } across ${itemsToProcess.length} image(s)...`
-    );
+    const targets = queue.map((item) => ({ ...item, status: 'processing' as const, error: undefined }));
+    setQueue(targets);
 
-    const results = await runBoundedBatchQueue({
-      items: itemsToProcess,
-      concurrency: 2,
-      onItemStart: (item) => {
-        setQueueItems((prev) =>
-          prev.map((q) =>
-            q.id === item.id ? { ...q, status: 'processing', error: undefined } : q
-          )
-        );
-      },
-      worker: async (item) => processSingleItem(item, effectiveTreatment),
-      onItemComplete: (entry) => {
-        if (entry.status === 'completed' && entry.result) {
-          const updatedItem = entry.result;
-          setQueueItems((prev) =>
-            prev.map((q) => (q.id === updatedItem.id ? updatedItem : q))
-          );
-        } else {
-          setQueueItems((prev) =>
+    await runBoundedBatchQueue({
+      items: targets,
+      concurrency: gradeMethod === 'optical' ? 3 : 2,
+      worker: async (item) => {
+        try {
+          const result = await gradeSingleItem(item);
+          setQueue((prev) => prev.map((q) => (q.id === item.id ? result : q)));
+          return result;
+        } catch (err: any) {
+          setQueue((prev) =>
             prev.map((q) =>
-              q.id === entry.item.id
+              q.id === item.id
                 ? {
                     ...q,
                     status: 'failed',
-                    error: entry.error || 'Batch image grading failed',
+                    error: err?.message || 'Could not grade this frame.',
                   }
                 : q
             )
           );
+          return item;
         }
       },
     });
 
-    const completedCount = results.filter((r) => r.status === 'completed').length;
-    const failedCount = results.filter((r) => r.status === 'failed').length;
-    setBatchStatusMsg(
-      failedCount === 0
-        ? `Batch complete: ${completedCount}/${itemsToProcess.length} image(s) unified under "${effectiveTreatment.name}".`
-        : `Batch finished: ${completedCount} succeeded, ${failedCount} failed (retry individual items below).`
-    );
-    setIsBatchRunning(false);
+    setIsRunning(false);
   };
 
-  const handleAuditContactSheet = async () => {
-    if (!effectiveTreatment) return;
-    setIsAuditing(true);
+  const handleRetryFrame = async (item: BatchQueueItem) => {
+    if (!activeRecipe) return;
+    setQueue((prev) =>
+      prev.map((q) =>
+        q.id === item.id ? { ...q, status: 'processing', error: undefined } : q
+      )
+    );
     try {
-      if (batchEngine === 'local_optical') {
-        const localReport = await auditBatchCoherenceLocally({
-          treatmentTitle: effectiveTreatment.name,
-          items: queueItems.map((q) => ({
-            id: q.id,
-            name: q.name,
-            imageUrl: q.treatedUrl,
-            status: q.status,
-          })),
-        });
-        setCoherenceReport(localReport);
-        return;
-      }
-      try {
-        const report = await analyzeTreatmentBatchCoherence({
-          treatmentTitle: effectiveTreatment.name,
-          treatmentSpec: effectiveTreatment.machineEditSpec?.compiledPrompt || '',
-          items: queueItems.map((q) => ({
-            id: q.id,
-            name: q.name,
-            imageUrl: q.treatedUrl,
-            status: q.status,
-            model: q.model,
-            latencyMs: q.latencyMs,
-            error: q.error,
-          })),
-        });
-        setCoherenceReport(report);
-      } catch {
-        const localFallback = await auditBatchCoherenceLocally({
-          treatmentTitle: effectiveTreatment.name,
-          items: queueItems.map((q) => ({
-            id: q.id,
-            name: q.name,
-            imageUrl: q.treatedUrl,
-            status: q.status,
-          })),
-        });
-        setCoherenceReport(localFallback);
-      }
-    } finally {
-      setIsAuditing(false);
+      const result = await gradeSingleItem(item);
+      setQueue((prev) => prev.map((q) => (q.id === item.id ? result : q)));
+    } catch (err: any) {
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === item.id
+            ? { ...q, status: 'failed', error: err?.message || 'Could not grade this frame.' }
+            : q
+        )
+      );
     }
   };
 
-  const handleSaveItemToPocket = async (item: BatchQueueItem) => {
-    if (!item.treatedUrl || item.savedToPocket) return;
-    await addToPocket(uid, 'image', {
-      imageUrl: item.treatedUrl,
-      prompt: `${activeRecipe?.name || 'Treatment'} (${item.name})`,
+  const handleCheckConsistency = async () => {
+    if (!activeRecipe || completedItems.length < 2) return;
+    setIsCheckingConsistency(true);
+    try {
+      const report = await auditBatchCoherenceLocally({
+        treatmentTitle: activeRecipe.name,
+        items: completedItems.map((i) => ({
+          id: i.id,
+          name: i.name,
+          imageUrl: i.treatedUrl,
+          status: i.status,
+        })),
+      });
+      setConsistencyReport(report);
+    } finally {
+      setIsCheckingConsistency(false);
+    }
+  };
+
+  const handleDownloadFrame = (item: BatchQueueItem) => {
+    if (!item.treatedUrl || !activeRecipe) return;
+    const a = document.createElement('a');
+    const safeName = item.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]+/gi, '-');
+    const safeLook = activeRecipe.name.replace(/[^a-z0-9-_]+/gi, '-');
+    a.href = item.treatedUrl;
+    a.download = `${safeName}-${safeLook}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleDownloadAllPngs = () => {
+    completedItems.forEach((item, index) => {
+      window.setTimeout(() => handleDownloadFrame(item), index * 180);
     });
-    setQueueItems((prev) =>
+  };
+
+  const handleSaveFrameToPocket = async (item: BatchQueueItem) => {
+    if (!item.treatedUrl || !activeRecipe) return;
+    await saveGradedPhotoToPocket({
+      uid,
+      imageUrl: item.treatedUrl,
+      photoName: item.name,
+      treatmentName: activeRecipe.name,
+      catalogueCode: activeRecipe.catalogueCode,
+      palette: activeRecipe.palette,
+      method: item.method || gradeMethod,
+    });
+    setQueue((prev) =>
       prev.map((q) => (q.id === item.id ? { ...q, savedToPocket: true } : q))
     );
   };
 
-  const handleSaveItemToDollPassport = async (item: BatchQueueItem) => {
-    if (!item.treatedUrl || item.savedToPassport) return;
+  const handleMake9x16Card = async (item: BatchQueueItem) => {
+    if (!item.treatedUrl || !activeRecipe) return;
+    const spec = buildDarkroomSocialShareSpec({
+      title: item.name.replace(/\.[^.]+$/, ''),
+      treatmentName: activeRecipe.name,
+      treatmentCode: activeRecipe.catalogueCode,
+      imageUrl: item.treatedUrl,
+      palette: activeRecipe.palette,
+    });
+    await openSocialShareCard9x16(spec);
+  };
+
+  const handleSaveLookRecipeToPocket = async () => {
+    if (!activeRecipe) return;
+    setIsSavingLookToPocket(true);
     try {
-      const dolls = await fetchCompleteDolls(uid);
-      const targetDoll = dolls[0];
-      if (!targetDoll) {
-        setBatchStatusMsg(
-          'Create or confirm a Doll in your Account & Passport vault first before saving a manifestation.'
-        );
-        return;
-      }
-      const recipeUrn = activeRecipe
-        ? buildCanonicalUrn({
-            entityType: 'treatment_recipe',
-            entityId: activeRecipe.id,
-            version: activeRecipe.version || 1,
-          })
-        : undefined;
-      const { doll: updatedDoll } = registerDollManifestationAndStamp(targetDoll, {
-        label: activeRecipe?.name
-          ? `${activeRecipe.name} · ${item.name.replace(/\.[^.]+$/, '')}`
-          : item.name,
-        role:
-          activeRecipe?.id === 'omni_biopraxis_origin'
-            ? 'origin_sculpt'
-            : activeRecipe?.id === 'omni_haute_simulation'
-            ? 'haute_editorial'
-            : activeRecipe?.id === 'omni_biofragment_merge'
-            ? 'biofragment_code'
-            : 'treated_derivative',
-        derivativeAssetUrl: item.treatedUrl,
-        sourceAssetRef: item.sourceImageId || item.originalUrl,
-        recipeId: activeRecipe?.id,
-        recipeUrn,
-        recipeName: activeRecipe?.name,
-        editionSlug: activeRecipe?.sourceEditionSlug,
-        collectionId: activeRecipe?.originAttribution?.collectionId,
-        mode: batchEngine === 'local_optical' ? 'local_optical' : 'cloud_ai',
-        model: item.model || batchEngine,
-        customArtDirection: customNote.trim() || undefined,
+      await saveLookToPocket({
+        uid,
+        recipe: activeRecipe,
+        previewImageUrl: completedItems[0]?.treatedUrl || activeRecipe.referenceThumbnailUrl,
       });
-      await saveCompleteDoll(uid, updatedDoll);
-      setQueueItems((prev) =>
-        prev.map((q) => (q.id === item.id ? { ...q, savedToPassport: true } : q))
-      );
-      setBatchStatusMsg(
-        `Registered manifestation & provenance stamp on "${updatedDoll.name}" in Doll Passport (account avatar unchanged).`
-      );
-    } catch (err: any) {
-      setBatchStatusMsg(
-        err?.message || 'Unable to register manifestation on Doll Passport right now.'
-      );
+      setLookSavedNotice(`Saved "${activeRecipe.name}" to Pocket.`);
+      window.setTimeout(() => setLookSavedNotice(null), 2800);
+    } finally {
+      setIsSavingLookToPocket(false);
     }
   };
 
-  const completedItems = queueItems.filter((q) => q.status === 'completed' && q.treatedUrl);
+  // Explicit Add to Doll Passport flow — ALWAYS leaves Doll picker unselected even if only 1 Doll exists
+  const handleOpenPassportPicker = async (item: BatchQueueItem) => {
+    if (passportOpenForId === item.id) {
+      setPassportOpenForId(null);
+      return;
+    }
+    setPassportOpenForId(item.id);
+    setSelectedDollId(''); // Strictly unselected by default!
+    setManifestationLabel(
+      `${item.name.replace(/\.[^.]+$/, '')}${activeRecipe ? ` · ${activeRecipe.name}` : ''}`
+    );
+    setPassportError(null);
+    setIsLoadingDolls(true);
+    try {
+      const fetched = await fetchCompleteDolls(uid);
+      setDolls(fetched || []);
+    } catch {
+      setDolls([]);
+    } finally {
+      setIsLoadingDolls(false);
+    }
+  };
+
+  const selectedDoll = useMemo(
+    () => dolls.find((d) => d.id === selectedDollId) || null,
+    [dolls, selectedDollId]
+  );
+
+  const handleConfirmAddToPassport = async (item: BatchQueueItem) => {
+    if (!selectedDoll || !item.treatedUrl || !activeRecipe) return;
+    setIsSavingToPassport(true);
+    setPassportError(null);
+    try {
+      const label =
+        manifestationLabel.trim() ||
+        `${item.name.replace(/\.[^.]+$/, '')} · ${activeRecipe.name}`;
+      const { doll: updatedDoll } = registerDollManifestationAndStamp(selectedDoll, {
+        label,
+        derivativeAssetUrl: item.treatedUrl,
+        sourceAssetRef: item.originalUrl,
+        recipeId: activeRecipe.id,
+        recipeName: activeRecipe.name,
+        customArtDirection: `Graded in Darkroom Batch under ${activeRecipe.name}.`,
+      });
+      await saveCompleteDoll(uid, updatedDoll);
+      setDolls((prev) => prev.map((d) => (d.id === updatedDoll.id ? updatedDoll : d)));
+      setQueue((prev) =>
+        prev.map((q) =>
+          q.id === item.id ? { ...q, savedToDollName: selectedDoll.name } : q
+        )
+      );
+      setPassportOpenForId(null);
+      setSelectedDollId('');
+    } catch (err: any) {
+      setPassportError(err?.message || 'Could not add this frame to Doll Passport.');
+    } finally {
+      setIsSavingToPassport(false);
+    }
+  };
 
   return (
-    <div className="space-y-8">
-      {/* TOP BAND: Selectable Treatment Cabinet Cards */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <span className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#0D7A53] font-semibold block">
-              03 / APPLY · SELECT TREATMENT CARD
-            </span>
-            <h2 className="font-serif italic text-2xl sm:text-3xl text-nous-text">
-              Batch Processor — Unified Editorial Direction
-            </h2>
+    <div className="space-y-6">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) handleFilesAdded(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {/* Treatment Header Card — Explicitly identifies the Treatment carrying into Batch */}
+      <section className="paper-container paper-card rounded-3xl border border-nous-border/80 p-5 sm:p-6 shadow-md">
+        <div className="flex flex-wrap items-start justify-between gap-5">
+          <div className="flex items-start gap-4 min-w-0">
+            {activeRecipe?.referenceThumbnailUrl && (
+              <div className="w-12 h-15 rounded-xl overflow-hidden border border-nous-border/80 bg-nous-base dark:bg-black/45 shrink-0">
+                <img
+                  src={activeRecipe.referenceThumbnailUrl}
+                  alt={activeRecipe.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                  style={{ filter: sharedPreview.filter }}
+                />
+              </div>
+            )}
+            <div className="min-w-0 space-y-1">
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle block">
+                Active treatment
+              </span>
+              {activeRecipe ? (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {activeRecipes.length > 1 ? (
+                    <select
+                      aria-label="Select treatment for batch"
+                      value={activeRecipe.id}
+                      onChange={(e) => {
+                        const chosen = activeRecipes.find((r) => r.id === e.target.value);
+                        if (chosen) {
+                          onSelectRecipe(chosen);
+                          setConsistencyReport(null);
+                        }
+                      }}
+                      className="font-serif italic text-xl sm:text-2xl bg-transparent border-b border-nous-border pr-6 pb-0.5 text-nous-text focus:outline-none focus:border-[#0D7A53] cursor-pointer"
+                    >
+                      {activeRecipes.map((rec) => (
+                        <option
+                          key={rec.id}
+                          value={rec.id}
+                          className="bg-nous-surface text-nous-text"
+                        >
+                          {rec.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <h2 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-tight">
+                      {activeRecipe.name}
+                    </h2>
+                  )}
+                  <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-nous-subtle tabular-nums">
+                    v{activeRecipe.version || 1}
+                  </span>
+                </div>
+              ) : (
+                <p className="font-serif italic text-xl text-nous-subtle">
+                  No treatment selected yet
+                </p>
+              )}
+
+              {/* Explicit Treatment Actions on the Treatment Card */}
+              {activeRecipe && (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1.5 text-xs font-sans">
+                  {onUseInStudio && (
+                    <button
+                      type="button"
+                      onClick={() => onUseInStudio(activeRecipe)}
+                      className="text-[#0D7A53] dark:text-emerald-400 font-medium hover:underline cursor-pointer whitespace-nowrap"
+                    >
+                      Use look in Studio
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isSavingLookToPocket}
+                    onClick={handleSaveLookRecipeToPocket}
+                    className="text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isSavingLookToPocket ? 'Saving look…' : 'Save look to Pocket'}
+                  </button>
+                  {onOpenCabinet && (
+                    <button
+                      type="button"
+                      onClick={onOpenCabinet}
+                      className="text-nous-subtle hover:text-nous-text cursor-pointer whitespace-nowrap"
+                    >
+                      Browse Cabinet
+                    </button>
+                  )}
+                  {lookSavedNotice && (
+                    <span className="text-[#0D7A53] dark:text-emerald-400">
+                      {lookSavedNotice}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
-          {onOpenCabinet && (
+          {/* Method + Intensity + Run Controls */}
+          <div className="flex flex-wrap items-center gap-3.5">
+            {/* Optical grade (runs locally) vs AI grade */}
+            <div className="inline-flex items-center rounded-xl border border-nous-border bg-nous-base p-0.5">
+              <button
+                type="button"
+                onClick={() => setGradeMethod('optical')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  gradeMethod === 'optical'
+                    ? 'bg-nous-text text-nous-base'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                Optical grade
+                <span className="ml-1 opacity-70 text-[10px] font-normal">(runs locally)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGradeMethod('ai')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-sans font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  gradeMethod === 'ai'
+                    ? 'bg-nous-text text-nous-base'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                <Sparkles size={11} />
+                <span>AI grade</span>
+              </button>
+            </div>
+
+            {/* Intensity Slider */}
+            <div className="flex items-center gap-2.5 min-w-[165px]">
+              <label
+                htmlFor="batch-intensity-slider"
+                className="text-xs font-sans text-nous-subtle whitespace-nowrap"
+              >
+                Intensity
+              </label>
+              <input
+                id="batch-intensity-slider"
+                type="range"
+                min={10}
+                max={100}
+                value={intensity}
+                onChange={(e) => setIntensity(Number(e.target.value))}
+                className="w-24 accent-[#109E6C] h-1.5 bg-nous-border rounded-lg cursor-pointer"
+              />
+              <span className="font-mono text-[11px] text-nous-subtle w-9 text-right tabular-nums">
+                {intensity}%
+              </span>
+            </div>
+
             <button
               type="button"
-              onClick={onOpenCabinet}
-              className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-nous-text cursor-pointer whitespace-nowrap"
+              disabled={!activeRecipe || queue.length === 0 || isRunning}
+              onClick={handleRunBatch}
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[38px] rounded-xl bg-[#0D7A53] text-white text-xs font-sans font-medium hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-40 whitespace-nowrap shadow-xs"
             >
-              Manage Treatment Cabinet ({activeRecipes.length})
+              {isRunning ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Sparkles size={13} />
+              )}
+              <span>
+                {isRunning
+                  ? 'Grading…'
+                  : `Grade ${queue.length || ''} ${queue.length === 1 ? 'photo' : 'photos'}`}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Queue Controls & Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+          >
+            <Plus size={13} />
+            <span>Add photos</span>
+          </button>
+
+          {completedItems.length >= 2 && (
+            <button
+              type="button"
+              disabled={isCheckingConsistency}
+              onClick={handleCheckConsistency}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer disabled:opacity-50 whitespace-nowrap"
+            >
+              {isCheckingConsistency ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <ShieldCheck size={13} className="text-[#0D7A53]" />
+              )}
+              <span>Check consistency</span>
             </button>
           )}
         </div>
 
-        <div
-          data-testid="batch-treatment-cards"
-          className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
-        >
-          {activeRecipes.map((recipe) => {
-            const isSelected = activeRecipe?.id === recipe.id;
-            return (
-              <button
-                key={recipe.id}
-                type="button"
-                aria-pressed={isSelected}
-                data-testid={`batch-preset-card-${recipe.id}`}
-                onClick={() => onSelectRecipe(recipe)}
-                className={`text-left p-4 rounded-2xl border transition-all flex items-start gap-3.5 cursor-pointer ${
-                  isSelected
-                    ? 'bg-[#0D7A53]/12 border-[#0D7A53] shadow-sm'
-                    : 'bg-nous-surface border-nous-border hover:border-nous-text/40'
-                }`}
-              >
-                <img
-                  src={
-                    recipe.referenceThumbnailUrl ||
-                    recipe.previewUrl ||
-                    '/assets/aistudio/7B0DD81F-C56F-4D4C-94A3-C977F977EE90_87cb24b3.jpeg'
-                  }
-                  alt={recipe.name}
-                  className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
-                />
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-serif italic text-lg text-nous-text truncate">
-                      {recipe.name}
-                    </span>
-                    <span className="font-mono text-[9.5px] tabular-nums text-[#0D7A53] font-semibold shrink-0">
-                      {recipe.catalogueCode || 'TN-001'} · v{recipe.version || 1}
-                    </span>
-                  </div>
-                  <p className="font-serif italic text-xs text-nous-subtle line-clamp-2">
-                    {recipe.editorialCommentary || recipe.description}
-                  </p>
-                  {recipe.palette && recipe.palette.length > 0 && (
-                    <div className="flex items-center gap-1 pt-0.5">
-                      {recipe.palette.slice(0, 4).map((hex, i) => (
-                        <span
-                          key={`${hex}_${i}`}
-                          className="w-3 h-3 rounded-full border border-nous-border inline-block"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* MIDDLE GRID: Left Queue Uploader (5 cols) + Right Active Treatment & Runner (7 cols) */}
-      <div className="grid lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Batch Queue */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-[0.22em] text-nous-subtle">
-            <span>IMAGE QUEUE ({queueItems.length})</span>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="text-nous-text hover:underline cursor-pointer whitespace-nowrap"
-              >
-                + UPLOAD IMAGES
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full cursor-pointer rounded-3xl border border-dashed border-nous-border bg-nous-surface p-7 text-center hover:border-nous-text/50 transition-colors space-y-2.5"
-          >
-            <Upload size={24} className="mx-auto text-nous-subtle" />
-            <p className="font-serif italic text-lg text-nous-text">
-              Upload one image or a multi-image editorial batch
-            </p>
-            <p className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-              ALL IMAGES RETAIN OWN SUBJECT WHILE SHARING ACTIVE TREATMENT
-            </p>
-          </button>
-
-          <input
-            type="file"
-            ref={fileInputRef}
-            accept="image/*"
-            multiple
-            onChange={(e) => {
-              const files = Array.from(e.target.files || []);
-              if (files.length > 0) handleUploadFiles(files);
-              e.target.value = '';
-            }}
-            className="hidden"
-          />
-
-          <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
-            {queueItems.map((item) => (
-              <div
-                key={item.id}
-                data-testid={`batch-queue-item-${item.id}`}
-                className="p-3.5 rounded-2xl bg-nous-surface border border-nous-border space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {(item.treatedUrl || item.originalUrl)?.trim() && (
-                      <img
-                        src={(item.treatedUrl || item.originalUrl)!.trim()}
-                        alt={item.name}
-                        style={!item.treatedUrl ? { filter: cssPreview.filter } : undefined}
-                        className="w-12 h-12 rounded-xl object-cover border border-nous-border shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-serif italic text-sm text-nous-text truncate">
-                        {item.name}
-                      </div>
-                      <div className="font-mono text-[9px] uppercase tracking-wider flex items-center gap-2">
-                        {item.status === 'completed' ? (
-                          <span className="text-[#0D7A53] font-semibold">
-                            TREATED ({item.model || 'nano-banana'})
-                          </span>
-                        ) : item.status === 'processing' ? (
-                          <span className="text-amber-600 flex items-center gap-1">
-                            <Loader2 size={10} className="animate-spin" />
-                            PROCESSING...
-                          </span>
-                        ) : item.status === 'failed' ? (
-                          <span className="text-rose-500 font-semibold">FAILED</span>
-                        ) : (
-                          <span className="text-nous-subtle">QUEUED</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {item.status === 'failed' && (
-                      <button
-                        type="button"
-                        onClick={() => handleRunBatch([item.id])}
-                        disabled={isBatchRunning}
-                        aria-label={`Retry ${item.name}`}
-                        className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 font-mono text-[9px] uppercase text-rose-500 hover:bg-rose-500/25 cursor-pointer whitespace-nowrap"
-                      >
-                        Retry
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${item.name} from queue`}
-                      onClick={() =>
-                        setQueueItems((prev) => prev.filter((q) => q.id !== item.id))
-                      }
-                      className="p-1.5 text-nous-subtle hover:text-rose-500 cursor-pointer"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-
-                {item.error && (
-                  <div
-                    role="alert"
-                    className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 font-mono text-[10px] text-rose-500 flex items-start gap-2"
-                  >
-                    <AlertTriangle size={13} className="shrink-0 mt-0.5" />
-                    <span>{item.error}</span>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Right: Active Treatment Spec + Batch Runner */}
-        <div className="lg:col-span-7 space-y-6">
-          <div className="rounded-3xl border border-nous-border bg-nous-surface p-6 sm:p-8 space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-4 border-b border-nous-border pb-4">
-              <div>
-                <span className="font-mono text-[10px] tabular-nums uppercase tracking-[0.2em] text-nous-subtle">
-                  Active Treatment Negative · {activeRecipe?.catalogueCode || 'TN-001'} · v{activeRecipe?.version || 1}
-                </span>
-                <h3 className="font-serif italic text-3xl text-nous-text mt-1">
-                  {activeRecipe?.name || 'Select a Treatment Above'}
-                </h3>
-              </div>
-
-              {activeRecipe && onUseInStudio && (
-                <button
-                  type="button"
-                  onClick={() => onUseInStudio(activeRecipe)}
-                  className="px-3.5 py-2 rounded-xl border border-nous-border bg-nous-base font-mono text-[10px] uppercase tracking-wider text-nous-text hover:border-nous-text cursor-pointer whitespace-nowrap"
-                >
-                  Send to Studio Zine →
-                </button>
-              )}
-            </div>
-
-            {activeRecipe && (
-              <>
-                <p className="font-serif italic text-sm text-nous-subtle leading-relaxed">
-                  {activeRecipe.editorialCommentary || activeRecipe.description}
-                </p>
-
-                {/* Inline Calibration Tweak */}
-                <div className="grid sm:grid-cols-2 gap-4 border-t border-nous-border pt-4">
-                  <div className="space-y-1">
-                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle">
-                      <label htmlFor="batch-intensity">Treatment Intensity</label>
-                      <span className="text-nous-text font-semibold">{intensity}%</span>
-                    </div>
-                    <input
-                      id="batch-intensity"
-                      type="range"
-                      min={15}
-                      max={100}
-                      value={intensity}
-                      onChange={(e) => setIntensity(Number(e.target.value))}
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: currentPalette.accent }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle">
-                      <label htmlFor="batch-grain">Grain Target</label>
-                      <span className="text-nous-text font-semibold">{effectiveCalibration.grain}/100</span>
-                    </div>
-                    <input
-                      id="batch-grain"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={effectiveCalibration.grain}
-                      onChange={(e) =>
-                        setOverrideCal(
-                          normalizeTreatmentCalibration({
-                            ...effectiveCalibration,
-                            grain: Number(e.target.value),
-                          })
-                        )
-                      }
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: currentPalette.accent }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle">
-                      <label htmlFor="batch-contrast">Contrast Target</label>
-                      <span className="text-nous-text font-semibold">{effectiveCalibration.contrast}/100</span>
-                    </div>
-                    <input
-                      id="batch-contrast"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={effectiveCalibration.contrast}
-                      onChange={(e) =>
-                        setOverrideCal(
-                          normalizeTreatmentCalibration({
-                            ...effectiveCalibration,
-                            contrast: Number(e.target.value),
-                          })
-                        )
-                      }
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: currentPalette.accent }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <div className="flex justify-between font-mono text-[9px] uppercase text-nous-subtle">
-                      <label htmlFor="batch-highlight">Highlight Softness</label>
-                      <span className="text-nous-text font-semibold">
-                        {effectiveCalibration.highlightSoftness}/100
-                      </span>
-                    </div>
-                    <input
-                      id="batch-highlight"
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={effectiveCalibration.highlightSoftness}
-                      onChange={(e) =>
-                        setOverrideCal(
-                          normalizeTreatmentCalibration({
-                            ...effectiveCalibration,
-                            highlightSoftness: Number(e.target.value),
-                          })
-                        )
-                      }
-                      className="w-full cursor-pointer"
-                      style={{ accentColor: currentPalette.accent }}
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <span className="font-mono text-[9px] uppercase tracking-widest text-nous-subtle">
-                    Processing Engine
-                  </span>
-                  <div className="flex items-center gap-1 p-1 rounded-xl bg-nous-base border border-nous-border">
-                    <button
-                      type="button"
-                      onClick={() => setBatchEngine('local_optical')}
-                      className={`px-3 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-wider cursor-pointer whitespace-nowrap transition-colors ${
-                        batchEngine === 'local_optical'
-                          ? 'bg-nous-text text-nous-base font-semibold'
-                          : 'text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      Local Optical (Zero AI)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBatchEngine('nano_banana')}
-                      className={`px-3 py-1.5 rounded-lg font-mono text-[9.5px] uppercase tracking-wider cursor-pointer whitespace-nowrap transition-colors ${
-                        batchEngine === 'nano_banana'
-                          ? 'bg-[#0D7A53] text-white font-semibold'
-                          : 'text-nous-subtle hover:text-nous-text'
-                      }`}
-                    >
-                      Nano Banana AI
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="batch-custom-note"
-                    className="block font-mono text-[9px] uppercase tracking-widest text-nous-subtle"
-                  >
-                    Optional Batch Series Adjustment
-                  </label>
-                  <input
-                    id="batch-custom-note"
-                    type="text"
-                    value={customNote}
-                    onChange={(e) => setCustomNote(e.target.value)}
-                    placeholder="e.g. Keep parchment paper margins clean across portraits..."
-                    className="w-full rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 font-serif text-sm text-nous-text focus:outline-none focus:border-nous-text"
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleRunBatch()}
-                  disabled={isBatchRunning || queueItems.length === 0 || !effectiveTreatment}
-                  className="w-full py-4 px-6 rounded-2xl bg-nous-text text-nous-base font-mono text-[11px] font-bold uppercase tracking-[0.22em] flex items-center justify-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-40 shadow-md cursor-pointer"
-                >
-                  {isBatchRunning ? (
-                    <Loader2 size={16} className="animate-spin" />
-                  ) : (
-                    <Sparkles size={16} />
-                  )}
-                  <span>
-                    {isBatchRunning
-                      ? 'PROCESSING VIA NANO BANANA...'
-                      : `RUN NANO BANANA BATCH EDIT (${queueItems.length})`}
-                  </span>
-                </button>
-
-                {batchStatusMsg && (
-                  <div
-                    role="status"
-                    className="p-3 rounded-xl bg-nous-base border border-nous-border font-mono text-[10px] text-nous-text text-center"
-                  >
-                    {batchStatusMsg}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-
-          {/* Completed Derivatives Grid (Before/After Comparison, Approval, Export) */}
+        <div className="flex flex-wrap items-center gap-2">
           {completedItems.length > 0 && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono text-[10px] uppercase tracking-widest text-nous-subtle">
-                  TREATED DERIVATIVES ({completedItems.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={handleAuditContactSheet}
-                  disabled={isAuditing}
-                  className="px-3.5 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                >
-                  {isAuditing ? <Loader2 size={12} className="animate-spin" /> : <Grid size={12} />}
-                  <span>
-                    {isAuditing
-                      ? 'Auditing Contact Sheet...'
-                      : 'Audit Contact Sheet Coherence'}
-                  </span>
-                </button>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-4">
-                {completedItems.map((item) => {
-                  const showOriginal = showCompareItemId === item.id;
-                  const isFlagged = coherenceReport?.flaggedIds.includes(item.id);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`rounded-2xl border p-4 space-y-3 bg-nous-surface ${
-                        isFlagged ? 'border-amber-500' : 'border-nous-border'
-                      }`}
-                    >
-                      <div className="aspect-square rounded-xl overflow-hidden bg-nous-base relative">
-                        {(showOriginal ? item.originalUrl : item.treatedUrl)?.trim() && (
-                          <img
-                            src={(showOriginal ? item.originalUrl : item.treatedUrl)!.trim()}
-                            alt={item.name}
-                            className="w-full h-full object-cover"
-                          />
-                        )}
-                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/75 text-white font-mono text-[8.5px] uppercase tracking-wider">
-                          {showOriginal ? 'ORIGINAL' : `TREATED · ${item.model || 'NANO BANANA'}`}
-                        </span>
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-serif italic text-sm text-nous-text truncate">
-                            {item.name}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setQueueItems((prev) =>
-                                prev.map((q) =>
-                                  q.id === item.id ? { ...q, approved: !q.approved } : q
-                                )
-                              )
-                            }
-                            className={`px-2 py-0.5 rounded font-mono text-[9px] uppercase cursor-pointer whitespace-nowrap ${
-                              item.approved
-                                ? 'bg-[#0D7A53]/15 text-[#0D7A53] border border-[#0D7A53]/40'
-                                : 'border border-nous-border text-nous-subtle'
-                            }`}
-                          >
-                            {item.approved ? 'Approved' : 'Pending'}
-                          </button>
-                        </div>
-                        <div className="font-mono text-[9.5px] tabular-nums text-nous-subtle">
-                          Treatment Negative {item.catalogueCode || activeRecipe?.catalogueCode || 'TN-001'} · v{item.treatmentVersion || activeRecipe?.version || 1}
-                        </div>
-                      </div>
-
-                      {isFlagged && coherenceReport?.outlierNotes[item.id] && (
-                        <p className="font-mono text-[9.5px] text-amber-600 leading-snug">
-                          {coherenceReport.outlierNotes[item.id]}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-nous-border">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setShowCompareItemId(showOriginal ? null : item.id)
-                          }
-                          className="px-2.5 py-1 rounded-lg border border-nous-border font-mono text-[9px] uppercase text-nous-text flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                        >
-                          <SplitSquareVertical size={11} />
-                          <span>{showOriginal ? 'Show Treated' : 'Compare Original'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSaveItemToPocket(item)}
-                          disabled={item.savedToPocket}
-                          className="px-2.5 py-1 rounded-lg border border-nous-border font-mono text-[9px] uppercase text-nous-text flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                        >
-                          {item.savedToPocket ? <Check size={11} /> : <Bookmark size={11} />}
-                          <span>{item.savedToPocket ? 'In Pocket' : 'Save'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleSaveItemToDollPassport(item)}
-                          disabled={item.savedToPassport}
-                          className="px-2.5 py-1 rounded-lg border border-nous-border hover:border-[#0D7A53] font-mono text-[9px] uppercase text-nous-text flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
-                        >
-                          {item.savedToPassport ? <Check size={11} /> : <ShieldCheck size={11} />}
-                          <span>{item.savedToPassport ? 'In Passport' : 'Save to Passport'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const src = item.treatedUrl || item.originalUrl;
-                            if (!src) return;
-                            const rendered = await exportImageSourceAsPngBlob(src);
-                            if (!rendered) return;
-                            const asset = await createPngExportAsset({
-                              blob: rendered.blob,
-                              filename: sanitizePngFilename(`treated-${item.name}`),
-                              width: rendered.width,
-                              height: rendered.height,
-                              label: `Treated · ${item.name}`,
-                              subtitle: 'Darkroom Treatment PNG',
-                              formatTag: 'TREATED PNG',
-                            });
-                            await distributePngAssets([asset], {
-                              title: `Treated Plate — ${item.name}`,
-                              subtitle: `Verified PNG (${asset.width}×${asset.height})`,
-                              shareText: `${item.name} — Treated in Mimi::you Darkroom`,
-                            });
-                          }}
-                          className="px-2.5 py-1 rounded-lg border border-nous-border hover:border-nous-text font-mono text-[9px] uppercase text-nous-text flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                        >
-                          <Download size={11} />
-                          <span>Export PNG</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Treatment Contact Sheet Coherence Panel */}
-              {coherenceReport && (
-                <div
-                  data-testid="treatment-contact-sheet-report"
-                  className="rounded-3xl border border-[#0D7A53]/40 bg-nous-surface p-6 space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-nous-border pb-3">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck size={16} className="text-[#0D7A53]" />
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-nous-text">
-                        TREATMENT CONTACT SHEET · COHERENCE AUDIT
-                      </span>
-                    </div>
-                    <span className="px-3 py-1 rounded-lg bg-[#0D7A53]/15 text-[#0D7A53] font-mono text-xs font-bold tabular-nums">
-                      Score: {coherenceReport.coherenceScore}/100
-                    </span>
-                  </div>
-
-                  <p className="font-serif italic text-base text-nous-text">
-                    {coherenceReport.summary}
-                  </p>
-
-                  {coherenceReport.sharedTraits.length > 0 && (
-                    <div className="flex flex-wrap gap-2">
-                      {coherenceReport.sharedTraits.map((trait, idx) => (
-                        <span
-                          key={idx}
-                          className="px-2.5 py-1 rounded-lg bg-nous-base border border-nous-border font-mono text-[9.5px] text-nous-subtle"
-                        >
-                          {trait}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-
-                  {coherenceReport.flaggedIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRunBatch(coherenceReport.flaggedIds)}
-                      disabled={isBatchRunning}
-                      className="px-4 py-2.5 rounded-xl bg-amber-600 text-white font-mono text-[10px] font-semibold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <RefreshCw size={12} />
-                      <span>
-                        Re-pass Flagged Outliers ({coherenceReport.flaggedIds.length})
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={handleDownloadAllPngs}
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] rounded-xl bg-nous-text text-nous-base text-xs font-sans font-medium hover:opacity-90 cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Download size={13} />
+              <span>Download all PNG ({completedItems.length})</span>
+            </button>
+          )}
+          {queue.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setQueue([]);
+                setConsistencyReport(null);
+              }}
+              className="text-xs font-sans font-medium text-nous-subtle hover:text-rose-600 px-2.5 py-1.5 cursor-pointer"
+            >
+              Clear sheet
+            </button>
           )}
         </div>
       </div>
+
+      {/* Quiet Consistency Notice (only when checked and zero outliers; outliers render directly on the affected frame!) */}
+      {consistencyReport && consistencyReport.flaggedIds.length === 0 && (
+        <div className="px-4 py-3 rounded-2xl bg-[#E6F7F0]/75 dark:bg-emerald-950/35 border border-[#0D7A53]/25 text-xs font-sans text-[#0D7A53] dark:text-emerald-300 flex items-center gap-2">
+          <Check size={14} className="shrink-0" />
+          <span>
+            Exposure, contrast, and color balance hold cleanly across all {completedItems.length} graded frames.
+          </span>
+        </div>
+      )}
+
+      {/* Contact Sheet / Dropzone */}
+      {queue.length === 0 ? (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOver(false);
+            if (e.dataTransfer.files) handleFilesAdded(e.dataTransfer.files);
+          }}
+          className={`paper-container paper-card rounded-3xl border border-dashed p-12 text-center space-y-4 transition-colors shadow-sm ${
+            isDragOver
+              ? 'border-[#0D7A53] ring-2 ring-[#0D7A53]/20'
+              : 'border-nous-border hover:border-[#0D7A53]/60'
+          }`}
+        >
+          <p className="font-serif italic text-2xl sm:text-3xl text-nous-text">
+            Drop photos here to grade as a contact sheet
+          </p>
+          <p className="text-sm font-sans text-nous-subtle max-w-md mx-auto leading-relaxed">
+            {activeRecipe
+              ? `Every frame will be graded under "${activeRecipe.name}" using the exact same optical engine as Develop.`
+              : 'Select or save a look in Develop first, then drop photos here to grade them together.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[38px] rounded-xl bg-nous-text text-nous-base text-xs font-sans font-medium hover:opacity-90 cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Upload size={13} />
+              <span>Choose photos</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLoadSampleSet}
+              className="text-xs font-sans font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+            >
+              Try Omni Loop sample set (3 frames)
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setIsDragOver(false);
+            if (e.dataTransfer.files) handleFilesAdded(e.dataTransfer.files);
+          }}
+          className={`grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 rounded-3xl transition-colors ${
+            isDragOver ? 'ring-2 ring-[#0D7A53]/35 p-2' : ''
+          }`}
+        >
+          {queue.map((item) => {
+            const outlierNote = consistencyReport?.outlierNotes?.[item.id];
+            const isPassportOpen = passportOpenForId === item.id;
+            const isDone = item.status === 'completed' && Boolean(item.treatedUrl);
+
+            return (
+              <article
+                key={item.id}
+                className="paper-card rounded-3xl border border-nous-border/80 overflow-hidden flex flex-col justify-between shadow-sm"
+              >
+                <div>
+                  {/* Frame Image — click to open Lightbox & check highlights */}
+                  <div
+                    onClick={() => {
+                      setInspectItemId(item.id);
+                      setLightboxShowBefore(false);
+                    }}
+                    className="relative aspect-[4/5] bg-nous-base/80 dark:bg-black/45 overflow-hidden cursor-pointer group flex items-center justify-center"
+                  >
+                    <img
+                      src={isDone && item.treatedUrl ? item.treatedUrl : item.originalUrl}
+                      alt={item.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.015]"
+                      style={
+                        !isDone && activeRecipe
+                          ? { filter: sharedPreview.filter }
+                          : undefined
+                      }
+                    />
+
+                    {/* Processing overlay */}
+                    {item.status === 'processing' && (
+                      <div className="absolute inset-0 bg-black/45 flex items-center justify-center gap-2 text-white text-xs font-sans">
+                        <Loader2 size={15} className="animate-spin" />
+                        <span>Grading…</span>
+                      </div>
+                    )}
+
+                    {/* Inspect button hint */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setInspectItemId(item.id);
+                        setLightboxShowBefore(false);
+                      }}
+                      title="Open large to inspect highlights"
+                      className="absolute top-3 right-3 p-2 rounded-xl bg-black/60 text-white opacity-80 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <Maximize2 size={13} />
+                    </button>
+
+                    {/* Remove frame */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setQueue((prev) => prev.filter((q) => q.id !== item.id));
+                      }}
+                      aria-label={`Remove ${item.name}`}
+                      className="absolute top-3 left-3 p-2 rounded-xl bg-black/55 text-white/85 hover:text-rose-300 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+
+                    {/* Status label */}
+                    <span className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 text-white font-mono text-[10px] uppercase tracking-[0.12em]">
+                      {isDone
+                        ? item.method === 'ai'
+                          ? 'AI grade'
+                          : 'Optical grade'
+                        : item.status === 'failed'
+                        ? 'Failed'
+                        : 'Preview'}
+                    </span>
+                  </div>
+
+                  {/* Frame caption + Specific consistency finding on the affected frame */}
+                  <div className="p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-sans font-medium text-nous-text truncate">
+                        {item.name}
+                      </p>
+                      {item.status === 'failed' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRetryFrame(item)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer shrink-0"
+                        >
+                          <RefreshCw size={11} />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {item.error && (
+                      <p className="text-xs font-sans text-rose-600 dark:text-rose-400">{item.error}</p>
+                    )}
+
+                    {/* Consistency finding shown ONLY on the affected frame */}
+                    {outlierNote && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 text-xs font-sans text-amber-900 dark:text-amber-200">
+                        <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                        <span>{outlierNote.replace(/^Local optical outlier:\s*/i, '')}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Explicit Image-Result Actions (clearly scoped to THIS frame) */}
+                {isDone && (
+                  <div className="px-4 py-3.5 border-t border-nous-border/80 bg-nous-base/55 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveFrameToPocket(item)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          item.savedToPocket
+                            ? 'border-[#0D7A53]/35 bg-[#E6F7F0] text-[#0D7A53] dark:bg-emerald-950/40 dark:text-emerald-300'
+                            : 'border-nous-border bg-nous-surface text-nous-text hover:border-[#0D7A53]'
+                        }`}
+                      >
+                        {item.savedToPocket ? (
+                          <Check size={12} />
+                        ) : (
+                          <BookmarkPlus size={12} />
+                        )}
+                        <span>
+                          {item.savedToPocket ? 'Saved to Pocket' : 'Save photo to Pocket'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadFrame(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                      >
+                        <Download size={12} />
+                        <span>PNG</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleMake9x16Card(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                      >
+                        <Smartphone size={12} />
+                        <span>Make 9:16 card</span>
+                      </button>
+                    </div>
+
+                    {/* Explicit Add to Doll Passport trigger + inline unselected picker */}
+                    <div className="pt-2 border-t border-nous-border/70">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPassportPicker(item)}
+                        className="inline-flex items-center gap-1.5 text-xs font-sans font-medium text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 cursor-pointer"
+                      >
+                        <UserCheck size={12} />
+                        <span>
+                          {item.savedToDollName
+                            ? `Added to ${item.savedToDollName} · Add to another`
+                            : 'Add to Doll Passport'}
+                        </span>
+                      </button>
+
+                      {isPassportOpen && (
+                        <div className="mt-2.5 p-3.5 rounded-2xl border border-nous-border bg-nous-surface space-y-2.5">
+                          {isLoadingDolls ? (
+                            <div className="flex items-center gap-2 text-xs font-sans text-nous-subtle">
+                              <Loader2 size={12} className="animate-spin text-[#0D7A53]" />
+                              <span>Loading Dolls…</span>
+                            </div>
+                          ) : dolls.length === 0 ? (
+                            <p className="text-xs font-sans text-nous-subtle leading-relaxed">
+                              No Dolls in Passport yet. Create a Doll in Passport first, then come back to add graded frames.
+                            </p>
+                          ) : (
+                            <>
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-sans text-nous-subtle block">
+                                  Choose Doll
+                                </label>
+                                <select
+                                  value={selectedDollId}
+                                  onChange={(e) => setSelectedDollId(e.target.value)}
+                                  className="w-full rounded-xl border border-nous-border bg-nous-base px-3 py-1.5 text-xs font-sans text-nous-text focus:outline-none focus:border-[#0D7A53]"
+                                >
+                                  <option value="">Select a Doll…</option>
+                                  {dolls.map((doll) => (
+                                    <option key={doll.id} value={doll.id}>
+                                      {doll.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-sans text-nous-subtle block">
+                                  Manifestation label
+                                </label>
+                                <input
+                                  type="text"
+                                  value={manifestationLabel}
+                                  onChange={(e) => setManifestationLabel(e.target.value)}
+                                  placeholder="e.g. Orchid Silver Fitting 01"
+                                  className="w-full rounded-xl border border-nous-border bg-nous-base px-3 py-1.5 text-xs font-sans text-nous-text focus:outline-none focus:border-[#0D7A53]"
+                                />
+                              </div>
+
+                              {passportError && (
+                                <p className="text-xs font-sans text-rose-600 dark:text-rose-400">
+                                  {passportError}
+                                </p>
+                              )}
+
+                              <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPassportOpenForId(null);
+                                    setSelectedDollId('');
+                                  }}
+                                  className="text-xs font-sans text-nous-subtle hover:text-nous-text cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!selectedDoll || isSavingToPassport}
+                                  onClick={() => handleConfirmAddToPassport(item)}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[34px] rounded-xl bg-nous-text text-nous-base text-xs font-sans font-medium disabled:opacity-35 cursor-pointer whitespace-nowrap"
+                                >
+                                  {isSavingToPassport && (
+                                    <Loader2 size={11} className="animate-spin" />
+                                  )}
+                                  <span>
+                                    {selectedDoll
+                                      ? `Add to ${selectedDoll.name}`
+                                      : 'Select a Doll first'}
+                                  </span>
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Frame Inspection Lightbox (click any frame to inspect highlights at full size with Before/After) */}
+      {inspectItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 sm:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Inspect ${inspectItem.name}`}
+          onClick={() => setInspectItemId(null)}
+        >
+          <div
+            className="w-full max-w-4xl max-h-[92vh] bg-nous-surface paper-card rounded-3xl border border-nous-border overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Lightbox Header */}
+            <div className="px-6 py-4 border-b border-nous-border flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-serif italic text-xl text-nous-text truncate">
+                  {inspectItem.name}
+                </p>
+                {activeRecipe && (
+                  <p className="text-xs font-sans text-nous-subtle">
+                    {lightboxShowBefore ? 'Before · Original' : `After · ${activeRecipe.name}`}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLightboxShowBefore((v) => !v)}
+                  className="px-3.5 py-1.5 min-h-[36px] rounded-xl border border-nous-border bg-nous-base text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                >
+                  {lightboxShowBefore ? 'Showing Before · Flip' : 'Before / After'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectItemId(null)}
+                  aria-label="Close inspection"
+                  className="w-9 h-9 rounded-xl border border-nous-border bg-nous-base flex items-center justify-center text-nous-subtle hover:text-nous-text hover:border-[#0D7A53] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Lightbox Image Stage — exact same crop on Before & After */}
+            <div className="flex-1 min-h-0 bg-nous-base/80 dark:bg-black/50 flex items-center justify-center p-4 overflow-hidden">
+              <img
+                src={
+                  lightboxShowBefore
+                    ? inspectItem.originalUrl
+                    : inspectItem.treatedUrl || inspectItem.originalUrl
+                }
+                alt={inspectItem.name}
+                referrerPolicy="no-referrer"
+                className="max-h-[68vh] w-full object-contain"
+                style={
+                  !lightboxShowBefore && !inspectItem.treatedUrl && activeRecipe
+                    ? { filter: sharedPreview.filter }
+                    : undefined
+                }
+              />
+            </div>
+
+            {/* Lightbox Footer Actions */}
+            {inspectItem.status === 'completed' && inspectItem.treatedUrl && (
+              <div className="px-6 py-4 border-t border-nous-border bg-nous-base/60 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-sans text-nous-subtle">
+                  {inspectItem.method === 'ai' ? 'AI grade' : 'Optical grade (local)'}
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSaveFrameToPocket(inspectItem)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                  >
+                    {inspectItem.savedToPocket ? (
+                      <Check size={13} className="text-[#0D7A53]" />
+                    ) : (
+                      <BookmarkPlus size={13} />
+                    )}
+                    <span>
+                      {inspectItem.savedToPocket
+                        ? 'Saved to Pocket'
+                        : 'Save photo to Pocket'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMake9x16Card(inspectItem)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+                  >
+                    <Smartphone size={13} />
+                    <span>Make 9:16 card</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFrame(inspectItem)}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 min-h-[36px] rounded-xl bg-nous-text text-nous-base text-xs font-sans font-medium hover:opacity-90 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download size={13} />
+                    <span>Download PNG</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

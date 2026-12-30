@@ -1175,7 +1175,10 @@ service cloud.firestore {
           && data.payload is string && data.payload.size() <= 700000
           && data.payloadURL is string && data.payloadURL.size() <= 2000
           && ((data.payload.size() > 0 && data.payloadURL == '')
-            || (stateId == 'tailor' && data.payload == '' && data.payloadURL.matches('https://firebasestorage[.]googleapis[.]com/.*')))
+            || (stateId == 'tailor' && data.payload == '' && (
+              data.payloadURL.matches('https://firebasestorage[.]googleapis[.]com/.*')
+              || data.payloadURL.matches('^firestore-chunks://v1/[A-Za-z0-9_\\-]{8,32}/([1-9]|[1-5][0-9]|60)$')
+            )))
           && data.updatedAt == request.time;
       }
       allow get: if isSignedIn() && request.auth.uid == userId && stateId in ['account', 'tailor'];
@@ -1183,6 +1186,27 @@ service cloud.firestore {
       allow create: if isVerified() && request.auth.uid == userId && validState() && incoming().revision == 1;
       allow update: if isVerified() && request.auth.uid == userId && validState()
         && incoming().revision == existing().revision + 1;
+    }
+
+    // Immutable owner-only chunks backing oversized Tailor state when Storage is unavailable.
+    match /users/{userId}/private_state/{stateId}/chunks/{chunkId} {
+      function isValidStateChunk() {
+        let data = incoming();
+        let k = ['ownerId', 'schemaVersion', 'saveId', 'index', 'data', 'updatedAt'];
+        return stateId == 'tailor'
+          && isValidId(chunkId)
+          && data.keys().hasAll(k) && data.keys().hasOnly(k)
+          && data.ownerId == userId
+          && data.schemaVersion == 1
+          && data.saveId is string && data.saveId.matches('^[A-Za-z0-9_\\-]{8,32}$')
+          && data.index is int && data.index >= 0 && data.index < 60
+          && chunkId == data.saveId + '_' + string(data.index)
+          && data.data is string && data.data.size() > 0 && data.data.size() <= 700000
+          && data.updatedAt == request.time;
+      }
+      allow get: if isSignedIn() && request.auth.uid == userId && stateId == 'tailor' && isValidId(chunkId);
+      allow list, update, delete: if false;
+      allow create: if isVerified() && request.auth.uid == userId && isValidStateChunk();
     }
 
     // Strictly owner-only encrypted BYOK Gemini key envelope (never plaintext; list forbidden; zero admin read).

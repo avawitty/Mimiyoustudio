@@ -609,7 +609,7 @@ export function computeCalibrationCssPreview(
     highlightTintHex: chromaticCalibration?.highlightCastHex
       ? normalizeHexColor(chromaticCalibration.highlightCastHex)
       : undefined,
-    label: 'CSS Live Preview Approximation — Run Nano Banana Edit for true model render',
+    label: 'Live optical preview',
   };
 }
 

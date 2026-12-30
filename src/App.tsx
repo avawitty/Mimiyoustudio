@@ -853,6 +853,8 @@ const MainApp: React.FC<MainAppProps> = ({
 
   const [pendingStudioTreatment, setPendingStudioTreatment] =
     useState<TreatmentRecipe | null>(null);
+  const [pendingStudioShootPlateMode, setPendingStudioShootPlateMode] =
+    useState<boolean>(false);
   const generationAbortRef = useRef<AbortController | null>(null);
   const generationRunIdRef = useRef<number>(0);
   const generationReturnStateRef = useRef<AppState>(AppState.IDLE);
@@ -1998,6 +2000,8 @@ const MainApp: React.FC<MainAppProps> = ({
                   onDismissGenerationError={() => setGenerationError(null)}
                   initialTreatment={pendingStudioTreatment}
                   onConsumeInitialTreatment={() => setPendingStudioTreatment(null)}
+                  initialStudioMode={pendingStudioShootPlateMode ? 'shoot_plate' : 'compose'}
+                  onConsumeInitialStudioMode={() => setPendingStudioShootPlateMode(false)}
                 />
               )
             )}
@@ -2162,6 +2166,13 @@ const MainApp: React.FC<MainAppProps> = ({
                 onClearPocketHandoff={() => setActivePocketHandoff(null)}
                 onUseTreatmentInStudio={(recipe) => {
                   setPendingStudioTreatment(recipe);
+                  setPendingStudioShootPlateMode(false);
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
+                }}
+                onShootPlateInStudio={(recipe) => {
+                  setPendingStudioTreatment(recipe);
+                  setPendingStudioShootPlateMode(true);
                   setViewMode('studio');
                   setAppState(AppState.IDLE);
                 }}
