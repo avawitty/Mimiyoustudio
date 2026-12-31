@@ -2175,11 +2175,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
   const autoAddUploadsToPassport = passportPrefs.autoAddPortraitsToPassport;
   const autoCreateDollsFromMentions = passportPrefs.autoCreateDollsFromMentions;
 
+  const [treatmentsRevision, setTreatmentsRevision] = useState(0);
   const availableStudioTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
     const custom = saved.filter((r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id));
     return [...custom, ...CANONICAL_TREATMENT_SETS];
-  }, [uid, activeTreatment]);
+  }, [uid, activeTreatment, treatmentsRevision]);
 
   const effectivePlateWardrobeCues = useMemo<MonographEnclosureWardrobeCue[]>(() => {
     const seen = new Set<string>();
@@ -3007,7 +3008,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
           )
           .catch((error) => setSaveDraftFeedback(error.message));
         void fetchCompleteTreatmentRecipes(uid)
-          .then(() => refreshStarTagCatalog())
+          .then(() => {
+            setTreatmentsRevision((n) => n + 1);
+            refreshStarTagCatalog();
+          })
           .catch(() => {});
       }, 1800);
     }
@@ -3016,7 +3020,10 @@ export const InputStudio: React.FC<InputStudioProps> = ({
     window.addEventListener('mimi:vault-overflow-hydrated', handleOverflowHydrated);
     const handleTreatmentsChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ uid?: string }>).detail;
-      if (!detail?.uid || detail.uid === uid) refreshStarTagCatalog();
+      if (!detail?.uid || detail.uid === uid) {
+        setTreatmentsRevision((n) => n + 1);
+        refreshStarTagCatalog();
+      }
     };
     window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
     const handleSpecimensUpdated = (event: Event) => {
@@ -6604,7 +6611,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 className="rounded-2xl border border-nous-border bg-[#FAF8F5]/90 dark:bg-stone-900/75 p-4 animate-in fade-in duration-150"
               >
                 <SonicSignatureTailorControl
-                  userId={user?.uid || 'guest'}
+                  userId={uid}
                   queryPremise={input}
                   compact={true}
                   embedded={true}
@@ -11318,7 +11325,7 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         <Suspense fallback={null}>
           <StudioContextPanel
             activePanel={activeContextPanel}
-            userId={user?.uid || 'guest'}
+            userId={uid}
             onChangeSonicSpec={setEditionSonicSpec}
         onClose={() => setActiveContextPanel(null)}
         config={compiledSession.config}

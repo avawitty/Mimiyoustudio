@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Archive, Grid, Plus, Sliders } from 'lucide-react';
+import { Archive, Grid, Plus, Sliders, Wand2 } from 'lucide-react';
 import { TreatmentRecipe } from '../types';
 import { useUser } from '../contexts/UserContext';
 import { ChamberInterior } from './ChamberInterior';
@@ -33,8 +33,17 @@ import {
 } from './DarkroomDevelopBench';
 import { TreatmentCabinetPanel } from './TreatmentCabinetPanel';
 import { TreatmentBatchPanel } from './TreatmentBatchPanel';
+import { TreatmentExtractorPanel } from './TreatmentExtractorPanel';
 
-type DarkroomDestination = 'develop' | 'cabinet' | 'batch';
+type DarkroomDestination = 'create' | 'develop' | 'cabinet' | 'batch';
+
+const SEEDED_DEFAULT_RECIPE_IDS = new Set([
+  'recipe_monolith_haze',
+  'recipe_vapor_monolith',
+  'recipe_silver_gelatin',
+  'recipe_travertine_warm',
+  'recipe_litho_halftone',
+]);
 
 interface DarkroomViewProps {
   onUseTreatmentInStudio?: (recipe: TreatmentRecipe) => void;
@@ -51,15 +60,13 @@ function pickInitialRecipe(
   if (active.length === 0) return null;
 
   const lastActiveId = getLastActiveDarkroomTreatmentId(uid);
-  if (lastActiveId) {
+  // Never auto-default the creator/bench into built-in sample looks (e.g. Vapor Monolith)
+  if (lastActiveId && !SEEDED_DEFAULT_RECIPE_IDS.has(lastActiveId)) {
     const match = active.find((r) => r.id === lastActiveId);
     if (match) return match;
   }
 
-  const sorted = [...active].sort(
-    (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
-  );
-  return sorted[0] || null;
+  return null;
 }
 
 export const DarkroomView: React.FC<DarkroomViewProps> = ({
@@ -68,10 +75,18 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   incomingPocketHandoff,
   onClearPocketHandoff,
 }) => {
-  const { user } = useUser();
-  const uid = user?.uid || 'guest';
+  const { user, profile } = useUser();
+  const uid = user?.uid || profile?.uid || 'ghost_user';
 
-  const [activeTab, setActiveTab] = useState<DarkroomDestination>('develop');
+  const initialRecipeForBoot = useMemo(() => {
+    return pickInitialRecipe(uid, getLocalTreatmentRecipes(uid));
+  }, [uid]);
+
+  const [activeTab, setActiveTab] = useState<DarkroomDestination>(() =>
+    initialRecipeForBoot ? 'develop' : 'create'
+  );
+  const [creatorEditingRecipe, setCreatorEditingRecipe] =
+    useState<TreatmentRecipe | null>(null);
   const [recipes, setRecipes] = useState<TreatmentRecipe[]>(() =>
     getLocalTreatmentRecipes(uid)
   );
@@ -79,24 +94,22 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     getAccountDefaultTreatmentId(uid)
   );
 
-  const [activeRecipeId, setActiveRecipeId] = useState<string | null>(() => {
-    const initial = pickInitialRecipe(uid, getLocalTreatmentRecipes(uid));
-    return initial?.id || null;
-  });
+  const [activeRecipeId, setActiveRecipeId] = useState<string | null>(
+    () => initialRecipeForBoot?.id || null
+  );
   const [unsavedDraftRecipe, setUnsavedDraftRecipe] = useState<TreatmentRecipe | null>(
     null
   );
-  const [isExplicitNewLook, setIsExplicitNewLook] = useState(false);
+  const [isExplicitNewLook, setIsExplicitNewLook] = useState(() => !initialRecipeForBoot);
 
-  const [referenceImage, setReferenceImage] = useState<DarkroomImageSlot | null>(() => {
-    const initial = pickInitialRecipe(uid, getLocalTreatmentRecipes(uid));
-    return initial?.referenceThumbnailUrl
+  const [referenceImage, setReferenceImage] = useState<DarkroomImageSlot | null>(() =>
+    initialRecipeForBoot?.referenceThumbnailUrl
       ? {
-          url: initial.referenceThumbnailUrl,
-          name: `${initial.name} reference`,
+          url: initialRecipeForBoot.referenceThumbnailUrl,
+          name: `${initialRecipeForBoot.name} reference`,
         }
-      : null;
-  });
+      : null
+  );
   const [testImage, setTestImage] = useState<DarkroomImageSlot | null>(null);
   const [sampleBatchSeeds, setSampleBatchSeeds] = useState<
     DarkroomSampleBatchSeed[] | null
@@ -113,15 +126,18 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
       setActiveRecipeId(initialLocal.id);
       setUnsavedDraftRecipe(null);
       setIsExplicitNewLook(false);
-      if (initialLocal.referenceThumbnailUrl) {
-        setReferenceImage({
-          url: initialLocal.referenceThumbnailUrl,
-          name: `${initialLocal.name} reference`,
-        });
-      }
+      setReferenceImage(
+        initialLocal.referenceThumbnailUrl
+          ? {
+              url: initialLocal.referenceThumbnailUrl,
+              name: `${initialLocal.name} reference`,
+            }
+          : null
+      );
     } else {
       setActiveRecipeId(null);
       setUnsavedDraftRecipe(null);
+      setIsExplicitNewLook(true);
       setReferenceImage(null);
     }
 
@@ -129,32 +145,29 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
       .then((cloudRecipes) => {
         if (cancelled || !Array.isArray(cloudRecipes)) return;
         setRecipes(cloudRecipes);
-        if (cloudRecipes.length > 0) {
-          setActiveRecipeId((prev) => {
-            if (prev && cloudRecipes.some((r) => r.id === prev && r.status !== 'archived')) {
-              return prev;
-            }
-            const nextInit = pickInitialRecipe(uid, cloudRecipes);
-            if (nextInit) {
-              setLastActiveDarkroomTreatmentId(uid, nextInit.id);
-              if (nextInit.referenceThumbnailUrl) {
-                setReferenceImage((currRef) =>
-                  currRef || {
-                    url: nextInit.referenceThumbnailUrl!,
-                    name: `${nextInit.name} reference`,
-                  }
-                );
-              }
-              return nextInit.id;
-            }
-            return null;
-          });
-        }
+        setActiveRecipeId((prev) => {
+          if (prev && cloudRecipes.some((r) => r.id === prev && r.status !== 'archived')) {
+            return prev;
+          }
+          const nextInit = pickInitialRecipe(uid, cloudRecipes);
+          return nextInit ? nextInit.id : null;
+        });
       })
       .catch(() => {});
 
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ uid?: string; recipes?: TreatmentRecipe[] }>
+      ).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        setRecipes(detail?.recipes || getLocalTreatmentRecipes(uid));
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
     };
   }, [uid]);
 
@@ -198,16 +211,26 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   };
 
   const handleSaveRecipe = async (recipe: TreatmentRecipe, _isNewRevision: boolean) => {
-    const nextList = [recipe, ...recipes.filter((r) => r.id !== recipe.id)];
-    setRecipes(nextList);
+    const normalized: TreatmentRecipe = {
+      ...recipe,
+      ownerId: uid,
+      createdAt: recipe.createdAt || Date.now(),
+      updatedAt: Date.now(),
+    };
+    const updatedLocal = saveLocalTreatmentRecipe(uid, normalized);
+    setRecipes(updatedLocal);
     setUnsavedDraftRecipe(null);
     setIsExplicitNewLook(false);
-    setActiveRecipeId(recipe.id);
-    setLastActiveDarkroomTreatmentId(uid, recipe.id);
-    saveLocalTreatmentRecipe(uid, recipe);
+    setActiveRecipeId(normalized.id);
+    setLastActiveDarkroomTreatmentId(uid, normalized.id);
     try {
-      await saveCompleteTreatmentRecipe(uid, recipe);
-    } catch {}
+      const persisted = await saveCompleteTreatmentRecipe(uid, normalized);
+      if (Array.isArray(persisted) && persisted.length > 0) {
+        setRecipes(persisted);
+      }
+    } catch (err) {
+      console.warn('[Darkroom] Cloud save failed; treatment kept locally:', err);
+    }
   };
 
   const handleUpdateRecipes = async (nextRecipes: TreatmentRecipe[]) => {
@@ -234,11 +257,19 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
   };
 
   const handleStartNewLook = () => {
+    setCreatorEditingRecipe(null);
     setIsExplicitNewLook(true);
     setUnsavedDraftRecipe(null);
     setReferenceImage(null);
     setSampleBatchSeeds(null);
-    setActiveTab('develop');
+    setActiveTab('create');
+  };
+
+  const handleOpenRecipeInCreator = (recipe: TreatmentRecipe) => {
+    setCreatorEditingRecipe(recipe);
+    setActiveRecipeId(recipe.id);
+    setIsExplicitNewLook(false);
+    setActiveTab('create');
   };
 
   const handleLoadOmniLoopSample = () => {
@@ -273,7 +304,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
     [recipes]
   );
 
-  const showFirstVisitEmpty = isExplicitNewLook || (!activeRecipe && activeSavedCount === 0);
+  const showFirstVisitEmpty = isExplicitNewLook || !activeRecipe;
 
   return (
     <ChamberInterior
@@ -306,15 +337,15 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
           <button
             type="button"
             onClick={handleStartNewLook}
-            className="flex-1 sm:flex-none justify-center min-h-[40px] px-3.5 py-2 rounded-lg border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex-1 sm:flex-none justify-center min-h-[40px] px-4 py-2 rounded-full border border-nous-border bg-white dark:bg-zinc-900 hover:border-[#0D7A53] font-sans text-xs font-medium text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus size={13} aria-hidden="true" />
-            <span>New look</span>
+            <span>New treatment</span>
           </button>
         </div>
       </header>
 
-      {/* Primary Three-Destination Bar (Develop · Cabinet · Batch) matching Tailor workflow rail */}
+      {/* Primary Four-Destination Bar (Create · Develop · Cabinet · Batch) */}
       <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
         <nav
           aria-label="Darkroom destinations"
@@ -322,6 +353,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
         >
           {(
             [
+              { id: 'create' as const, label: 'Treatments Creator', icon: Wand2 },
               { id: 'develop' as const, label: 'Develop', icon: Sliders },
               {
                 id: 'cabinet' as const,
@@ -371,6 +403,23 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
 
       {/* Destination Body */}
       <div className="min-w-0">
+        {activeTab === 'create' && (
+          <TreatmentExtractorPanel
+            uid={uid}
+            editingRecipe={creatorEditingRecipe}
+            onCancelEditRevision={() => setCreatorEditingRecipe(null)}
+            onSaveRecipe={(recipe, isNewRevision) => {
+              void handleSaveRecipe(recipe, isNewRevision);
+              setCreatorEditingRecipe(recipe);
+            }}
+            onSaveAndOpenBatch={(recipe) => {
+              void handleSaveRecipe(recipe, Boolean(creatorEditingRecipe));
+              handleGradeBatchWithRecipe(recipe);
+            }}
+            onUseInStudio={onUseTreatmentInStudio}
+          />
+        )}
+
         {activeTab === 'develop' && (
           <DarkroomDevelopBench
             uid={uid}
@@ -386,6 +435,10 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
             onChangeTestImage={setTestImage}
             onSelectRecipe={handleSelectRecipe}
             onStartNewLook={handleStartNewLook}
+            onOpenCreator={() => {
+              setCreatorEditingRecipe(activeRecipe && !activeRecipe.id.startsWith('sample_omni_loop_') ? activeRecipe : null);
+              setActiveTab('create');
+            }}
             onLoadOmniLoopSample={handleLoadOmniLoopSample}
             onSaveRecipe={handleSaveRecipe}
             onGradeBatch={handleGradeBatchWithRecipe}
@@ -405,6 +458,7 @@ export const DarkroomView: React.FC<DarkroomViewProps> = ({
               handleSelectRecipe(recipe);
               setActiveTab('develop');
             }}
+            onEditInCreator={handleOpenRecipeInCreator}
             onUpdateRecipes={handleUpdateRecipes}
             onSetAccountDefault={handleSetAccountDefault}
             onOpenBatchWithRecipe={handleGradeBatchWithRecipe}

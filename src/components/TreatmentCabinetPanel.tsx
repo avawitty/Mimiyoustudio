@@ -33,6 +33,7 @@ interface TreatmentCabinetPanelProps {
   accountDefaultId: string | null;
   onSelectRecipe: (recipe: TreatmentRecipe) => void;
   onEditRecipe: (recipe: TreatmentRecipe) => void;
+  onEditInCreator?: (recipe: TreatmentRecipe) => void;
   onUpdateRecipes: (nextRecipes: TreatmentRecipe[]) => void;
   onSetAccountDefault: (recipeId: string | null) => void;
   onOpenBatchWithRecipe?: (recipe: TreatmentRecipe) => void;
@@ -48,6 +49,7 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
   accountDefaultId,
   onSelectRecipe,
   onEditRecipe,
+  onEditInCreator,
   onUpdateRecipes,
   onSetAccountDefault,
   onOpenBatchWithRecipe,
@@ -414,6 +416,15 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-sans">
+                    {onEditInCreator && (
+                      <button
+                        type="button"
+                        onClick={() => onEditInCreator(recipe)}
+                        className="text-nous-text font-medium hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                      >
+                        Edit in Creator
+                      </button>
+                    )}
                     {onUseInStudio && (
                       <button
                         type="button"

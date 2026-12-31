@@ -1604,15 +1604,18 @@ export const getLocalTreatmentRecipes = (uid: string = 'ghost_user'): TreatmentR
   }
 };
 
-const compactTreatmentForLocalCache = (recipe: TreatmentRecipe): TreatmentRecipe => {
-  const thumb = recipe.referenceThumbnailUrl;
-  const trimmedThumb =
-    typeof thumb === 'string' && thumb.startsWith('data:') && thumb.length > 65_000
+const compactTreatmentForLocalCache = (
+  recipe: TreatmentRecipe,
+  maxInlineDataChars: number = 65_000
+): TreatmentRecipe => {
+  const trimDataUrl = (value: string | undefined): string | undefined =>
+    typeof value === 'string' && value.startsWith('data:') && value.length > maxInlineDataChars
       ? undefined
-      : thumb;
+      : value;
   return {
     ...recipe,
-    referenceThumbnailUrl: trimmedThumb,
+    referenceThumbnailUrl: trimDataUrl(recipe.referenceThumbnailUrl),
+    previewUrl: trimDataUrl(recipe.previewUrl),
   };
 };
 
@@ -1650,12 +1653,20 @@ export const saveLocalTreatmentRecipes = (
       // Fall through to compacted cache below if localStorage quota is tight
     }
   }
-  const compacted = recipes.map(compactTreatmentForLocalCache);
+  const compacted = recipes.map((r) => compactTreatmentForLocalCache(r, 65_000));
   const compactedJson = JSON.stringify(compacted);
   if (existingRaw === compactedJson) {
     return;
   }
-  safeStorageSet(key, compactedJson);
+  const writeResult = safeStorageSet(key, compactedJson);
+  if (!writeResult.ok) {
+    // Secondary fallback for very tight quotas: drop inline data URLs from local cache only
+    const minimal = recipes.map((r) => compactTreatmentForLocalCache(r, 0));
+    const minimalJson = JSON.stringify(minimal);
+    if (existingRaw !== minimalJson) {
+      safeStorageSet(key, minimalJson);
+    }
+  }
   emitTreatmentsChanged(uid, recipes);
 };
 
@@ -1663,8 +1674,14 @@ export const saveLocalTreatmentRecipe = (
   uid: string,
   recipe: TreatmentRecipe
 ): TreatmentRecipe[] => {
+  const normalized: TreatmentRecipe = {
+    ...recipe,
+    ownerId: uid,
+    createdAt: recipe.createdAt || Date.now(),
+    updatedAt: recipe.updatedAt || Date.now(),
+  };
   const existing = getLocalTreatmentRecipes(uid);
-  const updated = [recipe, ...existing.filter((r) => r.id !== recipe.id)];
+  const updated = [normalized, ...existing.filter((r) => r.id !== normalized.id)];
   saveLocalTreatmentRecipes(updated, uid);
   return updated;
 };

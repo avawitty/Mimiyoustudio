@@ -76,6 +76,7 @@ interface DarkroomDevelopBenchProps {
   onChangeTestImage: (img: DarkroomImageSlot | null) => void;
   onSelectRecipe: (recipe: TreatmentRecipe) => void;
   onStartNewLook: () => void;
+  onOpenCreator?: () => void;
   onLoadOmniLoopSample: () => void;
   onSaveRecipe: (recipe: TreatmentRecipe, isNewRevision: boolean) => Promise<void> | void;
   onGradeBatch: (recipe: TreatmentRecipe) => void;
@@ -131,6 +132,7 @@ export const DarkroomDevelopBench: React.FC<DarkroomDevelopBenchProps> = ({
   onChangeTestImage,
   onSelectRecipe,
   onStartNewLook,
+  onOpenCreator,
   onLoadOmniLoopSample,
   onSaveRecipe,
   onGradeBatch,
@@ -813,6 +815,16 @@ export const DarkroomDevelopBench: React.FC<DarkroomDevelopBenchProps> = ({
                 )}
                 <span>{isExtracting ? 'Extracting look…' : 'Choose reference photo'}</span>
               </button>
+              {onOpenCreator && (
+                <button
+                  type="button"
+                  onClick={onOpenCreator}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl border border-nous-border bg-white dark:bg-zinc-900 text-sm font-sans font-medium text-nous-text hover:border-[#0D7A53] hover:text-[#0D7A53] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Wand2 size={14} />
+                  <span>Open Treatments Creator</span>
+                </button>
+              )}
               <span className="text-xs font-sans text-nous-subtle">
                 or drop a JPG / PNG here
               </span>

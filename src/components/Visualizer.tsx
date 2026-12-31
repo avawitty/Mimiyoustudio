@@ -246,13 +246,27 @@ export const Visualizer: React.FC<VisualizerProps> = ({
     setAspectRatio(defaultAspectRatio);
   }, [defaultAspectRatio]);
 
+  const [treatmentsRevision, setTreatmentsRevision] = useState(0);
+  React.useEffect(() => {
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        setTreatmentsRevision((n) => n + 1);
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    return () => {
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    };
+  }, [uid]);
+
   const availableTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(uid).filter((r) => r.status !== 'archived');
     const custom = saved.filter(
       (r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id)
     );
     return [...custom, ...CANONICAL_TREATMENT_SETS];
-  }, [uid]);
+  }, [uid, treatmentsRevision]);
 
   const effectiveResolution = useMemo(() => {
     if (forceUntreated) {

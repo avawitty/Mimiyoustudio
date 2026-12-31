@@ -1159,9 +1159,23 @@ export const AnalysisDisplay: React.FC<{
     ).catch(() => {});
   };
 
+  const [treatmentsRevision, setTreatmentsRevision] = useState(0);
+  useEffect(() => {
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === uid) {
+        setTreatmentsRevision((n) => n + 1);
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    return () => {
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    };
+  }, [uid]);
+
   const accountDefaultTreatment = useMemo(
     () => getAccountDefaultTreatment(uid, CANONICAL_TREATMENT_SETS),
-    [uid]
+    [uid, treatmentsRevision]
   );
 
   const zineTreatmentObject =

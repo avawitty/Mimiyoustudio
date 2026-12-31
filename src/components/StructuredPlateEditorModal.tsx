@@ -224,6 +224,20 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
     [mentionQuery, activeUid]
   );
 
+  const [treatmentsRevision, setTreatmentsRevision] = useState(0);
+  React.useEffect(() => {
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === activeUid) {
+        setTreatmentsRevision((n) => n + 1);
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    return () => {
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    };
+  }, [activeUid]);
+
   const availableTreatments = useMemo(() => {
     const saved = getLocalTreatmentRecipes(activeUid).filter(
       (r) => r.status !== 'archived'
@@ -232,7 +246,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
       (r) => !CANONICAL_TREATMENT_SETS.some((c) => c.id === r.id)
     );
     return [...custom, ...CANONICAL_TREATMENT_SETS];
-  }, [isOpen, activeUid]);
+  }, [isOpen, activeUid, treatmentsRevision]);
 
   const starTagCatalog = useMemo(
     () =>
@@ -242,7 +256,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
         recipes: getLocalTreatmentRecipes(activeUid),
         dolls: getLocalDolls(activeUid),
       }),
-    [isOpen, activeUid]
+    [isOpen, activeUid, treatmentsRevision]
   );
 
   const matchingStarItems = useMemo(() => {

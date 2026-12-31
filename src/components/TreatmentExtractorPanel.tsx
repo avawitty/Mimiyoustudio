@@ -42,6 +42,7 @@ import {
 } from '../utils/darkroomOpticalEngine';
 import { useTheme } from '../contexts/ThemeContext';
 import { useUser } from '../contexts/UserContext';
+import { createFirestoreSafeImageDataUrl } from '../utils/imageNormalization';
 import {
   Upload,
   Eye,
@@ -84,6 +85,32 @@ const REFERENCE_SPECIMENS: Array<{ id: string; label: string; url: string; name:
   },
 ];
 
+const NEUTRAL_CREATOR_PALETTE = ['#141413', '#52525B', '#A1A1AA', '#FAF8F5'];
+
+const NEUTRAL_CREATOR_CALIBRATION: TreatmentCalibrationParams = normalizeTreatmentCalibration({
+  grain: 0,
+  contrast: 50,
+  brightness: 50,
+  saturation: 50,
+  temperature: 50,
+  highlightSoftness: 50,
+  glow: 0,
+  cyanToning: 0,
+  halftone: 0,
+  duotoneTint: '#141413',
+  blendMode: 'normal',
+  hsl: { ...DEFAULT_HSL_CALIBRATION },
+});
+
+const DEFAULT_PRESERVATION_CONSTRAINTS = [
+  'Preserve target image subject, pose, likeness, and spatial framing completely',
+  'Transfer only lighting, tonal curve, palette, and grain — never copy literal reference subjects or rooms',
+];
+
+const DEFAULT_NEGATIVE_CONSTRAINTS = [
+  'Avoid plastic HDR oversharpening, blown-out highlight clipping, or neon oversaturation',
+];
+
 export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = ({
   uid,
   editingRecipe,
@@ -96,14 +123,16 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   const { login } = useUser();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [referenceFile, setReferenceFile] = useState<MediaFile | null>({
-    id: 'specimen_default_oculi',
-    url:
-      editingRecipe?.referenceThumbnailUrl ||
-      REFERENCE_SPECIMENS[0].url,
-    type: 'image',
-    name: REFERENCE_SPECIMENS[0].name,
-  });
+  const [referenceFile, setReferenceFile] = useState<MediaFile | null>(() =>
+    editingRecipe?.referenceThumbnailUrl
+      ? {
+          id: editingRecipe.sourceImageId || `ref_${editingRecipe.id}`,
+          url: editingRecipe.referenceThumbnailUrl,
+          type: 'image',
+          name: editingRecipe.sourceImageLabel || `${editingRecipe.name} Reference`,
+        }
+      : null
+  );
 
   const [extractionPrompt, setExtractionPrompt] = useState(
     'Extract transferable lighting, tonal curve, exact chromatic palette, saturation, and film surface without copying literal subjects.'
@@ -117,9 +146,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [copiedSpecFormat, setCopiedSpecFormat] = useState<'md' | 'json' | null>(null);
 
-  const [title, setTitle] = useState<string>(
-    editingRecipe?.name || 'Vapor Monolith'
-  );
+  const [title, setTitle] = useState<string>(editingRecipe?.name || '');
   const [mode, setMode] = useState<'hybrid' | 'photographic' | 'generative'>(
     editingRecipe?.mode || 'hybrid'
   );
@@ -127,55 +154,19 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     editingRecipe?.applicationScope || 'this_zine'
   );
   const [palette, setPalette] = useState<string[]>(
-    editingRecipe?.palette?.length
-      ? editingRecipe.palette
-      : ['#0E1A24', '#38464F', '#8EA1A8', '#FAF8F5']
+    editingRecipe?.palette?.length ? editingRecipe.palette : NEUTRAL_CREATOR_PALETTE
   );
 
-  const [extractedAesthetic, setExtractedAesthetic] = useState<ExtractedAesthetic | null>({
-    observed: {
-      palette: ['#0E1A24', '#38464F', '#8EA1A8', '#FAF8F5'],
-      contrast: 44,
-      grain: 38,
-      exposureBias: 4,
-      colorTemperature: -28,
-      composition: 'Transferable visual balance (never locks subject pose/room)',
-      lighting: 'Diffused, low-key directional sidelight with silver edge roll-off',
-      texture: ['Fine silver-halide grain', 'Uncoated cotton matte tonal curve'],
-    },
-    inferred: {
-      atmosphere: ['Quiet, cinematic, archival', 'Cold spectral diffusion'],
-      aestheticLineage: ['Modernist architectural monograph', 'Nordic silver gelatin'],
-      stylisticHypotheses: [
-        'Cool shadows paired with velvety highlight roll-off hold varied subjects inside one editorial universe.',
-      ],
-    },
-    contrastRatio: 44,
-    grainAmount: 38,
-    exposureBias: 4,
-    colorTemperature: -28,
-    cyanToning: 24,
-    atmosphericGlow: 68,
-  });
+  const [extractedAesthetic, setExtractedAesthetic] = useState<ExtractedAesthetic | null>(null);
 
   const [editorialCommentary, setEditorialCommentary] = useState<string>(
-    editingRecipe?.editorialCommentary ||
-      editingRecipe?.description ||
-      'Diffused, low-key illumination cools shadows toward blue-charcoal slate while keeping highlights velvety and restrained. Fine silver-halide grain unifies midtones under muted chromatic saturation for quiet archival coherence.'
+    editingRecipe?.editorialCommentary || editingRecipe?.description || ''
   );
 
   const [calibration, setCalibration] = useState<TreatmentCalibrationParams>(() =>
     editingRecipe?.calibration
       ? normalizeTreatmentCalibration(editingRecipe.calibration)
-      : normalizeTreatmentCalibration({
-          grain: 38,
-          contrast: 44,
-          brightness: 52,
-          saturation: 28,
-          temperature: 36,
-          highlightSoftness: 72,
-          hsl: { ...DEFAULT_HSL_CALIBRATION, shadowTint: 'cold blue charcoal', highlightTint: 'silver mist' },
-        })
+      : { ...NEUTRAL_CREATOR_CALIBRATION, hsl: { ...DEFAULT_HSL_CALIBRATION } }
   );
 
   const [artDirectionSpec, setArtDirectionSpec] = useState<TreatmentArtDirectionSpec>(() =>
@@ -184,8 +175,8 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   const [chromaticCalibration, setChromaticCalibration] = useState<ChromaticCalibrationProfile>(() =>
     deriveChromaticCalibrationFromRecipe(
       editingRecipe || {
-        palette: ['#0E1A24', '#38464F', '#8EA1A8', '#FAF8F5'],
-        calibration: { temperature: 36 } as TreatmentCalibrationParams,
+        palette: NEUTRAL_CREATOR_PALETTE,
+        calibration: NEUTRAL_CREATOR_CALIBRATION,
       }
     )
   );
@@ -212,21 +203,18 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   const [positiveInstructions, setPositiveInstructions] = useState<string>(
     editingRecipe?.machineEditSpec?.positiveInstructions ||
       editingRecipe?.generativePrompt ||
-      'Apply diffused, low-key silver-halide grading with cool blue-charcoal shadows, velvety highlight roll-off, muted saturation, and fine 35mm film grain.'
+      ''
   );
   const [preservationText, setPreservationText] = useState<string>(
     (
-      editingRecipe?.machineEditSpec?.preservationConstraints || [
-        'Preserve target image subject, pose, likeness, and spatial framing completely',
-        'Transfer only lighting, tonal curve, palette, and grain — never copy literal reference subjects or rooms',
-      ]
+      editingRecipe?.machineEditSpec?.preservationConstraints ||
+      DEFAULT_PRESERVATION_CONSTRAINTS
     ).join('\n')
   );
   const [negativeText, setNegativeText] = useState<string>(
     (
-      editingRecipe?.machineEditSpec?.negativeConstraints || [
-        'Avoid plastic HDR oversharpening, blown-out highlight clipping, or neon oversaturation',
-      ]
+      editingRecipe?.machineEditSpec?.negativeConstraints ||
+      DEFAULT_NEGATIVE_CONSTRAINTS
     ).join('\n')
   );
 
@@ -258,13 +246,42 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     return formatTreatmentNegativeCode(existingCount + 1);
   }, [editingRecipe?.catalogueCode, uid, savedBanner]);
 
-  // Sync state when entering Edit Revision mode from Treatment Cabinet
+  // Sync or reset state when editingRecipe changes
   React.useEffect(() => {
-    if (!editingRecipe) return;
+    if (!editingRecipe) {
+      setTitle('');
+      setMode('hybrid');
+      setScope('this_zine');
+      setPalette(NEUTRAL_CREATOR_PALETTE);
+      setEditorialCommentary('');
+      setCalibration({ ...NEUTRAL_CREATOR_CALIBRATION, hsl: { ...DEFAULT_HSL_CALIBRATION } });
+      setPositiveInstructions('');
+      setPreservationText(DEFAULT_PRESERVATION_CONSTRAINTS.join('\n'));
+      setNegativeText(DEFAULT_NEGATIVE_CONSTRAINTS.join('\n'));
+      setReferenceFile(null);
+      setExtractedAesthetic(null);
+      setOpticalAnalysis(null);
+      setFullArtSpec(null);
+      setMeasuredChromaticBaseline(null);
+      setArtDirectionSpec(deriveArtDirectionFromRecipe(null));
+      setChromaticCalibration(
+        deriveChromaticCalibrationFromRecipe({
+          palette: NEUTRAL_CREATOR_PALETTE,
+          calibration: NEUTRAL_CREATOR_CALIBRATION,
+        })
+      );
+      setRevisionNote('');
+      setExtractSourceNote(null);
+      setExtractError(null);
+      setLocalRenderResult(null);
+      setNanoTestResult(null);
+      setDerivativeReceipt(null);
+      return;
+    }
     setTitle(editingRecipe.name);
     setMode(editingRecipe.mode || 'hybrid');
     setScope(editingRecipe.applicationScope || 'this_zine');
-    setPalette(editingRecipe.palette || ['#0E1A24', '#38464F', '#8EA1A8', '#FAF8F5']);
+    setPalette(editingRecipe.palette?.length ? editingRecipe.palette : NEUTRAL_CREATOR_PALETTE);
     setEditorialCommentary(editingRecipe.editorialCommentary || editingRecipe.description || '');
     const cal = editingRecipe.calibration
       ? normalizeTreatmentCalibration(editingRecipe.calibration)
@@ -289,6 +306,8 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
         name: editingRecipe.sourceImageLabel || `${editingRecipe.name} Reference`,
         type: 'image',
       });
+    } else {
+      setReferenceFile(null);
     }
     setRevisionNote('');
     setArtDirectionSpec(deriveArtDirectionFromRecipe(editingRecipe));
@@ -449,23 +468,27 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     negativeText,
   ]);
 
-  const handleUploadReference = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = String(ev.target?.result || '');
+  const handleUploadReference = async (file: File) => {
+    setExtractError(null);
+    try {
+      const safe = await createFirestoreSafeImageDataUrl(file, {
+        maxEdge: 1200,
+        maxDataUrlChars: 350_000,
+      });
       const nextMedia: MediaFile = {
         id: `ref_${Date.now()}`,
         name: file.name,
         type: 'image',
-        url: dataUrl,
-        data: dataUrl,
-        mimeType: file.type || 'image/png',
+        url: safe.dataUrl,
+        data: safe.dataUrl,
+        mimeType: safe.mimeType || file.type || 'image/jpeg',
       };
       setReferenceFile(nextMedia);
       setLocalRenderResult(null);
       setNanoTestResult(null);
-    };
-    reader.readAsDataURL(file);
+    } catch (err: any) {
+      setExtractError(err?.message || 'Could not process the uploaded reference image.');
+    }
   };
 
   const handleExtractExactLocalSpec = async () => {
@@ -572,24 +595,15 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
   };
 
   const handleResetCalibration = () => {
-    setCalibration(
-      normalizeTreatmentCalibration({
-        grain: 38,
-        contrast: 48,
-        brightness: 52,
-        saturation: 36,
-        temperature: 40,
-        highlightSoftness: 68,
-        hsl: { ...DEFAULT_HSL_CALIBRATION },
-      })
-    );
+    setCalibration({ ...NEUTRAL_CREATOR_CALIBRATION, hsl: { ...DEFAULT_HSL_CALIBRATION } });
   };
 
   const buildCurrentDraftRecipe = (): { recipe: TreatmentRecipe; isRevision: boolean } => {
     const activePalette = chromaticCalibration.swatches.map((s) => s.hex);
+    const cleanTitle = title.trim() || 'Untitled Treatment';
     if (editingRecipe) {
       const revised = createNewTreatmentRevision(editingRecipe, {
-        title,
+        title: cleanTitle,
         editorialCommentary,
         sourceAnalysis: editorialCommentary,
         editInstructions: positiveInstructions,
@@ -606,10 +620,10 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
     const existingCount = getLocalTreatmentRecipes(uid).length;
     const created = buildTreatmentRecipeFromExtraction({
       ownerId: uid,
-      title,
+      title: cleanTitle,
       catalogueSequence: existingCount + 1,
-      sourceImageId: referenceFile?.id || 'specimen_default_oculi',
-      sourceImageLabel: referenceFile?.name || 'Travertine Oculi Specimen.jpeg',
+      sourceImageId: referenceFile?.id || `custom_${Date.now()}`,
+      sourceImageLabel: referenceFile?.name || 'Custom treatment',
       sourceAnalysis: editorialCommentary,
       editInstructions: positiveInstructions,
       editorialCommentary,
@@ -687,7 +701,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
       activeNegative = built.recipe;
     }
 
-    const sourceId = activeNegative.sourceImageId || referenceFile?.id || 'specimen_default_oculi';
+    const sourceId = activeNegative.sourceImageId || referenceFile?.id || 'custom_treatment';
     const selectedTarget = REFERENCE_SPECIMENS.find((sp) => sp.url === previewSampleUrl);
     const distinctSpecimen =
       selectedTarget && selectedTarget.id !== sourceId
@@ -827,9 +841,11 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                 </p>
               </div>
             )}
-            <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-black/75 text-white font-mono text-[9px] uppercase tracking-widest backdrop-blur-sm">
-              Replace Reference
-            </span>
+            {referenceFile && (
+              <span className="absolute bottom-3 right-3 px-3 py-1.5 rounded-full bg-black/75 text-white font-mono text-[9px] uppercase tracking-widest backdrop-blur-sm">
+                Replace Reference
+              </span>
+            )}
           </button>
 
           {/* Quick built-in specimen switcher */}
@@ -859,10 +875,11 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
           <input
             type="file"
             ref={fileInputRef}
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) handleUploadReference(f);
+              if (f) void handleUploadReference(f);
+              e.target.value = '';
             }}
             className="hidden"
           />
@@ -1165,7 +1182,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                   01. Treatment Negative &amp; Nano Banana Spec
                 </span>
                 <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
-                  {draftCatalogueCode} · v{editingRecipe ? (editingRecipe.version || 1) + 1 : 1} · Source: {referenceFile?.name || 'Travertine Oculi Specimen.jpeg'} · No Subject Copy
+                  {draftCatalogueCode} · v{editingRecipe ? (editingRecipe.version || 1) + 1 : 1} · Source: {referenceFile?.name || 'Custom treatment'} · No Subject Copy
                 </span>
               </div>
             </div>
@@ -1324,7 +1341,7 @@ export const TreatmentExtractorPanel: React.FC<TreatmentExtractorPanelProps> = (
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Vapor Monolith"
+                  placeholder="e.g. Soft Silver Print"
                   className="w-full rounded-xl bg-nous-base border border-nous-border px-3.5 py-2.5 font-serif italic text-lg text-nous-text focus:outline-none focus:border-nous-text"
                 />
               </div>

@@ -118,9 +118,26 @@ export const PocketReferencePicker: React.FC<PocketReferencePickerProps> = ({
     };
   }, [isOpen, onClose]);
 
+  const [treatmentsRevision, setTreatmentsRevision] = useState(0);
+  useEffect(() => {
+    const handleTreatmentsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (!detail?.uid || detail.uid === userId) {
+        setTreatmentsRevision((n) => n + 1);
+      }
+    };
+    window.addEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    return () => {
+      window.removeEventListener('mimi:treatments-changed', handleTreatmentsChanged);
+    };
+  }, [userId]);
+
   const dolls = useMemo(() => (isOpen ? getLocalDolls(userId) : []), [isOpen, userId]);
   const nativePocketItems = useMemo(() => (isOpen ? getLocalPocket(userId) : []), [isOpen, userId]);
-  const treatments = useMemo(() => (isOpen ? getLocalTreatmentRecipes(userId) : []), [isOpen, userId]);
+  const treatments = useMemo(
+    () => (isOpen ? getLocalTreatmentRecipes(userId) : []),
+    [isOpen, userId, treatmentsRevision]
+  );
 
   // Merge canonical pocket relationships with native Pocket items without duplicating canonical IDs
   const unifiedPocketRecords = useMemo<DestinationRelationRecord[]>(() => {
