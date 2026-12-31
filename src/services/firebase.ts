@@ -845,8 +845,14 @@ export function serializeV1CloudPagesSummary(
     ? truncateText(zine.coverComposite!.coverMediaUrl, 2000)
     : undefined;
 
-  const buildEnvelope = (bodyLimit: number, descLimit: number) => {
+  const buildEnvelope = (bodyLimit: number, descLimit: number, includeResearch = true) => {
+    let wasBodyTruncated = false;
     const compactPages = (zine.pages || []).map((p) => {
+      const rawBody = p.bodyCopy || '';
+      const storedBody = truncateText(rawBody, bodyLimit);
+      if (rawBody.trim().length > bodyLimit) {
+        wasBodyTruncated = true;
+      }
       const durableOriginalMediaUrl = isDurableMediaUrl(p.originalMediaUrl)
         ? truncateText(p.originalMediaUrl, 2000)
         : undefined;
@@ -873,28 +879,32 @@ export function serializeV1CloudPagesSummary(
         layoutType: p.layoutType,
         headline: truncateText(p.headline || '', 180),
         subhead: truncateText(p.subhead || '', 180),
-        bodyCopy: truncateText(p.bodyCopy || '', bodyLimit),
-        imagePrompt: truncateText(p.imagePrompt || '', Math.min(280, bodyLimit)),
+        bodyCopy: storedBody,
+        imagePrompt: includeResearch
+          ? truncateText(p.imagePrompt || '', Math.min(280, Math.max(120, bodyLimit)))
+          : '',
         ...(durableOriginalMediaUrl ? { originalMediaUrl: durableOriginalMediaUrl } : {}),
         ...(p.mediaType ? { mediaType: p.mediaType } : {}),
         ...(durableVideoUrl ? { generatedVideoUrl: durableVideoUrl } : {}),
         ...(durableVoiceUrl ? { voiceNoteUrl: durableVoiceUrl } : {}),
-        ...(durableCandidates && durableCandidates.length > 0
+        ...(includeResearch && durableCandidates && durableCandidates.length > 0
           ? { imageCandidates: durableCandidates }
           : {}),
-        informationStackIds: p.informationStackIds,
-        epistemicSummary: p.epistemicSummary
-          ? truncateText(p.epistemicSummary, Math.min(220, descLimit + 60))
-          : undefined,
+        ...(includeResearch ? { informationStackIds: p.informationStackIds } : {}),
+        epistemicSummary:
+          includeResearch && p.epistemicSummary
+            ? truncateText(p.epistemicSummary, Math.min(220, descLimit + 60))
+            : undefined,
         // Reconstructed deterministically from researchIntelligence stacks + sources in hydrateCloudZine
-        groundingCitations: intel
-          ? undefined
-          : p.groundingCitations?.map((gc) => ({
-              ...gc,
-              sourceTitle: truncateText(gc.sourceTitle || '', 120),
-              citationText: truncateText(gc.citationText || '', Math.min(140, descLimit)),
-            })),
-        groundingSources: intel ? undefined : p.groundingSources,
+        groundingCitations:
+          !includeResearch || intel
+            ? undefined
+            : p.groundingCitations?.map((gc) => ({
+                ...gc,
+                sourceTitle: truncateText(gc.sourceTitle || '', 120),
+                citationText: truncateText(gc.citationText || '', Math.min(140, descLimit)),
+              })),
+        groundingSources: !includeResearch || intel ? undefined : p.groundingSources,
         customLayout: p.customLayout
           ? {
               elements: p.customLayout.elements.filter(
@@ -908,7 +918,7 @@ export function serializeV1CloudPagesSummary(
       };
     });
 
-    const compactBlueprint = zine.editorialBlueprint || intel?.blueprint;
+    const compactBlueprint = includeResearch ? zine.editorialBlueprint || intel?.blueprint : undefined;
     const boundedBlueprint = compactBlueprint
       ? {
           editorialRegister: truncateText(compactBlueprint.editorialRegister || '', descLimit),
@@ -952,7 +962,7 @@ export function serializeV1CloudPagesSummary(
         }
       : undefined;
 
-    const compactIntel = intel
+    const compactIntel = includeResearch && intel
       ? {
           ...intel,
           inquiryInterpretation: intel.inquiryInterpretation
@@ -1098,8 +1108,13 @@ export function serializeV1CloudPagesSummary(
         }
       : undefined;
 
+    const resolvedEffortMode =
+      zine.sessionProvenance?.effortMode || zine.studioConfig?.studio?.mode || undefined;
     return JSON.stringify({
       __mimiV1Envelope: 2,
+      ...(zine.generationMode ? { generationMode: zine.generationMode } : {}),
+      ...(resolvedEffortMode ? { __mimiEffortMode: resolvedEffortMode } : {}),
+      ...(wasBodyTruncated ? { __mimiSummaryTruncated: true } : {}),
       ...(durableCoverUrl ? { coverImageUrl: durableCoverUrl } : {}),
       pages: compactPages,
       editorialBlueprint: compactIntel ? undefined : boundedBlueprint,
@@ -1107,20 +1122,25 @@ export function serializeV1CloudPagesSummary(
     });
   };
 
-  let pagesSummary = buildEnvelope(700, 300);
-  if (pagesSummary.length > 19500) {
-    pagesSummary = buildEnvelope(420, 180);
+  // Preserve full plate prose FIRST: shed optional research/blueprint metadata before ever trimming bodyCopy.
+  const attempts: Array<[number, number, boolean]> = [
+    [4000, 300, true],
+    [4000, 0, false],
+    [2200, 0, false],
+    [1200, 0, false],
+    [700, 0, false],
+    [420, 0, false],
+    [220, 0, false],
+    [120, 0, false],
+  ];
+  let pagesSummary = '';
+  for (const [bodyLimit, descLimit, includeResearch] of attempts) {
+    pagesSummary = buildEnvelope(bodyLimit, descLimit, includeResearch);
+    if (pagesSummary.length <= 19500) {
+      return pagesSummary;
+    }
   }
-  if (pagesSummary.length > 19500) {
-    pagesSummary = buildEnvelope(220, 100);
-  }
-  if (pagesSummary.length > 19500) {
-    pagesSummary = buildEnvelope(120, 55);
-  }
-  if (pagesSummary.length > 19500) {
-    throw new Error('This issue is saved locally; the cloud page summary is too large.');
-  }
-  return pagesSummary;
+  throw new Error('This issue is saved locally; the cloud page summary is too large.');
 }
 
 export const saveZineToProfile = async (
@@ -1263,6 +1283,9 @@ export function hydrateCloudZine(data: any): ZineMetadata {
   let envelopeCoverUrl: string | null = null;
   let editorialBlueprint: ZineContent['editorialBlueprint'] = undefined;
   let researchIntelligence: ZineContent['researchIntelligence'] = undefined;
+  let envelopeGenerationMode: ZineContent['generationMode'] = undefined;
+  let envelopeEffortMode: string | undefined = undefined;
+  let summaryTruncated = false;
   try {
     const parsed = JSON.parse(data.pagesSummary || '[]');
     if (Array.isArray(parsed)) {
@@ -1274,6 +1297,9 @@ export function hydrateCloudZine(data: any): ZineMetadata {
       }
       editorialBlueprint = parsed.editorialBlueprint;
       researchIntelligence = parsed.researchIntelligence;
+      envelopeGenerationMode = parsed.generationMode;
+      envelopeEffortMode = typeof parsed.__mimiEffortMode === 'string' ? parsed.__mimiEffortMode : undefined;
+      summaryTruncated = Boolean(parsed.__mimiSummaryTruncated);
     }
   } catch {
     pages = [];
@@ -1317,7 +1343,10 @@ export function hydrateCloudZine(data: any): ZineMetadata {
       : undefined,
     voiceoverScript: data.voiceoverScript,
     ambientDirection: data.ambientDirection,
-  };
+    ...(envelopeGenerationMode ? { generationMode: envelopeGenerationMode } : {}),
+    ...(envelopeEffortMode ? { __mimiEffortMode: envelopeEffortMode } : {}),
+    ...(summaryTruncated ? { __mimiSummaryTruncated: true } : {}),
+  } as ZineContent;
 
   return {
     id: data.id,

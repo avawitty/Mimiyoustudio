@@ -40,6 +40,7 @@ import { createUniversalReference } from '../utils/universalReferenceCompiler';
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { normalizeEditorialSentenceCase } from '../utils/zineLogic';
 import { TreatmentEmblemTrigger } from './TreatmentEmblemSystem';
+import { BiofragmentCastingOffice } from './BiofragmentCastingOffice';
 
 /**
  * 1. Classic Broadsheet Dispatch Ticker (Gossip Girl × Mimi Salon Report)
@@ -588,6 +589,20 @@ export const EditorialArchiveFrontispieceCard: React.FC<{
  * and sends both the prompt & Concordance Doll reference straight into Mimi Studio.
  */
 export const DollPassportCastingPlateCard: React.FC<{
+  plate: DollPassportCastingPlate;
+  uid: string;
+  sourceZine?: ZineMetadata;
+  enclosure?: MonographEnclosureManifest;
+  onCastInStudio: () => void;
+  onOpenDollPassport: () => void;
+}> = (props) => {
+  if (props.plate.castingRepertoireKey === 'biofragment_merge') {
+    return <BiofragmentCastingOffice {...props} />;
+  }
+  return <StandardDollPassportCastingPlateCard {...props} />;
+};
+
+const StandardDollPassportCastingPlateCard: React.FC<{
   plate: DollPassportCastingPlate;
   uid: string;
   sourceZine?: ZineMetadata;

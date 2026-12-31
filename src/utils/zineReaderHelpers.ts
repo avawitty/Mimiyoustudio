@@ -39,9 +39,12 @@ export function sanitizeEditorialCopy(raw?: string | null): string {
     .replace(/\bregarding\s+["“]\s*["”]/gi, 'regarding this subject')
     .replace(/["“]\s*["”]/g, '');
 
-  // Strip trailing inline prompt metadata blocks (e.g. "Intended Audience: ... Conceptual Tension: ...")
+  // Strip trailing standalone engine prompt-metadata blocks (never truncate mid-sentence author prose)
   text = text
-    .replace(/\s*(?:Intended Audience|Conceptual Tension|Target Chamber|Editorial Register|Primary Lens)\s*:[\s\S]*$/i, '')
+    .replace(
+      /(?:^|\n)[ \t]*(?:Intended Audience|Conceptual Tension|Target Chamber|Editorial Register|Primary Lens)[ \t]*:[^\n]*(?:\n[ \t]*(?:Intended Audience|Conceptual Tension|Target Chamber|Editorial Register|Primary Lens)[ \t]*:[^\n]*)*[ \t]*$/i,
+      ''
+    )
     .replace(/\s*\.\.\.\s*$/, '…');
 
   // Strip leading "Subject:" / "Editorial Thesis:" / "Prompt:" wrappers that follow system headers

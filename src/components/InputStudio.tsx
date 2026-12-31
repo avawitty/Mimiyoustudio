@@ -9164,45 +9164,64 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               {/* Effort Mode + Intent & Form + Tone: clean stacked rhythm on mobile, inline on desktop */}
               <div className="flex flex-col gap-2 w-full sm:flex-row sm:flex-wrap sm:items-center sm:w-auto sm:gap-2">
                 {/* Effort Mode Selector: Full-width spacious 3-part control on mobile */}
-                <div
-                  role="group"
-                  aria-label="Composition Effort Mode"
-                  data-testid="studio-effort-mode-selector"
-                  className="grid grid-cols-3 sm:inline-flex items-center w-full sm:w-auto rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
-                >
-                  {(['lite', 'normal', 'deep'] as const).map((modeKey) => {
-                    const isActiveMode = effortMode === modeKey;
-                    return (
-                      <motion.button
-                        key={modeKey}
-                        type="button"
-                        aria-pressed={isActiveMode}
-                        whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                        onClick={() => setEffortMode(modeKey)}
-                        className={`relative min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors duration-150 cursor-pointer whitespace-nowrap text-center ${
-                          isActiveMode
-                            ? 'text-white dark:text-black font-semibold'
-                            : 'text-nous-subtle hover:text-nous-text'
-                        }`}
-                      >
-                        {isActiveMode && (
-                          <motion.span
-                            layoutId="studio-effort-mode-pill"
-                            aria-hidden="true"
-                            transition={
-                              prefersReducedMotion
-                                ? { duration: 0 }
-                                : { duration: 0.18, ease: EASE_EDITORIAL }
-                            }
-                            className="absolute inset-0 rounded-lg sm:rounded-md bg-[#141413] dark:bg-white shadow-2xs"
-                          />
-                        )}
-                        <span className="relative z-10">
-                          {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Lite' : 'Deep'}
-                        </span>
-                      </motion.button>
-                    );
-                  })}
+                <div className="flex flex-col gap-1 w-full sm:w-auto shrink-0">
+                  <div
+                    role="group"
+                    aria-label="Composition Mode"
+                    data-testid="studio-effort-mode-selector"
+                    className="grid grid-cols-3 sm:inline-flex items-center w-full sm:w-auto rounded-xl sm:rounded-lg border border-nous-border/80 bg-[#FAF8F5] dark:bg-stone-900 p-0.5 shrink-0"
+                  >
+                    {(['lite', 'normal', 'deep'] as const).map((modeKey) => {
+                      const isActiveMode = effortMode === modeKey;
+                      const modeTooltip =
+                        modeKey === 'lite'
+                          ? "Outline Mode — structured writer's template outline (thesis cue, key beat & draft prompt to expand)"
+                          : modeKey === 'normal'
+                          ? 'Full Draft Mode — complete, cohesive paragraphs saved unfragmented'
+                          : 'Deep Essay Mode — long-form multi-paragraph prose with grounded citations';
+                      return (
+                        <motion.button
+                          key={modeKey}
+                          type="button"
+                          aria-pressed={isActiveMode}
+                          title={modeTooltip}
+                          whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                          onClick={() => setEffortMode(modeKey)}
+                          className={`relative min-h-[36px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded-lg sm:rounded-md font-mono text-[10px] font-medium uppercase tracking-wider transition-colors duration-150 cursor-pointer whitespace-nowrap text-center ${
+                            isActiveMode
+                              ? 'text-white dark:text-black font-semibold'
+                              : 'text-nous-subtle hover:text-nous-text'
+                          }`}
+                        >
+                          {isActiveMode && (
+                            <motion.span
+                              layoutId="studio-effort-mode-pill"
+                              aria-hidden="true"
+                              transition={
+                                prefersReducedMotion
+                                  ? { duration: 0 }
+                                  : { duration: 0.18, ease: EASE_EDITORIAL }
+                              }
+                              className="absolute inset-0 rounded-lg sm:rounded-md bg-[#141413] dark:bg-white shadow-2xs"
+                            />
+                          )}
+                          <span className="relative z-10">
+                            {modeKey === 'normal' ? 'Normal' : modeKey === 'lite' ? 'Outline' : 'Deep'}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
+                  </div>
+                  <p
+                    data-testid="studio-effort-mode-caption"
+                    className="font-mono text-[9.5px] leading-snug text-nous-subtle px-0.5"
+                  >
+                    {effortMode === 'lite'
+                      ? "Outline mode · Writer's template (thesis, beat & prompt)"
+                      : effortMode === 'deep'
+                      ? 'Deep mode · Full cited essay'
+                      : 'Normal mode · Full unfragmented draft'}
+                  </p>
                 </div>
 
                 {/* Intent & Form + Tone Register side-by-side with full room */}

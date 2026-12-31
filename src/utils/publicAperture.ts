@@ -767,6 +767,12 @@ export function projectPublicAperture(
                   ),
                 }
               : {}),
+            ...(baseSanitizedContent.dollCastingPlate.castingRepertoireKey
+              ? {
+                  castingRepertoireKey:
+                    baseSanitizedContent.dollCastingPlate.castingRepertoireKey,
+                }
+              : {}),
           },
         }
       : {}),

@@ -520,7 +520,9 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
     id: 'chk_effort_grounding',
     label: 'Effort & Grounding Independence',
     status: 'ok',
-    detail: `Effort: ${input.effortMode.toUpperCase()} · Grounding: ${
+    detail: `Effort: ${
+      input.effortMode === 'lite' ? 'OUTLINE (Writer Template)' : input.effortMode.toUpperCase()
+    } · Grounding: ${
       input.groundingEnabled
         ? `ON (${normalizedSources.join('+')} / ${input.researchDepth})`
         : 'OFF'
@@ -766,7 +768,9 @@ export function compileStudioSession(input: CompileStudioSessionInput): Compiled
 
   const promptAppendixLines: string[] = [
     `[STUDIO SESSION CONFIGURATION]`,
-    `Effort Tier: ${input.effortMode.toUpperCase()} · Output Target: ${outputMeta?.label || input.outputType}`,
+    `Effort Tier: ${
+      input.effortMode === 'lite' ? 'OUTLINE MODE (WRITER TEMPLATE)' : input.effortMode.toUpperCase()
+    } · Output Target: ${outputMeta?.label || input.outputType}`,
     `Privacy Boundary: ${input.privacy.toUpperCase()} · Writeback Policy: ${input.memoryWriteback}`,
     calibrationSummary.promptDirective,
     effectiveBrandLikeness

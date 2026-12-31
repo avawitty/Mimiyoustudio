@@ -3951,20 +3951,27 @@ ${guestBioEnabled ? `- Populate biosemioticsPlate (${guestBioMode} mode) with a 
 
       const proseDirective =
         compositionMode === "deep"
-          ? `COMPOSITION MODE: DEEP (RESEARCHED ESSAY & CITATION-RICH FORMAT).
-You must deliver deeply researched, citation-backed editorial outputs.
+          ? `COMPOSITION MODE: DEEP (FULL RESEARCHED ESSAY & CITATION-RICH FORMAT).
+You must deliver deeply researched, complete, unfragmented editorial prose backed by citations. Never emit truncated sentence fragments or trailing ellipses.
 - expanded_reflection ("THE REFRACTION"): Write 180-280 words of substantive, critical synthesis integrating named primary/secondary sources, historical dates, institutions, or cultural lineage.
-- pages bodyCopy: Each Act's bodyCopy MUST be 160-240 words across 2-3 developed paragraphs. Ground claims with explicit citations (inline named references and exact URLs from VERIFIED GROUNDING SOURCES where available, populating groundingCitations and epistemicSummary on each plate). Never fabricate URLs.
+- pages bodyCopy: Each Act's bodyCopy MUST be 160-240 words across 2-3 developed paragraphs with complete sentences. Ground claims with explicit citations (inline named references and exact URLs from VERIFIED GROUNDING SOURCES where available, populating groundingCitations and epistemicSummary on each plate). Never fabricate URLs.
 - Provide a rigorous, thoroughly researched conceptual argument with clear documentary provenance.`
           : compositionMode === "lite"
-          ? `COMPOSITION MODE: LITE (CONCISE 2-3 SENTENCE PLATE FORMAT).
-Keep every plate tight, punchy, and immediately scannable while keeping imagePrompt vivid and specific.
-- expanded_reflection ("THE REFRACTION"): Strictly 2-3 crisp sentences (35-65 words total).
-- pages bodyCopy: Each Act's bodyCopy MUST be strictly 2-3 concise, high-impact sentences (35-65 words per plate). Do NOT write long multi-paragraph essays in Lite mode.`
-          : `COMPOSITION MODE: NORMAL (SINGLE COHESIVE PARAGRAPH PER PLATE).
-Write one complete, articulate editorial paragraph per plate.
-- expanded_reflection ("THE REFRACTION"): One cohesive paragraph (90-140 words).
-- pages bodyCopy: Each Act's bodyCopy MUST be one well-crafted paragraph of 4-6 sentences (85-135 words per plate).`;
+          ? `COMPOSITION MODE: OUTLINE MODE (WRITER'S TEMPLATE OUTLINE — NOT A FINISHED ESSAY).
+You are creating a structured, scannable template outline for a writer to expand into their own voice and full draft. Do NOT masquerade as a finished essay fragment.
+- expanded_reflection ("THE REFRACTION"): Provide a short 3-line editorial outline using exact labels separated by newlines:
+  Thesis: [One complete guiding premise sentence]
+  Tension: [One complete structural tension to examine]
+  Opening Prompt: [One concrete question to start the writer's full draft]
+- pages bodyCopy: Each Act's bodyCopy MUST be a clean writer's template outline using complete lines separated by newlines (45-85 words per plate):
+  Thesis: [One complete sentence stating this act's angle]
+  Key Beat: [One concrete image, scene, or reference cue to build on]
+  Draft Prompt: [One open writing prompt inviting the author's own phrasing]
+Keep imagePrompt vivid and specific so plates support the writer's outline.`
+          : `COMPOSITION MODE: NORMAL (FULL DRAFT — COMPLETE COHESIVE PARAGRAPHS).
+Write complete, unfragmented editorial paragraphs for every plate. Never output truncated fragments or trailing ellipses.
+- expanded_reflection ("THE REFRACTION"): One cohesive, complete paragraph (95-150 words).
+- pages bodyCopy: Each Act's bodyCopy MUST be one well-crafted, complete paragraph of 4-6 full sentences (90-145 words per plate).`;
 
       const anchorLabels = activeAnchors
         .map((a: any) => (typeof a === "string" ? a : a?.label))

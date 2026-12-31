@@ -220,6 +220,19 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
     return getNextCanonEditionNumber(slot.editionSlug, loadCanonMintLedger());
   }, [slot, slotLedger, mintedRecord]);
 
+  const canCreateAutoDollFromTag = useMemo(() => {
+    const clean = dollTag.trim().replace(/^[*@]+/, '');
+    if (clean.length < 2) return false;
+    const key = normalizeDollMentionKey(clean);
+    if (!key || key === 'mimi') return false;
+    return !dolls.some(
+      (d) =>
+        normalizeDollMentionKey(d.name) === key ||
+        normalizeDollMentionKey(d.starTag || '') === key ||
+        (d.aliases || []).some((a) => normalizeDollMentionKey(a) === key)
+    );
+  }, [dollTag, dolls]);
+
   if (!isOpen || !slot) return null;
 
   const handleChangeFraming = (nextId: ProsceniumFramingId) => {
@@ -339,19 +352,6 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
       }
     }
   };
-
-  const canCreateAutoDollFromTag = useMemo(() => {
-    const clean = dollTag.trim().replace(/^[*@]+/, '');
-    if (clean.length < 2) return false;
-    const key = normalizeDollMentionKey(clean);
-    if (!key || key === 'mimi') return false;
-    return !dolls.some(
-      (d) =>
-        normalizeDollMentionKey(d.name) === key ||
-        normalizeDollMentionKey(d.starTag || '') === key ||
-        (d.aliases || []).some((a) => normalizeDollMentionKey(a) === key)
-    );
-  }, [dollTag, dolls]);
 
   const handleCreateAutoDollFromTag = async () => {
     const clean = dollTag.trim().replace(/^[*@]+/, '');

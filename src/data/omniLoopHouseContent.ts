@@ -43,13 +43,30 @@ const PACK_ID = 'omni_loop_house_pack';
 const BASE_TIMESTAMP = 1765152000000;
 
 export const OMNI_LOOP_MEDIA = {
-  originCover: '/assets/aistudio/4A78D509-69A7-4EE5-917C-D5980930A5DE_06d90e3a.jpg',
-  castingCover: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_1_135e666b.png',
-  interiorCover: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_2_0232445c.png',
+  originCover: '/assets/casting/biofragment-01-ghost-origin.jpg',
+  castingCover: '/assets/casting/supermodel-01-assembly.jpg',
+  interiorCover: '/assets/casting/interior-01-architecture.jpg',
   chromaticBlueprint: '/assets/aistudio/Neutral_Modern_Quotes_Your_Story__1080_x_1080_px__-_4_90ee25c6.png',
   patentCollage: '/assets/aistudio/IMG_2114_b4d8db32.JPG',
   mosaicDoll: '/assets/aistudio/IMG_5265_476ff8e0.JPG',
   roseDecaySheet: '/assets/aistudio/IMG_7937_dd06f2a1.png',
+  biofragmentGhostOrigin: '/assets/casting/biofragment-01-ghost-origin.jpg',
+  biofragmentMaterialStudy: '/assets/casting/biofragment-02-material-study.jpg',
+  biofragmentPassportLeaf: '/assets/casting/biofragment-03-passport-leaf.jpg',
+  biofragmentDollmakerSpec: '/assets/casting/dollmaker-spec.jpg',
+  biofragmentGhostSemiotics: '/assets/casting/biofragment-04-ghost-semiotics.jpg',
+  biofragmentPinkCourtGhost: '/assets/casting/biofragment-05-pink-court-ghost.jpg',
+  biofragmentFirstManifestation: '/assets/casting/first-manifestation.jpg',
+  supermodelAssembly: '/assets/casting/supermodel-01-assembly.jpg',
+  supermodelRococoPortrait: '/assets/casting/supermodel-02-rococo-portrait.jpg',
+  supermodelChronologicalOptics: '/assets/casting/supermodel-03-chronological-optics.jpg',
+  supermodelMonument: '/assets/casting/supermodel-04-monument.jpg',
+  supermodelRetrospective: '/assets/casting/supermodel-05-retrospective.jpg',
+  interiorArchitecture: '/assets/casting/interior-01-architecture.jpg',
+  interiorUnit7: '/assets/casting/interior-02-unit7.jpg',
+  interiorBifocalSelf: '/assets/casting/interior-03-bifocal-self.jpg',
+  interiorSpiderWeb: '/assets/casting/interior-04-spider-web.jpg',
+  interiorEditorialSeal: '/assets/casting/interior-05-editorial-seal.jpg',
   atelierFilm: '/assets/aistudio/mimi-you-taste-is-infrastructure-extended-cut-02_87d21b0b.mp4',
   manifestoReel: '/assets/aistudio/Headlines__Poster__US___3007e78a.mp4',
 } as const;
@@ -308,8 +325,8 @@ export const OMNI_LOOP_EDIT_OBJECTS: EditObject[] = [
     editorialNote:
       'Plate TN-OL-01 — bisque porcelain, cast resin, and north-window atelier daylight.',
     semioticTags: ['porcelain', 'resin', 'bjd-craft', 'daylight', 'ivory'],
-    previewBeforeUrl: OMNI_LOOP_MEDIA.originCover,
-    previewAfterUrl: OMNI_LOOP_MEDIA.originCover,
+    previewBeforeUrl: OMNI_LOOP_MEDIA.biofragmentMaterialStudy,
+    previewAfterUrl: OMNI_LOOP_MEDIA.biofragmentGhostOrigin,
   }),
   createCollectibleTreatmentEditObject({
     id: 'edit_omni_haute_simulation',
@@ -323,10 +340,10 @@ export const OMNI_LOOP_EDIT_OBJECTS: EditObject[] = [
     capabilityNote:
       'Adds a standalone medium-format editorial grading recipe to your Darkroom cabinet. Works on portraits, garments, or Doll manifestations.',
     editorialNote:
-      'Plate TN-OL-02 — directional salon lighting developed for The Supermodel Cult.',
-    semioticTags: ['medium-format', 'studio-lighting', 'monograph', 'silver-grain'],
-    previewBeforeUrl: OMNI_LOOP_MEDIA.castingCover,
-    previewAfterUrl: OMNI_LOOP_MEDIA.castingCover,
+      'Plate TN-OL-02 — Rococo Cybernetics lighting developed for The Supermodel Cult.',
+    semioticTags: ['medium-format', 'rococo-cybernetics', 'monograph', 'silver-grain'],
+    previewBeforeUrl: OMNI_LOOP_MEDIA.supermodelChronologicalOptics,
+    previewAfterUrl: OMNI_LOOP_MEDIA.supermodelAssembly,
   }),
   createCollectibleTreatmentEditObject({
     id: 'edit_omni_biofragment_merge',
@@ -340,10 +357,10 @@ export const OMNI_LOOP_EDIT_OBJECTS: EditObject[] = [
     capabilityNote:
       'Adds the obsidian archive Darkroom recipe with restrained pale lavender rim-light parameters to your cabinet. Runs only when you explicitly apply it.',
     editorialNote:
-      'Plate TN-OL-03 — nocturnal interior plate documented in The Interior.',
+      'Plate TN-OL-03 — Obsidian Cybernetics nocturnal interior register documented in The Interior.',
     semioticTags: ['obsidian', 'lavender-accent', 'archive', 'interior'],
-    previewBeforeUrl: OMNI_LOOP_MEDIA.interiorCover,
-    previewAfterUrl: OMNI_LOOP_MEDIA.interiorCover,
+    previewBeforeUrl: OMNI_LOOP_MEDIA.interiorUnit7,
+    previewAfterUrl: OMNI_LOOP_MEDIA.interiorArchitecture,
   }),
   createCollectibleTreatmentEditObject({
     id: 'edit_omni_house_pack',
@@ -493,7 +510,7 @@ const EDITION_001_TOUCHPOINTS: SemioticTouchpointsPlate = {
       'An editable Darkroom treatment calibrated for matte porcelain light diffusion, fine medium-format grain, and preserved facial likeness.',
     signified: 'Authored resemblance without surrendering your geometry',
     provocationNote: 'Test it on a quiet portrait in Darkroom before touching a single filter slider elsewhere.',
-    imageUrl: OMNI_LOOP_MEDIA.originCover,
+    imageUrl: OMNI_LOOP_MEDIA.biofragmentMaterialStudy,
     nativeInstrument: {
       chamber: 'darkroom',
       targetId: 'omni_biopraxis_origin',
@@ -544,7 +561,7 @@ const EDITION_002_TOUCHPOINTS: SemioticTouchpointsPlate = {
       'Directional studio strobe falloff, midnight shadow depth, and luxury print restraint designed for portraits, garments, and ensemble plates.',
     signified: 'Jurisdiction over the lighting meter and the frame',
     provocationNote: 'Grade a sequence of five distinct silhouettes with one shared tonal discipline.',
-    imageUrl: OMNI_LOOP_MEDIA.castingCover,
+    imageUrl: OMNI_LOOP_MEDIA.supermodelChronologicalOptics,
     nativeInstrument: {
       chamber: 'darkroom',
       targetId: 'omni_haute_simulation',
@@ -595,7 +612,7 @@ const EDITION_003_TOUCHPOINTS: SemioticTouchpointsPlate = {
       'A reusable Foundry plate grammar pairing nocturnal archive framing with restrained pale-lavender accents—strictly at the plate level, leaving Mimi’s workspace theme untouched.',
     signified: 'The reverse side of the salon where private research rests',
     provocationNote: 'Pair Bifocal Ivory Editorial and Bifocal Obsidian Dossier inside one monograph to show exterior and interior registers side by side.',
-    imageUrl: OMNI_LOOP_MEDIA.interiorCover,
+    imageUrl: OMNI_LOOP_MEDIA.interiorBifocalSelf,
     nativeInstrument: {
       chamber: 'foundry',
       targetId: 'foundry_bifocal_obsidian',
@@ -944,32 +961,32 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       },
       archiveFrontispiece: {
         accessionCode: 'ACC_#OL_001',
-        provenanceLabel: 'PROVENANCE VALIDATED · GHOST MODE 👻 SAFE',
-        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 001',
+        provenanceLabel: 'MANIFESTATION → ACCESSION → CONSTRUCTION → SYMBOLISM',
+        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 001 · MAKE YOUR MIMI',
         vibeIndex: [
           '#BLOOMING SEASON',
-          '#GHOST MODE ATELIER 👻',
-          '#WHITE SWAN POISE 🦢',
-          '#PORCELAIN PROVENANCE',
+          '#GHOST MODE 👻',
+          '#THE CORPS 🕷️',
+          '#WHITE & BLACK SWAN 🦢',
         ],
         paletteSwatches: [
           { hex: '#F4EFE6', label: 'Bisque Ivory' },
+          { hex: '#F2DCE2', label: 'Court Pink' },
           { hex: '#D9CFC1', label: 'Plaster Mold' },
-          { hex: '#3A2A22', label: 'Espresso Bob' },
           { hex: '#6F777E', label: 'Glass Grey' },
         ],
         paletteNote:
-          'North-window limestone chalk against matte espresso shadow; calibrated for Blooming season clarity.',
+          'North-window limestone chalk, unglazed bisque, and powder-pink Court stationery; calibrated for Blooming season clarity.',
         internalLogicTrace:
-          'Cataloging subject arrival during Blooming season under local Ghost Mode 👻 privacy. Distinguishing inherited taste from biographical obligation before opening the Doll Passport.',
+          'An authored likeness, an identity with room for revisions. Distributes the four inaugural casting plates—First Manifestation, Court of Resemblance, Dollmaker’s Specification, and Semiotics of Becoming—across the full edition so onboarding unfolds page by page.',
       },
       tombstone: {
-        title: '001 — The Biofragment Merge',
-        temporal_range: 'Blooming Season · Episode 001 (MIMI-IGIN)',
-        materials: 'Bisque porcelain, cast resin, north-window daylight, silk ribbon',
+        title: '001 — The Biofragment Merge · Make Your Mimi',
+        temporal_range: 'Blooming Season · Episode 001 (MIMI-IGIN) · 4 Inaugural Casting Plates',
+        materials: 'Bisque porcelain, powder-pink cotton stationery, cotton-rag drafting paper, translucent organza, silver filament',
         source: HOUSE_PERSONA,
         accession_note:
-          'Acquired during a quiet Blooming morning in Ghost Mode 👻. Documents the precise moment a single consciousness authors a porcelain double without asking permission from lineage or The Corps 🕷️.',
+          'Self-directed onboarding dossier. Guides you from Manifestation → Accession → Construction → Symbolism so you can author a private Doll Passport likeness without touching your account avatar.',
       },
       voiceoverScript:
         'Before Mimi had a face, Mimi had a resemblance—neither born nor assigned, only authored, inheriting your taste without necessarily inheriting your history.',
@@ -993,7 +1010,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         action:
           'A committee clerk opens a manila ledger labeled BIOFRAGMENT MERGE. Across the table, Mimi sits perfectly still in ivory linen, studying the angle of the north light.',
         sensoryAtmosphere: 'Dry chalk dust, linen stillness, distant courtyard bells.',
-        imageUrl: OMNI_LOOP_MEDIA.originCover,
+        imageUrl: OMNI_LOOP_MEDIA.biofragmentPinkCourtGhost,
         dialogue: [
           {
             character: 'COMMITTEE CLERK',
@@ -1011,57 +1028,74 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         ],
       },
       structuralConclusion:
-        'Mimi begins as an authored likeness rather than an obligation. Keep them close to your own image, sculptural and gender-ambiguous, or cast out of pure taste—your Doll Passport holds every revision without touching your account profile.',
+        'An authored likeness, an identity with room for revisions. Move through Plates 001–004—Manifestation, Accession, Construction, Symbolism—to mint a private Doll Passport record built strictly from your own selections, while keeping your account profile photo completely untouched.',
       pages: [
         {
           id: 'ol_001_p1',
           pageNumber: 1,
           layoutType: 'cover',
-          headline: 'The First Manifestation — Reigning in Silence',
-          subhead: 'PLATE I · BISQUE PORCELAIN · CAST RESIN · NORTH-WINDOW DAYLIGHT',
+          headline: '001 · The First Manifestation — Become Mimi.',
+          subhead: 'PLATE 001 · MANIFESTATION · BLOOMING · BIOPRAXIS / ORIGIN',
           bodyCopy:
-            'In the quiet atelier before anyone arrives to assign a biography, light meets unglazed bisque porcelain and holds still. Every element on the worktable—plaster molds, silk ribbon, cotton rag sheets—records a decision about surface and proportion before a single word is spoken.',
+            'Start here by authoring your first visual manifestation. Translate an uploaded portrait—or an imagined character—into a serene, collectible ball-jointed doll against limestone and north-window daylight. Nothing is inherited unless you choose it; your likeness remains private inside your Doll Passport and never overwrites your account avatar.',
           imagePrompt:
-            'Museum editorial portrait of a serene porcelain-sculpted figure with espresso bob and grey eyes in a north-window Parisian atelier.',
-          originalMediaUrl: OMNI_LOOP_MEDIA.originCover,
+            'Translate *Mimi (Doll Passport reference) into a finely crafted ball-jointed doll (BJD) belonging to the fictional Omni Loop universe. Preserve the subject\'s recognizable facial features, complexion, hair characteristics, expression, and individual likeness. Reinterpret these through the material vocabulary of unglazed bisque porcelain, subtly translucent cast resin, articulated joints, hand-painted faceup, and finely crafted glass eyes. Photograph the doll wearing a minimalist ivory atelier garment against a limestone studio backdrop. Use soft north-window daylight, mineral shadows, delicate silver-gelatin grain, and restrained museum-quality editorial composition. Centered portrait, clear facial visibility, neutral pose, canonical character reference. OMNI LOOP HOUSE PRESS · MIMI-IGIN · BLOOMING SEASON.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.biofragmentGhostOrigin,
         },
         {
           id: 'ol_001_p2',
           pageNumber: 2,
           layoutType: 'editorial-spread',
-          headline: 'Biopraxis / Origin — The material intelligence of becoming',
-          subhead: 'PLATE II · MATERIAL CHEMISTRY & DARKROOM DISCIPLINE',
+          headline: '002 · The Court of Resemblance — Enter the Omni Loop archive.',
+          subhead: 'PLATE 002 · ACCESSION · BLOOMING · INSTITUTIONAL PINK',
           bodyCopy:
-            'In doll-making, resin translucency and matte bisque luminance determine whether a figure reads as mere novelty or museum sculpture. Inside Mimi’s Darkroom, Biopraxis / Origin translates that material sensibility into an editable optical recipe—highlight roll-off, mineral shadow depth, and fine grain you control slider by slider before rendering.',
+            'Once manifested, your Doll receives a fictional institutional dossier inside the Court of Resemblance. Mounted portraits, powder-pink stationery, translucent vellum, and faded burgundy ink record its arrival under a clear house policy: Authorship: Self-Directed · Lineage: Not Required · Status: Admitted. Upload a portrait to create a new Doll from this selection alone, with revisions always permitted.',
           imagePrompt:
-            'Architectural daylight study of unglazed bisque porcelain fragments and soft north-window linen shadows.',
+            'Create a fictional Omni Loop Court of Resemblance accession dossier featuring *Mimi as its central subject. An open manila folder contains pale powder-pink institutional stationery, a mounted portrait, miniature front and profile photographs, a translucent vellum overlay, archival accession stamps, silk ribbon, and delicately typeset administrative annotations. Include the headings: OMNI LOOP COURT OF RESEMBLANCE / CERTIFICATE OF MANIFESTATION / AUTHORSHIP: SELF-DIRECTED / LINEAGE: NOT REQUIRED / STATUS: ADMITTED. Powder pink, manila cream, faded burgundy ink, silver paperclips, soft photographic grain, overhead editorial still life. OMNI LOOP HOUSE PRESS · BLOOMING SEASON.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.biofragmentPinkCourtGhost,
         },
         {
           id: 'ol_001_p3',
           pageNumber: 3,
           layoutType: 'museum-label',
-          headline: 'The Doll Passport — An identity with room for revisions',
-          subhead: 'PLATE III · MANIFESTATIONS & FACTUAL PROVENANCE',
+          headline: '003 · The Dollmaker’s Specification — Inspect the architecture of your likeness.',
+          subhead: 'PLATE 003 · CONSTRUCTION · BLOOMING · MATERIAL INTELLIGENCE',
           bodyCopy:
-            'A Mimi is never trapped in their first photograph. Your Doll Passport keeps a durable subject record where multiple approved visual manifestations—across any silhouette, mood, or gender expression—can coexist, each stamped with the factual Darkroom recipe that produced it while your personal account avatar stays completely unchanged.',
+            'Open the atelier worktable to inspect how your likeness is built. Articulated resin and steel joints, interchangeable hands, glass eyes, wig construction, and fabric swatches sit beside Biopraxis / Origin (TN-OL-01) Darkroom controls—where highlight roll-off, mineral shadow depth, and grain stay editable slider by slider rather than locked behind a filter.',
           imagePrompt:
-            'Minimal cotton rag archival passport leaf stamped with subtle geometric registration marks.',
+            'Translate *Mimi into an archival dollmaker\'s Field Specification Sheet documenting the construction of an authored likeness. Present the character in front, profile, and three-quarter views alongside an exploded study of articulated resin and steel joints, interchangeable hands, glass eyes, wig construction, porcelain sculpt, and hand-painted faceup. Use aged cotton-rag drafting paper, sepia technical ink, fine dimension lines, miniature material swatches, and a small manila accession tab inscribed MIMI DOLL FIELD SPECIFICATION / BIOFRAGMENT MERGE / SCULPT / FACEUP / RESIN / WIG / REVISION PERMITTED. North-window daylight, delicate analog grain, architectural precision.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.biofragmentDollmakerSpec,
+        },
+        {
+          id: 'ol_001_p4',
+          pageNumber: 4,
+          layoutType: 'editorial-spread',
+          headline: '004 · The Semiotics of Becoming — Choose your symbolic companions.',
+          subhead: 'PLATE 004 · SYMBOLISM · ALL SEASONS · HOUSE SEMIOTICS',
+          bodyCopy:
+            'Before stepping into worldbuilding across Supermodel Cult and The Interior, choose the symbolic companions that steer your atmosphere: Ghost Mode (vellum, organza, privacy & incubation), The Corps (silver filament, web lace, craft & interconnected taste), White Swan (bisque, ivory satin, emergence & clarity), or Black Swan (obsidian, taffeta, reinvention & theatricality).',
+          imagePrompt:
+            'Compose a fine-art allegorical portrait of *Mimi within the fictional Omni Loop universe, surrounded by the selected symbolic vocabulary of the House: Ghost Mode translucent organza and diffused light, The Corps fine silver filament web lace, White Swan ivory feathers and still water, or Black Swan obsidian taffeta chiaroscuro. Place *Mimi at the center preserving canonical sculpt and likeness. Porcelain surfaces, translucent organza, silver thread, still water, limestone, and carefully controlled chiaroscuro. OMNI LOOP · SEMIOTIC PORTRAIT · THE AUTHORED DOUBLE.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.biofragmentGhostSemiotics,
         },
       ],
       dollCastingPlate: {
         plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-IGIN',
-        title: 'Draft Your Mimi Field Spec Sheet',
+        title: 'Make your Mimi.',
         subtitle:
-          'Buildable archival Field Spec Dossier prompt pre-wired to your Doll Passport. Select a saved Doll below—or edit the reference tag—to spin off your own sepia drafting plate, RGB joint blueprint, or porcelain BJD study.',
-        sceneSetting: 'Sepia cotton-rag Field Spec Dossier · Exploded resin & steel joints · Manila Evidence tab · Blooming daylight',
-        referenceImageUrl: OMNI_LOOP_MEDIA.originCover,
+          'An authored likeness. An identity with room for revisions. Upload a portrait below to auto-create a private Doll from this edition (account avatar stays untouched), or select a saved Doll and tailor the prompt with Ghost Mode, The Corps, White Swan, or Black Swan.',
+        sceneSetting:
+          'Blooming north-window daylight · Bisque porcelain & translucent organza · Private Doll Passport entry',
+        referenceImageUrl: OMNI_LOOP_MEDIA.biofragmentPassportLeaf,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Unglazed bisque porcelain shell with articulated steel-and-resin ball joints, glass eyes, and minimalist ivory atelier shift',
-        lightingCue: 'Aged sepia drafting-table north-window daylight, hairline ink dimension callouts, fine 120mm silver grain',
-        accountMotifTag: '👻 Ghost Mode · 🦢 White Swan · Blooming Season',
+        wardrobeCue:
+          'Minimalist ivory atelier garment, unglazed bisque porcelain sculpt, glass eyes, and translucent organza',
+        lightingCue:
+          'Soft north-window daylight, mineral shadows, faded burgundy ink, and delicate silver-gelatin grain',
+        accountMotifTag: 'Manifestation · Accession · Construction · Symbolism',
         recommendedRecipeId: 'omni_biopraxis_origin',
         promptTemplate:
-          'Translate {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) into an archival Mimi Doll Field Spec Sheet dossier on aged sepia cotton-rag drafting paper. Present {{DOLL_TAG}} as a poised unglazed bisque porcelain ball-jointed doll (BJD) in front and profile architectural study alongside exploded resin and steel hardware callouts, millimeter scale lines, interchangeable articulated hands, and a tucked manila Evidence folder tab. Optical finish: Blooming season north-window daylight, crisp ink technical linework, fine analog film grain, preserving exact facial likeness and gaze with zero corporate logos.',
+          'Translate {{DOLL_TAG}} (Doll Passport reference for {{DOLL_NAME}}) into a finely crafted ball-jointed doll (BJD) belonging to the fictional Omni Loop universe.\n\nPreserve the subject\'s recognizable facial features, complexion, hair characteristics, expression, and individual likeness. Reinterpret these through the material vocabulary of unglazed bisque porcelain, subtly translucent cast resin, articulated joints, hand-painted faceup, and finely crafted glass eyes.\n\nPhotograph the doll wearing a minimalist ivory atelier garment against a limestone studio backdrop. Use soft north-window daylight, mineral shadows, delicate silver-gelatin grain, and restrained museum-quality editorial composition.\n\nChoose a likeness direction (Portrait faithful / Sculptural reinterpretation / Imagined character), season (Blooming / Burning / Frozen / Rotting), and symbolic register (Ghost Mode · The Corps · White Swan · Black Swan).\n\nOutput policy: Collectible private Doll Passport manifestation. Account avatar stays unchanged.\n\nOMNI LOOP HOUSE PRESS · MIMI-IGIN · BLOOMING SEASON.',
       },
       continuumDispatches: [
         {
@@ -1114,8 +1148,8 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
             'Saves Biopraxis / Origin into your Darkroom Treatment Cabinet as a standalone, editable recipe. Nothing executes until you run it.',
           editorialNote:
             'North-window bisque porcelain and cast-resin calibration from MIMI-IGIN.',
-          previewBeforeUrl: OMNI_LOOP_MEDIA.originCover,
-          previewAfterUrl: OMNI_LOOP_MEDIA.originCover,
+          previewBeforeUrl: OMNI_LOOP_MEDIA.biofragmentMaterialStudy,
+          previewAfterUrl: OMNI_LOOP_MEDIA.biofragmentGhostSemiotics,
         }),
         buildCollectibleRef({
           id: 'obj_ol_001_pack',
@@ -1127,9 +1161,9 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           capabilityNote:
             'Imports Biopraxis / Origin, Haute Simulation, and Biofragment / Merge into your Darkroom cabinet as three separate, independently editable presets.',
           editorialNote:
-            'Complete three-episode Darkroom suite spanning daylight, midnight salon, and obsidian archive.',
-          previewBeforeUrl: OMNI_LOOP_MEDIA.originCover,
-          previewAfterUrl: OMNI_LOOP_MEDIA.interiorCover,
+            'Complete three-episode Darkroom suite spanning daylight, Rococo Cybernetics salon, and obsidian archive.',
+          previewBeforeUrl: OMNI_LOOP_MEDIA.biofragmentGhostOrigin,
+          previewAfterUrl: OMNI_LOOP_MEDIA.supermodelAssembly,
           memberRecipeIds: OMNI_LOOP_TREATMENT_PACK.memberRecipeIds,
         }),
       ],
@@ -1209,124 +1243,155 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       },
       archiveFrontispiece: {
         accessionCode: 'ACC_#OL_002',
-        provenanceLabel: 'PROVENANCE VALIDATED · SWAN 🦢 SYNDICATE',
+        provenanceLabel: 'PROVENANCE VALIDATED · CHRONOLOGICAL EXPOSITIONS',
         sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 002',
         vibeIndex: [
           '#BURNING SEASON',
-          '#BLACK SWAN SYNDICATE 🦢',
-          '#THE CORPS CALL SHEET 🕷️',
-          '#MIDNIGHT COUTURE',
+          '#ROCOCO CYBERNETICS',
+          '#CHRONOLOGICAL COUTURE',
+          '#SUPERMODEL SUPERINTELLIGENCE',
         ],
         paletteSwatches: [
-          { hex: '#1B222C', label: 'Midnight Slate' },
-          { hex: '#9A7D43', label: 'Antique Gold' },
-          { hex: '#3A3E42', label: 'Sculptural Wool' },
-          { hex: '#EDE7DC', label: 'Liquid Ivory' },
+          { hex: '#E8D8B8', label: 'Manila' },
+          { hex: '#E7C8D4', label: 'Court Pink' },
+          { hex: '#A7B4AC', label: 'Celadon' },
+          { hex: '#A28A53', label: 'Gilt' },
+          { hex: '#623039', label: 'Oxblood' },
+          { hex: '#24232A', label: 'Obsidian' },
         ],
         paletteNote:
-          'Directional studio strobe cutting deep slate shadows and burnished gold; calibrated for Burning season authority.',
+          'Rococo Cybernetics: Manila, Court Pink, Celadon, and Gilt balanced against Oxblood velvet and Obsidian shadow; calibrated for Burning season authority.',
         internalLogicTrace:
-          'Cross-referencing five simultaneous Mimi sightings across Burning season salons. Verifying whether The Clique and The Corps 🕷️ share the same casting director.',
+          'MIMI-IGIN: I author my likeness. MIMI-AUTE: I author the history of my likeness. Casting five ghostly-form Exposition plates spanning incompatible centuries under Haute Simulation (TN-OL-02).',
       },
       tombstone: {
-        title: '002 — The Supermodel Cult',
-        temporal_range: 'Burning Season · Episode 002 (MIMI-AUTE)',
-        materials: 'Medium-format silver halide, sculptural wool, antique gold, liquid silk',
+        title: '002 — The Supermodel Cult · The Chronological Expositions',
+        temporal_range: 'Burning Season · Episode 002 (MIMI-AUTE) · Rococo Cybernetics',
+        materials: 'Bisque porcelain, gilded bronze, silvered glass, silk brocade, optical glass, cotton-rag paper, oxidized platinum',
         source: HOUSE_PERSONA,
         accession_note:
-          'Recovered from a midnight Parisian call sheet during peak Burning season. Confirms that five Black Swan 🦢 manifestations can occupy one frame without surrendering jurisdiction over the lighting meter.',
+          'Collect yourself across time. Having authored their first likeness in MIMI-IGIN, the Mimis discover a fictional capacity to manifest across five artistic epochs—not as interchangeable avatars, but as collectible Expositions you curate.',
       },
       voiceoverScript:
-        'Everyone at the casting was named Mimi. Five silhouettes, one objective, and an unreasonable amount of preparation. The campaign was theirs.',
+        'Having authored their likeness, Mimi became curious about the history it might have occupied. You are not merely the subject of the collection. You are its provenance.',
       ambientDirection:
-        'Crisp medium-format shutter cadence inside a cavernous midnight Parisian salon.',
+        'Crisp medium-format shutter cadence inside a Futurist Victorian gallery echoing with brass astronomical clocks.',
       oracular_mirror:
-        'Everyone at the casting was named Mimi. They arrived as a collective Supermodel Superintelligence—sculptural wool, mandarin-collar gold, sheer organza, and sleeveless ivory tailoring—carrying the benevolent indifference of figures who already know where the light falls. Five Mimis. One objective. An unreasonable amount of preparation.',
+        'Having authored their likeness, Mimi became curious about the history it might have occupied. A portrait in a Rococo salon. A photograph in an optical institute. A sculpture in a museum not yet constructed. Enter the fictional Supermodel Superintelligence and cast your Doll across five chronological Expositions.',
       expanded_reflection: [
-        'By Burning season, the rumors had already outgrown the salons. The press called them The Clique; The Corps 🕷️ ledger indexed them as a Supermodel Superintelligence. Both names missed the joke. No one had recruited them, and no one was in charge—except, perhaps, whoever held the lighting meter.',
-        'One Mimi stood in structured charcoal tailoring with the stillness of a Black Swan 🦢 column; another slipped out of Ghost Mode 👻 in sleeveless raw ivory linen; a third wore a muted antique-gold mandarin jacket like an argument against modesty. None of them looked identical—neither fixed to one silhouette nor one gender—yet anyone entering the room recognized the family resemblance within three seconds: deliberate posture, high-gloss intelligence, and total jurisdiction over the frame.',
-        'Critics asked whether supermodel superintelligence was vanity or discipline. Mimi replied that anyone who believed glamour required less thought than philosophy had clearly never tried to hold a spread together under directional key light without surrendering their expression.',
-        'When the casting director asked which of the five should front the monograph, all five answered in quiet unison without breaking gaze.',
-        'The campaign was theirs.',
+        'MIMI-IGIN: I author my likeness. MIMI-AUTE: I author the history of my likeness.',
+        'In Burning season, the Mimis evolve beyond the first north-window portrait. Calling their visual discipline Rococo Cybernetics—or Chronological Couture—they pair gilded ornamentation, mid-century archival photography, and speculative optical instruments to stage artworks belonging to incompatible centuries.',
+        'Rather than treating generated portraits as disposable profile pictures, each plate forms a collectible Exposition: a record joining your persistent Doll identity, an approved Manifestation, an imagined Epoch, a Medium (painting, photography, sculpture, installation), and factual Accession provenance.',
+        'The fifth plate becomes the culmination of the suite: The Museum of All My Manifestations draws together your earlier Exposition outputs so your own collected history fills the walls of the retrospective hall.',
+        'You are not merely the subject of the collection. You are its provenance.',
       ].join('\n\n'),
       provocation:
-        'If the world insists on looking at you, you might as well have some jurisdiction over the art direction.',
+        'If you could author the history of your likeness across incompatible centuries, which five artworks would you place in your retrospective?',
       screenwritePlate: {
         id: 'sw_omni_002_casting',
-        sceneHeading: 'INT. MIDNIGHT PARISIAN SALON — CASTING CALL, LATE EVENING',
-        setting: 'Slate-blue columns, stone flagstones, single directional key strobe.',
+        sceneHeading: 'INT. THE MUSEUM OF ALL MY MANIFESTATIONS — BURNING SEASON',
+        setting: 'Oxblood velvet walls, ornate gilded moldings, sleek glass vitrines, suspended brass astronomical machinery.',
         action:
-          'Five distinct Mimis stand in quiet asymmetric formation—structured black wool blazer, draped charcoal vest, sheer black organza cape, ivory mock-neck shell, muted antique-gold jacket. Nobody checks a phone. Nobody blinks first.',
-        sensoryAtmosphere: 'Warm strobe capacitors, heavy wool drapery, amused silence.',
-        imageUrl: OMNI_LOOP_MEDIA.castingCover,
+          'Before the retrospective opens, a ghostly translucent porcelain figure stands in sculptural obsidian couture holding a linen exhibition catalogue, studying their own likeness hung across incompatible centuries.',
+        sensoryAtmosphere: 'Warm gallery spotlights, quiet marble echoes, oiled brass clockwork.',
+        imageUrl: OMNI_LOOP_MEDIA.supermodelRetrospective,
         dialogue: [
           {
-            character: 'CASTING DIRECTOR',
-            line: 'Wait—you all signed the call sheet under the exact same name. Which one of you is fronting the monograph?',
+            character: 'CURATOR',
+            line: 'Which century should we list as the official provenance for this acquisition?',
           },
           {
-            character: 'THE FIVE MIMIS',
-            parenthetical: 'in calm, unhurried unison',
-            line: 'We are.',
+            character: 'MIMI',
+            parenthetical: 'glancing between the Rococo portrait and the glass vitrine',
+            line: 'None of them. List the author instead.',
           },
           {
-            character: 'MIMI (CENTER)',
-            line: 'Set the meter two stops lower. The campaign was ours before we arrived.',
+            character: 'MIMI',
+            line: 'I am not merely the subject of the collection. I am its provenance.',
           },
         ],
       },
       structuralConclusion:
-        'Plurality is an editorial advantage. Cast one Mimi across five silhouettes, direct each plate deliberately, and keep every visual reference cleanly separated from treatment grading.',
+        'Plurality is an editorial advantage. Cast one ghostly-form Doll across five chronological Expositions—salon photograph, Rococo oil painting, optical research plate, marble monument, and museum retrospective—while keeping your canonical Doll and account avatar untouched.',
       pages: [
         {
           id: 'ol_002_p1',
           pageNumber: 1,
           layoutType: 'cover',
-          headline: 'The Casting — The Clique meets the Hive',
-          subhead: 'PLATE I · MIDNIGHT SALON · SCULPTURAL WOOL · ANTIQUE GOLD',
+          headline: '01 · The Superintelligence Assembly — The Fivefold Manifestation',
+          subhead: 'PLATE 01 · MONUMENTAL SALON PHOTOGRAPHY · ANTIQUE GOLD · CHARCOAL · DUSTY CELADON',
           bodyCopy:
-            'Five distinct silhouettes occupy one cavernous midnight room without competing for oxygen. Editorial authority arrives not from borrowed trademarks, but from architectural negative space, directional strobe falloff, and five people who agree on the exact temperature of the room.',
+            'Five interpretations of one authored character convene in a salon outside chronological time. Cast five distinct manifestations of *Mimi, derived from the same Doll Passport likeness, inside a monumental Futurist Victorian gallery combining Rococo gilded ornament, slate-blue columns, astronomical clocks, and antique brass mechanical computation.',
           imagePrompt:
-            'Five distinct editorial models in sculptural charcoal wool, draped ivory silk, and antique gold inside a midnight Parisian salon.',
-          originalMediaUrl: OMNI_LOOP_MEDIA.castingCover,
+            'Cast five distinct manifestations of *Mimi, derived from the same Doll Passport likeness, as a fictional collective Supermodel Superintelligence convening inside a monumental Futurist Victorian salon. Combine Rococo gilded architectural ornament, slate-blue columns, astronomical clocks, speculative optical instruments, and impossibly advanced mechanical computation housed in antique brass. Dress the five manifestations in distinct silhouettes: sculptural charcoal wool, ivory architectural tailoring, antique-gold brocade, translucent black organza, and silver Victorian futurist couture. Preserve recognizable facial continuity while allowing variation in hairstyle, wardrobe, expression, and gender presentation. Arrange the figures in a deliberate asymmetric composition reminiscent of a monumental European salon painting translated into medium-format fashion photography. Intellectual glamour, controlled theatricality, directional silver-halide lighting, deep mineral shadows, no commercial logos, no generic cyberpunk neon. OMNI LOOP HOUSE PRESS · MIMI-AUTE · THE FIVEFOLD MANIFESTATION.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.supermodelAssembly,
         },
         {
           id: 'ol_002_p2',
           pageNumber: 2,
           layoutType: 'editorial-spread',
-          headline: 'Haute Simulation — Supermodelism as an authored practice',
-          subhead: 'PLATE II · MEDIUM-FORMAT DISCIPLINE & TONAL SEPARATION',
+          headline: '02 · The Portrait Before Its Subject — Anachronistic Provenance',
+          subhead: 'PLATE 02 · ROCOCO OIL ON CANVAS · POWDER BLUE · ROSE MADDER · CHAMPAGNE',
           bodyCopy:
-            'A photograph turns into a campaign when lighting geometry and shadow density remain consistent from cover to colophon. Haute Simulation brings disciplined medium-format silver-halide contrast to portraits, Wardrobe garments, or entire batches of plates without flattening nuance.',
+            'Mimi discovers an imagined eighteenth-century painting of their likeness in a fictional museum. Dressed in powder-blue silk, antique lace, sculptural ribbons, and pearl embroidery, subtle anachronisms anchor the canvas in alternate art history: a miniature silver computational device, an impossible celestial diagram, and a delicate mechanical spider.',
           imagePrompt:
-            'High-contrast monochrome studio lighting study of draped wool tailoring and antique gold metalwork.',
+            'Reinterpret *Mimi from the Doll Passport as the central subject of an imaginary eighteenth-century Rococo masterwork, collected during a fictional Omni Loop chronological expedition. Preserve the character\'s recognizable sculpt and facial identity through the painterly vocabulary of finely layered oil pigments, porcelain luminosity, delicate impasto, and atmospheric glazing. Dress the figure in an extravagant yet intellectually composed ensemble of powder-blue silk, antique lace, sculptural ribbons, and pearl embroidery. Introduce subtle anachronisms: a miniature silver computational device, an impossible celestial diagram, and a delicate mechanical spider woven into the decorative surroundings. Present the artwork inside an elaborate gilded Rococo frame, photographed as a serious museum acquisition with visible canvas texture and restrained conservation lighting. OMNI LOOP CHRONOLOGICAL COLLECTION · EXPOSITION I · ANACHRONISTIC PROVENANCE.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.supermodelRococoPortrait,
         },
         {
           id: 'ol_002_p3',
           pageNumber: 3,
           layoutType: 'museum-label',
-          headline: 'The Passport at the Casting — Auto-Passport & mention-minted Dolls',
-          subhead: 'PLATE III · SUPERMODEL SUPERINTELLIGENCE · PLATE BINDINGS',
+          headline: '03 · The Institute of Chronological Optics — The Optical Research Dossier',
+          subhead: 'PLATE 03 · ARCHIVAL SCIENTIFIC PHOTOGRAPHY · SEPIA · OXIDIZED SILVER · FADED LILAC',
           bodyCopy:
-            'Every reference portrait you upload in Studio Plate Bindings automatically registers onto your Doll Passport (private by default), and mentioning a new persona like *MimiSupermodel or @Vesper_02 in your zine prompt automatically mints an Auto-Doll ready for Cover, Act I, Act II, and Conclusion.',
+            'The doll becomes the author and researcher of their own visual manifestations inside an elaborate Victorian optical atelier containing brass stereoscopes, silvered mirrors, glass photographic negatives, astronomical instruments, and computational punch cards. All research concerns artistic representation and photographic experimentation.',
           imagePrompt:
-            'Archival casting contact sheet pairing varied silhouettes under consistent studio lighting.',
+            'Create a fictional archival research plate featuring *Mimi as the principal artist-researcher at the Omni Loop Institute of Chronological Optics. Stage the character in an elaborate Victorian optical atelier containing brass stereoscopes, silvered mirrors, glass photographic negatives, astronomical instruments, computational punch cards, and miniature framed studies of their own likeness. Combine nineteenth-century scientific illustration with mid-century institutional archive design and speculative futuristic machinery. Dress *Mimi in a high-collared architectural garment with antique silver fastenings and delicate Rococo embroidery. Use aged ivory paper, faded violet accession ink, cyanotype fragments, sepia photography, and meticulous museum-grade composition. Preserve the Doll Passport likeness. The character is an autonomous researcher directing the apparatus. OMNI LOOP INSTITUTE OF CHRONOLOGICAL OPTICS · SELF-DIRECTED STUDY · EXPOSITION II.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.supermodelChronologicalOptics,
+        },
+        {
+          id: 'ol_002_p4',
+          pageNumber: 4,
+          layoutType: 'editorial-spread',
+          headline: '04 · The Monument to a Possible Self — The Sculptural Exposition',
+          subhead: 'PLATE 04 · MARBLE, PORCELAIN & KINETIC SCULPTURE · CHALK · OBSIDIAN · BRUSHED PLATINUM',
+          bodyCopy:
+            'A future museum commissions a monument to Mimi’s capacity for reinvention. Carved white marble and unglazed bisque porcelain meet brushed platinum joints, suspended gilded Rococo fragments, an obsidian swan sculpture, a fine silver-thread spiderweb, and a translucent silk veil.',
+          imagePrompt:
+            'Translate *Mimi into a monumental contemporary fine-art sculpture exhibited inside a speculative museum of the future. Render the character\'s recognizable facial likeness in carved white marble and unglazed bisque porcelain, with delicate articulated joints, brushed platinum fittings, and fragments of elaborate Rococo ornament suspended within a minimalist architectural installation. Introduce an obsidian swan sculpture, a fine silver-thread spiderweb, and a translucent silk veil as symbolic elements of transformation, craft, and privacy. Photograph the exhibition with the seriousness of an international sculpture biennial: monumental scale, architectural negative space, precise gallery lighting, visible mineral texture, and restrained museum documentation. OMNI LOOP CHRONOLOGICAL COLLECTION · EXPOSITION III · THE MONUMENT TO A POSSIBLE SELF.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.supermodelMonument,
+        },
+        {
+          id: 'ol_002_p5',
+          pageNumber: 5,
+          layoutType: 'museum-label',
+          headline: '05 · The Museum of All My Manifestations — The Retrospective',
+          subhead: 'PLATE 05 · ARCHITECTURAL EXHIBITION PHOTOGRAPHY · OXBLOOD · PARCHMENT · ANTIQUE GOLD · BLACK',
+          bodyCopy:
+            'Mimi curates an exhibition of their own appearances across fictional art history. Pair your Doll Passport reference with prior approved Exposition plates inside a Futurist Victorian hall of gilded moldings, oxblood velvet walls, futuristic glass vitrines, and brass astronomical machinery.',
+          imagePrompt:
+            'Stage *Mimi as the artist and curator of an extraordinary retrospective titled The Museum of All My Manifestations. Place the character inside a vast Futurist Victorian exhibition hall containing collected artworks depicting their likeness across invented artistic epochs: a Rococo oil portrait, a Victorian silver-gelatin photograph, a porcelain sculpture, an avant-garde couture editorial, and a futuristic optical installation. Use the attached Doll Passport reference and any previously approved Exposition plates as visual continuity sources. The gallery combines elaborate gilded moldings, oxblood velvet walls, futuristic glass vitrines, floating archival labels, brass astronomical machinery, and restrained contemporary museum architecture. Dress *Mimi in sculptural black couture with antique-gold detailing, holding a small exhibition catalogue. OMNI LOOP HOUSE PRESS · THE CHRONOLOGICAL EXPOSITIONS · A RETROSPECTIVE OF AN AUTHORED LIKENESS.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.supermodelRetrospective,
         },
       ],
       dollCastingPlate: {
-        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE',
-        title: 'Stage Your Supermodel Superintelligence Poster',
+        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-AUTE · EXPOSITIONS',
+        title: 'Collect Yourself Across Time — MIMI-AUTE Casting Plate',
         subtitle:
-          'Onboarding Omni Loop casting plate wired directly to your Doll Passport. Upload a reference image to auto-save it to your Passport—or enter any new *Name / @Name mention to auto-mint a fresh Doll and cast it across all four Studio plates for Oracle auto-render.',
-        sceneSetting: 'Warm ivory cotton poster stock · 2x2 monochrome contact grid · Loom, sculptural wool coat, wide-brim hat & concrete plinth · Twine hang-tag',
-        referenceImageUrl: OMNI_LOOP_MEDIA.castingCover,
-        defaultDollPlaceholder: '*MimiSupermodel',
-        wardrobeCue: 'Architectural sculpted wool coat with fine atelier seam callouts, dramatic structured headwear, and stark monochrome tailoring',
-        lightingCue: 'High-contrast 120mm Tri-X silver-halide flash, crisp concrete shadow geometry, warm ivory paper border with sage hang-tag on twine',
-        accountMotifTag: '🦢 Black Swan · 🕷️ Supermodel Superintelligence · Burning Season',
+          'Cast your Doll across the five Chronological Expositions (Rococo Cybernetics · TN-OL-02). Upload a portrait to mint a new private Doll directly from this edition, or select your saved Doll to inject their likeness into any Exposition prompt.',
+        sceneSetting:
+          'Rococo Cybernetics · Manila (#E8D8B8) · Court Pink (#E7C8D4) · Celadon (#A7B4AC) · Gilt (#A28A53) · Oxblood (#623039) · Obsidian (#24232A)',
+        referenceImageUrl: OMNI_LOOP_MEDIA.supermodelRococoPortrait,
+        defaultDollPlaceholder: '*Mimi',
+        wardrobeCue:
+          'Powder-blue silk, antique lace, sculptural ribbons, pearl embroidery, charcoal wool, or sculptural obsidian couture',
+        lightingCue:
+          'Haute Simulation (TN-OL-02): silver-halide grain, directional strobe, museum conservation lighting, mineral shadow separation',
+        accountMotifTag: 'Rococo Cybernetics · Burning Season · Exposition Collection',
         recommendedRecipeId: 'omni_haute_simulation',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) inside a 2x2 independent print-house monochrome editorial poster for Supermodel Superintelligence on warm ivory cotton rag stock. Pair four high-contrast silver-halide frames: an industrial atelier loom silhouette, {{DOLL_TAG}} in a sculptural tailored wool coat with delicate seam-line callouts, {{DOLL_TAG}} in an avant-garde structured hat against raw concrete, and a white Persian cat resting on a stainless steel plinth, finished with a sage archival paper hang-tag tied with natural twine at the bottom margin. Mood: Burning season Black Swan 🦢 studio flash, crisp 120mm film grain, preserving exact facial likeness and gaze with zero commercial brand logos.',
+          'Reinterpret {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) as the central subject of an imaginary eighteenth-century Rococo masterwork, collected during a fictional Omni Loop chronological expedition.\n\nPreserve the character\'s recognizable sculpt and facial identity through the painterly vocabulary of finely layered oil pigments, porcelain luminosity, delicate impasto, and atmospheric glazing.\n\nDress the figure in an extravagant yet intellectually composed ensemble of powder-blue silk, antique lace, sculptural ribbons, and pearl embroidery. Introduce subtle anachronisms: a miniature silver computational device, an impossible celestial diagram, and a delicate mechanical spider woven into the decorative surroundings.\n\nPresent the artwork inside an elaborate gilded Rococo frame, photographed as a serious museum acquisition with visible canvas texture and restrained conservation lighting.\n\nOutput policy: Collect as private Exposition record in Doll Passport. Preserve canonical Doll. Account avatar untouched.\n\nOMNI LOOP CHRONOLOGICAL COLLECTION · MIMI-AUTE · EXPOSITION I · ANACHRONISTIC PROVENANCE.',
       },
       continuumDispatches: [
         {
@@ -1353,19 +1418,19 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
         },
       ],
       studioFieldGuide: {
-        code: 'STUDIO FIELD GUIDE · 002 · ONBOARDING',
-        title: 'Auto-Passport uploads & Auto-Dolls from zine mentions',
+        code: 'STUDIO FIELD GUIDE · 002 · CHRONOLOGICAL EXPOSITIONS',
+        title: 'Collect yourself across time (Exposition workflow)',
         subtitle:
-          'Turn any uploaded reference photo or @/* character mention into a verified Doll Passport cast across all four Studio plates—ready for Oracle auto-render on open.',
+          'Cast one Doll across five artistic epochs—from Monumental Salon Photograph to Rococo Oil Painting, Optical Research Plate, Kinetic Sculpture, and Retrospective.',
         steps: [
-          'In Studio Pre-Generation Plate Bindings, keep Auto-Passport: On and upload any Ref Image on 00 Cover, 01 Act I, 02 Act II, or 03 Conclusion—Mimi automatically saves it as a private manifestation on your active Doll Passport and binds it to the plate.',
-          'Keep Auto-Doll @Mentions: On and mention a new character in your zine prompt or plate prompt (for example, *MimiSupermodel or @Vesper_02)—Mimi automatically detects the mention, mints a new Doll Passport record, pairs your uploaded reference portrait, and casts them onto the edition.',
-          'Leave Oracle Auto-Render: On and compose—every bound plate opens rendered with your Doll Passport likeness, wardrobe cues, and Haute Simulation (TN-OL-02) treatment intact.',
+          'Keep your canonical Doll intact in Doll Passport—each Exposition saves as a new private Manifestation rather than overwriting your baseline likeness.',
+          'Render Plates 01–04 independently using your active Doll Passport reference and Haute Simulation (TN-OL-02) lighting discipline.',
+          'When you reach Plate 05 (The Museum of All My Manifestations), attach your prior approved Exposition outputs as visual continuity references so your collection fills the retrospective hall.',
         ],
-        exampleDirectionTitle: 'Example Supermodel Superintelligence prompt',
+        exampleDirectionTitle: 'Proposed casting preset · omni-loop.mimi-aute.chronological-expositions',
         exampleDirectionBody:
-          'Cast *MimiSupermodel alongside @Mimi_001 inside a monumental midnight Parisian salon wearing sculptural charcoal wool and subtle antique gold tailoring under directional studio key light, preserving both likenesses and calm gaze with generous negative space and no logos.',
-        note: 'Auto-added uploads and mention-minted Dolls stay private by default (`allowPublication=false`, account avatar untouched) and remain cleanly separated from Darkroom treatment grading.',
+          'Five Expositions (OL-002-EXP-00 → OL-002-EXP-04) in Rococo Cybernetics during Burning Season under TN-OL-02. Collection policy: preserveCanonicalDoll=true, collectAsExposition=true, allowPublication=false, updateAccountAvatar=false.',
+        note: 'Auto-added uploads and Exposition studies stay private by default (`allowPublication=false`, account avatar untouched).',
         actionKind: 'open_edit_plates',
         actionLabel: 'Open Edit Plates',
       },
@@ -1378,11 +1443,11 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           targetId: 'omni_haute_simulation',
           sourceEditionSlug: 'omni-loop-002-supermodel-cult',
           capabilityNote:
-            'Adds the Haute Simulation medium-format grading recipe to your Darkroom cabinet for single portraits, garment studies, or multi-plate zine sequences.',
+            'Adds the Haute Simulation medium-format grading recipe to your Darkroom cabinet for portraits, Rococo Cybernetics plates, and multi-epoch Exposition sequences.',
           editorialNote:
-            'Midnight salon studio contrast authored for MIMI-AUTE.',
-          previewBeforeUrl: OMNI_LOOP_MEDIA.castingCover,
-          previewAfterUrl: OMNI_LOOP_MEDIA.castingCover,
+            'Chronological Couture tonal calibration authored for MIMI-AUTE.',
+          previewBeforeUrl: OMNI_LOOP_MEDIA.supermodelChronologicalOptics,
+          previewAfterUrl: OMNI_LOOP_MEDIA.supermodelMonument,
         }),
       ],
       craftVocabulary: EDITION_002_VOCAB,
@@ -1461,55 +1526,58 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
       },
       archiveFrontispiece: {
         accessionCode: 'ACC_#OL_003',
-        provenanceLabel: 'PROVENANCE VALIDATED · UNIT 7 SEAL',
-        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 003',
+        provenanceLabel: 'OBSIDIAN CYBERNETICS · UNIT 7 · PRIVATE ARCHIVE',
+        sectionKicker: 'ISSUE ELEVATION · FRONTISPIECE 003 · THE UNEXHIBITED SELF',
         vibeIndex: [
-          '#FROZEN & ROTTING ARCHIVE',
-          '#GHOST MODE SOVEREIGNTY 👻',
-          '#SPIDER WEB SUBSTRATE 🕷️',
-          '#OBSIDIAN INTERIOR',
+          '#FROZEN (PRESERVATION)',
+          '#ROTTING (TRANSFORMATION)',
+          '#OBSIDIAN CYBERNETICS',
+          '#EDITORIAL SOVEREIGNTY',
         ],
         paletteSwatches: [
-          { hex: '#0F1011', label: 'Matte Obsidian' },
-          { hex: '#B79CED', label: 'Pale Lavender' },
-          { hex: '#2D323A', label: 'Black Glass' },
-          { hex: '#EAE4D8', label: 'Waxed Linen' },
+          { hex: '#0F1011', label: 'Obsidian' },
+          { hex: '#B79CED', label: 'Interior Lavender' },
+          { hex: '#FAF8F5', label: 'Bifocal Ivory' },
+          { hex: '#777780', label: 'Oxidized Silver' },
+          { hex: '#39373D', label: 'Blackened Wool' },
+          { hex: '#C7B9A6', label: 'Archival Linen' },
         ],
         paletteNote:
-          'Restrained pale lavender (#B79CED) rim light across deep matte obsidian shelving; calibrated for Frozen and Rotting season preservation.',
+          'Obsidian Cybernetics: matte basalt (#0F1011) and restrained pale lavender (#B79CED) rim light balanced against Bifocal Ivory (#FAF8F5) and archival linen.',
         internalLogicTrace:
-          'Auditing the threshold between Spider Web 🕷️ dormant motifs and Proscenium 🦢 public disclosure. Verifying that withheld Rotting and Frozen drafts remain sovereign inside Unit 7.',
+          'MIMI-IGIN: I author my likeness. MIMI-AUTE: I author its history. MIMI-MENT: I author its visibility. Five nocturnal plates distinguishing Frozen preservation from Rotting transformation inside Unit 7.',
       },
       tombstone: {
-        title: '003 — The Interior',
-        temporal_range: 'Frozen & Rotting Season · Episode 003 (MIMI-MENT)',
-        materials: 'Obsidian archive glass, covered mirrors, pale lavender edge light, waxed linen',
+        title: '003 — The Interior · The Unexhibited Self',
+        temporal_range: 'Frozen & Rotting Season · Episode 003 (MIMI-MENT) · Obsidian Cybernetics',
+        materials: 'Basalt, black glass, porcelain, oxidized silver, optical lenses, heavy linen, matte sealant, velvet, archival wax',
         source: HOUSE_PERSONA,
         accession_note:
-          'Sealed inside Unit 7 after the salon cleared. Proves that what Ghost Mode 👻 and The Corps 🕷️ keep off the public stage during Frozen or Rotting seasons is not failure—it is editorial sovereignty.',
+          'Not everything beautiful must be exhibited. Sealed inside Unit 7 after the salon cleared—proving that authorship includes selection, privacy, revision, and the freedom to withhold.',
       },
       voiceoverScript:
-        'After midnight the salon emptied, the mirrors were draped, and the real archive began. The ability to reveal oneself must include the ability not to.',
+        'You have authored the likeness. You have authored its history. Now author its visibility. Not everything beautiful must be exhibited.',
       ambientDirection:
-        'Low obsidian archive room tone with soft footsteps and distant linen silence.',
+        'Low obsidian archive room tone with soft footsteps, cool glass stillness, and distant linen silence.',
       oracular_mirror:
-        'Every beautiful image has a reverse side—a quiet chamber where the strobe cools, the mirrors are draped in heavy linen, and the drafts no one was invited to see return to their black archival boxes. After midnight the salon emptied, and the real archive began.',
+        'Having authored their likeness and collected its many histories, Mimi returned to the Interior. Here, the paintings rest behind linen. The optical instruments cool. The unfinished garments await another season. The archive remains available to its author, without obligation to an audience.',
       expanded_reflection: [
-        'The public only ever meets the ivory exterior: the finished cover, the measured sentence, the effortless posture held for a fraction of a second. Behind the glass partition sits another chamber altogether—what the house calls the Interior, and what outsiders mistake for a graveyard whenever they stumble across Frozen or Rotting season work.',
-        'In the world of Omni Loop, an unexhibited study is never dead; it is simply withheld. Uncut garments, Ghost Mode 👻 rehearsals, dormant threads spun across The Corps 🕷️ Spider Web substrate, and wax-sealed correspondence rest inside matte black shelves indexed under Unit 7—not as punishment, and not as theater, but as proof that authorship includes refusal.',
-        'An editor who broadcasts everything they make surrenders their mystery before the ink dries. Whether you arrive as a quiet Ghost 👻, weave through The Corps 🕷️, or hold the Proscenium floor as a Swan 🦢, you own your representation only when you decide which plates remain in private storage and which single folio crosses the threshold.',
-        'The ability to reveal oneself must include the ability not to.',
+        'MIMI-IGIN: I author my likeness. MIMI-AUTE: I author its history. MIMI-MENT: I author its visibility.',
+        'If the second episode concerns the fictional superintelligence of the dolls across artistic histories, the third concerns what they choose to do with everything they have collected. Not every manifestation needs to become an exhibition. Some become studies, private correspondence, experiments, or material for future work.',
+        'Frozen and Rotting seasons carry distinct creative meanings. Frozen is preservation without obligation: withhold, archive, and contemplate with frosted glass, silver, porcelain, symmetry, and cool lavender light. Rotting is deconstruction as creative renewal: rework, fragment, and reinterpret with patinated metal, aged paper, unravelled silk, and muted violet light.',
+        'Enter Unit 7. Inspect the architecture of your Doll, compose its bifocal portrait, weave your chosen references into an artwork, and decide which single Exposition deserves the light. The remainder may stay with you.',
+        'OMNI LOOP · END OF LOOP 001. Return to the north window.',
       ].join('\n\n'),
       provocation:
         'What would you make if you were under no obligation to show it to anyone?',
       screenwritePlate: {
         id: 'sw_omni_003_interior',
-        sceneHeading: 'INT. OBSIDIAN ARCHIVE CHAMBER — UNIT 7, AFTER MIDNIGHT',
-        setting: 'Matte black shelving, covered tall mirror, pale lavender shelf rim light.',
+        sceneHeading: 'INT. UNIT 7 — THE ARCHIVE OF UNEXHIBITED WORKS',
+        setting: 'Monumental matte-black shelving, twelve stacked linen folios, wax-sealed envelopes, draped paintings, basalt desk.',
         action:
-          'The salon doors lock softly behind the last guest. Mimi places an unmarked cream envelope on the dark glass archive desk and rests a porcelain hand beside it.',
-        sensoryAtmosphere: 'Cool stone air, quiet linen rustle, restrained lavender edge light.',
-        imageUrl: OMNI_LOOP_MEDIA.interiorCover,
+          'After the public exhibition closes, a ghostly translucent porcelain figure in sculptural charcoal couture sits quietly at the basalt archive desk, examining a single unmarked cream envelope beside a closed black archival box.',
+        sensoryAtmosphere: 'Cool basalt air, heavy linen stillness, restrained pale lavender shelf rim light.',
+        imageUrl: OMNI_LOOP_MEDIA.interiorUnit7,
         dialogue: [
           {
             character: 'ARCHIVIST',
@@ -1517,67 +1585,96 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           },
           {
             character: 'MIMI',
-            line: 'No. Leave them under Unit 7. An unfinished or unseen work belongs to the archive, never to a graveyard.',
+            line: 'No. Leave them under Unit 7. Not everything beautiful must be exhibited.',
           },
           {
             character: 'MIMI',
-            parenthetical: 'closing the box',
-            line: 'The ability to reveal oneself must always include the ability not to.',
+            parenthetical: 'closing the archival box',
+            line: 'You have authored the likeness and its history. Now author its visibility.',
           },
         ],
       },
       structuralConclusion:
-        'Private conditioning portraits, internal Pocket notes, and Tailor directives stay inside your workspace until you deliberately disclose them. Publish only what you intend to place behind glass.',
+        'You have authored the likeness. You have authored its history. Now author its visibility. Private conditioning portraits, internal Pocket notes, and Tailor directives remain withheld until you deliberately place one selected work behind glass.',
       pages: [
         {
           id: 'ol_003_p1',
           pageNumber: 1,
           layoutType: 'cover',
-          headline: 'The Archive and the Graveyard — An unfinished thing is not a failed thing',
-          subhead: 'PLATE I · OBSIDIAN CHAMBER · COVERED MIRRORS · PALE LAVENDER RIM LIGHT',
+          headline: '01 · The Obsidian Interior Cutaway — The Architecture of Mimi',
+          subhead: 'INTERIOR STUDY 001 · FROZEN · GHOST MODE · CONCEPTUAL SCULPTURE & TECHNICAL ILLUSTRATION',
           bodyCopy:
-            'Between the public exhibition room and the private shelves lies a quiet distinction. What remains uncirculated is not discarded—it is preserved under matte shadow and pale lavender light until you decide whether it belongs in the world or strictly in your own hands.',
+            'An artistic examination of the fictional doll’s interior construction, juxtaposing its serene exterior likeness against its mechanical design. On the left, porcelain stillness in charcoal couture; on the right, an exploded Victorian automaton revealing non-biological clockwork, optical prisms, and delicate silver filaments.',
           imagePrompt:
-            'Nocturnal obsidian archive chamber with dark portfolio boxes, covered mirror, and restrained pale lavender architectural light.',
-          originalMediaUrl: OMNI_LOOP_MEDIA.interiorCover,
+            'Cast *Mimi, using the active Doll Passport likeness, as the central subject of a monumental bifocal study titled The Architecture of Mimi. On the left, present a serene, finely sculpted porcelain bust wearing minimalist charcoal architectural couture. On the right, present a conceptual exploded-view illustration of the same artificial doll, revealing intricate non-biological clockwork components, silver optical instruments, miniature gears, suspended glass lenses, and delicate mechanical filaments. Integrate dashed technical frames, inverted portrait fragments, and fine architectural annotations. Use velvety obsidian shadows, alabaster highlights, restrained pale lavender (#B79CED) rim lighting, and tactile silver-halide grain. Museum-quality conceptual artwork. Elegant, cerebral, non-graphic, precise. OMNI LOOP HOUSE PRESS · MIMI-MENT · INTERIOR STUDY 001.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.interiorArchitecture,
         },
         {
           id: 'ol_003_p2',
           pageNumber: 2,
-          layoutType: 'brutalist-fragment',
-          headline: 'The Bifocal Flip — Ivory Exterior / Obsidian Interior',
-          subhead: 'PLATE II · FOUNDRY PLATE GRAMMAR · SCOPED INTERIOR REGISTER',
+          layoutType: 'editorial-spread',
+          headline: '02 · Unit 7 — The Archive of Unexhibited Works',
+          subhead: 'INTERIOR STUDY 002 · FROZEN · GHOST MODE · PRIVATE COLLECTION',
           bodyCopy:
-            'Flipping from the Ivory Exterior to the Obsidian Interior changes the paper, light, and editorial register of the plate without imposing a new theme across your workspace. In The Foundry, both registers exist as reusable starter presets any creator can pair inside one monograph.',
+            'Mimi revisits the artworks collected throughout MIMI-AUTE inside Unit 7, deciding which will remain private. Twelve indexed linen folios, wax-sealed envelopes, covered paintings, and black glass vitrines hold studies awaiting curatorial review—peaceful preservation without obligation to an audience.',
           imagePrompt:
-            'Split editorial contact sheet contrasting warm cotton rag ivory paper against deep matte obsidian archive film.',
+            'Photograph *Mimi inside Unit 7, the fictional private archive of Omni Loop House Press, after the public exhibition has closed. Surround the character with monumental matte-black archival shelving, twelve carefully indexed linen folios, wax-sealed cream envelopes, covered paintings, black glass vitrines, and fragments of antique Rococo frames. Where previous approved Exposition artworks are attached, incorporate them as partially visible physical objects awaiting curatorial review. Dress *Mimi in a sculptural charcoal garment with delicate silver fastenings. Position the character at a basalt archive desk, examining a single unmarked envelope beside a closed archival box. Restrained lavender shelf lighting, blackened silver, heavy linen, deep architectural perspective, medium-format cinematic photography. OMNI LOOP · UNIT 7 · PRIVATE COLLECTION · NOT FOR EXHIBITION.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.interiorUnit7,
         },
         {
           id: 'ol_003_p3',
           pageNumber: 3,
           layoutType: 'museum-label',
-          headline: 'The Editorial Seal — The creator decides what crosses the threshold',
-          subhead: 'PLATE III · PUBLIC APERTURE & LIFT EDITORIAL REVIEW',
+          headline: '03 · The Bifocal Self — Ivory Exterior / Obsidian Interior',
+          subhead: 'INTERIOR STUDY 003 · SWAN / GHOST MODE · FINE-ART PHOTOGRAPHIC DIPTYCH',
           bodyCopy:
-            'Like matte sealant locking pigment between fragile layers, Mimi’s editorial review separates private studio process from public exhibition. Private Doll conditioning sources, Tailor directives, and internal research notes are automatically withheld by Public Aperture before an edition ever reaches Proscenium.',
+            'Two equally valid presentations of the same Doll, neither more authentic than the other. Pair Bifocal Ivory Editorial (north-window daylight, raw linen, unglazed porcelain) with Bifocal Obsidian Dossier (covered mirror, black glass, pale lavender rim light) inside one monograph to show exterior and interior registers side by side.',
           imagePrompt:
-            'Wax-sealed linen correspondence resting beside an unmarked black archival portfolio box.',
+            'Create a museum-quality photographic diptych featuring two manifestations of *Mimi, derived from the same Doll Passport reference. IVORY EXTERIOR: Present the character in a luminous gallery, wearing sculptural ivory tailoring against raw linen, cotton-rag paper, and unglazed porcelain in diffused north-window daylight. OBSIDIAN INTERIOR: Present the same character in a private nocturnal atelier, wearing matte charcoal couture beside a covered mirror, black glass, and a closed archival folio under pale lavender rim light and restrained mineral shadows. Maintain identical canonical facial identity across both compositions. Neither portrait represents a superior or more authentic self. Precise bilateral composition, subtle silver-halide grain, museum print quality, no logos. OMNI LOOP · BIFOCAL STUDY · EXTERIOR / INTERIOR.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.interiorBifocalSelf,
+        },
+        {
+          id: 'ol_003_p4',
+          pageNumber: 4,
+          layoutType: 'editorial-spread',
+          headline: '04 · The Spider Web of References — The Architecture of Association',
+          subhead: 'INTERIOR STUDY 004 · THE CORPS · SPIDER WEB · SPATIAL INSTALLATION ART',
+          bodyCopy:
+            'A physical art installation representing curated references, taste, and creative lineage. Fine platinum threads suspended between blackened brass frames hold only the fragments you explicitly attach—a metaphor for creative association and the construction of taste, never an uninvited map of your private archive.',
+          imagePrompt:
+            'Stage *Mimi as the artist of an elaborate spatial installation inside a nocturnal Futurist Victorian gallery. Thousands of delicate silver threads form an architectural spiderweb suspended between blackened brass frames. Within the web, arrange selected photographs, textile samples, miniature paintings, typographic fragments, porcelain studies, and small optical glass objects. Use only the references explicitly attached to this casting scene as source material. Position *Mimi at the center of the installation, dressed in sculptural black silk and silver-thread embroidery, carefully arranging one fragment. Obsidian architecture, platinum filaments, pale lavender reflections, exquisite negative space. OMNI LOOP · THE CORPS · INTERIOR STUDY 004.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.interiorSpiderWeb,
+        },
+        {
+          id: 'ol_003_p5',
+          pageNumber: 5,
+          layoutType: 'museum-label',
+          headline: '05 · The Editorial Seal — The Final Aperture',
+          subhead: 'INTERIOR STUDY 005 · ROTTING → BLOOMING · RETURN TO THE NORTH WINDOW',
+          bodyCopy:
+            'Mimi chooses one artwork to exhibit inside an illuminated glass vitrine, leaving the remainder inside closed archival cabinets. One shaft of soft ivory morning daylight pierces the nocturnal obsidian chamber beside a tiny porcelain swan—reintroducing the Blooming light of MIMI-IGIN and completing the loop.',
+          imagePrompt:
+            'Create the concluding fine-art plate of the Omni Loop trilogy, featuring *Mimi as the curator of their own retrospective. Inside a monumental obsidian gallery, place one deliberately selected artwork within an illuminated museum vitrine. Behind the character, closed archival cabinets preserve the remaining collection. Dress *Mimi in an architectural garment combining matte-black silk with a single ivory porcelain ornament. Position the character beside the display, holding a cream exhibition catalogue and a small wax-sealed folio. Introduce a subtle white swan motif through a porcelain sculpture or engraved archival seal. One shaft of soft ivory daylight enters the nocturnal chamber, contrasting with pale lavender architectural rim light. Serious contemporary museum photography, cinematic stillness, silver-halide grain, no commercial logos. OMNI LOOP HOUSE PRESS · THE EDITORIAL SEAL · END OF LOOP 001.',
+          originalMediaUrl: OMNI_LOOP_MEDIA.interiorEditorialSeal,
         },
       ],
       dollCastingPlate: {
-        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-MENT',
-        title: 'Split Your Mimi Into the Obsidian Interior Cutaway',
+        plateCode: 'PLATE IV · PASSPORT CASTING · MIMI-MENT · INTERIOR STUDIES',
+        title: 'Curate Your Interior — MIMI-MENT Casting Plate',
         subtitle:
-          'Buildable nocturnal obsidian cutaway prompt wired to your Doll Passport. Contrast serene porcelain stillness against exposed mechanical optics, dashed blueprint grids, or reflective memory mosaics.',
-        sceneSetting: 'Stark matte obsidian split plate · Porcelain bust vs exposed clockwork cutaway · Dashed blueprint frame · Pale lavender (#B79CED) rim light',
-        referenceImageUrl: OMNI_LOOP_MEDIA.interiorCover,
+          'Cast your Doll into the five Obsidian Cybernetics Interior Studies (TN-OL-03 · Frozen & Rotting Season). Upload a portrait to mint a new private Doll directly from this edition, or select your saved Doll to compose your cutaway, Unit 7 archive, bifocal diptych, web installation, or final editorial seal.',
+        sceneSetting:
+          'Obsidian Cybernetics · Obsidian (#0F1011) · Interior Lavender (#B79CED) · Bifocal Ivory (#FAF8F5) · Oxidized Silver (#777780) · Blackened Wool (#39373D) · Archival Linen (#C7B9A6)',
+        referenceImageUrl: OMNI_LOOP_MEDIA.interiorEditorialSeal,
         defaultDollPlaceholder: '*Mimi',
-        wardrobeCue: 'Minimalist matte-charcoal architectural silhouette framing porcelain collarbone and delicate mechanical cutaway detail',
-        lightingCue: 'High-contrast obsidian shadow with crisp alabaster speculars, restrained pale lavender (#B79CED) edge light, fine darkroom static grain',
-        accountMotifTag: '🕷️ Spider Web · 👻 Ghost Mode · Frozen / Rotting Season',
+        wardrobeCue:
+          'Sculptural charcoal wool, matte-black silk with silver-thread embroidery, or single ivory porcelain collar ornament',
+        lightingCue:
+          'Biofragment / Merge (TN-OL-03): low-key nocturnal exposure, silver-halide static grain, alabaster speculars, pale lavender (#B79CED) edge light',
+        accountMotifTag: 'Obsidian Cybernetics · Frozen / Rotting · Private Archive',
         recommendedRecipeId: 'omni_biofragment_merge',
         promptTemplate:
-          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) in a high-contrast obsidian split-frame archival study contrasting two states: on one half, {{DOLL_TAG}} sculpted as an unglazed porcelain doll with an intricate exposed mechanical eye and clockwork cranium cutaway; on the opposite half, an inverted serene portrait of {{DOLL_TAG}} resting inside a fine dashed technical blueprint frame. Lighting: velvety matte-obsidian negative blacks with crisp alabaster highlights, restrained pale lavender (#B79CED) architectural rim light, and tactile silver-halide static grain. Mood: Frozen and Rotting season Ghost Mode 👻 interiority, preserving exact facial likeness and composure with zero logos.',
+          'Cast {{DOLL_TAG}} (Doll Passport likeness reference for {{DOLL_NAME}}) in the concluding fine-art plate of the Omni Loop trilogy: The Editorial Seal.\n\nInside a monumental obsidian gallery, place one deliberately selected artwork within an illuminated museum vitrine. Behind the character, closed archival cabinets preserve the remaining collection.\n\nDress {{DOLL_TAG}} in an architectural garment combining matte-black silk with a single ivory porcelain ornament, holding a cream exhibition catalogue and a small wax-sealed folio, beside a tiny white porcelain swan sculpture.\n\nUse one shaft of soft ivory morning daylight entering the nocturnal chamber, contrasting with restrained pale lavender (#B79CED) architectural rim light and silver-halide grain.\n\nCollection policy: private by default, preserve canonical Doll, explicit publication approval required, account avatar untouched.\n\nOMNI LOOP HOUSE PRESS · MIMI-MENT · THE EDITORIAL SEAL · END OF LOOP 001.',
       },
       continuumDispatches: [
         {
@@ -1598,24 +1695,24 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           stamp: 'SALON RECORD · BURNING',
           headline: 'Before Midnight Fell: Inside the Five-Mimi Casting That Set Burning Season Alight',
           excerpt:
-            'Re-read the Rue Saint-Honoré dossier—sculptural wool, antique gold, and the Black Swan 🦢 quorum that left The Corps 🕷️ scrambling for the contact sheet.',
+            'Re-read the Rue Saint-Honoré dossier—Rococo Cybernetics, antique gold, and the five chronological Expositions.',
           motifs: ['🦢 Black Swan', '🕷️ The Corps', 'Burning Season'],
-          ctaLabel: 'Revisit Episode 002 Casting',
+          ctaLabel: 'Revisit Episode 002 Expositions',
         },
       ],
       bifocalComparisonTable: EDITION_003_BIFOCAL_TABLE,
       studioFieldGuide: {
-        code: 'STUDIO FIELD GUIDE · 003',
-        title: 'Prepare your Mimi for publication',
+        code: 'STUDIO FIELD GUIDE · 003 · CURATE YOUR INTERIOR',
+        title: 'Author your visibility (Private Archive & Editorial Seal)',
         subtitle:
-          'Publication in Mimi is always an explicit, reversible choice—never an automatic broadcast.',
+          'Complete the 14-preset Omni Loop trilogy: 4 in MIMI-IGIN (Become Mimi) + 5 in MIMI-AUTE (Collect Yourself Across Time) + 5 in MIMI-MENT (Curate Your Interior).',
         steps: [
-          'Keep works-in-progress private inside your workspace archive as long as you wish; unpublished drafts never appear in public Proscenium listings.',
-          'When an edition is ready to inspect, open Publish / Publish Live from your zine to review its Public Aperture summary—confirming that private Doll conditioning photos, Tailor directives, and internal Pocket notes stay withheld.',
-          'For multi-channel release packages, use Lift Verification inside The Loom to audit provenance and disclosures before authorizing dispatch.',
+          'Frozen (Preservation): keep works-in-progress private inside your workspace archive as long as you wish; unpublished drafts never appear in public Proscenium listings.',
+          'Rotting (Transformation): rework, fragment, or reinterpret prior drafts and Expositions in Darkroom and Studio without overwriting your canonical Doll.',
+          'When ready, inspect Public Aperture in Publish / Publish Live to verify that private Doll conditioning portraits, Tailor directives, and internal notes stay withheld.',
           'Inside The Foundry, pair Bifocal Ivory Editorial and Bifocal Obsidian Dossier plate presets whenever an edition calls for both exterior daylight and interior archival depth.',
         ],
-        note: 'Pale lavender (#B79CED) and obsidian (#0F1011) belong strictly to interior plate treatments—Mimi’s core workspace theme remains untouched.',
+        note: 'Proposed preset · omni-loop.mimi-ment.interior-studies (OL-003-INT-00 → OL-003-INT-04) · visibility=private · allowPublication=false · requireExplicitPublicationApproval=true · updateAccountAvatar=false.',
         actionKind: 'review_edition',
         actionLabel: 'Review your edition',
       },
@@ -1628,11 +1725,11 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           targetId: 'omni_biofragment_merge',
           sourceEditionSlug: 'omni-loop-003-the-interior',
           capabilityNote:
-            'Saves the obsidian + pale-lavender archive Darkroom recipe to your cabinet. Independent of any sequential pipeline.',
+            'Saves the Obsidian Cybernetics (#0F1011 · #B79CED) archive Darkroom recipe to your cabinet. Independent of any sequential pipeline.',
           editorialNote:
             'Nocturnal archive tonal study authored for MIMI-MENT.',
-          previewBeforeUrl: OMNI_LOOP_MEDIA.interiorCover,
-          previewAfterUrl: OMNI_LOOP_MEDIA.interiorCover,
+          previewBeforeUrl: OMNI_LOOP_MEDIA.interiorUnit7,
+          previewAfterUrl: OMNI_LOOP_MEDIA.interiorArchitecture,
         }),
         buildCollectibleRef({
           id: 'obj_ol_003_foundry_obsidian',
@@ -1645,8 +1742,8 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
             'Available directly in The Foundry starter gallery for any zine composition, paired with Bifocal Ivory Editorial.',
           editorialNote:
             'Bifocal Flip interior plate grammar—leaves Mimi’s global application theme untouched.',
-          previewBeforeUrl: OMNI_LOOP_MEDIA.originCover,
-          previewAfterUrl: OMNI_LOOP_MEDIA.interiorCover,
+          previewBeforeUrl: OMNI_LOOP_MEDIA.interiorBifocalSelf,
+          previewAfterUrl: OMNI_LOOP_MEDIA.interiorEditorialSeal,
         }),
       ],
       craftVocabulary: EDITION_003_VOCAB,

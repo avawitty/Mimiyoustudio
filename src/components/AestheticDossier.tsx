@@ -107,7 +107,6 @@ import {
   Compass,
   Edit3,
   Camera,
-  Printer,
   CheckCircle2,
   RefreshCw,
   FolderOpen,
@@ -123,6 +122,7 @@ import {
   X,
   ChevronRight,
   ArrowRight,
+  ArrowUpRight,
   Quote,
   Loader2,
 } from 'lucide-react';
@@ -488,13 +488,15 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     setDossier(refreshed);
   };
 
-  const handleManualReconcile = () => {
+  const handleSyncAndSaveVersion = () => {
     const reconciled = reconcileAccountAestheticDossier(uid, profile, {
       userEmail: user?.email,
     });
     setDossier(reconciled);
+    const updatedSnaps = saveLocalDossierSnapshot(reconciled, uid);
+    setSnapshots(updatedSnaps);
     triggerToast(
-      `Reconciled Dossier with ${reconciled.accountAudit?.totalArtifactsAnalyzed || 0} account artifacts (${reconciled.accountAudit?.coverageScore || 100}% coverage).`
+      `Synced ${reconciled.accountAudit?.totalArtifactsAnalyzed || 0} artifacts and saved snapshot ${updatedSnaps[0].versionLabel}.`
     );
   };
 
@@ -1301,50 +1303,35 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
               type="button"
               data-testid="dossier-header-jsonld-btn"
               onClick={() => setShowJsonLdModal(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#109E6C]/50 bg-[#109E6C]/10 text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] px-3.5 py-2 rounded-2xl border border-[#109E6C]/35 bg-white dark:bg-[#161513] text-[#0D7A53] dark:text-emerald-300 hover:border-[#0D7A53] hover:bg-[#FAF8F5] dark:hover:bg-white/5 font-mono text-[10px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              title="View and export the structured Machine Reading dossier"
             >
               <FileJson size={13} />
               <span>
-                JSON-LD{dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}
+                Machine Reading{dossier.jsonLdSources?.length ? ` (${dossier.jsonLdSources.length})` : ''}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={handleManualReconcile}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-[#109E6C] font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              data-testid="dossier-header-sync-snapshot-btn"
+              onClick={handleSyncAndSaveVersion}
+              className="min-h-[40px] px-3.5 py-2 rounded-2xl border border-black/10 dark:border-white/15 bg-white dark:bg-[#161513] text-[#141413] dark:text-stone-100 hover:border-black/25 hover:bg-[#FAF8F5] dark:hover:bg-white/5 font-mono text-[10px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              title="Sync live account artifacts and save a versioned historical snapshot"
             >
-              <RefreshCw size={13} className="text-[#109E6C]" />
-              <span>Reconcile</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCreateSnapshot}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-mono text-[10px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <History size={13} className="text-[#109E6C]" />
-              <span>Snapshot</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handlePrintDossier}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text transition-colors cursor-pointer"
-              title="Print / Export Dossier Folio"
-              aria-label="Print dossier folio"
-            >
-              <Printer size={15} />
+              <RefreshCw size={13} className="text-[#0D7A53] dark:text-emerald-300" />
+              <span>Sync &amp; Save Version</span>
             </button>
 
             {onOpenTailor && (
               <button
                 type="button"
+                data-testid="dossier-header-tailor-link"
                 onClick={onOpenTailor}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white hover:opacity-95 font-mono text-[10px] font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3 py-2 rounded-2xl text-[#141413] dark:text-stone-200 hover:text-[#0D7A53] dark:hover:text-emerald-300 font-mono text-[10px] font-medium underline underline-offset-4 decoration-black/20 dark:decoration-white/25 hover:decoration-[#0D7A53] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Sliders size={13} />
-                <span>Open Tailor</span>
+                <span>Tailor Profile</span>
+                <ArrowUpRight size={13} aria-hidden="true" />
               </button>
             )}
           </div>

@@ -2148,6 +2148,7 @@ export interface DollPassportCastingPlate {
   lightingCue?: string;
   accountMotifTag?: string;
   recommendedRecipeId?: string;
+  castingRepertoireKey?: 'biofragment_merge' | 'supermodel_cult' | 'the_interior';
 }
 
 export type EditorialEmblemSymbolKey =

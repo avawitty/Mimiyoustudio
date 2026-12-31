@@ -3447,6 +3447,36 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             </div>
           )}
 
+          {(zine.content?.sessionProvenance?.effortMode === 'lite' ||
+            zine.content?.studioConfig?.studio?.mode === 'lite' ||
+            (zine.content as { __mimiEffortMode?: string })?.__mimiEffortMode === 'lite') && (
+            <div
+              data-testid="reader-outline-mode-banner"
+              className="rounded-2xl border border-black/10 bg-[#FAF8F5] px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-[#0D7A53]">
+                Outline Mode · Writer’s Template
+              </span>
+              <span className="font-sans text-xs text-neutral-700">
+                Composed as a structured draft scaffold (thesis, key beat &amp; prompt) to expand in your own voice.
+              </span>
+            </div>
+          )}
+
+          {Boolean((zine.content as { __mimiSummaryTruncated?: boolean })?.__mimiSummaryTruncated) && (
+            <div
+              data-testid="reader-summary-truncated-banner"
+              className="rounded-2xl border border-amber-300/60 bg-amber-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] font-semibold text-amber-900">
+                Cloud Summary Preview
+              </span>
+              <span className="font-sans text-xs text-amber-900/90">
+                Showing a shortened legacy cloud summary; open on the authoring device to view the full unfragmented draft.
+              </span>
+            </div>
+          )}
+
           {/* Edition Masthead + Narrative Essay (or Image-Forward Monograph Threshold when authored) */}
           {zine.content.archiveFrontispiece ? (
             <EditorialArchiveFrontispieceCard
