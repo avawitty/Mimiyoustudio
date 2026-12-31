@@ -611,7 +611,7 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
         {/* Clean 4-preset grid — no search/filter/sort clutter */}
         <div
           data-testid="editorial-preset-grid"
-          className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
         >
           {ORDERED_EDITORIAL_PRESETS.map((preset) => {
             const active = presentation.preset === preset.id;

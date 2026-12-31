@@ -54,10 +54,10 @@ export const PocketEditionInstallStrip: React.FC<PocketEditionInstallStripProps>
         >
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/assets/aistudio/Mimi.You_Logo_be5cddc0.png"
+              src="/assets/aistudio/mimi-app-icon-light_5e4e9555.png"
               alt=""
               aria-hidden="true"
-              className="w-9 h-9 rounded-xl border border-nous-border bg-[#FDFBF7] object-cover shrink-0"
+              className="w-9 h-9 rounded-xl border border-nous-border bg-[#F4F0E6] object-cover shrink-0"
             />
             <div className="min-w-0">
               <p className="font-serif italic text-base text-nous-text leading-snug">

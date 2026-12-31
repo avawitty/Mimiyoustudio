@@ -297,7 +297,7 @@ export const StudioFoundryPicker: React.FC<StudioFoundryPickerProps> = ({
               ) : (
                 <ImagePlus size={12} />
               )}
-              <span>Pull Default PNG</span>
+              <span>{activePreset.isDefault ? 'Pull Default PNG' : 'Pull Active PNG'}</span>
             </button>
           )}
           {onOpenFoundryChamber && (

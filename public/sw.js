@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mimi-pocket-shell-v8';
+const CACHE_NAME = 'mimi-pocket-shell-v9';
 const APP_SHELL_ASSETS = [
   '/manifest.json',
   '/favicon.ico',
@@ -8,7 +8,7 @@ const APP_SHELL_ASSETS = [
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
   '/apple-touch-icon.png',
-  '/assets/aistudio/Mimi.You_Logo_be5cddc0.png',
+  '/assets/aistudio/mimi-app-icon-light_5e4e9555.png',
 ];
 
 self.addEventListener('install', (event) => {

@@ -5075,6 +5075,24 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 setApprovalStatus('draft');
               }}
             />
+
+            {(() => {
+              const summaryPresentation = derivePresentationFromTailorCalibration(calibration);
+              const summaryTokens = resolveEditorialPresentationTokens(summaryPresentation);
+              return (
+                <p
+                  data-testid="tailor-preview-layout-summary"
+                  className="pt-2 border-t border-nous-border/50 font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span>
+                    {summaryPresentation.preset.replace(/-/g, ' ')} · {summaryPresentation.readingMode}
+                  </span>
+                  <span>
+                    {summaryTokens.fonts.pairing.displayName} + {summaryTokens.fonts.pairing.bodyName} · {summaryTokens.optical.scalePct}%
+                  </span>
+                </p>
+              );
+            })()}
           </section>
 
           {/* Voice & Boundaries Group: Register, Lineage, Boundaries, Intent & Frequency */}

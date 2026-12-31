@@ -14,6 +14,38 @@ import {
 } from './services/mediaBlobVault';
 import './index.css';
 
+const DEFAULT_APP_ICON_URL = '/assets/aistudio/mimi-app-icon-light_5e4e9555.png';
+
+function ensureDefaultAppIcons() {
+  if (typeof document === 'undefined' || !document.head) return;
+  const specs: Array<{ rel: string; href: string; type?: string; sizes?: string }> = [
+    { rel: 'icon', href: '/favicon.ico', type: 'image/x-icon' },
+    { rel: 'shortcut icon', href: DEFAULT_APP_ICON_URL, type: 'image/png' },
+    { rel: 'icon', href: DEFAULT_APP_ICON_URL, type: 'image/png', sizes: '720x720' },
+    { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
+  ];
+  for (const spec of specs) {
+    const selector = spec.sizes
+      ? `link[rel="${spec.rel}"][sizes="${spec.sizes}"]`
+      : spec.type
+      ? `link[rel="${spec.rel}"][type="${spec.type}"]`
+      : `link[rel="${spec.rel}"]`;
+    let link = document.head.querySelector(selector) as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = spec.rel;
+      if (spec.type) link.type = spec.type;
+      if (spec.sizes) link.sizes = spec.sizes;
+      document.head.appendChild(link);
+    }
+    if (!link.getAttribute('href')) {
+      link.href = spec.href;
+    }
+  }
+}
+
+ensureDefaultAppIcons();
+
 installMobileRuntimeGuards({
   onLowMemory: () => {
     void import('./services/controlledOverflow')
