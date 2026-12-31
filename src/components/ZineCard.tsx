@@ -293,6 +293,27 @@ export const ZineCard: React.FC<ZineCardProps> = ({
                       </div>
                     ))}
                   </dl>
+                  {dossierSummary.citations.length > 0 && (
+                    <div className="pt-2 border-t border-nous-border/60 space-y-1">
+                      <span className="block font-mono text-[9px] uppercase tracking-[0.14em] text-nous-subtle">
+                        Color &amp; Type Citations
+                      </span>
+                      <ul className="space-y-1 text-[9.5px] leading-snug text-nous-subtle">
+                        {dossierSummary.citations.map((cite) => (
+                          <li key={`${cite.scope}-${cite.id}`}>
+                            <span className="font-mono text-[8.5px] uppercase tracking-[0.08em] text-nous-text">
+                              {cite.scope === 'color' ? 'Color' : 'Type'}
+                            </span>{' '}
+                            · <span className="text-nous-text">{cite.authors}</span> ({cite.year}),{' '}
+                            <em>{cite.title}</em>{' '}
+                            <span className="font-mono text-[8.5px] uppercase opacity-80">
+                              [{cite.basis}]
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

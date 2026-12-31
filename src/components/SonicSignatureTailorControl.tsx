@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Music, Sparkles, ChevronDown, ChevronUp, RefreshCw, X, Upload, Trash2 } from 'lucide-react';
+import { Music, Sparkles, ChevronDown, ChevronUp, RefreshCw, X, Upload, Trash2, Share2, Download } from 'lucide-react';
 import {
   SonicColophonMode,
   SonicColophonSpec,
@@ -15,9 +15,11 @@ import {
 } from '../services/sonicSignatureService';
 import { useOptionalUser } from '../contexts/UserContext';
 import {
+  downloadAudioAsset,
   extractAudioFileFromDataTransfer,
   ingestDroppedAudioFile,
   resolvePlayableAudioUrl,
+  resolveShareableAudioUrl,
 } from '../utils/audioAssetIntake';
 
 interface SonicSignatureTailorControlProps {
@@ -70,7 +72,7 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
   const [generationNotice, setGenerationNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<'success' | 'error' | 'auth'>('success');
 
-  useEffect(() => {
+  const syncFromStore = () => {
     const sig = loadSonicSignature(userId);
     setSignature(sig);
     const storedMode = sig.perZineModes?.[targetKey] || 'query_curated';
@@ -90,6 +92,25 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
     setAttachedTrackTitle(resolved?.audioTrackTitle);
     setAttachedSourceType(resolved?.audioSourceType);
     onChangeSonicSpec?.(resolved);
+  };
+
+  useEffect(() => {
+    syncFromStore();
+    const handleExternalUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent<SonicSignatureConfig>).detail;
+      if (detail && detail.userId !== userId) return;
+      const sig = detail || loadSonicSignature(userId);
+      setSignature(sig);
+      const spec = sig.perZineSpecs?.[targetKey];
+      const refUrl = spec?.audioAssetUrl || sig.audioAssetReferences?.[targetKey] || null;
+      setAttachedAudioUrl(refUrl);
+      setAttachedTrackTitle(spec?.audioTrackTitle);
+      setAttachedSourceType(spec?.audioSourceType);
+    };
+    window.addEventListener('mimi:sonic-signature-updated', handleExternalUpdate);
+    return () => {
+      window.removeEventListener('mimi:sonic-signature-updated', handleExternalUpdate);
+    };
   }, [userId, targetKey]);
 
   useEffect(() => {
@@ -278,14 +299,77 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
         playbackUrl: asset.playbackUrl,
       });
       setNoticeTone('success');
-      setGenerationNotice(`Attached "${asset.trackTitle}" — replaces Lyria jingle on the monograph.`);
-      setTimeout(() => setGenerationNotice(null), 4000);
+      setGenerationNotice(
+        `Saved "${asset.trackTitle}" in Sonic Direction — attached to this issue and replaces the Lyria jingle.`
+      );
+      setTimeout(() => setGenerationNotice(null), 4500);
     } catch (err: any) {
       setNoticeTone('error');
       setGenerationNotice(err?.message || 'Could not load audio file.');
     } finally {
       setIsUploadingMp3(false);
     }
+  };
+
+  const handleShareAttachedAudio = async () => {
+    if (!attachedAudioUrl) return;
+    const effectiveUid = userCtx?.user?.uid || userId;
+    const shareTitle = attachedTrackTitle || currentSpec?.title || 'Soundtrack';
+    const shareUrl = await resolveShareableAudioUrl({
+      audioUrl: attachedAudioUrl,
+      userId: effectiveUid,
+      filename: shareTitle,
+    });
+    if (shareUrl) {
+      if (shareUrl !== attachedAudioUrl) {
+        const nextSpec = saveEditionSonicPreference({
+          userId,
+          zineId: targetKey,
+          mode: colophonMode === 'omitted' ? 'overridden' : colophonMode,
+          stylePrompt: colophonMode === 'query_curated' ? undefined : activePromptInput,
+          preCompositionNotes,
+          presetId: colophonMode === 'query_curated' ? null : selectedPresetId,
+          audioAssetUrl: shareUrl,
+          audioTrackTitle: attachedTrackTitle,
+          audioSourceType: attachedSourceType || 'lyria',
+        });
+        setAttachedAudioUrl(shareUrl);
+        setAttachedPlaybackUrl(shareUrl);
+        onChangeSonicSpec?.(nextSpec);
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: shareTitle, url: shareUrl });
+          return;
+        } catch {
+          // Fall back to clipboard copy
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setNoticeTone('success');
+        setGenerationNotice(`Copied shareable link for "${shareTitle}".`);
+        setTimeout(() => setGenerationNotice(null), 3500);
+        return;
+      } catch {
+        setNoticeTone('error');
+        setGenerationNotice('Could not copy audio link automatically.');
+        return;
+      }
+    }
+    const downloaded = await downloadAudioAsset(attachedAudioUrl, shareTitle);
+    setNoticeTone(downloaded ? 'success' : 'error');
+    setGenerationNotice(
+      downloaded
+        ? `Downloaded "${shareTitle}". Sign in to create a shareable link.`
+        : 'Could not share audio while offline.'
+    );
+    setTimeout(() => setGenerationNotice(null), 4000);
+  };
+
+  const handleDownloadAttachedAudio = async () => {
+    if (!attachedAudioUrl) return;
+    await downloadAudioAsset(attachedAudioUrl, attachedTrackTitle || currentSpec?.title || 'soundtrack');
   };
 
   const handleClearAttachedAudio = () => {
@@ -584,12 +668,14 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                     <span className="font-mono text-[9.5px] uppercase tracking-wider text-nous-text font-semibold block">
                       {attachedSourceType === 'uploaded_mp3' && attachedTrackTitle
                         ? `Custom MP3 Active · ${attachedTrackTitle}`
+                        : attachedAudioUrl
+                        ? `Lyria Jingle Ready · ${currentSpec?.title || 'Score'}`
                         : 'Drop MP3 to Replace Lyria Jingle'}
                     </span>
                     <span className="font-sans text-[11px] text-nous-subtle block">
                       {isDraggingAudio
                         ? 'Release to attach track to this monograph'
-                        : 'Plays directly from the monograph audio player (.mp3, .wav, .m4a)'}
+                        : 'Attached to this issue & shareable with the zine (.mp3, .wav, .m4a)'}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -607,14 +693,32 @@ export const SonicSignatureTailorControl: React.FC<SonicSignatureTailorControlPr
                       <span>{attachedAudioUrl ? 'Replace MP3' : 'Upload MP3'}</span>
                     </button>
                     {attachedAudioUrl && (
-                      <button
-                        type="button"
-                        onClick={handleClearAttachedAudio}
-                        title="Remove custom track"
-                        className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleShareAttachedAudio()}
+                          title="Copy shareable audio link"
+                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-[#109E6C] hover:border-[#109E6C] transition-colors cursor-pointer"
+                        >
+                          <Share2 size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadAttachedAudio()}
+                          title="Download audio file"
+                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text/50 transition-colors cursor-pointer"
+                        >
+                          <Download size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleClearAttachedAudio}
+                          title="Remove custom track"
+                          className="p-1.5 rounded-lg border border-nous-border text-nous-subtle hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

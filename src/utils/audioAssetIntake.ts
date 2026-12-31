@@ -248,3 +248,168 @@ export async function ingestDroppedAudioFile(params: {
     storageMode: 'inline',
   };
 }
+
+/**
+ * Persists a generated/inline audio data URL (e.g., Lyria jingle render) durably so it is
+ * never silently dropped by localStorage size caps.
+ * - Signed-in cloud users upload to public Firebase Storage so shared zines play it everywhere.
+ * - Local/offline users store large clips in IndexedDB (`idb-audio://...`).
+ */
+export async function persistAudioDataUrlDurably(params: {
+  audioUrl: string;
+  userId?: string;
+  filename?: string;
+}): Promise<{ audioUrl: string; playbackUrl: string; storageMode: 'cloud' | 'idb' | 'inline' }> {
+  const trimmed = (params.audioUrl || '').trim();
+  if (!trimmed) {
+    return { audioUrl: '', playbackUrl: '', storageMode: 'inline' };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return { audioUrl: trimmed, playbackUrl: trimmed, storageMode: 'cloud' };
+  }
+  if (trimmed.startsWith(AUDIO_IDB_PREFIX)) {
+    const playback = (await resolvePlayableAudioUrl(trimmed)) || trimmed;
+    return { audioUrl: trimmed, playbackUrl: playback, storageMode: 'idb' };
+  }
+  if (!trimmed.startsWith('data:audio/')) {
+    return { audioUrl: trimmed, playbackUrl: trimmed, storageMode: 'inline' };
+  }
+
+  const mimeMatch = trimmed.match(/^data:(audio\/[^;,]+)/i);
+  const mimeType = mimeMatch ? mimeMatch[1].toLowerCase() : 'audio/mpeg';
+  const ext = mimeType.includes('wav')
+    ? '.wav'
+    : mimeType.includes('mp4') || mimeType.includes('m4a')
+    ? '.m4a'
+    : mimeType.includes('ogg')
+    ? '.ogg'
+    : '.mp3';
+  const safeStem = (params.filename || `jingle_${Date.now()}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48) || `jingle_${Date.now()}`;
+  const fullFilename = `${safeStem}${ext}`;
+
+  let blob: Blob | null = null;
+  try {
+    const res = await fetch(trimmed);
+    if (res.ok) blob = await res.blob();
+  } catch {
+    blob = null;
+  }
+
+  if (params.userId && isCloudUser(params.userId) && blob) {
+    try {
+      const cloudUrl = await uploadMediaToStorage(params.userId, 'echoes', blob, fullFilename, {
+        scope: 'public',
+      });
+      if (/^https?:\/\//i.test(cloudUrl)) {
+        return { audioUrl: cloudUrl, playbackUrl: cloudUrl, storageMode: 'cloud' };
+      }
+    } catch {
+      try {
+        const privateUrl = await uploadMediaToStorage(params.userId, 'echoes', blob, fullFilename, {
+          scope: 'private',
+        });
+        if (/^https?:\/\//i.test(privateUrl)) {
+          return { audioUrl: privateUrl, playbackUrl: privateUrl, storageMode: 'cloud' };
+        }
+      } catch {
+        // Fall through to IndexedDB storage
+      }
+    }
+  }
+
+  if (blob && blob.size > 150 * 1024) {
+    const idbUrl = await storeLocalAudioBlob(blob, fullFilename);
+    if (idbUrl) {
+      const objectUrl = URL.createObjectURL(blob);
+      resolvedObjectUrlCache.set(idbUrl, objectUrl);
+      return { audioUrl: idbUrl, playbackUrl: objectUrl, storageMode: 'idb' };
+    }
+  }
+
+  return { audioUrl: trimmed, playbackUrl: trimmed, storageMode: 'inline' };
+}
+
+/**
+ * Ensures an attached MP3 or Lyria jingle has a publicly shareable HTTPS URL when possible.
+ * Materializes `idb-audio://` and `data:audio/` clips for signed-in cloud users.
+ */
+export async function resolveShareableAudioUrl(params: {
+  audioUrl: string;
+  userId?: string;
+  filename?: string;
+}): Promise<string | null> {
+  const trimmed = (params.audioUrl || '').trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+
+  if (trimmed.startsWith(AUDIO_IDB_PREFIX)) {
+    if (!params.userId || !isCloudUser(params.userId)) return null;
+    const blob = await loadLocalAudioBlob(trimmed);
+    if (!blob) return null;
+    const safeStem = (params.filename || `track_${Date.now()}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48) || `track_${Date.now()}`;
+    const ext = blob.type.includes('wav')
+      ? '.wav'
+      : blob.type.includes('mp4') || blob.type.includes('m4a')
+      ? '.m4a'
+      : blob.type.includes('ogg')
+      ? '.ogg'
+      : '.mp3';
+    try {
+      const uploaded = await uploadMediaToStorage(
+        params.userId,
+        'echoes',
+        blob,
+        `${safeStem}${ext}`,
+        { scope: 'public' }
+      );
+      return /^https?:\/\//i.test(uploaded) ? uploaded : null;
+    } catch {
+      return null;
+    }
+  }
+
+  if (trimmed.startsWith('data:audio/') && params.userId && isCloudUser(params.userId)) {
+    const persisted = await persistAudioDataUrlDurably(params);
+    return /^https?:\/\//i.test(persisted.audioUrl) ? persisted.audioUrl : null;
+  }
+
+  return null;
+}
+
+/**
+ * Triggers a clean browser download for an attached MP3 or Lyria jingle render.
+ */
+export async function downloadAudioAsset(audioUrl: string, title?: string): Promise<boolean> {
+  if (typeof document === 'undefined' || !audioUrl) return false;
+  const playable = await resolvePlayableAudioUrl(audioUrl);
+  if (!playable) return false;
+  const safeName = (title || 'mimi-soundtrack')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || 'mimi-soundtrack';
+  const ext = playable.includes('audio/wav') || /\.wav(\?|$)/i.test(playable)
+    ? '.wav'
+    : playable.includes('audio/mp4') || /\.m4a(\?|$)/i.test(playable)
+    ? '.m4a'
+    : playable.includes('audio/ogg') || /\.ogg(\?|$)/i.test(playable)
+    ? '.ogg'
+    : '.mp3';
+  const link = document.createElement('a');
+  link.href = playable;
+  link.download = `${safeName}${ext}`;
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  return true;
+}
+

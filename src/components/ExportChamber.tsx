@@ -188,7 +188,21 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
         ? currentPub?.shareToken
         : getStoredStableShareToken(zine.id);
 
-      const result = await publishConfirmedEdition(zine, visibility, {
+      const effectiveShareBrandingMode: 'cover' | 'calibration' =
+        manifest.shareBrandingMode ||
+        zine.shareBrandingMode ||
+        zine.content?.shareBrandingMode ||
+        'cover';
+      const zineToPublish = {
+        ...zine,
+        shareBrandingMode: effectiveShareBrandingMode,
+        content: {
+          ...zine.content,
+          shareBrandingMode: effectiveShareBrandingMode,
+        },
+      };
+
+      const result = await publishConfirmedEdition(zineToPublish, visibility, {
         ...options,
         allowEmbed: effectiveAllowEmbed,
         allowSearchIndexing: effectiveAllowSearchIndexing,
@@ -205,6 +219,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
         visibility,
         slug,
         shareToken,
+        shareBrandingMode: effectiveShareBrandingMode,
         allowComments: options?.allowComments ?? true,
         allowDownload: options?.allowDownload ?? true,
         allowEmbed: effectiveAllowEmbed,
@@ -217,7 +232,7 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
       setIsPersistedPublication(visibility !== 'private');
       saveZineLocally(
         {
-          ...zine,
+          ...zineToPublish,
           slug,
           visibility,
           isPublic: visibility === 'public',
@@ -487,6 +502,36 @@ export const ExportChamber: React.FC<ExportChamberProps> = ({
                   isPublishing={isPublishing}
                   publishStatusNote={publishStatusNote}
                   publishError={publishError}
+                  shareBrandingMode={
+                    manifest.shareBrandingMode ||
+                    zine.shareBrandingMode ||
+                    zine.content?.shareBrandingMode ||
+                    'cover'
+                  }
+                  onChangeShareBrandingMode={(nextMode) => {
+                    const updatedManifest: PublicationEditionManifest = {
+                      ...manifest,
+                      shareBrandingMode: nextMode,
+                    };
+                    setManifest(updatedManifest);
+                    saveEditionManifest(updatedManifest);
+                    saveZineLocally(
+                      {
+                        ...zine,
+                        shareBrandingMode: nextMode,
+                        content: {
+                          ...zine.content,
+                          shareBrandingMode: nextMode,
+                        },
+                      },
+                      zine.userId
+                    );
+                    setPublishStatusNote(
+                      nextMode === 'calibration'
+                        ? 'Calibration card set as primary share & OpenGraph branding.'
+                        : 'Edition cover set as primary share & OpenGraph branding.'
+                    );
+                  }}
                   onPublishLink={(vis, opts) =>
                     handlePublishLink(vis, opts, { copyAfter: true, openReaderAfter: false })
                   }

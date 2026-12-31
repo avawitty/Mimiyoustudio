@@ -54,11 +54,11 @@ h1{font:normal clamp(2.7rem,8vw,6rem)/1 Georgia;letter-spacing:-.05em;margin:7vw
 p{max-width:58ch;white-space:pre-line}h1+p{font-size:1.45em;font-style:italic;max-width:42ch}
 .cta{display:inline-block;background:#231f1c;color:white;padding:.8rem 1.5rem;margin:1rem 0 4rem}
 .cta:hover{background:#943e24;color:white}section a{flex:1 1 210px}img{width:100%;aspect-ratio:4/5;object-fit:contain;background:#eeeae4}
-</style></head><body><nav><a href="/">Mimi::you</a><a href="/explore">Explore</a><a href="/journal">Journal</a></nav>
+</style></head><body><nav><a href="/">Mimi::you</a><a href="/colophon">Colophon</a><a href="/field-guide">Field Guide</a><a href="/explore">Explore</a><a href="/journal">Journal</a></nav>
 <main><h1>${escape(title)}</h1><p>${escape(description)}</p><p>${escape(body)}</p>
 <a class="cta" href="/">Open the studio →</a>
 <section aria-label="Studio editions">${editions.map(e=>`<a href="/z/${e.slug}"><img loading="lazy" alt="" src="${escape(e.coverImageUrl)}">${escape(e.title)}</a>`).join('')}</section>
-</main><footer>${links.filter(([key])=>key!==slug).map(link).join('')}</footer>
+</main><footer><a href="/colophon">Colophon</a><a href="/field-guide">Field Guide</a>${links.filter(([key])=>key!==slug).map(link).join('')}</footer>
 <button hidden id="allow-analytics">Allow Google Analytics for this page view and studio link clicks</button>
 <script src="/discovery-analytics.js" defer></script></body></html>`;
 }

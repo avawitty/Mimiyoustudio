@@ -75,11 +75,17 @@ import {
 } from '../utils/intellectualLineage';
 import { getAuthorizedOperationRecords } from '../utils/editorialCheckpoint';
 import {
+  downloadAudioAsset,
   extractAudioFileFromDataTransfer,
   ingestDroppedAudioFile,
+  persistAudioDataUrlDurably,
   resolvePlayableAudioUrl,
+  resolveShareableAudioUrl,
 } from '../utils/audioAssetIntake';
-import { resolveEditionSonicColophon } from '../services/sonicSignatureService';
+import {
+  resolveEditionSonicColophon,
+  saveEditionSonicPreference,
+} from '../services/sonicSignatureService';
 import { ContextColophonCard } from './ContextColophonCard';
 import { ShareZineModal } from './ShareZineModal';
 import { ZineCommentSection } from './ZineCommentSection';
@@ -207,6 +213,17 @@ import { isFoundationalPublicEdition } from '../utils/embedDistribution';
 import { ShareSheet } from './ShareSheet';
 import { SemioticTouchpointsPlate } from './SemioticTouchpointsPlate';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
+import { EditorialCalibrationPlate } from './EditorialCalibrationPlate';
+import { TasteReadingCard } from './TasteReadingCard';
+import {
+  buildTasteReadingSnapshot,
+  isPublishableTasteReadingPlate,
+} from '../utils/tasteReading';
+import {
+  compileEditorialCalibration,
+  mapEditorialRecordToIssueCssVars,
+  type EditorialCalibrationRecord,
+} from '../utils/aestheticCorrespondenceEngine';
 import {
   buildIssueCreationCelestialPlate,
   buildZinePlateFromPersonalProfile,
@@ -262,6 +279,7 @@ import {
   loadTailorPresentationDefault,
   normalizeEditorialPresentation,
   resolveEditorialPresentationTokens,
+  saveTailorPresentationDefault,
 } from '../utils/editorialPresentation';
 import { ZineFontStyleSelector } from './ZineFontStyleSelector';
 import { ZineFontPairingSelector } from './ZineFontPairingSelector';
@@ -1800,6 +1818,73 @@ export const AnalysisDisplay: React.FC<{
     [celestialCalibration.enabled, celestialCalibration.includedInPublication, isReadingMode]
   );
 
+  const editorialPlateTopics = useMemo(
+    () =>
+      (metadata.content.pages || []).map((p, idx) => ({
+        key: `plate-${idx + 1}`,
+        label: sanitizeEditorialCopy(p.headline || `Plate ${String(idx + 1).padStart(2, '0')}`),
+        summary: sanitizeEditorialCopy(p.bodyCopy || p.subhead || '').slice(0, 160),
+      })),
+    [metadata.content.pages]
+  );
+
+  const editorialCalibration = useMemo<EditorialCalibrationRecord>(() => {
+    if (metadata.content.editorialCalibration?.workingDirections) {
+      return metadata.content.editorialCalibration;
+    }
+    return compileEditorialCalibration({
+      issueId: metadata.id,
+      title: sanitizeEditorialCopy(metadata.title),
+      seedPrompt: metadata.content.seedPrompt,
+      summaryBrief:
+        metadata.content.expanded_reflection ||
+        metadata.content.oracular_mirror ||
+        metadata.abstract,
+      coreThesis:
+        metadata.conceptualThesis ||
+        metadata.content.oracular_mirror ||
+        metadata.content.structuralConclusion,
+      register: [metadata.tone, metadata.content.archetype_identity]
+        .filter(Boolean)
+        .join(' · '),
+      centralMetaphor: metadata.content.analysis?.centralMetaphor,
+      colorTheory: metadata.content.analysis?.colorTheory,
+      ambientDirection: metadata.content.ambientDirection,
+      recurringThemes: metadata.content.analysis?.recurringThemes,
+      emotionalPalette: metadata.content.analysis?.emotionalPalette,
+      vibeIndex: metadata.content.analysis?.vibeIndex,
+      visualPalette: metadata.content.analysis?.visualPalette,
+      markdownJson: {
+        title: metadata.title,
+        tone: metadata.tone,
+        archetype: metadata.content.archetype_identity,
+        analysis: metadata.content.analysis,
+        pages: editorialPlateTopics.map((p) => ({ label: p.label, summary: p.summary })),
+      },
+      plateTopics: editorialPlateTopics,
+    });
+  }, [
+    metadata.content.editorialCalibration,
+    metadata.id,
+    metadata.title,
+    metadata.content.seedPrompt,
+    metadata.content.expanded_reflection,
+    metadata.content.oracular_mirror,
+    metadata.content.structuralConclusion,
+    metadata.content.archetype_identity,
+    metadata.content.ambientDirection,
+    metadata.content.analysis,
+    metadata.abstract,
+    metadata.conceptualThesis,
+    metadata.tone,
+    editorialPlateTopics,
+  ]);
+
+  const issueCalibrationCssVars = useMemo(
+    () => mapEditorialRecordToIssueCssVars(editorialCalibration),
+    [editorialCalibration]
+  );
+
   const screenwritePlate =
     metadata.content.screenwritePlate ||
     buildDefaultScreenwritePlate(
@@ -1942,7 +2027,19 @@ export const AnalysisDisplay: React.FC<{
     setMusicSourceType(payload.sourceType);
     setIsJingleSaved(false);
     setMetadata((prev) => {
-      const nextSonic = resolveEditionSonicColophon({
+      const nextSonic = saveEditionSonicPreference({
+        userId: uid,
+        zineId: prev.id,
+        mode: prev.content.sonicSignature?.sourceMode === 'omitted'
+          ? 'overridden'
+          : prev.content.sonicSignature?.sourceMode || 'overridden',
+        stylePrompt: prev.content.sonicSignature?.stylePrompt,
+        preCompositionNotes: prev.content.sonicSignature?.preCompositionNotes,
+        presetId: prev.content.sonicSignature?.presetId,
+        audioAssetUrl: payload.audioUrl,
+        audioTrackTitle: payload.trackTitle,
+        audioSourceType: payload.sourceType,
+      }) || resolveEditionSonicColophon({
         userId: uid,
         zineId: prev.id,
         existingSpec: prev.content.sonicSignature,
@@ -1970,17 +2067,77 @@ export const AnalysisDisplay: React.FC<{
         prompt: `Title: "${metadata.title}". Archetype: "${metadata.content.archetype_identity || metadata.tone}". Tone: ${metadata.tone}. ${metadata.content.ambientDirection || 'Ambient gallery soundscape'}`,
         durationType: musicDurationType,
       });
-      persistSoundtrackUpdate({
+      const persisted = await persistAudioDataUrlDurably({
         audioUrl: res.audioDataUrl,
-        playbackUrl: res.audioDataUrl,
+        userId: uid,
+        filename: `lyria_${metadata.id}_${Date.now()}`,
+      });
+      persistSoundtrackUpdate({
+        audioUrl: persisted.audioUrl,
+        playbackUrl: persisted.playbackUrl || res.audioDataUrl,
         trackTitle: undefined,
         sourceType: 'lyria',
       });
+      setRevisionNotice('Generated and attached Lyria jingle to this edition.');
     } catch (e) {
       console.warn('Lyria music generation error:', e);
     } finally {
       setIsGeneratingMusic(false);
     }
+  };
+
+  const handleShareAudioTrack = async () => {
+    if (!musicUrl) return;
+    const shareTitle =
+      musicSourceType === 'uploaded_mp3' && musicTrackTitle
+        ? musicTrackTitle
+        : `${metadata.title} — Soundtrack`;
+    const shareUrl = await resolveShareableAudioUrl({
+      audioUrl: musicUrl,
+      userId: uid,
+      filename: shareTitle,
+    });
+    if (shareUrl) {
+      if (shareUrl !== musicUrl) {
+        persistSoundtrackUpdate({
+          audioUrl: shareUrl,
+          playbackUrl: shareUrl,
+          trackTitle: musicTrackTitle,
+          sourceType: musicSourceType || 'lyria',
+        });
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: shareTitle, url: shareUrl });
+          return;
+        } catch {
+          // Fall back to clipboard copy
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setRevisionNotice(`Copied shareable link for "${shareTitle}".`);
+        return;
+      } catch {
+        setRevisionNotice('Could not copy audio link automatically.');
+        return;
+      }
+    }
+    const downloaded = await downloadAudioAsset(musicUrl, shareTitle);
+    setRevisionNotice(
+      downloaded
+        ? `Downloaded "${shareTitle}". Sign in to create a shareable link.`
+        : 'Could not share audio while offline.'
+    );
+  };
+
+  const handleDownloadAudioTrack = async () => {
+    if (!musicUrl) return;
+    const title =
+      musicSourceType === 'uploaded_mp3' && musicTrackTitle
+        ? musicTrackTitle
+        : `${metadata.title}-soundtrack`;
+    await downloadAudioAsset(musicUrl, title);
   };
 
   const handleUploadCustomMp3 = async (file: File) => {
@@ -2619,6 +2776,7 @@ export const AnalysisDisplay: React.FC<{
 
     if (!oracleEnabled) {
       if (
+        editionViewMode === 'workbench' &&
         !autoOpenedProofingZineIdsRef.current.has(zineId) &&
         (hasUnmatched || pendingTargets.length > 0)
       ) {
@@ -2639,7 +2797,15 @@ export const AnalysisDisplay: React.FC<{
       void handleGenerateAllImages();
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [metadata.id, metadata.userId, uid]);
+  }, [metadata.id, metadata.userId, uid, editionViewMode]);
+
+  const pendingProofBadgeCount = useMemo(() => {
+    const unmatched = metadata.content.unmatchedPlateDirections?.length || 0;
+    const pending = collectZineBatchImageTargets(metadata).filter(
+      (t) => t.key !== 'screenwrite'
+    ).length;
+    return unmatched + pending;
+  }, [metadata]);
 
   const restylableStandInCount = useMemo(
     () => countRestylableStandInPlates(metadata),
@@ -3349,6 +3515,68 @@ export const AnalysisDisplay: React.FC<{
     );
   };
 
+  const handleUpdateEditorialCalibration = (
+    nextCalibration: EditorialCalibrationRecord,
+    note?: string
+  ) => {
+    const updatedContent: ZineContent = {
+      ...metadata.content,
+      editorialCalibration: nextCalibration,
+      semioticTouchpoints,
+      screenwritePlate,
+      conclusionPlate,
+    };
+    const { updatedZine, revisions, writeResult } = saveLocalZineRevisionCheckpoint(
+      metadata.id,
+      note || `Updated Editorial Calibration (${nextCalibration.selectedDirectionId})`,
+      updatedContent,
+      metadata.lifecycleState || 'composing',
+      uid
+    );
+    setRevisionHistory(revisions);
+    if (updatedZine) {
+      setMetadata(updatedZine);
+    } else {
+      setMetadata((prev) => ({
+        ...prev,
+        content: updatedContent,
+      }));
+    }
+    if (note) {
+      setRevisionNotice(
+        writeResult.ok
+          ? note
+          : `Storage failure (${writeResult.error?.reason || 'write_failed'}): previous calibration retained.`
+      );
+    }
+  };
+
+  const handlePromoteCalibrationToTailor = (record: EditorialCalibrationRecord) => {
+    const active = record.workingDirections[record.selectedDirectionId];
+    const displayFont = active.typography.display;
+    const mappedTypography: EditorialPresentation['typography'] =
+      displayFont.fontId === 'plus-jakarta-sans' || displayFont.fontId === 'dm-sans' || displayFont.fontId === 'syne'
+        ? 'atelier-sans'
+        : displayFont.fontId === 'jetbrains-mono' || displayFont.fontId === 'space-mono'
+          ? 'archival-mono'
+          : displayFont.fontId === 'newsreader' || displayFont.fontId === 'source-serif-4' || displayFont.fontId === 'fraunces'
+            ? 'book-serif'
+            : 'editorial-serif';
+    saveTailorPresentationDefault(
+      {
+        ...activePresentation,
+        typography: mappedTypography,
+        titleColor: active.colors.ink.hex,
+        titleLineHeight: active.typography.display.leading,
+      },
+      uid || 'ghost_user'
+    );
+    handleUpdateEditorialCalibration(
+      record,
+      `Promoted ${active.label} typography & ink token to Tailor House Style`
+    );
+  };
+
   const handleUpdateMarketResearchPlate = (updatedMarket: MarketResearchBriefPlate) => {
     const updatedContent: ZineContent = {
       ...metadata.content,
@@ -3594,7 +3822,10 @@ export const AnalysisDisplay: React.FC<{
   return (
     <div
       className="w-full min-h-screen pb-48 bg-nous-base text-nous-text relative"
-      style={activeCustomFont ? { fontFamily: `"${activeCustomFont}", var(--font-serif), serif` } : undefined}
+      style={{
+        ...(activeCustomFont ? { fontFamily: `"${activeCustomFont}", var(--font-serif), serif` } : {}),
+        ...(issueCalibrationCssVars as React.CSSProperties | undefined),
+      }}
     >
       {issuePersistence.error && <p role="alert">{issuePersistence.error}</p>}
       {generationError && generationError.source === 'regenerate' && (
@@ -3858,13 +4089,22 @@ export const AnalysisDisplay: React.FC<{
                 aria-selected={editionViewMode === 'workbench'}
                 data-testid="zine-mode-workbench"
                 onClick={() => setEditionViewMode('workbench')}
-                className={`min-h-[34px] sm:min-h-0 px-3 sm:px-3.5 py-1 rounded-lg font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[34px] sm:min-h-0 px-3 sm:px-3.5 py-1 rounded-lg font-mono text-[9.5px] sm:text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
                   editionViewMode === 'workbench'
                     ? 'bg-[#5C3A52] text-white font-semibold'
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                Workbench
+                <span>Workbench</span>
+                {editionViewMode !== 'workbench' && pendingProofBadgeCount > 0 && (
+                  <span
+                    data-testid="workbench-pending-proof-badge"
+                    title={`${pendingProofBadgeCount} plate(s) ready to proof in Workbench`}
+                    className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-[#5C3A52]/15 text-[#5C3A52] dark:bg-[#D5AECA]/20 dark:text-[#D5AECA] font-mono text-[9px] font-bold tabular-nums leading-none"
+                  >
+                    {pendingProofBadgeCount}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -4404,7 +4644,7 @@ export const AnalysisDisplay: React.FC<{
                         : readerTab === 'market'
                         ? 'Market Brief'
                         : readerTab === 'celestial'
-                        ? 'Celestial'
+                        ? 'Calibration'
                         : readerTab === 'conclusion'
                         ? 'Conclusion'
                         : 'Sections'}
@@ -4495,20 +4735,18 @@ export const AnalysisDisplay: React.FC<{
                           {metadata.content.marketResearchPlate ? 'Market Brief' : '+ Market Brief'}
                         </button>
                       )}
-                      {hasAuthorizedCelestial && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReaderTab('celestial');
-                            setShowSectionsMenu(false);
-                          }}
-                          className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
-                            readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
-                          }`}
-                        >
-                          Celestial Calibration
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReaderTab('celestial');
+                          setShowSectionsMenu(false);
+                        }}
+                        className={`w-full text-left px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider cursor-pointer ${
+                          readerTab === 'celestial' ? 'bg-nous-text text-nous-base' : 'text-nous-text hover:bg-black/5'
+                        }`}
+                      >
+                        Editorial Calibration
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -4741,29 +4979,22 @@ export const AnalysisDisplay: React.FC<{
               </div>
             )}
 
-            {(hasAuthorizedCelestial || !isReadingMode) && (
-              <div className="inline-flex items-center shrink-0">
-                <button
-                  type="button"
-                  data-testid="unified-plate-celestial-btn"
-                  onClick={() => {
-                    if (celestialCalibration.enabled === false && !isReadingMode) {
-                      handleToggleCelestialIncluded(true);
-                    }
-                    setReaderTab('celestial');
-                  }}
-                  className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
-                    readerTab === 'celestial'
-                      ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
-                      : !hasAuthorizedCelestial || celestialCalibration.includedInPublication === false
-                        ? 'border-dashed border-stone-300 dark:border-stone-700 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
-                        : 'border-transparent text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-700'
-                  }`}
-                >
-                  {celestialCalibration.enabled === false && <Plus size={11} aria-hidden="true" />}
-                  <span>Celestial</span>
-                </button>
-                {!isReadingMode && celestialCalibration.enabled !== false && (
+            <div className="inline-flex items-center shrink-0">
+              <button
+                type="button"
+                data-testid="unified-plate-celestial-btn"
+                onClick={() => {
+                  setReaderTab('celestial');
+                }}
+                className={`whitespace-nowrap shrink-0 h-7 px-2.5 inline-flex items-center justify-center gap-1.5 leading-none font-mono text-[10px] uppercase tracking-[0.12em] border transition-colors cursor-pointer ${
+                  readerTab === 'celestial'
+                    ? 'border-[#5C3A52] bg-[#5C3A52] text-white'
+                    : 'border-transparent text-stone-700 dark:text-stone-200 hover:border-stone-300 dark:hover:border-stone-700'
+                }`}
+              >
+                <span>Calibration</span>
+              </button>
+              {!isReadingMode && celestialCalibration.enabled !== false && (
                   <button
                     type="button"
                     data-testid="unified-plate-celestial-toggle"
@@ -4792,7 +5023,6 @@ export const AnalysisDisplay: React.FC<{
                   </button>
                 )}
               </div>
-            )}
 
             {metadata.content.mirrorSpecimenPlate && (
               <button
@@ -5323,7 +5553,7 @@ export const AnalysisDisplay: React.FC<{
           </div>
         )}
 
-        {showProofingPanel && (
+        {editionViewMode === 'workbench' && showProofingPanel && (
           <EditionPlateProofingPanel
             metadata={metadata}
             isBatchGenerating={isBatchGeneratingImages}
@@ -6231,8 +6461,25 @@ export const AnalysisDisplay: React.FC<{
                         : `Curated for ${metadata.title} (${metadata.content.archetype_identity || metadata.tone}) · Drop an MP3 here to replace`}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                    <audio src={resolvedMusicPlaybackUrl} controls className="h-9 flex-1 sm:w-64" />
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                    <audio src={resolvedMusicPlaybackUrl} controls className="h-9 flex-1 min-w-[180px] sm:w-56" />
+                    <button
+                      type="button"
+                      onClick={() => void handleShareAudioTrack()}
+                      title="Share or copy link to this MP3 / jingle"
+                      className="px-2.5 py-1.5 rounded-full border border-nous-border hover:border-[#109E6C] text-nous-text font-mono text-[9px] uppercase font-bold tracking-wider transition-colors shrink-0 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Share2 size={11} />
+                      <span>Share</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadAudioTrack()}
+                      title="Download this MP3 / jingle"
+                      className="p-1.5 rounded-full border border-nous-border hover:border-[#109E6C] text-nous-text transition-colors shrink-0 flex items-center justify-center cursor-pointer"
+                    >
+                      <Download size={11} />
+                    </button>
                     <button
                       type="button"
                       onClick={() => headerMp3InputRef.current?.click()}
@@ -7231,46 +7478,206 @@ export const AnalysisDisplay: React.FC<{
           </section>
         )}
 
-        {/* PLATE 07: CELESTIAL CALIBRATION — Optional Personal Profile or Issue Creation Chart */}
-        {(readerTab === 'continuum' || readerTab === 'celestial') && hasAuthorizedCelestial && (
-          <CelestialCalibrationPlate
-            plate={celestialCalibration}
-            onToggleInclude={handleToggleCelestialIncluded}
-            onUpdatePlate={handleUpdateCelestialPlate}
-            zineTitle={sanitizeEditorialCopy(metadata.title)}
-            zineArchetype={metadata.content.archetype_identity}
-            zineTone={metadata.tone}
-            seedPrompt={metadata.content.seedPrompt}
-            createdAtMs={metadata.timestamp}
-            isReadingMode={isReadingMode}
-            defaultExpanded={false}
-            isPlateSaved={savedPlateKeys.has('celestial_plate')}
-            onSavePlate={() =>
-              handleSaveAnyPlate('celestial_plate', {
-                type: 'script',
-                label: 'Celestial Calibration Plate',
-                data: {
-                  scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · Celestial Calibration (${[celestialCalibration.sunSign, celestialCalibration.moonSign, celestialCalibration.risingSign].filter(Boolean).join(' / ')})`,
-                  scriptBody: [
-                    celestialCalibration.bigThreeSynthesis?.headline || celestialCalibration.narrativeMotif,
-                    celestialCalibration.bigThreeSynthesis?.interplay || celestialCalibration.temperamentSummary,
-                    celestialCalibration.bigThreeSynthesis?.editorialResonance,
-                    celestialCalibration.bigThreeSynthesis?.creativeDirective || celestialCalibration.astrologicalInsight,
-                    celestialCalibration.bigThreeSynthesis?.ritualPrompt,
-                  ]
-                    .filter(Boolean)
-                    .join('\n\n'),
-                  colors: (celestialCalibration.chromaticCalibration || []).map((s) => s.hex),
-                },
-              })
+        {/* PLATE 07: EDITORIAL CALIBRATION — Semantic Aesthetic Correspondence Engine (+ optional collapsible Celestial Lens) */}
+        {(readerTab === 'continuum' || readerTab === 'celestial') && (
+          <EditorialCalibrationPlate
+            record={editorialCalibration}
+            issueTitle={sanitizeEditorialCopy(metadata.title)}
+            issueExcerpt={
+              sanitizeEditorialCopy(
+                metadata.content.oracular_mirror || metadata.content.expanded_reflection || ''
+              )
             }
-            savedProfileCelestial={
-              hasConfiguredCelestialProfile(profile?.celestialProfile)
-                ? profile!.celestialProfile
-                : null
+            curatorialNote={sanitizeEditorialCopy(metadata.content.oracular_mirror || '')}
+            colorAtmosphereNote={sanitizeEditorialCopy(
+              metadata.content.analysis?.colorTheory || metadata.content.ambientDirection || ''
+            )}
+            archivalFramingNote={sanitizeEditorialCopy(metadata.content.expanded_reflection || '')}
+            curatorHandle={metadata.userHandle || profile?.handle}
+            registerLabel={metadata.tone || metadata.content.archetype_identity}
+            accessionCode={`ACC. ${metadata.id.slice(-6).toUpperCase()}`}
+            plateTopics={editorialPlateTopics}
+            isReadingMode={isReadingMode}
+            onChangeRecord={handleUpdateEditorialCalibration}
+            onApplyToIssue={(applied) =>
+              handleUpdateEditorialCalibration(
+                applied,
+                `Applied ${applied.workingDirections[applied.selectedDirectionId].label} tokens to this issue`
+              )
+            }
+            onResetIssueTokens={() =>
+              handleUpdateEditorialCalibration(
+                { ...editorialCalibration, appliedToIssue: false },
+                'Reset issue tokens to default presentation'
+              )
+            }
+            onPromoteToTailor={handlePromoteCalibrationToTailor}
+            onSendToLoom={onSendToLoom ? () => onSendToLoom(metadata) : undefined}
+            shareBrandingMode={
+              metadata.shareBrandingMode || metadata.content.shareBrandingMode || 'cover'
+            }
+            onChangeShareBrandingMode={(nextMode) => {
+              const updatedContent: ZineContent = {
+                ...metadata.content,
+                shareBrandingMode: nextMode,
+                editorialCalibration,
+                semioticTouchpoints,
+                screenwritePlate,
+                conclusionPlate,
+              };
+              const updatedZine: ZineMetadata = {
+                ...metadata,
+                shareBrandingMode: nextMode,
+                content: updatedContent,
+              };
+              setMetadata(updatedZine);
+              saveZineLocally(updatedZine, uid);
+              setRevisionNotice(
+                nextMode === 'calibration'
+                  ? 'Share & OpenGraph card will lead with Calibration branding.'
+                  : 'Share & OpenGraph card will lead with Edition Cover.'
+              );
+            }}
+            celestialLensNode={
+              hasAuthorizedCelestial ? (
+                <CelestialCalibrationPlate
+                  plate={celestialCalibration}
+                  onToggleInclude={handleToggleCelestialIncluded}
+                  onUpdatePlate={handleUpdateCelestialPlate}
+                  zineTitle={sanitizeEditorialCopy(metadata.title)}
+                  zineArchetype={metadata.content.archetype_identity}
+                  zineTone={metadata.tone}
+                  seedPrompt={metadata.content.seedPrompt}
+                  createdAtMs={metadata.timestamp}
+                  isReadingMode={isReadingMode}
+                  defaultExpanded={true}
+                  isPlateSaved={savedPlateKeys.has('celestial_plate')}
+                  onSavePlate={() =>
+                    handleSaveAnyPlate('celestial_plate', {
+                      type: 'script',
+                      label: 'Celestial Calibration Plate',
+                      data: {
+                        scriptHeadline: `${sanitizeEditorialCopy(metadata.title)} · Celestial Calibration (${[celestialCalibration.sunSign, celestialCalibration.moonSign, celestialCalibration.risingSign].filter(Boolean).join(' / ')})`,
+                        scriptBody: [
+                          celestialCalibration.bigThreeSynthesis?.headline || celestialCalibration.narrativeMotif,
+                          celestialCalibration.bigThreeSynthesis?.interplay || celestialCalibration.temperamentSummary,
+                          celestialCalibration.bigThreeSynthesis?.editorialResonance,
+                          celestialCalibration.bigThreeSynthesis?.creativeDirective || celestialCalibration.astrologicalInsight,
+                          celestialCalibration.bigThreeSynthesis?.ritualPrompt,
+                        ]
+                          .filter(Boolean)
+                          .join('\n\n'),
+                        colors: (celestialCalibration.chromaticCalibration || []).map((s) => s.hex),
+                      },
+                    })
+                  }
+                  savedProfileCelestial={
+                    hasConfiguredCelestialProfile(profile?.celestialProfile)
+                      ? profile!.celestialProfile
+                      : null
+                  }
+                />
+              ) : undefined
             }
           />
         )}
+
+        {/* OPTIONAL ADDED PLATE: USER TASTE READING (Profile opt-in; prompt block private unless opted in) */}
+        {(readerTab === 'continuum' || readerTab === 'celestial') && (() => {
+          const attachedTastePlate = metadata.content.tasteReadingPlate || null;
+          const profileTasteOptIn = profile?.tasteReadingProfile || null;
+          const canShowInReader = isPublishableTasteReadingPlate(attachedTastePlate);
+
+          if (isReadingMode) {
+            if (!canShowInReader) return null;
+            return (
+              <TasteReadingCard
+                reading={attachedTastePlate!}
+                variant="plate"
+                isReadingMode
+                defaultExpanded={false}
+              />
+            );
+          }
+
+          if (attachedTastePlate?.enabled) {
+            return (
+              <TasteReadingCard
+                reading={attachedTastePlate}
+                variant="plate"
+                isReadingMode={false}
+                defaultExpanded={false}
+                onToggleIncludeInIssue={(nextIncluded) => {
+                  const updatedPlate = {
+                    ...attachedTastePlate,
+                    includedInPublication: nextIncluded,
+                  };
+                  const updatedZine: ZineMetadata = {
+                    ...metadata,
+                    content: {
+                      ...metadata.content,
+                      tasteReadingPlate: updatedPlate,
+                      editorialCalibration,
+                      semioticTouchpoints,
+                      screenwritePlate,
+                      conclusionPlate,
+                    },
+                  };
+                  setMetadata(updatedZine);
+                  saveZineLocally(updatedZine, uid);
+                  setRevisionNotice(
+                    nextIncluded
+                      ? 'Taste Reading plate will appear on this edition.'
+                      : 'Taste Reading plate hidden on share for this edition.'
+                  );
+                }}
+              />
+            );
+          }
+
+          if (profileTasteOptIn?.enabled) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-nous-border/80 bg-[#FAF8F4]/70 dark:bg-stone-900/40 px-4 py-3">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+                  Taste Reading available as an added plate (prompt block{' '}
+                  {profileTasteOptIn.includePromptBlock ? 'shared' : 'private'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const snapshot = buildTasteReadingSnapshot({
+                      uid,
+                      profile,
+                      existing: {
+                        ...profileTasteOptIn,
+                        includedInPublication: true,
+                      },
+                    });
+                    const updatedZine: ZineMetadata = {
+                      ...metadata,
+                      content: {
+                        ...metadata.content,
+                        tasteReadingPlate: snapshot,
+                        editorialCalibration,
+                        semioticTouchpoints,
+                        screenwritePlate,
+                        conclusionPlate,
+                      },
+                    };
+                    setMetadata(updatedZine);
+                    saveZineLocally(updatedZine, uid);
+                    setRevisionNotice('Added Taste Reading plate to this edition.');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-nous-border bg-nous-surface text-xs font-medium text-nous-text hover:border-[#109E6C] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  + Attach Taste Reading Plate
+                </button>
+              </div>
+            );
+          }
+
+          return null;
+        })()}
 
         {/* ARCHITECTURAL BLUEPRINT — Luminous White Surface with Botanical Ink (#109E6C) Grid */}
         {(readerTab === 'continuum' || readerTab === 'conclusion') && (() => {

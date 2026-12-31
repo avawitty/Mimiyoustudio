@@ -1751,16 +1751,24 @@ export const InputStudio: React.FC<InputStudioProps> = ({
 
   useEffect(() => {
     const targetUserId = user?.uid || 'guest';
-    const sig = loadSonicSignature(targetUserId);
-    const storedMode = sig.perZineModes?.studio_draft || 'query_curated';
-    const resolved = resolveEditionSonicColophon({
-      userId: targetUserId,
-      zineId: 'studio_draft',
-      modeOverride: storedMode,
-      preCompositionNotes: sig.perZineNotes?.studio_draft || '',
-    });
-    setEditionSonicSpec(resolved);
+    const syncStudioSonic = () => {
+      const sig = loadSonicSignature(targetUserId);
+      const storedMode = sig.perZineModes?.studio_draft || 'query_curated';
+      const resolved = resolveEditionSonicColophon({
+        userId: targetUserId,
+        zineId: 'studio_draft',
+        modeOverride: storedMode,
+        preCompositionNotes: sig.perZineNotes?.studio_draft || '',
+      });
+      setEditionSonicSpec(resolved);
+    };
+    syncStudioSonic();
     setAscensionSelections(getAscensionDrawerSelections(uid));
+    const onSonicUpdate = () => syncStudioSonic();
+    window.addEventListener('mimi:sonic-signature-updated', onSonicUpdate);
+    return () => {
+      window.removeEventListener('mimi:sonic-signature-updated', onSonicUpdate);
+    };
   }, [user?.uid, uid]);
 
   useEffect(() => {
@@ -6403,7 +6411,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                     ? ` · ${(activeTreatment || accountDefaultTreatment)!.name}`
                     : ''}
                   {editionSonicSpec
-                    ? ` · ${editionSonicSpec.sourceMode === 'query_curated' ? 'Lyria Auto' : editionSonicSpec.registrationCode}`
+                    ? editionSonicSpec.audioAssetUrl
+                      ? editionSonicSpec.audioSourceType === 'uploaded_mp3'
+                        ? ` · MP3: ${editionSonicSpec.audioTrackTitle || 'Attached'}`
+                        : ` · Jingle Ready`
+                      : ` · ${editionSonicSpec.sourceMode === 'query_curated' ? 'Lyria Auto' : editionSonicSpec.registrationCode}`
                     : ''}
                 </span>
                 <ChevronDown
@@ -6439,6 +6451,12 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                   title={
                     editionSonicSpec
                       ? `Lyria / Sonic Direction · ${editionSonicSpec.title}${
+                          editionSonicSpec.audioAssetUrl
+                            ? editionSonicSpec.audioSourceType === 'uploaded_mp3'
+                              ? ' · Custom MP3 attached'
+                              : ' · Jingle attached'
+                            : ''
+                        }${
                           editionSonicSpec.preCompositionNotes ? ' · Notes attached' : ''
                         }`
                       : 'Lyria / Sonic Direction · Omitted'
@@ -10197,10 +10215,48 @@ export const InputStudio: React.FC<InputStudioProps> = ({
                 <Suspense fallback={null}>
                   <StudioFoundryPicker
                     onOpenFoundryChamber={onOpenFoundry}
+                    editionTitleHint={customCoverTitle || undefined}
                     onSelectPreset={(preset) => {
                       if (preset) {
                         setActiveFoundryPresetName(preset.name);
                       }
+                    }}
+                    onAttachPlatePng={(payload) => {
+                      const now = Date.now();
+                      const base64Body = payload.pngDataUrl.includes(',')
+                        ? payload.pngDataUrl.split(',')[1]
+                        : payload.pngDataUrl;
+                      const itemId = `foundry_png_${now}`;
+                      setStudioMediaItems((prev) => [
+                        ...prev,
+                        {
+                          id: itemId,
+                          name: payload.fileName,
+                          type: 'image',
+                          role: 'reference',
+                          data: base64Body,
+                          mimeType: 'image/png',
+                          subjectContext: `Foundry plate · ${payload.preset.name} (${payload.customizationSummary})`,
+                          permissions: { analyze: true, publish: true, transform: true },
+                          url: payload.pngDataUrl,
+                          timestamp: now,
+                        },
+                      ]);
+                      setMediaFiles((prev) => [
+                        ...prev,
+                        {
+                          type: 'image',
+                          url: payload.pngDataUrl,
+                          data: base64Body,
+                          mimeType: 'image/png',
+                          name: payload.fileName,
+                          isFacade: false,
+                          accessionId: itemId,
+                          permissions: { analyze: true, publish: true, transform: true },
+                        },
+                      ]);
+                      setActiveFoundryPresetName(payload.preset.name);
+                      setActiveStudioWorkbench('none');
                     }}
                   />
                 </Suspense>
@@ -11243,6 +11299,8 @@ export const InputStudio: React.FC<InputStudioProps> = ({
         <Suspense fallback={null}>
           <StudioContextPanel
             activePanel={activeContextPanel}
+            userId={user?.uid || 'guest'}
+            onChangeSonicSpec={setEditionSonicSpec}
         onClose={() => setActiveContextPanel(null)}
         config={compiledSession.config}
         activeLenses={activeLenses}

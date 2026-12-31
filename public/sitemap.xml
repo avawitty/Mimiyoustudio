@@ -16,4 +16,24 @@
   <url><loc>https://www.mimi.you/about</loc></url>
   <url><loc>https://www.mimi.you/explore</loc></url>
   <url><loc>https://www.mimi.you/journal</loc></url>
+  <url>
+    <loc>https://www.mimi.you/colophon</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mimi.you/field-guide</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mimi.you/field-guide/aesthetic-intelligence-as-intention</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mimi.you/field-guide/evidence-vs-interpretation-in-editorial-research</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
+  <url>
+    <loc>https://www.mimi.you/field-guide/architecture-of-private-and-public-circulation</loc>
+    <lastmod>2026-12-30</lastmod>
+  </url>
 </urlset>

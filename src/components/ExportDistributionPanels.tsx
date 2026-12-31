@@ -80,6 +80,8 @@ interface LinkPublisherProps {
       allowSearchIndexing?: boolean;
     }
   ) => void;
+  shareBrandingMode?: 'cover' | 'calibration';
+  onChangeShareBrandingMode?: (mode: 'cover' | 'calibration') => void;
 }
 
 export const LinkPublisher: React.FC<LinkPublisherProps> = ({
@@ -90,6 +92,8 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   publishError = null,
   onPublishLink,
   onOpenReaderView,
+  shareBrandingMode = 'cover',
+  onChangeShareBrandingMode,
 }) => {
   const [visibility, setVisibility] = useState<PublicationVisibility>(
     manifest.visibility || 'unlisted'
@@ -105,8 +109,13 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
   );
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
   const [shareCardPreset, setShareCardPreset] = useState<
-    'editorial_portrait' | 'editorial_story' | 'editorial_landscape' | 'native'
-  >('editorial_portrait');
+    | 'editorial_portrait'
+    | 'editorial_story'
+    | 'editorial_landscape'
+    | 'calibration_landscape'
+    | 'calibration_portrait'
+    | 'native'
+  >(shareBrandingMode === 'calibration' ? 'calibration_landscape' : 'editorial_portrait');
 
   const canonicalSlug = manifest.slug || manifest.zineId || manifest.editionId || 'edition';
   const shareToken = manifest.shareToken || '';
@@ -397,6 +406,65 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
           </div>
         )}
 
+        {onChangeShareBrandingMode && (
+          <div className="pt-3 mt-2 border-t border-nous-border space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle font-bold">
+                Primary Share Branding (Opt-In)
+              </span>
+              <span className="font-mono text-[9px] text-nous-subtle">
+                {shareBrandingMode === 'calibration'
+                  ? 'Calibration card leads first'
+                  : 'Issue cover leads first'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Primary share branding">
+              <button
+                type="button"
+                aria-pressed={shareBrandingMode === 'cover'}
+                onClick={() => {
+                  onChangeShareBrandingMode('cover');
+                  if (shareCardPreset.startsWith('calibration_')) {
+                    setShareCardPreset('editorial_portrait');
+                  }
+                }}
+                className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                  shareBrandingMode === 'cover'
+                    ? 'border-nous-text bg-nous-text text-nous-base'
+                    : 'border-nous-border bg-nous-surface text-nous-text hover:border-nous-text/50'
+                }`}
+              >
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.1em]">
+                  Edition Cover
+                </span>
+                <span className={`block text-[10px] mt-0.5 ${shareBrandingMode === 'cover' ? 'opacity-80' : 'text-nous-subtle'}`}>
+                  Lead with artwork &amp; masthead
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={shareBrandingMode === 'calibration'}
+                onClick={() => {
+                  onChangeShareBrandingMode('calibration');
+                  setShareCardPreset('calibration_landscape');
+                }}
+                className={`px-3 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                  shareBrandingMode === 'calibration'
+                    ? 'border-nous-text bg-nous-text text-nous-base'
+                    : 'border-nous-border bg-nous-surface text-nous-text hover:border-nous-text/50'
+                }`}
+              >
+                <span className="block font-mono text-[9.5px] uppercase tracking-[0.1em]">
+                  Calibration Card
+                </span>
+                <span className={`block text-[10px] mt-0.5 ${shareBrandingMode === 'calibration' ? 'opacity-80' : 'text-nous-subtle'}`}>
+                  4 registers + 1 primary type
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {isActiveVisibilityPublished && (visibility === 'public' || visibility === 'unlisted') && (
           <div className="pt-3 mt-2 border-t border-nous-border space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -409,6 +477,8 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                     { id: 'editorial_portrait', label: 'Editorial 3:4' },
                     { id: 'editorial_story', label: 'Story 9:16' },
                     { id: 'editorial_landscape', label: 'Wide OG' },
+                    { id: 'calibration_landscape', label: 'Calibration OG' },
+                    { id: 'calibration_portrait', label: 'Calibration 3:4' },
                     { id: 'native', label: 'Native Cover' },
                   ] as const
                 ).map((preset) => (
@@ -431,9 +501,13 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
             {(() => {
               const routeKey = visibility === 'public' ? canonicalSlug : shareToken;
               if (!routeKey) return null;
-              const modeParam = shareCardPreset === 'native' ? 'native' : 'editorial';
+              const modeParam = shareCardPreset === 'native'
+                ? 'native'
+                : shareCardPreset.startsWith('calibration_')
+                ? 'calibration'
+                : 'editorial';
               const aspectParam =
-                shareCardPreset === 'editorial_landscape'
+                shareCardPreset === 'editorial_landscape' || shareCardPreset === 'calibration_landscape'
                   ? 'landscape'
                   : shareCardPreset === 'editorial_story'
                   ? 'story'
@@ -445,9 +519,9 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                 <div className="flex flex-col sm:flex-row items-start gap-3">
                   <div
                     className={`overflow-hidden rounded-lg border border-nous-border bg-[#FAF8F5] shrink-0 ${
-                      shareCardPreset === 'editorial_landscape'
+                      aspectParam === 'landscape'
                         ? 'w-full sm:w-56 aspect-[1200/630]'
-                        : shareCardPreset === 'editorial_story'
+                        : aspectParam === 'story'
                         ? 'w-24 aspect-[9/16]'
                         : 'w-32 aspect-[3/4]'
                     }`}
@@ -463,7 +537,9 @@ export const LinkPublisher: React.FC<LinkPublisherProps> = ({
                       {manifest.title || 'Published Edition'}
                     </div>
                     <p className="font-sans text-[11px] text-nous-subtle leading-relaxed">
-                      Editorial share cards carry your edition&apos;s approved cover and a subtle Public Aperture provenance line (edition number + lineage) in 3:4, 9:16 Story, and 1.91:1 Wide formats.
+                      {modeParam === 'calibration'
+                        ? 'Calibration share cards foreground your zine’s 4 chromatic registers, single primary typeface, and concise provenance citations.'
+                        : 'Editorial share cards carry your edition’s approved cover and a subtle Public Aperture provenance line (edition number + lineage) in 3:4, 9:16 Story, and 1.91:1 Wide formats.'}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                       <a

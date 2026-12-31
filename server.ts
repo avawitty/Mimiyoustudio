@@ -46,6 +46,26 @@ import {
 } from "./src/server/standRoutes";
 import { validatePocketBatonDispatch, sha256 } from "./src/utils/editorialBaton";
 import {
+  COLOPHON_SEO_META,
+  FIELD_GUIDE_SEO_META,
+  PUBLIC_KNOWLEDGE_VERSION,
+} from "./src/data/publicKnowledgeRegistry";
+import { getFieldGuideArticleBySlug } from "./src/data/fieldGuideArticles";
+import {
+  applyInstitutionalHeadMetadata,
+  buildColophonJsonLd,
+  buildColophonSsrHtml,
+  buildFieldGuideArticleJsonLd,
+  buildFieldGuideArticleSsrHtml,
+  buildFieldGuideIndexJsonLd,
+  buildFieldGuideIndexSsrHtml,
+  buildUnknownRoute404Html,
+  escapeHtml as escapeInstitutionalHtml,
+  renderLlmsFullTxt,
+  renderLlmsTxt,
+  serializeJsonLdSafe,
+} from "./src/utils/publicKnowledgeRenderer";
+import {
   extractWardrobeItemsFromHtml,
   extractWardrobeItemsFromShopifyJson,
   parseExternalAffiliateLink,
@@ -13407,7 +13427,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return res.status(404).json({ error: "Published zine not found." });
     }
 
-    const mode = normalizeShareCardMode(req.query.mode);
+    const requestedMode = req.query.mode ? normalizeShareCardMode(req.query.mode) : undefined;
     const aspect = normalizeShareCardAspect(req.query.aspect);
     const requestedVersion = String(req.query.v || "").trim();
     const assetOrigin = resolveRequestAssetOrigin(req);
@@ -13417,9 +13437,10 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       routeKey: key,
       assetOrigin,
       canonicalOrigin: CANONICAL_MIMI_ORIGIN,
-      mode,
+      mode: requestedMode,
       aspect,
     });
+    const mode = meta?.renderMode || requestedMode || "editorial";
 
     if (!meta) {
       res.setHeader("Cache-Control", "no-store");
@@ -13431,7 +13452,7 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     if (isUnlisted) {
       res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
     }
-    if (!meta.hasApprovedCover) {
+    if (!meta.hasApprovedCover && mode !== "calibration") {
       return sendGlobalFallbackOgImage(res, "no-approved-cover", isUnlisted);
     }
 
@@ -14460,7 +14481,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
     try {
-      const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
+      const rawMode = req?.query?.og_mode ?? req?.query?.mode;
+      const mode = rawMode ? normalizeShareCardMode(rawMode) : undefined;
       const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
       const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
       const shareMeta = resolveEditionShareMetadata({
@@ -14516,7 +14538,8 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     if (!record || (vis !== "unlisted" && vis !== "public")) {
       return { html: applyUnavailablePublicationHead(html), status: 404, indexable: false };
     }
-    const mode = normalizeShareCardMode(req?.query?.og_mode ?? req?.query?.mode);
+    const rawMode = req?.query?.og_mode ?? req?.query?.mode;
+    const mode = rawMode ? normalizeShareCardMode(rawMode) : undefined;
     const aspect = normalizeShareCardAspect(req?.query?.og_aspect ?? req?.query?.aspect);
     const assetOrigin = req ? resolveRequestAssetOrigin(req) : CANONICAL_MIMI_ORIGIN;
     const safeZine =
@@ -14845,6 +14868,170 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       );
   });
 
+  app.get("/llms.txt", (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
+    res
+      .status(200)
+      .setHeader("Content-Type", "text/plain; charset=utf-8")
+      .setHeader("X-Content-Type-Options", "nosniff")
+      .setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
+      .send(renderLlmsTxt(origin));
+  });
+
+  app.get("/llms-full.txt", (req, res) => {
+    const origin = resolveRequestAssetOrigin(req);
+    res
+      .status(200)
+      .setHeader("Content-Type", "text/plain; charset=utf-8")
+      .setHeader("X-Content-Type-Options", "nosniff")
+      .setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400")
+      .send(renderLlmsFullTxt(origin));
+  });
+
+  const injectColophonHtml = (html: string, req: express.Request): string => {
+    const origin = resolveRequestAssetOrigin(req);
+    const canonicalOrigin = CANONICAL_MIMI_ORIGIN;
+    const headEnriched = applyInstitutionalHeadMetadata(html, {
+      title: COLOPHON_SEO_META.title,
+      description: COLOPHON_SEO_META.description,
+      canonicalUrl: `${canonicalOrigin}/colophon`,
+      ogType: "article",
+      ogImage: `${canonicalOrigin}/opengraph.png`,
+      ogImageWidth: COLOPHON_SEO_META.ogImageWidth,
+      ogImageHeight: COLOPHON_SEO_META.ogImageHeight,
+      ogImageAlt: COLOPHON_SEO_META.ogImageAlt,
+      publishedAt: PUBLIC_KNOWLEDGE_VERSION,
+      modifiedAt: PUBLIC_KNOWLEDGE_VERSION,
+      robots: "index, follow, max-image-preview:large",
+      jsonLd: buildColophonJsonLd(origin === canonicalOrigin ? canonicalOrigin : origin),
+    });
+    return injectServerRenderedEditionIntoRoot(headEnriched, buildColophonSsrHtml(canonicalOrigin));
+  };
+
+  const injectFieldGuideIndexHtml = (html: string, req: express.Request): string => {
+    const origin = resolveRequestAssetOrigin(req);
+    const canonicalOrigin = CANONICAL_MIMI_ORIGIN;
+    const headEnriched = applyInstitutionalHeadMetadata(html, {
+      title: FIELD_GUIDE_SEO_META.title,
+      description: FIELD_GUIDE_SEO_META.description,
+      canonicalUrl: `${canonicalOrigin}/field-guide`,
+      ogType: "website",
+      ogImage: `${canonicalOrigin}/opengraph.png`,
+      ogImageWidth: FIELD_GUIDE_SEO_META.ogImageWidth,
+      ogImageHeight: FIELD_GUIDE_SEO_META.ogImageHeight,
+      ogImageAlt: FIELD_GUIDE_SEO_META.ogImageAlt,
+      modifiedAt: PUBLIC_KNOWLEDGE_VERSION,
+      robots: "index, follow, max-image-preview:large",
+      jsonLd: buildFieldGuideIndexJsonLd(origin === canonicalOrigin ? canonicalOrigin : origin),
+    });
+    return injectServerRenderedEditionIntoRoot(headEnriched, buildFieldGuideIndexSsrHtml(canonicalOrigin));
+  };
+
+  const buildStandaloneFieldGuideArticleHtml = (slug: string): { status: number; html: string; indexable: boolean } => {
+    const article = getFieldGuideArticleBySlug(slug);
+    if (!article) {
+      return {
+        status: 404,
+        indexable: false,
+        html: buildUnknownRoute404Html(`/field-guide/${slug}`),
+      };
+    }
+    const canonicalUrl = `${CANONICAL_MIMI_ORIGIN}/field-guide/${article.slug}`;
+    const jsonLd = buildFieldGuideArticleJsonLd(article, CANONICAL_MIMI_ORIGIN);
+    const body = buildFieldGuideArticleSsrHtml(article, CANONICAL_MIMI_ORIGIN);
+    const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeInstitutionalHtml(article.title)} | Field Guide · Mimi::you</title>
+    <meta name="description" content="${escapeInstitutionalHtml(article.summary)}" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <link rel="canonical" href="${escapeInstitutionalHtml(canonicalUrl)}" />
+    <meta property="og:site_name" content="mimi::you" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="${escapeInstitutionalHtml(article.title)}" />
+    <meta property="og:description" content="${escapeInstitutionalHtml(article.summary)}" />
+    <meta property="og:url" content="${escapeInstitutionalHtml(canonicalUrl)}" />
+    <meta property="og:image" content="${CANONICAL_MIMI_ORIGIN}/opengraph.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1260" />
+    <meta property="og:image:alt" content="${escapeInstitutionalHtml(article.title)}" />
+    <meta property="article:published_time" content="${escapeInstitutionalHtml(article.publishedAt)}" />
+    <meta property="article:modified_time" content="${escapeInstitutionalHtml(article.updatedAt)}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${escapeInstitutionalHtml(article.title)}" />
+    <meta name="twitter:description" content="${escapeInstitutionalHtml(article.summary)}" />
+    <meta name="twitter:image" content="${CANONICAL_MIMI_ORIGIN}/opengraph.png" />
+    <meta name="keywords" content="${escapeInstitutionalHtml(article.keywords.join(', '))}" />
+    <script id="mimi-page-schema" type="application/ld+json">${serializeJsonLdSafe(jsonLd)}</script>
+  </head>
+  <body style="margin:0;background:#fdfbf7;color:#231f1c;">
+    ${body}
+  </body>
+</html>`;
+    return { status: 200, indexable: true, html };
+  };
+
+  const KNOWN_SPA_PATHS = new Set([
+    "/",
+    "/studio",
+    "/tailor",
+    "/the-tailor",
+    "/pocket",
+    "/the-pocket",
+    "/archive",
+    "/loom",
+    "/the-loom",
+    "/foundry",
+    "/the-foundry",
+    "/scry",
+    "/dossier",
+    "/aesthetic-dossier",
+    "/graph",
+    "/taste-graph",
+    "/mirror",
+    "/obsidian-mirror",
+    "/darkroom",
+    "/salon",
+    "/proscenium",
+    "/stage",
+    "/field-guide",
+    "/guide",
+    "/profile",
+    "/account",
+    "/edit",
+    "/the-edit",
+    "/wardrobe",
+    "/shadow-memory",
+    "/shadow",
+    "/colophon",
+    "/privacy",
+    "/tos",
+    "/live",
+    "/ai-zine-maker",
+    "/digital-magazine-maker",
+    "/ai-moodboard-generator",
+    "/visual-journal",
+    "/brand-identity-generator",
+    "/photo-zine-maker",
+    "/fashion-zine-maker",
+    "/editorial-design",
+    "/examples",
+    "/how-to-make-a-zine",
+    "/about",
+    "/explore",
+    "/journal",
+  ]);
+  const isKnownSpaOrPublicPath = (pathname: string): boolean => {
+    const normalized =
+      pathname.length > 1 ? pathname.replace(/\/+$/, "").toLowerCase() : "/";
+    if (KNOWN_SPA_PATHS.has(normalized)) return true;
+    const firstSegment = `/${normalized.split("/").filter(Boolean)[0] || ""}`;
+    return KNOWN_SPA_PATHS.has(firstSegment);
+  };
+
   app.get("/sitemap.xml", async (req, res) => {
     const origin = resolveRequestAssetOrigin(req);
     const allEntries = await collectAllPublicSitemapUrls(origin);
@@ -14907,11 +15094,16 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       lower.startsWith("/z/") ||
       lower.startsWith("/s/") ||
       lower.startsWith("/embed/") ||
+      lower === "/colophon" ||
+      lower === "/field-guide" ||
+      lower.startsWith("/field-guide/") ||
       lower === "/privacy" ||
       lower === "/tos" ||
       lower === "/feed.xml" ||
       lower === "/feed.json" ||
       lower === "/robots.txt" ||
+      lower === "/llms.txt" ||
+      lower === "/llms-full.txt" ||
       lower === "/sitemap.xml" ||
       lower === "/favicon.ico"
     ) {
@@ -14985,6 +15177,38 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
     setTimeout(() => {
       void prewarmLocalCdnAssets(publicDir).catch(() => {});
     }, 2500).unref();
+    app.get("/colophon", async (req, res, next) => {
+      try {
+        const vite = await getViteServer();
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const enriched = injectColophonHtml(transformed, req);
+        res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
+        res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.get("/field-guide", async (req, res, next) => {
+      try {
+        const vite = await getViteServer();
+        const rawTemplate = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const enriched = injectFieldGuideIndexHtml(transformed, req);
+        res.setHeader("Cache-Control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
+        res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+        res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.get("/field-guide/:slug", (req, res) => {
+      const rendered = buildStandaloneFieldGuideArticleHtml(String(req.params.slug || ""));
+      res.setHeader("Cache-Control", rendered.status === 200 ? "public, max-age=300, stale-while-revalidate=3600" : "no-store");
+      res.setHeader("X-Robots-Tag", rendered.indexable ? "index, follow, max-image-preview:large" : "noindex, nofollow, noarchive");
+      res.status(rendered.status).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
+    });
     app.get("/z/:slug", async (req, res, next) => {
       try {
         const vite = await getViteServer();
@@ -15256,6 +15480,36 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
         },
       })
     );
+    app.get("/colophon", (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexPath, "utf8");
+        const enriched = injectColophonHtml(html, req);
+        res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600, stale-while-revalidate=3600");
+        res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+        return res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        return res.sendFile(indexPath);
+      }
+    });
+    app.get("/field-guide", (req, res) => {
+      const indexPath = path.join(distPath, "index.html");
+      try {
+        const html = fs.readFileSync(indexPath, "utf8");
+        const enriched = injectFieldGuideIndexHtml(html, req);
+        res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600, stale-while-revalidate=3600");
+        res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+        return res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+      } catch {
+        return res.sendFile(indexPath);
+      }
+    });
+    app.get("/field-guide/:slug", (req, res) => {
+      const rendered = buildStandaloneFieldGuideArticleHtml(String(req.params.slug || ""));
+      res.setHeader("Cache-Control", rendered.status === 200 ? "public, max-age=300, s-maxage=600, stale-while-revalidate=3600" : "no-store");
+      res.setHeader("X-Robots-Tag", rendered.indexable ? "index, follow, max-image-preview:large" : "noindex, nofollow, noarchive");
+      return res.status(rendered.status).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
+    });
     app.get("/z/:slug", async (req, res) => {
       const indexPath = path.join(distPath, "index.html");
       try {
@@ -15358,6 +15612,14 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       } catch {
         // Fallback to standard SPA index
       }
+      if (!isReservedAssetOrInternalPath(req.path) && !isKnownSpaOrPublicPath(req.path)) {
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("X-Robots-Tag", "noindex, nofollow, noarchive");
+        return res
+          .status(404)
+          .setHeader("Content-Type", "text/html; charset=utf-8")
+          .send(buildUnknownRoute404Html(req.path));
+      }
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
       res.setHeader("CDN-Cache-Control", "no-store");
       return res.sendFile(indexPath);
@@ -15371,6 +15633,24 @@ export class ErrorOverlay extends (typeof HTMLElement !== "undefined" ? HTMLElem
       if (fs.existsSync(rootIndex)) return fs.readFileSync(rootIndex, "utf8");
       return "<!doctype html><html lang=\"en\"><head><title>Mimi::you</title></head><body><div id=\"root\"></div></body></html>";
     };
+    app.get("/colophon", (req, res) => {
+      const enriched = injectColophonHtml(resolveTemplateHtml(), req);
+      res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600, stale-while-revalidate=3600");
+      res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+    });
+    app.get("/field-guide", (req, res) => {
+      const enriched = injectFieldGuideIndexHtml(resolveTemplateHtml(), req);
+      res.setHeader("Cache-Control", "public, max-age=300, s-maxage=600, stale-while-revalidate=3600");
+      res.setHeader("X-Robots-Tag", "index, follow, max-image-preview:large");
+      res.status(200).setHeader("Content-Type", "text/html; charset=utf-8").send(enriched);
+    });
+    app.get("/field-guide/:slug", (req, res) => {
+      const rendered = buildStandaloneFieldGuideArticleHtml(String(req.params.slug || ""));
+      res.setHeader("Cache-Control", rendered.status === 200 ? "public, max-age=300, s-maxage=600, stale-while-revalidate=3600" : "no-store");
+      res.setHeader("X-Robots-Tag", rendered.indexable ? "index, follow, max-image-preview:large" : "noindex, nofollow, noarchive");
+      res.status(rendered.status).setHeader("Content-Type", "text/html; charset=utf-8").send(rendered.html);
+    });
     app.get("/z/:slug", async (req, res) => {
       try {
         const html = resolveTemplateHtml();

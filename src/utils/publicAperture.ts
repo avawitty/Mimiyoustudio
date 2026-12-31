@@ -5,6 +5,7 @@ import {
   ZineMetadata,
 } from '../types';
 import { sanitizeCelestialPlateForPublication } from './celestialProvider';
+import { sanitizeTasteReadingForPublication } from './tasteReading';
 import {
   isDocumentarySupportingSource,
   sanitizeZineProvenanceAndCitations,
@@ -329,12 +330,24 @@ export function projectPublicAperture(
     redactedCategories.add('private_concordance_references');
   }
 
-  // Sanitize standard provenance, citations, and celestial opt-in via existing guards
+  // Sanitize standard provenance, citations, celestial opt-in, and taste reading opt-in
+  const sanitizedTasteReading = sanitizeTasteReadingForPublication(contentAny.tasteReadingPlate);
+  if (contentAny.tasteReadingPlate && !sanitizedTasteReading) {
+    withheldCount += 1;
+    redactedCategories.add('taste_reading');
+  } else if (
+    contentAny.tasteReadingPlate?.tailorPromptBlock &&
+    !sanitizedTasteReading?.tailorPromptBlock
+  ) {
+    withheldCount += 1;
+    redactedCategories.add('tailor_directives');
+  }
   const baseSanitizedContent = sanitizeZineProvenanceAndCitations({
     ...(contentAny as ZineContent),
     celestialCalibration: sanitizeCelestialPlateForPublication(
       contentAny.celestialCalibration
     ),
+    ...(sanitizedTasteReading ? { tasteReadingPlate: sanitizedTasteReading } : {}),
   });
 
   // Collect public-safe documentary sources from researchIntelligence
@@ -760,6 +773,9 @@ export function projectPublicAperture(
     ...(baseSanitizedContent.celestialCalibration && !isEmbed
       ? { celestialCalibration: baseSanitizedContent.celestialCalibration }
       : {}),
+    ...(sanitizedTasteReading && !isEmbed
+      ? { tasteReadingPlate: sanitizedTasteReading }
+      : {}),
     ...(baseSanitizedContent.publisherHeader && !isEmbed
       ? { publisherHeader: String(baseSanitizedContent.publisherHeader) }
       : {}),
@@ -941,6 +957,19 @@ export function projectPublicAperture(
       : {}),
     ...(baseSanitizedContent.editorialTitleStyle
       ? { editorialTitleStyle: baseSanitizedContent.editorialTitleStyle }
+      : {}),
+    ...((zineAny.shareBrandingMode === 'calibration' ||
+      baseSanitizedContent.shareBrandingMode === 'calibration')
+      ? { shareBrandingMode: 'calibration' as const }
+      : (zineAny.shareBrandingMode === 'cover' ||
+          baseSanitizedContent.shareBrandingMode === 'cover')
+      ? { shareBrandingMode: 'cover' as const }
+      : {}),
+    ...(baseSanitizedContent.editorialCalibration &&
+    typeof baseSanitizedContent.editorialCalibration === 'object' &&
+    baseSanitizedContent.editorialCalibration.workingDirections &&
+    !isEmbed
+      ? { editorialCalibration: baseSanitizedContent.editorialCalibration }
       : {}),
     // Source Notes (full source prompt + uploaded source media): disclosed on shared/public editions ONLY when creator enables shareSourceNotes
     ...((() => {
@@ -1135,6 +1164,10 @@ export function projectPublicAperture(
       : {}),
     ...(typeof projectedContent.shareSourceNotes === 'boolean'
       ? { shareSourceNotes: projectedContent.shareSourceNotes }
+      : {}),
+    ...(projectedContent.shareBrandingMode === 'calibration' ||
+    projectedContent.shareBrandingMode === 'cover'
+      ? { shareBrandingMode: projectedContent.shareBrandingMode }
       : {}),
     ...(zineAny.parentZineId
       ? { parentZineId: String(zineAny.parentZineId) }

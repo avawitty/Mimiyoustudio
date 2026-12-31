@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { resolvePlayableAudioUrl } from '../utils/audioAssetIntake';
+import { downloadAudioAsset, resolvePlayableAudioUrl } from '../utils/audioAssetIntake';
 import {
   resolvePublishedZineBySlugOrToken,
   buildEditionManifestFromZine,
@@ -108,6 +108,8 @@ import {
 import { QuoteCardModal } from './QuoteCardModal';
 import { isMotionVideoUrl } from './LivingMotionCover';
 import { CelestialCalibrationPlate } from './CelestialCalibrationPlate';
+import { TasteReadingCard } from './TasteReadingCard';
+import { isPublishableTasteReadingPlate } from '../utils/tasteReading';
 import { BiosemioticsPlateComponent } from './BiosemioticsPlateComponent';
 import { MirrorSpecimenPlateComponent } from './MirrorSpecimenPlateComponent';
 import {
@@ -1100,6 +1102,37 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       ? manifest.soundtrackUrl
       : null);
 
+  const handleShareTrackAudio = async () => {
+    if (!effectiveAudioUrl) return;
+    const trackTitle =
+      manifest.sonicSignature?.audioTrackTitle || `${manifest.title} — Soundtrack`;
+    const shareTarget = /^https?:\/\//i.test(effectiveAudioUrl)
+      ? effectiveAudioUrl
+      : typeof window !== 'undefined'
+      ? window.location.href
+      : effectiveAudioUrl;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: trackTitle, url: shareTarget });
+        return;
+      } catch {
+        // Fall back to clipboard copy
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareTarget);
+    } catch {
+      await downloadAudioAsset(effectiveAudioUrl, trackTitle);
+    }
+  };
+
+  const handleDownloadTrackAudio = async () => {
+    if (!effectiveAudioUrl) return;
+    const trackTitle =
+      manifest.sonicSignature?.audioTrackTitle || `${manifest.title}-soundtrack`;
+    await downloadAudioAsset(effectiveAudioUrl, trackTitle);
+  };
+
   const handleDownloadMonograph = () => {
     downloadA4MonographHtml(manifest, zine);
   };
@@ -1226,6 +1259,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
             audioUrl={effectiveAudioUrl}
             isPlaying={isPlayingTrack}
             onTogglePlay={handleToggleTrackAudio}
+            onShareAudio={effectiveAudioUrl ? () => void handleShareTrackAudio() : undefined}
+            onDownloadAudio={effectiveAudioUrl ? () => void handleDownloadTrackAudio() : undefined}
             variant="embed"
           />
 
@@ -2908,6 +2943,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 audioUrl={effectiveAudioUrl}
                 isPlaying={isPlayingTrack}
                 onTogglePlay={handleToggleTrackAudio}
+                onShareAudio={effectiveAudioUrl ? () => void handleShareTrackAudio() : undefined}
+                onDownloadAudio={effectiveAudioUrl ? () => void handleDownloadTrackAudio() : undefined}
                 variant="composite"
               />
 
@@ -3632,6 +3669,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   audioUrl={effectiveAudioUrl}
                   isPlaying={isPlayingTrack}
                   onTogglePlay={handleToggleTrackAudio}
+                  onShareAudio={effectiveAudioUrl ? () => void handleShareTrackAudio() : undefined}
+                  onDownloadAudio={effectiveAudioUrl ? () => void handleDownloadTrackAudio() : undefined}
                   variant="monograph"
                 />
               </section>
@@ -4460,6 +4499,16 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               />
             )}
 
+          {/* Optional Creator Taste Reading Added Plate (only when opted in & included; prompt block stripped unless opted in) */}
+          {isPublishableTasteReadingPlate(zine.content.tasteReadingPlate) && (
+            <TasteReadingCard
+              reading={zine.content.tasteReadingPlate}
+              variant="plate"
+              isReadingMode={true}
+              defaultExpanded={false}
+            />
+          )}
+
           {/* Creator-Dropped Featured Links & Dispatch (Promotions / References) */}
           {(() => {
             const monographLinks = resolveZineFeaturedLinks(zine, manifest.externalLinks);
@@ -4755,6 +4804,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               audioUrl={effectiveAudioUrl}
               isPlaying={isPlayingTrack}
               onTogglePlay={handleToggleTrackAudio}
+              onShareAudio={effectiveAudioUrl ? () => void handleShareTrackAudio() : undefined}
+              onDownloadAudio={effectiveAudioUrl ? () => void handleDownloadTrackAudio() : undefined}
               variant="monograph"
             />
 

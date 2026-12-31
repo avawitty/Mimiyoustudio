@@ -119,6 +119,14 @@ import {
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { NarrativeVoiceCalibrator } from './NarrativeVoiceCalibrator';
 import { AestheticAuraAndOntologyPanel } from './tailor/AestheticAuraAndOntologyPanel';
+import {
+  PRIMARY_CHROMATIC_ROLES,
+  compileEditorialCalibration,
+} from '../utils/aestheticCorrespondenceEngine';
+import {
+  EPISTEMIC_LABELS,
+  getOntologySource,
+} from '../data/aestheticCorrespondenceOntology';
 import { ChromaticThemeBuilder } from './tailor/ChromaticThemeBuilder';
 import { BrandLikenessExpandedSection } from './tailor/BrandLikenessExpandedSection';
 import { TailorGuidedInquiry } from './tailor/TailorGuidedInquiry';
@@ -141,6 +149,11 @@ import {
 } from '../utils/tailorHouseStyle';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
+import { TasteReadingCard } from './TasteReadingCard';
+import {
+  buildTasteReadingSnapshot,
+  resolveSharePaletteOptions,
+} from '../utils/tasteReading';
 import {
   applyInquiryAnswerToCalibration,
   approveDossierSection,
@@ -1083,6 +1096,42 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       return [];
     }
   }, [uid]);
+
+  const sharePaletteOptions = useMemo(
+    () => resolveSharePaletteOptions(effectiveCalibration, savedChromaticThemes),
+    [effectiveCalibration, savedChromaticThemes]
+  );
+
+  const activeTasteReading = useMemo(
+    () =>
+      buildTasteReadingSnapshot({
+        uid,
+        profile,
+        calibration: effectiveCalibration,
+        existing: profile?.tasteReadingProfile || null,
+      }),
+    [uid, profile, effectiveCalibration]
+  );
+
+  const handleUpdateTasteReadingPrefs = (
+    patch: Partial<NonNullable<NonNullable<typeof profile>['tasteReadingProfile']>>
+  ) => {
+    const nextSnapshot = buildTasteReadingSnapshot({
+      uid,
+      profile,
+      calibration: effectiveCalibration,
+      existing: {
+        ...(profile?.tasteReadingProfile || activeTasteReading),
+        ...patch,
+      },
+    });
+    void updateProfile({ tasteReadingProfile: nextSnapshot });
+    setStatusBanner(
+      patch?.enabled === false
+        ? 'Taste Reading turned off for zines and your handshake card.'
+        : 'Taste Reading preferences saved to your profile.'
+    );
+  };
 
   const [recentZines, setRecentZines] = useState<ZineMetadata[]>(() => {
     try {
@@ -4456,6 +4505,223 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 setApprovalStatus('draft');
               }}
             />
+
+            {/* Opt-in: Choose which curated branding palette leads first when sharing an issue */}
+            <div
+              data-testid="tailor-share-branding-toggle"
+              className="pt-5 border-t border-nous-border/70 space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-0.5 max-w-xl">
+                  <span className="block text-xs font-semibold text-nous-text">
+                    Share &amp; OpenGraph Branding (Opt-in)
+                  </span>
+                  <p className="text-xs text-nous-subtle">
+                    Choose whether an issue&rsquo;s cover art or a curated branding palette leads first when sharing links.
+                  </p>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Default share branding mode"
+                  className="inline-flex rounded-lg bg-nous-surface p-0.5 border border-nous-border/70 shrink-0"
+                >
+                  {(
+                    [
+                      { id: 'cover', label: 'Edition cover' },
+                      { id: 'calibration', label: 'Curated palette' },
+                    ] as const
+                  ).map((opt) => {
+                    const active =
+                      (calibration.editorialStyle?.defaultShareBrandingMode || 'cover') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setCalibration((prev) => ({
+                            ...prev,
+                            editorialStyle: {
+                              ...prev.editorialStyle,
+                              defaultShareBrandingMode: opt.id,
+                              preferredSharePaletteId:
+                                prev.editorialStyle?.preferredSharePaletteId || 'issue_calibration',
+                            },
+                          }));
+                          setApprovalStatus('draft');
+                          setStatusBanner(
+                            opt.id === 'calibration'
+                              ? 'Curated palette set to lead first when sharing issues (opt-in).'
+                              : 'Edition cover set to lead first when sharing issues.'
+                          );
+                        }}
+                        className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-nous-base text-nous-text shadow-xs'
+                            : 'text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(calibration.editorialStyle?.defaultShareBrandingMode || 'cover') ===
+                'calibration' && (
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pt-1">
+                  {sharePaletteOptions.map((option) => {
+                    const selectedId =
+                      calibration.editorialStyle?.preferredSharePaletteId || 'issue_calibration';
+                    const isSelected = selectedId === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          setCalibration((prev) => ({
+                            ...prev,
+                            editorialStyle: {
+                              ...prev.editorialStyle,
+                              defaultShareBrandingMode: 'calibration',
+                              preferredSharePaletteId: option.id,
+                              preferredSharePaletteLabel: option.label,
+                            },
+                          }));
+                          setApprovalStatus('draft');
+                          setStatusBanner(`“${option.label}” will lead first on shared issue previews.`);
+                        }}
+                        className={`text-left rounded-xl border p-3 space-y-2 transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#109E6C] bg-[#FAF8F4] dark:bg-stone-900/85'
+                            : 'border-nous-border bg-nous-surface hover:border-nous-text/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-nous-text truncate">
+                            {option.label}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                            {option.swatches.map((s) => (
+                              <span
+                                key={`${option.id}-${s.role}`}
+                                className="w-3 h-3 rounded-sm border border-black/15 dark:border-white/20"
+                                style={{ backgroundColor: s.hex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-nous-subtle leading-snug line-clamp-2">
+                          {option.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Opt-in: Taste Reading Add-On & Handshake Share Card */}
+            <div
+              data-testid="tailor-taste-reading-optin"
+              className="pt-5 border-t border-nous-border/70 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-0.5 max-w-xl">
+                  <span className="block text-xs font-semibold text-nous-text">
+                    Taste Reading &amp; Handshake Card (Profile Opt-in)
+                  </span>
+                  <p className="text-xs text-nous-subtle">
+                    Share an understated reading card—taste profile, house swatches, and Foundry plate—as an added zine plate and on your profile handshake card. Prompt blocks stay private unless you opt in.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  aria-pressed={activeTasteReading.enabled}
+                  onClick={() =>
+                    handleUpdateTasteReadingPrefs({
+                      enabled: !activeTasteReading.enabled,
+                    })
+                  }
+                  className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                    activeTasteReading.enabled
+                      ? 'border-[#109E6C]/50 bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#109E6C]'
+                      : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
+                  }`}
+                >
+                  {activeTasteReading.enabled ? 'Enabled' : 'Enable'}
+                </button>
+              </div>
+
+              {activeTasteReading.enabled && (
+                <div className="space-y-4">
+                  <div className="grid sm:grid-cols-3 gap-2.5">
+                    <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={activeTasteReading.includeAsZinePlateByDefault}
+                        onChange={(e) =>
+                          handleUpdateTasteReadingPrefs({
+                            includeAsZinePlateByDefault: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                      />
+                      <span className="space-y-0.5 text-xs">
+                        <span className="block font-medium text-nous-text">Add as zine plate</span>
+                        <span className="block text-[11px] text-nous-subtle">
+                          Attach as a collapsible plate in new editions.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={activeTasteReading.showOnHandshakeCard}
+                        onChange={(e) =>
+                          handleUpdateTasteReadingPrefs({
+                            showOnHandshakeCard: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                      />
+                      <span className="space-y-0.5 text-xs">
+                        <span className="block font-medium text-nous-text">Handshake card</span>
+                        <span className="block text-[11px] text-nous-subtle">
+                          Display on your profile card when adding friends.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={activeTasteReading.includePromptBlock}
+                        onChange={(e) =>
+                          handleUpdateTasteReadingPrefs({
+                            includePromptBlock: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                      />
+                      <span className="space-y-0.5 text-xs">
+                        <span className="block font-medium text-nous-text">Share prompt block</span>
+                        <span className="block text-[11px] text-nous-subtle">
+                          Off by default. Includes your Tailor prompt block.
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <TasteReadingCard reading={activeTasteReading} variant="preview" />
+                </div>
+              )}
+            </div>
           </section>
 
           {/* Visual & Material Group: Material & Sensory Language */}
@@ -4760,17 +5026,11 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             data-testid="tailor-layout-plate"
             className="porcelain-card rounded-3xl p-5 sm:p-6 space-y-4 min-w-0"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-nous-subtle">
-                Layout, Typography &amp; Image Subjects
-              </span>
-            </div>
-
             <EditorialPresentationControl
               compact
               source="tailor-default"
-              title="Default Editorial Presentation"
-              subtitle="Propagates automatically into new Studio editions and live zine spreads. Existing issues can be restyled non-destructively at any time."
+              title="Layout & Typography"
+              subtitle="Defaults for new editions. Individual issues can override freely."
               value={derivePresentationFromTailorCalibration(calibration)}
               onChange={(nextPresentation) => {
                 saveTailorPresentationDefault(nextPresentation, uid);
@@ -7059,26 +7319,118 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   </div>
                 )}
 
-                {palette.length > 0 && (
-                  <div className="space-y-2">
-                    <span className="block font-mono text-[9px] uppercase tracking-[0.18em] text-nous-subtle">
-                      Chromatic Register ({palette.length})
-                    </span>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {palette.slice(0, 6).map((hex, i) => (
-                        <div
-                          key={`${hex}-${i}`}
-                          className="rounded-xl border border-nous-border bg-white dark:bg-zinc-900 overflow-hidden"
-                        >
-                          <div className="h-9 w-full" style={{ backgroundColor: hex }} />
-                          <div className="px-1.5 py-1 font-mono text-[9px] text-center text-nous-text tabular-nums truncate">
-                            {hex}
+                {(() => {
+                  const calibration = compileEditorialCalibration({
+                    issueId: ver.id,
+                    title: ver.label,
+                    seedPrompt: cal?.editorialIntent || '',
+                    summaryBrief: (cal?.visualVocabulary || []).join(', '),
+                    coreThesis: cal?.editorialIntent || '',
+                    register: (cal?.narrativeRegister || []).join(' · '),
+                    recurringThemes: cal?.culturalLineage || [],
+                    emotionalPalette: cal?.materiality || [],
+                    visualPalette: palette,
+                  });
+                  const activeDir =
+                    calibration.workingDirections[calibration.selectedDirectionId];
+                  const primaryType = activeDir.typography.display;
+                  const fourRegisters = PRIMARY_CHROMATIC_ROLES.map(
+                    (role) => activeDir.colors[role]
+                  );
+                  const colorSource = getOntologySource(
+                    activeDir.colors.accent.sourceIds[0] || ''
+                  );
+                  const typeSource = getOntologySource(
+                    primaryType.sourceIds[0] || ''
+                  );
+                  return (
+                    <div className="rounded-2xl border border-nous-border/75 bg-[#FAF8F4] dark:bg-stone-900/70 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] font-semibold text-nous-text">
+                          Editorial Calibration · 1 Type · 4 Registers
+                        </span>
+                        <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-nous-subtle">
+                          {activeDir.label}
+                        </span>
+                      </div>
+
+                      {/* Exactly 4 zine-relevant chromatic registers */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {fourRegisters.map((swatch) => (
+                          <div
+                            key={swatch.role}
+                            className="flex items-center gap-2 rounded-lg border border-nous-border/70 bg-nous-surface px-2.5 py-2"
+                          >
+                            <span
+                              className="w-4 h-4 rounded-sm border border-black/15 dark:border-white/20 shrink-0"
+                              style={{ backgroundColor: swatch.hex }}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 leading-tight">
+                              <span className="block font-mono text-[10px] text-nous-text tabular-nums truncate">
+                                {swatch.hex}
+                              </span>
+                              <span className="block font-mono text-[8.5px] text-nous-subtle truncate">
+                                {swatch.label}
+                              </span>
+                            </div>
                           </div>
+                        ))}
+                      </div>
+
+                      {/* Single primary typographic suggestion */}
+                      <div
+                        className="rounded-xl border px-3.5 py-2.5 flex flex-wrap items-baseline justify-between gap-2"
+                        style={{
+                          backgroundColor: activeDir.colors.ground.hex,
+                          borderColor: activeDir.colors.rule.hex,
+                          color: activeDir.colors.ink.hex,
+                        }}
+                      >
+                        <span
+                          className="text-lg leading-snug"
+                          style={{
+                            fontFamily: primaryType.cssStack,
+                            fontWeight: primaryType.weight,
+                            fontStyle: primaryType.italic ? 'italic' : 'normal',
+                          }}
+                        >
+                          {ver.label}
+                        </span>
+                        <span
+                          className="font-mono text-[9px] uppercase tracking-[0.08em]"
+                          style={{ color: activeDir.colors.muted.hex }}
+                        >
+                          Primary Type: {primaryType.family} · w{primaryType.weight}
+                        </span>
+                      </div>
+
+                      {/* Concise citations */}
+                      {(colorSource || typeSource) && (
+                        <div className="pt-1 border-t border-nous-border/50 space-y-0.5 text-[9.5px] text-nous-subtle leading-snug">
+                          {colorSource && (
+                            <div>
+                              <span className="font-mono text-[8.5px] uppercase text-nous-text">Color</span>{' '}
+                              · {colorSource.authors} ({colorSource.year}), <em>{colorSource.title}</em>{' '}
+                              [{EPISTEMIC_LABELS[colorSource.epistemicBasis].short}]
+                            </div>
+                          )}
+                          {typeSource && typeSource.id !== colorSource?.id && (
+                            <div>
+                              <span className="font-mono text-[8.5px] uppercase text-nous-text">Type</span>{' '}
+                              · {typeSource.authors} ({typeSource.year}), <em>{typeSource.title}</em>{' '}
+                              [{EPISTEMIC_LABELS[typeSource.epistemicBasis].short}]
+                            </div>
+                          )}
                         </div>
-                      ))}
+                      )}
+
+                      <p className="text-[10.5px] text-nous-subtle leading-snug">
+                        Available as an opt-in OpenGraph share card in Share &amp; Publish — choose whether issue cover art or this calibration branding leads first.
+                      </p>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {cal?.editorialIntent?.trim() && (
                   <div className="rounded-2xl border border-nous-border bg-white/80 dark:bg-zinc-900/70 p-4 space-y-1.5">

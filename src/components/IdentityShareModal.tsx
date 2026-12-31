@@ -12,6 +12,8 @@ import {
 import { useOptionalUser } from '../contexts/UserContext';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import { createEditorialSvgDataUri } from '../utils/zineLogic';
+import { TasteReadingCard } from './TasteReadingCard';
+import { buildTasteReadingSnapshot } from '../utils/tasteReading';
 
 interface IdentityShareModalProps {
   isOpen: boolean;
@@ -246,6 +248,25 @@ export const IdentityShareModal: React.FC<IdentityShareModalProps> = ({
             </dd>
           </div>
         </dl>
+
+        {/* Optional Taste Reading Handshake Card (Profile Opt-in) */}
+        {profile?.tasteReadingProfile?.enabled &&
+          profile.tasteReadingProfile.showOnHandshakeCard !== false && (
+            <TasteReadingCard
+              reading={buildTasteReadingSnapshot({
+                uid: user?.uid,
+                profile,
+                existing: profile.tasteReadingProfile,
+              })}
+              variant="handshake"
+              isReadingMode
+              avatarUrl={
+                profile?.photoURL || createEditorialSvgDataUri(resolvedHandle, 'Editorial')
+              }
+              roleLine={showVerifiedSwan ? 'Swan Verified' : tierMeta.shortLabel}
+              isSwan={showVerifiedSwan}
+            />
+          )}
 
         {/* Clean Sharing Links */}
         <div className="space-y-3 text-left">

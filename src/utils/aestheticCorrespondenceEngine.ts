@@ -1,0 +1,1563 @@
+/**
+ * Mimi — Semantic Aesthetic Correspondence Engine
+ *
+ * Pure semantic compiler, validation suite, and designer-collaboration
+ * versioning engine for Plate 07 (Editorial Calibration).
+ *
+ * Strictly separates the persistent ontology (`aestheticCorrespondenceOntology.ts`)
+ * from generated issue-level calibration records (`EditorialCalibrationRecord`).
+ */
+
+import {
+  CHROMATIC_REGISTERS,
+  EPISTEMIC_LABELS,
+  FONT_CATALOG,
+  ONTOLOGY_VERSION,
+  SEMANTIC_CONCEPTS,
+  getChromaticRegister,
+  getFontCatalogEntry,
+  getMaterialAnalogy,
+  getOntologySource,
+  getTypographicClassification,
+  type AssociationMechanism,
+  type ChromaticSemanticRegister,
+  type EpistemicBasis,
+  type FontAvailabilityStatus,
+  type SemanticConceptNode,
+  type SemanticDimensionId,
+  type TypographicClassificationId,
+} from '../data/aestheticCorrespondenceOntology';
+
+export type EditorialDirectionId = 'congruence' | 'counterpoint' | 'metaphor';
+
+export type ColorTokenRole = 'ground' | 'surface' | 'ink' | 'muted' | 'accent' | 'rule';
+export type TypeTokenRole = 'display' | 'body' | 'mono';
+
+/** The 4 understated chromatic registers surfaced per reading */
+export const PRIMARY_CHROMATIC_ROLES: readonly ColorTokenRole[] = [
+  'ground',
+  'surface',
+  'ink',
+  'accent',
+] as const;
+
+export interface SemanticEntity {
+  id: string;
+  /** Human-readable cross-reference alias using `::` separator */
+  alias: string;
+  kind: 'subject' | 'perception' | 'metaphor' | 'plate_topic';
+  label: string;
+  confidence: number;
+  origin: 'query' | 'summary' | 'thesis' | 'register' | 'json' | 'plate' | 'inferred';
+  matchedTerms: string[];
+}
+
+export interface EditorialColorToken {
+  id: string;
+  role: ColorTokenRole;
+  label: string;
+  hex: string;
+  baseHex: string;
+  rationale: string;
+  epistemicBasis: EpistemicBasis;
+  sourceIds: string[];
+  locked: boolean;
+  alternativeHex?: string;
+}
+
+export interface EditorialTypeToken {
+  id: string;
+  role: TypeTokenRole;
+  label: string;
+  fontId: string;
+  family: string;
+  cssStack: string;
+  classificationId: TypographicClassificationId;
+  weight: number;
+  trackingEm: number;
+  leading: number;
+  sizeScale: number;
+  italic: boolean;
+  availability: FontAvailabilityStatus;
+  license: string;
+  licenseCommercialOk: boolean;
+  rendererNote: string;
+  rationale: string;
+  epistemicBasis: EpistemicBasis;
+  sourceIds: string[];
+  locked: boolean;
+}
+
+export interface CalibrationDials {
+  /** -25 to +25: shifts ink/ground luminance separation */
+  contrastShift: number;
+  /** -25 to +25: nudges palette hue warmer (+) or cooler (-) */
+  temperatureShift: number;
+  /** 0.85 to 1.35: scales display-to-body size ratio */
+  hierarchyScale: number;
+  /** -0.04 to +0.08: adds tracking offset (em) */
+  trackingDeltaEm: number;
+  /** -0.25 to +0.35: adds leading offset */
+  leadingDelta: number;
+}
+
+export interface EditorialDirectionProposal {
+  id: EditorialDirectionId;
+  label: string;
+  kicker: string;
+  strategySummary: string;
+  registerId: string;
+  registerAlias: string;
+  registerLabel: string;
+  materialAnalogyIds: string[];
+  associationMechanisms: AssociationMechanism[];
+  colors: Record<ColorTokenRole, EditorialColorToken>;
+  typography: Record<TypeTokenRole, EditorialTypeToken>;
+  dials: CalibrationDials;
+  semanticRationale: string;
+  epistemicBasis: EpistemicBasis;
+  sourceIds: string[];
+  alternativeInterpretations: string[];
+  practicalGuidance: string[];
+  dimensionProfile: Record<SemanticDimensionId, number>;
+}
+
+export interface PlateCalibrationOverride {
+  plateKey: string;
+  plateLabel: string;
+  groundHex?: string;
+  inkHex?: string;
+  accentHex?: string;
+  displayFontId?: string;
+  note?: string;
+  updatedAt: string;
+}
+
+export interface EditorialCalibrationRevision {
+  id: string;
+  label: string;
+  createdAt: string;
+  author: 'engine' | 'designer';
+  selectedDirectionId: EditorialDirectionId;
+  directions: Record<EditorialDirectionId, EditorialDirectionProposal>;
+  plateOverrides: Record<string, PlateCalibrationOverride>;
+}
+
+export interface EditorialCalibrationInput {
+  issueId?: string;
+  title?: string;
+  seedPrompt?: string;
+  summaryBrief?: string;
+  coreThesis?: string;
+  register?: string;
+  /** Raw JSON/markdown representation of the zine output */
+  markdownJson?: string | Record<string, unknown>;
+  plateTopics?: Array<{ key: string; label: string; summary?: string }>;
+  /** Zine-specific brief & analysis fields for grounded relevance */
+  centralMetaphor?: string;
+  colorTheory?: string;
+  ambientDirection?: string;
+  recurringThemes?: string[];
+  emotionalPalette?: string[];
+  vibeIndex?: string[];
+  visualPalette?: string[];
+}
+
+export interface EditorialCalibrationRecord {
+  ontologyVersion: string;
+  engineVersion: string;
+  issueId?: string;
+  compiledAt: string;
+  appliedToIssue: boolean;
+  appliedAt?: string;
+  sourceInputDigest: string;
+  entities: SemanticEntity[];
+  selectedDirectionId: EditorialDirectionId;
+  /** Immutable baseline proposal generated by the engine */
+  originalProposal: {
+    selectedDirectionId: EditorialDirectionId;
+    directions: Record<EditorialDirectionId, EditorialDirectionProposal>;
+  };
+  /** Mutable working state edited by the designer */
+  workingDirections: Record<EditorialDirectionId, EditorialDirectionProposal>;
+  plateOverrides: Record<string, PlateCalibrationOverride>;
+  revisions: EditorialCalibrationRevision[];
+  regenerationCount: number;
+  lastPromotedTarget?: 'tailor' | 'loom';
+  lastPromotedAt?: string;
+}
+
+export interface ContrastEvaluation {
+  ratio: number;
+  level: 'AAA' | 'AA' | 'AA_LARGE' | 'FAIL';
+  passesNormalText: boolean;
+  passesLargeText: boolean;
+  label: string;
+}
+
+export interface FontValidationResult {
+  fontId: string;
+  family: string;
+  availability: FontAvailabilityStatus;
+  loadedInBrowser: boolean | null;
+  license: string;
+  licenseCommercialOk: boolean;
+  rendererCompatible: boolean;
+  warnings: string[];
+}
+
+export interface CalibrationDiffEntry {
+  directionId: EditorialDirectionId;
+  scope: 'color' | 'typography' | 'dials' | 'direction';
+  field: string;
+  label: string;
+  originalValue: string;
+  currentValue: string;
+  locked: boolean;
+}
+
+export const ENGINE_VERSION = '1.0.0';
+
+const DEFAULT_DIALS: CalibrationDials = {
+  contrastShift: 0,
+  temperatureShift: 0,
+  hierarchyScale: 1,
+  trackingDeltaEm: 0,
+  leadingDelta: 0,
+};
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function round(n: number, places = 2): number {
+  const f = 10 ** places;
+  return Math.round(n * f) / f;
+}
+
+function hashText(input: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function slugifyAlias(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36) || 'untitled';
+}
+
+export function normalizeHex(hex: string, fallback = '#1C1917'): string {
+  const raw = String(hex || '').trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(raw)) {
+    return `#${raw
+      .split('')
+      .map((c) => c + c)
+      .join('')
+      .toUpperCase()}`;
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(raw)) {
+    return `#${raw.toUpperCase()}`;
+  }
+  return fallback.toUpperCase();
+}
+
+export function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const clean = normalizeHex(hex).slice(1);
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (v: number) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0').toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+export function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case rn:
+        h = (gn - bn) / d + (gn < bn ? 6 : 0);
+        break;
+      case gn:
+        h = (bn - rn) / d + 2;
+        break;
+      default:
+        h = (rn - gn) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+  return { h: h * 360, s, l };
+}
+
+export function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
+  const hn = ((h % 360) + 360) % 360 / 360;
+  if (s === 0) {
+    const v = l * 255;
+    return { r: v, g: v, b: v };
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return {
+    r: hue2rgb(p, q, hn + 1 / 3) * 255,
+    g: hue2rgb(p, q, hn) * 255,
+    b: hue2rgb(p, q, hn - 1 / 3) * 255,
+  };
+}
+
+/** WCAG 2.1 relative luminance calculation */
+export function computeRelativeLuminance(hex: string): number {
+  const { r, g, b } = hexToRgb(hex);
+  const linearize = (channel: number) => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+}
+
+/** WCAG 2.1 contrast ratio between two hex colors (1.0 to 21.0) */
+export function computeContrastRatio(hexA: string, hexB: string): number {
+  const l1 = computeRelativeLuminance(hexA);
+  const l2 = computeRelativeLuminance(hexB);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return round((lighter + 0.05) / (darker + 0.05), 2);
+}
+
+export function evaluateContrastLevel(foregroundHex: string, backgroundHex: string): ContrastEvaluation {
+  const ratio = computeContrastRatio(foregroundHex, backgroundHex);
+  if (ratio >= 7.0) {
+    return { ratio, level: 'AAA', passesNormalText: true, passesLargeText: true, label: `AAA ${ratio.toFixed(2)}:1` };
+  }
+  if (ratio >= 4.5) {
+    return { ratio, level: 'AA', passesNormalText: true, passesLargeText: true, label: `AA ${ratio.toFixed(2)}:1` };
+  }
+  if (ratio >= 3.0) {
+    return { ratio, level: 'AA_LARGE', passesNormalText: false, passesLargeText: true, label: `AA Large ${ratio.toFixed(2)}:1` };
+  }
+  return { ratio, level: 'FAIL', passesNormalText: false, passesLargeText: false, label: `Low ${ratio.toFixed(2)}:1` };
+}
+
+/** Nudge hex warmth and luminance for designer contrast & temperature dials */
+function applyColorAdjustments(
+  baseHex: string,
+  role: ColorTokenRole,
+  dials: CalibrationDials,
+  isDarkGround: boolean
+): string {
+  const { r, g, b } = hexToRgb(baseHex);
+  const tempNorm = dials.temperatureShift / 25; // -1..+1
+  const contrastNorm = dials.contrastShift / 25; // -1..+1
+
+  // Subtle thermal channel shift
+  let nr = r + tempNorm * (role === 'accent' ? 18 : role === 'ground' || role === 'surface' ? 8 : 6);
+  let ng = g + tempNorm * (role === 'accent' ? 4 : 1);
+  let nb = b - tempNorm * (role === 'accent' ? 16 : role === 'ground' || role === 'surface' ? 10 : 6);
+
+  // Convert to HSL to modulate lightness cleanly for contrast
+  const hsl = rgbToHsl(clamp(nr, 0, 255), clamp(ng, 0, 255), clamp(nb, 0, 255));
+  let nl = hsl.l;
+  if (role === 'ink' || role === 'muted') {
+    const dir = isDarkGround ? 1 : -1;
+    nl = clamp(hsl.l + dir * contrastNorm * (role === 'muted' ? 0.14 : 0.08), 0.02, 0.98);
+  } else if (role === 'ground') {
+    const dir = isDarkGround ? -1 : 1;
+    nl = clamp(hsl.l + dir * contrastNorm * 0.06, 0.03, 1.0);
+  } else if (role === 'rule') {
+    const dir = isDarkGround ? 1 : -1;
+    nl = clamp(hsl.l + dir * contrastNorm * 0.07, 0.08, 0.94);
+  }
+
+  const adjusted = hslToRgb(hsl.h, hsl.s, nl);
+  return rgbToHex(adjusted.r, adjusted.g, adjusted.b);
+}
+
+export function validateFontToken(token: EditorialTypeToken): FontValidationResult {
+  const entry = getFontCatalogEntry(token.fontId);
+  const warnings: string[] = [];
+
+  let loadedInBrowser: boolean | null = null;
+  if (typeof document !== 'undefined' && 'fonts' in document && document.fonts) {
+    try {
+      loadedInBrowser = Array.from(document.fonts).some(
+        (face) =>
+          face.family.replace(/['"]/g, '').toLowerCase() === token.family.toLowerCase() &&
+          face.status === 'loaded'
+      );
+    } catch {
+      loadedInBrowser = null;
+    }
+  }
+
+  if (entry) {
+    if (entry.availability === 'google_on_demand' && loadedInBrowser === false) {
+      warnings.push('On-demand Google Font; wait for font load before PNG/PDF export.');
+    }
+    if (entry.availability === 'external_licensed') {
+      warnings.push('External licensed typeface; verify webfont kit rights before publishing.');
+    }
+    if (token.italic && !entry.variableAxes.italicSupported) {
+      warnings.push('No native italic cut; browser may synthesize oblique skew.');
+    }
+    if (token.weight < entry.variableAxes.weight.min || token.weight > entry.variableAxes.weight.max) {
+      warnings.push(
+        `Weight ${token.weight} falls outside native range (${entry.variableAxes.weight.min}–${entry.variableAxes.weight.max}).`
+      );
+    }
+    if (entry.role === 'mono' && token.role === 'body') {
+      warnings.push('Fixed-width body prose reduces scanning speed for long essays.');
+    }
+  } else {
+    warnings.push('Custom font not in Mimi catalog; verify licensing and fallback stack.');
+  }
+
+  return {
+    fontId: token.fontId,
+    family: token.family,
+    availability: entry?.availability || 'system_fallback',
+    loadedInBrowser,
+    license: entry?.license || 'Unknown — verify manually',
+    licenseCommercialOk: entry?.licenseCommercialOk ?? false,
+    rendererCompatible: entry ? entry.rendererCompatibility.web : true,
+    warnings,
+  };
+}
+
+function stringifyMarkdownJson(raw?: string | Record<string, unknown>): string {
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw;
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return '';
+  }
+}
+
+function matchConceptNodes(
+  fields: Array<{ origin: SemanticEntity['origin']; text: string; weight: number }>
+): Array<{ node: SemanticConceptNode; score: number; origin: SemanticEntity['origin']; matchedTerms: string[] }> {
+  const scored: Array<{ node: SemanticConceptNode; score: number; origin: SemanticEntity['origin']; matchedTerms: string[] }> = [];
+
+  for (const node of SEMANTIC_CONCEPTS) {
+    let score = 0;
+    const matchedTerms = new Set<string>();
+    let bestOrigin: SemanticEntity['origin'] = 'inferred';
+    let bestWeight = -1;
+
+    for (const field of fields) {
+      if (!field.text) continue;
+      const lower = field.text.toLowerCase();
+      for (const kw of node.keywords) {
+        if (lower.includes(kw)) {
+          score += field.weight;
+          matchedTerms.add(kw);
+          if (field.weight > bestWeight) {
+            bestWeight = field.weight;
+            bestOrigin = field.origin;
+          }
+        }
+      }
+    }
+
+    if (score > 0) {
+      scored.push({ node, score, origin: bestOrigin, matchedTerms: Array.from(matchedTerms).slice(0, 4) });
+    }
+  }
+
+  return scored.sort((a, b) => b.score - a.score);
+}
+
+/** Resolve semantic entities distinguishing subject, desired perception, and metaphor. */
+export function resolveSemanticEntities(input: EditorialCalibrationInput): {
+  entities: SemanticEntity[];
+  primarySubject: SemanticConceptNode;
+  primaryPerception: SemanticConceptNode;
+  primaryMetaphor: SemanticConceptNode;
+} {
+  const fields: Array<{ origin: SemanticEntity['origin']; text: string; weight: number }> = [
+    { origin: 'query', text: input.seedPrompt || '', weight: 2.2 },
+    { origin: 'summary', text: input.summaryBrief || '', weight: 1.8 },
+    { origin: 'thesis', text: `${input.coreThesis || ''} ${input.centralMetaphor || ''}`.trim(), weight: 2.4 },
+    { origin: 'register', text: `${input.register || ''} ${(input.vibeIndex || []).join(' ')} ${(input.emotionalPalette || []).join(' ')}`.trim(), weight: 2.0 },
+    { origin: 'summary', text: `${input.colorTheory || ''} ${input.ambientDirection || ''} ${(input.recurringThemes || []).join(' ')}`.trim(), weight: 1.5 },
+    { origin: 'query', text: input.title || '', weight: 1.6 },
+    { origin: 'json', text: stringifyMarkdownJson(input.markdownJson).slice(0, 4000), weight: 0.65 },
+    {
+      origin: 'plate',
+      text: (input.plateTopics || []).map((p) => `${p.label} ${p.summary || ''}`).join(' '),
+      weight: 1.0,
+    },
+  ];
+
+  const matched = matchConceptNodes(fields);
+  const subjects = matched.filter((m) => m.node.kind === 'subject');
+  const perceptions = matched.filter((m) => m.node.kind === 'perception');
+  const metaphors = matched.filter((m) => m.node.kind === 'metaphor');
+
+  const defaultSubject = SEMANTIC_CONCEPTS.find((c) => c.id === 'subject_memory_archive')!;
+  const defaultPerception = SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_contemplative')!;
+  const defaultMetaphor = SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_palimpsest')!;
+
+  const primarySubject = subjects[0]?.node || defaultSubject;
+  const primaryPerception = perceptions[0]?.node || inferPerceptionFromTone(input.register, primarySubject) || defaultPerception;
+  const primaryMetaphor = metaphors[0]?.node || inferMetaphorFromSubject(primarySubject) || defaultMetaphor;
+
+  const entities: SemanticEntity[] = [];
+  const pushScored = (item: (typeof matched)[number] | undefined, fallback: SemanticConceptNode) => {
+    if (item) {
+      entities.push({
+        id: item.node.id,
+        alias: item.node.alias,
+        kind: item.node.kind,
+        label: item.node.label,
+        confidence: round(clamp(item.score / 7.5, 0.35, 0.96), 2),
+        origin: item.origin,
+        matchedTerms: item.matchedTerms,
+      });
+    } else {
+      entities.push({
+        id: fallback.id,
+        alias: fallback.alias,
+        kind: fallback.kind,
+        label: fallback.label,
+        confidence: 0.42,
+        origin: 'inferred',
+        matchedTerms: [],
+      });
+    }
+  };
+
+  pushScored(subjects[0], primarySubject);
+  if (subjects[1]) pushScored(subjects[1], subjects[1].node);
+  pushScored(perceptions[0], primaryPerception);
+  pushScored(metaphors[0], primaryMetaphor);
+
+  (input.plateTopics || []).slice(0, 4).forEach((plate, idx) => {
+    if (!plate.label?.trim()) return;
+    entities.push({
+      id: `plate_${slugifyAlias(plate.key || String(idx + 1))}`,
+      alias: `plate::${slugifyAlias(plate.label)}`,
+      kind: 'plate_topic',
+      label: plate.label.trim(),
+      confidence: 0.72,
+      origin: 'plate',
+      matchedTerms: [],
+    });
+  });
+
+  return { entities, primarySubject, primaryPerception, primaryMetaphor };
+}
+
+function inferPerceptionFromTone(register: string | undefined, subject: SemanticConceptNode): SemanticConceptNode | undefined {
+  const r = (register || '').toLowerCase();
+  if (/crit|manifest|urgent|provoc|punk|sharp|polemic/.test(r)) {
+    return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_urgent');
+  }
+  if (/analyt|audit|research|spec|guide|method|forensic/.test(r)) {
+    return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_rigorous');
+  }
+  if (/ceremon|monograph|canon|formal|museum|atelier/.test(r)) {
+    return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_ceremonial');
+  }
+  if (subject.id === 'subject_tech_systems' || subject.id === 'subject_architecture_space') {
+    return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_rigorous');
+  }
+  if (subject.id === 'subject_politics_critique') {
+    return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_urgent');
+  }
+  return SEMANTIC_CONCEPTS.find((c) => c.id === 'perception_contemplative');
+}
+
+function inferMetaphorFromSubject(subject: SemanticConceptNode): SemanticConceptNode | undefined {
+  switch (subject.id) {
+    case 'subject_botany_ecology':
+    case 'subject_memory_archive':
+      return SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_palimpsest');
+    case 'subject_cinema_nocturne':
+    case 'subject_fashion_identity':
+      return SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_threshold');
+    case 'subject_craft_material':
+      return SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_loom_vessel');
+    case 'subject_tech_systems':
+    case 'subject_architecture_space':
+      return SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_blueprint_compass');
+    default:
+      return SEMANTIC_CONCEPTS.find((c) => c.id === 'metaphor_palimpsest');
+  }
+}
+
+function pickFontForClassification(
+  classIds: TypographicClassificationId[],
+  role: TypeTokenRole,
+  offset = 0
+) {
+  const candidates = FONT_CATALOG.filter(
+    (f) => classIds.includes(f.classificationId) && (f.role === role || (role !== 'mono' && f.role === 'versatile'))
+  );
+  const pool =
+    candidates.length > 0
+      ? candidates
+      : FONT_CATALOG.filter((f) => f.role === role || (role !== 'mono' && f.role === 'versatile'));
+  return pool[offset % pool.length] || FONT_CATALOG[0];
+}
+
+function buildTypeToken(
+  role: TypeTokenRole,
+  fontId: string,
+  rationale: string,
+  override?: { weight?: number; italic?: boolean; sizeScale?: number; trackingEm?: number; leading?: number }
+): EditorialTypeToken {
+  const entry = getFontCatalogEntry(fontId) || FONT_CATALOG[0];
+  const cls = getTypographicClassification(entry.classificationId);
+  return {
+    id: `type-${role}`,
+    role,
+    label: role === 'display' ? 'Display / Headlines' : role === 'body' ? 'Body / Long-Form' : 'Metadata / Index',
+    fontId: entry.id,
+    family: entry.family,
+    cssStack: entry.cssStack,
+    classificationId: entry.classificationId,
+    weight: override?.weight ?? (role === 'display' ? entry.variableAxes.weight.default : role === 'body' ? 400 : 500),
+    trackingEm: override?.trackingEm ?? entry.recommendedTrackingEm[role],
+    leading: override?.leading ?? entry.recommendedLeading[role],
+    sizeScale: override?.sizeScale ?? (role === 'display' ? 1 : role === 'body' ? 1 : 0.78),
+    italic: override?.italic ?? (role === 'display' && entry.variableAxes.italicSupported && entry.role === 'display'),
+    availability: entry.availability,
+    license: entry.license,
+    licenseCommercialOk: entry.licenseCommercialOk,
+    rendererNote: entry.rendererCompatibility.note,
+    rationale,
+    epistemicBasis: cls?.epistemicBasis || 'design_heuristic',
+    sourceIds: cls?.sourceIds || ['hochuli-2008'],
+    locked: false,
+  };
+}
+
+function buildColorTokensFromRegister(register: ChromaticSemanticRegister): Record<ColorTokenRole, EditorialColorToken> {
+  const roles: Array<{ role: ColorTokenRole; label: string }> = [
+    { role: 'ground', label: 'Paper Ground' },
+    { role: 'surface', label: 'Plate Surface' },
+    { role: 'ink', label: 'Primary Ink' },
+    { role: 'muted', label: 'Caption / Muted' },
+    { role: 'accent', label: 'Editorial Accent' },
+    { role: 'rule', label: 'Hairline Rule' },
+  ];
+
+  const altRegister = CHROMATIC_REGISTERS.find((r) => r.id !== register.id) || register;
+
+  return roles.reduce((acc, { role, label }) => {
+    const spec = register.palette[role];
+    acc[role] = {
+      id: `color-${role}`,
+      role,
+      label,
+      hex: spec.hex.toUpperCase(),
+      baseHex: spec.hex.toUpperCase(),
+      rationale: spec.rationale,
+      epistemicBasis: register.epistemicBasis,
+      sourceIds: register.sourceIds,
+      locked: false,
+      alternativeHex: altRegister.palette[role].hex.toUpperCase(),
+    };
+    return acc;
+  }, {} as Record<ColorTokenRole, EditorialColorToken>);
+}
+
+function pickDistinctRegister(preferredIds: string[], excludedIds: Set<string>, offset = 0): ChromaticSemanticRegister {
+  const preferred = preferredIds
+    .map((id) => getChromaticRegister(id))
+    .filter((r): r is ChromaticSemanticRegister => r !== undefined && !excludedIds.has(r.id));
+  if (preferred.length > 0) {
+    return preferred[offset % preferred.length];
+  }
+  const fallbackPool = CHROMATIC_REGISTERS.filter((r) => !excludedIds.has(r.id));
+  return fallbackPool[offset % fallbackPool.length] || CHROMATIC_REGISTERS[0];
+}
+
+function pickCounterpointDisplayClasses(congruentDisplayClass: TypographicClassificationId): TypographicClassificationId[] {
+  if (['garalde_oldstyle', 'editorial_book_serif', 'soft_optical_serif'].includes(congruentDisplayClass)) {
+    return ['geometric_display_sans', 'humanist_neo_sans'];
+  }
+  return ['high_contrast_didone', 'garalde_oldstyle'];
+}
+
+function buildDirectionProposal(params: {
+  id: EditorialDirectionId;
+  label: string;
+  kicker: string;
+  strategySummary: string;
+  register: ChromaticSemanticRegister;
+  displayFontId: string;
+  bodyFontId: string;
+  monoFontId: string;
+  displayRationale: string;
+  bodyRationale: string;
+  monoRationale: string;
+  semanticRationale: string;
+  epistemicBasis: EpistemicBasis;
+  sourceIds: string[];
+  alternativeInterpretations: string[];
+  practicalGuidance: string[];
+  dials?: Partial<CalibrationDials>;
+}): EditorialDirectionProposal {
+  const colors = buildColorTokensFromRegister(params.register);
+  const typography: Record<TypeTokenRole, EditorialTypeToken> = {
+    display: buildTypeToken('display', params.displayFontId, params.displayRationale, {
+      italic: params.id === 'congruence' && (getFontCatalogEntry(params.displayFontId)?.variableAxes.italicSupported ?? false),
+    }),
+    body: buildTypeToken('body', params.bodyFontId, params.bodyRationale),
+    mono: buildTypeToken('mono', params.monoFontId, params.monoRationale),
+  };
+
+  return {
+    id: params.id,
+    label: params.label,
+    kicker: params.kicker,
+    strategySummary: params.strategySummary,
+    registerId: params.register.id,
+    registerAlias: params.register.alias,
+    registerLabel: params.register.label,
+    materialAnalogyIds: [...params.register.materialAnalogyIds],
+    associationMechanisms: [...params.register.associationMechanisms],
+    colors,
+    typography,
+    dials: { ...DEFAULT_DIALS, ...(params.dials || {}) },
+    semanticRationale: params.semanticRationale,
+    epistemicBasis: params.epistemicBasis,
+    sourceIds: Array.from(new Set([...params.sourceIds, ...params.register.sourceIds])),
+    alternativeInterpretations: params.alternativeInterpretations,
+    practicalGuidance: params.practicalGuidance,
+    dimensionProfile: { ...params.register.dimensions },
+  };
+}
+
+/**
+ * Compile an explainable, editable 3-direction Editorial Calibration record
+ * from the zine's semantic context.
+ */
+export function compileEditorialCalibration(input: EditorialCalibrationInput): EditorialCalibrationRecord {
+  const digest = hashText(
+    [
+      input.title || '',
+      input.seedPrompt || '',
+      input.summaryBrief || '',
+      input.coreThesis || '',
+      input.centralMetaphor || '',
+      input.colorTheory || '',
+      input.ambientDirection || '',
+      input.register || '',
+      (input.visualPalette || []).join(','),
+      (input.recurringThemes || []).join(','),
+      stringifyMarkdownJson(input.markdownJson).slice(0, 1200),
+      (input.plateTopics || []).map((p) => p.label).join('|'),
+    ].join('::')
+  );
+
+  const { entities, primarySubject, primaryPerception, primaryMetaphor } = resolveSemanticEntities(input);
+  const usedRegisters = new Set<string>();
+
+  // Extract any valid hex colors directly from the zine's own visualPalette brief
+  const extractedHexes = (input.visualPalette || [])
+    .map((entry) => {
+      const m = String(entry || '').match(/#[0-9a-fA-F]{6}\b/);
+      return m ? m[0].toUpperCase() : null;
+    })
+    .filter((h): h is string => Boolean(h));
+
+  // 1. Semantic Congruence — reinforce subject matter + desired perception
+  const congruenceRegister = pickDistinctRegister(
+    [...primarySubject.registerAffinities, ...primaryPerception.registerAffinities],
+    usedRegisters
+  );
+  usedRegisters.add(congruenceRegister.id);
+
+  const congDisplay = pickFontForClassification(
+    [...primarySubject.preferredDisplayClassIds, ...primaryPerception.preferredDisplayClassIds],
+    'display',
+    0
+  );
+  const congBody = pickFontForClassification(
+    [...primaryPerception.preferredBodyClassIds, ...primarySubject.preferredBodyClassIds],
+    'body',
+    0
+  );
+  const congMono = pickFontForClassification(primarySubject.preferredMonoClassIds, 'mono', 0);
+
+  const zineColorNote = (input.colorTheory || input.ambientDirection || '').trim();
+  const zineMetaphorNote = (input.centralMetaphor || '').trim();
+  const congruence = buildDirectionProposal({
+    id: 'congruence',
+    label: 'Semantic Congruence',
+    kicker: '01 · Reinforce Subject',
+    strategySummary: `Aligns paper, pigment, and type lineage directly with ${primarySubject.label.toLowerCase()} and a ${primaryPerception.label.toLowerCase()} reading tempo.`,
+    register: congruenceRegister,
+    displayFontId: congDisplay.id,
+    bodyFontId: congBody.id,
+    monoFontId: congMono.id,
+    displayRationale: `Chosen to echo ${primarySubject.alias} expectations with compatible historical/optical lineage.`,
+    bodyRationale: `Prioritizes sustained reading legibility aligned with ${primaryPerception.alias}.`,
+    monoRationale: 'Indexes captions, ratios, and plate numbers with clear disambiguation.',
+    semanticRationale: [
+      zineMetaphorNote ? `Central metaphor from brief: ${zineMetaphorNote}.` : '',
+      zineColorNote ? `Brief color direction: ${zineColorNote}.` : '',
+      `${primarySubject.rationaleSeed} Pairing ${congruenceRegister.alias} with ${congDisplay.family} keeps denotation and connotation in deliberate agreement.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+    epistemicBasis: congruenceRegister.epistemicBasis,
+    sourceIds: ['elliot-maier-2012', 'bringhurst-2004', 'barthes-1964', 'w3c-wcag-21'],
+    alternativeInterpretations: [
+      ...congruenceRegister.counterinterpretations,
+      'Strong congruence can occasionally feel expected; introduce scale or crop tension inside photography plates.',
+    ],
+    practicalGuidance: [
+      `Set lead headline in ${congDisplay.family} with generous margin air to establish immediate register.`,
+      `Keep body prose constrained to 62–72 characters per line at leading ${congBody.recommendedLeading.body}.`,
+      `Reserve ${congruenceRegister.palette.accent.name} (${congruenceRegister.palette.accent.hex}) for indices, links, and single focal rules.`,
+    ],
+  });
+
+  // Gently anchor congruence's 4 chromatic registers when the zine brief carries explicit hexes
+  if (extractedHexes.length > 0) {
+    const uniqueHexes = Array.from(new Set(extractedHexes));
+    const sortedByLum = [...uniqueHexes].sort(
+      (a, b) => computeRelativeLuminance(b) - computeRelativeLuminance(a)
+    );
+    const lightest = sortedByLum[0];
+    const darkest = sortedByLum[sortedByLum.length - 1];
+    const remaining = sortedByLum.filter((h) => h !== lightest && h !== darkest);
+
+    const saturationOf = (hex: string) => {
+      const { r, g, b } = hexToRgb(hex);
+      return rgbToHsl(r, g, b).s;
+    };
+    const accentCandidate = [...remaining].sort((a, b) => saturationOf(b) - saturationOf(a))[0];
+    const surfaceCandidate = remaining.find((h) => h !== accentCandidate && computeRelativeLuminance(h) >= 0.55);
+
+    if (computeRelativeLuminance(lightest) >= 0.72) {
+      congruence.colors.ground = {
+        ...congruence.colors.ground,
+        hex: lightest,
+        baseHex: lightest,
+        rationale: `Drawn directly from this issue's visual palette brief (${lightest}).`,
+      };
+    }
+    if (surfaceCandidate) {
+      congruence.colors.surface = {
+        ...congruence.colors.surface,
+        hex: surfaceCandidate,
+        baseHex: surfaceCandidate,
+        rationale: `Secondary tonal ground drawn from this issue's brief (${surfaceCandidate}).`,
+      };
+    }
+    if (computeRelativeLuminance(darkest) <= 0.14) {
+      congruence.colors.ink = {
+        ...congruence.colors.ink,
+        hex: darkest,
+        baseHex: darkest,
+        rationale: `Anchored to this issue's deepest brief pigment (${darkest}) for legible contrast.`,
+      };
+    }
+    if (accentCandidate) {
+      congruence.colors.accent = {
+        ...congruence.colors.accent,
+        hex: accentCandidate,
+        baseHex: accentCandidate,
+        rationale: `Sourced from the zine's brief chromatic register (${accentCandidate}).`,
+      };
+    }
+  }
+
+  // 2. Semantic Counterpoint — intentional conceptual tension
+  const counterpointRegister = pickDistinctRegister(
+    [...primarySubject.counterpointRegisterIds, ...primaryPerception.counterpointRegisterIds],
+    usedRegisters
+  );
+  usedRegisters.add(counterpointRegister.id);
+
+  const counterDisplayClasses = pickCounterpointDisplayClasses(congDisplay.classificationId);
+  const counterDisplay = pickFontForClassification(counterDisplayClasses, 'display', 0);
+  const counterBody = pickFontForClassification(
+    counterDisplayClasses.includes('humanist_neo_sans')
+      ? ['humanist_neo_sans', 'editorial_book_serif']
+      : ['editorial_book_serif', 'humanist_neo_sans'],
+    'body',
+    1
+  );
+  const counterMono = pickFontForClassification(
+    congMono.classificationId === 'technical_mono' ? ['editorial_mono'] : ['technical_mono'],
+    'mono',
+    0
+  );
+
+  const counterpoint = buildDirectionProposal({
+    id: 'counterpoint',
+    label: 'Semantic Counterpoint',
+    kicker: '02 · Intentional Tension',
+    strategySummary: `Stages productive friction by pulling ${primarySubject.label.toLowerCase()} into ${counterpointRegister.label.toLowerCase()} rather than its expected aesthetic shorthand.`,
+    register: counterpointRegister,
+    displayFontId: counterDisplay.id,
+    bodyFontId: counterBody.id,
+    monoFontId: counterMono.id,
+    displayRationale: `Deliberately opposes ${congDisplay.family}'s lineage to reframe the subject critically.`,
+    bodyRationale: 'Anchors conceptual tension in dependable, accessible prose proportions.',
+    monoRationale: 'Shifts metadata voice to amplify editorial contrast against the main headline.',
+    semanticRationale: `Drawing on Barthes' distinction between denotation and connotation, placing ${primarySubject.alias} inside ${counterpointRegister.alias} interrupts autopilot visual clichés. Instead of confirming what readers expect the subject to look like, this counterpoint invites closer scrutiny of the thesis.`,
+    epistemicBasis: 'semiotic_theory',
+    sourceIds: ['barthes-1964', 'albers-1963', 'lupton-2010', 'w3c-wcag-21'],
+    alternativeInterpretations: [
+      ...counterpointRegister.counterinterpretations,
+      'If tension feels arbitrary rather than purposeful, soften the accent token or restore a warmer body serif.',
+    ],
+    practicalGuidance: [
+      `Use crisp contrast between ${counterDisplay.family} headlines and ${counterBody.family} prose so tension reads as authored.`,
+      `Audit embedded photography against ${counterpointRegister.palette.ground.name} (${counterpointRegister.palette.ground.hex}) to ensure intentional interplay.`,
+      'Pair counterpoint covers with a calm opening note explaining the editorial lens.',
+    ],
+    dials: { ...DEFAULT_DIALS, contrastShift: 4, hierarchyScale: 1.08 },
+  });
+
+  // 3. Metaphorical Translation — translate central metaphor into material/chromatic/typographic form
+  const metaphorRegister = pickDistinctRegister(
+    [...primaryMetaphor.metaphorRegisterIds, ...primarySubject.metaphorRegisterIds],
+    usedRegisters
+  );
+  usedRegisters.add(metaphorRegister.id);
+
+  const metaDisplay = pickFontForClassification(primaryMetaphor.preferredDisplayClassIds, 'display', 1);
+  const metaBody = pickFontForClassification(primaryMetaphor.preferredBodyClassIds, 'body', 0);
+  const metaMono = pickFontForClassification(primaryMetaphor.preferredMonoClassIds, 'mono', 0);
+  const materialLabels = metaphorRegister.materialAnalogyIds
+    .map((id) => getMaterialAnalogy(id)?.label)
+    .filter(Boolean)
+    .join(' & ');
+
+  const metaphor = buildDirectionProposal({
+    id: 'metaphor',
+    label: 'Metaphorical Translation',
+    kicker: '03 · Material Bridge',
+    strategySummary: `Translates the issue's central figure (${primaryMetaphor.label.toLowerCase()}) into ${materialLabels || 'tactile paper and structural type'}.`,
+    register: metaphorRegister,
+    displayFontId: metaDisplay.id,
+    bodyFontId: metaBody.id,
+    monoFontId: metaMono.id,
+    displayRationale: `Translates ${primaryMetaphor.alias} directly through letterform terminals and stroke weight.`,
+    bodyRationale: 'Keeps poetic material translation readable across sustained digital essays.',
+    monoRationale: 'Echoes archival specimen numbering or manuscript traces.',
+    semanticRationale: `${primaryMetaphor.rationaleSeed} Using Peirce's indexical sign logic, ${metaphorRegister.alias} references the physical surface of ${materialLabels || 'printed ephemera'} without literal illustration. The visual system carries the metaphor silently behind the text.`,
+    epistemicBasis: 'design_heuristic',
+    sourceIds: ['peirce-1931', 'palmer-schloss-2010', 'hochuli-2008', 'w3c-wcag-21'],
+    alternativeInterpretations: [
+      ...metaphorRegister.counterinterpretations,
+      'Metaphorical cues work subtly; verify the core thesis still shines when stripped of surface tint.',
+    ],
+    practicalGuidance: [
+      `Lean on ${metaphorRegister.palette.surface.name} (${metaphorRegister.palette.surface.hex}) for side notes and artifact trays to enact the material metaphor.`,
+      'Use hairline dividers instead of heavy card shadows to let paper tone carry structure.',
+      `Adjust tracking (${metaDisplay.recommendedTrackingEm.display}em display) to preserve sculptural spacing.`,
+    ],
+    dials: { ...DEFAULT_DIALS, leadingDelta: 0.06, hierarchyScale: 1.04 },
+  });
+
+  const directions: Record<EditorialDirectionId, EditorialDirectionProposal> = {
+    congruence,
+    counterpoint,
+    metaphor,
+  };
+
+  const nowIso = new Date().toISOString();
+
+  return {
+    ontologyVersion: ONTOLOGY_VERSION,
+    engineVersion: ENGINE_VERSION,
+    issueId: input.issueId,
+    compiledAt: nowIso,
+    appliedToIssue: false,
+    sourceInputDigest: digest,
+    entities,
+    selectedDirectionId: 'congruence',
+    originalProposal: {
+      selectedDirectionId: 'congruence',
+      directions: structuredClone(directions),
+    },
+    workingDirections: structuredClone(directions),
+    plateOverrides: {},
+    revisions: [
+      {
+        id: `rev-initial-${Date.now()}`,
+        label: 'Initial Engine Proposal',
+        createdAt: nowIso,
+        author: 'engine',
+        selectedDirectionId: 'congruence',
+        directions: structuredClone(directions),
+        plateOverrides: {},
+      },
+    ],
+    regenerationCount: 0,
+  };
+}
+
+export function selectEditorialDirection(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId
+): EditorialCalibrationRecord {
+  return {
+    ...record,
+    selectedDirectionId: directionId,
+  };
+}
+
+export function updateColorToken(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  role: ColorTokenRole,
+  nextHex: string
+): EditorialCalibrationRecord {
+  const normalized = normalizeHex(nextHex, record.workingDirections[directionId].colors[role].hex);
+  const current = record.workingDirections[directionId];
+  return {
+    ...record,
+    workingDirections: {
+      ...record.workingDirections,
+      [directionId]: {
+        ...current,
+        colors: {
+          ...current.colors,
+          [role]: {
+            ...current.colors[role],
+            hex: normalized,
+            baseHex: normalized,
+          },
+        },
+      },
+    },
+  };
+}
+
+export function toggleColorTokenLock(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  role: ColorTokenRole
+): EditorialCalibrationRecord {
+  const current = record.workingDirections[directionId];
+  return {
+    ...record,
+    workingDirections: {
+      ...record.workingDirections,
+      [directionId]: {
+        ...current,
+        colors: {
+          ...current.colors,
+          [role]: {
+            ...current.colors[role],
+            locked: !current.colors[role].locked,
+          },
+        },
+      },
+    },
+  };
+}
+
+export function updateTypeToken(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  role: TypeTokenRole,
+  patch: Partial<Pick<EditorialTypeToken, 'fontId' | 'weight' | 'trackingEm' | 'leading' | 'sizeScale' | 'italic' | 'locked'>>
+): EditorialCalibrationRecord {
+  const current = record.workingDirections[directionId];
+  const prevToken = current.typography[role];
+  let nextToken: EditorialTypeToken = { ...prevToken, ...patch };
+
+  if (patch.fontId && patch.fontId !== prevToken.fontId) {
+    const entry = getFontCatalogEntry(patch.fontId);
+    if (entry) {
+      const cls = getTypographicClassification(entry.classificationId);
+      nextToken = {
+        ...nextToken,
+        fontId: entry.id,
+        family: entry.family,
+        cssStack: entry.cssStack,
+        classificationId: entry.classificationId,
+        availability: entry.availability,
+        license: entry.license,
+        licenseCommercialOk: entry.licenseCommercialOk,
+        rendererNote: entry.rendererCompatibility.note,
+        epistemicBasis: cls?.epistemicBasis || nextToken.epistemicBasis,
+        sourceIds: cls?.sourceIds || nextToken.sourceIds,
+        weight: patch.weight ?? clamp(nextToken.weight, entry.variableAxes.weight.min, entry.variableAxes.weight.max),
+        italic: patch.italic ?? (entry.variableAxes.italicSupported ? nextToken.italic : false),
+      };
+    }
+  }
+
+  return {
+    ...record,
+    workingDirections: {
+      ...record.workingDirections,
+      [directionId]: {
+        ...current,
+        typography: {
+          ...current.typography,
+          [role]: nextToken,
+        },
+      },
+    },
+  };
+}
+
+export function toggleTypeTokenLock(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  role: TypeTokenRole
+): EditorialCalibrationRecord {
+  const current = record.workingDirections[directionId].typography[role];
+  return updateTypeToken(record, directionId, role, { locked: !current.locked });
+}
+
+export function adjustCalibrationDials(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  patch: Partial<CalibrationDials>
+): EditorialCalibrationRecord {
+  const current = record.workingDirections[directionId];
+  const nextDials: CalibrationDials = {
+    contrastShift: clamp(patch.contrastShift ?? current.dials.contrastShift, -25, 25),
+    temperatureShift: clamp(patch.temperatureShift ?? current.dials.temperatureShift, -25, 25),
+    hierarchyScale: round(clamp(patch.hierarchyScale ?? current.dials.hierarchyScale, 0.85, 1.35), 2),
+    trackingDeltaEm: round(clamp(patch.trackingDeltaEm ?? current.dials.trackingDeltaEm, -0.04, 0.08), 3),
+    leadingDelta: round(clamp(patch.leadingDelta ?? current.dials.leadingDelta, -0.25, 0.35), 2),
+  };
+
+  const isDarkGround = computeRelativeLuminance(current.colors.ground.baseHex) < 0.25;
+  const nextColors = { ...current.colors };
+  (Object.keys(nextColors) as ColorTokenRole[]).forEach((role) => {
+    const token = nextColors[role];
+    if (token.locked) return;
+    nextColors[role] = {
+      ...token,
+      hex: applyColorAdjustments(token.baseHex, role, nextDials, isDarkGround),
+    };
+  });
+
+  return {
+    ...record,
+    workingDirections: {
+      ...record.workingDirections,
+      [directionId]: {
+        ...current,
+        dials: nextDials,
+        colors: nextColors,
+      },
+    },
+  };
+}
+
+export function resetSingleTokenToOriginal(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId,
+  kind: 'color' | 'type',
+  role: ColorTokenRole | TypeTokenRole
+): EditorialCalibrationRecord {
+  const orig = record.originalProposal.directions[directionId];
+  const current = record.workingDirections[directionId];
+  if (kind === 'color') {
+    const r = role as ColorTokenRole;
+    return {
+      ...record,
+      workingDirections: {
+        ...record.workingDirections,
+        [directionId]: {
+          ...current,
+          colors: { ...current.colors, [r]: { ...orig.colors[r], locked: current.colors[r].locked } },
+        },
+      },
+    };
+  }
+  const r = role as TypeTokenRole;
+  return {
+    ...record,
+    workingDirections: {
+      ...record.workingDirections,
+      [directionId]: {
+        ...current,
+        typography: { ...current.typography, [r]: { ...orig.typography[r], locked: current.typography[r].locked } },
+      },
+    },
+  };
+}
+
+/**
+ * Selectively regenerate unlocked color and typography tokens for the active
+ * direction without ever overwriting locked/approved tokens or the original proposal.
+ */
+export function regenerateUnlockedTokens(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId
+): EditorialCalibrationRecord {
+  const current = record.workingDirections[directionId];
+  const nextStep = record.regenerationCount + 1;
+  const currentIdx = CHROMATIC_REGISTERS.findIndex((r) => r.id === current.registerId);
+  const nextRegister = CHROMATIC_REGISTERS[(Math.max(0, currentIdx) + 1) % CHROMATIC_REGISTERS.length];
+
+  const nextColors = { ...current.colors };
+  (Object.keys(nextColors) as ColorTokenRole[]).forEach((role) => {
+    const token = nextColors[role];
+    if (token.locked) return;
+    const spec = nextRegister.palette[role];
+    nextColors[role] = {
+      ...token,
+      hex: spec.hex.toUpperCase(),
+      baseHex: spec.hex.toUpperCase(),
+      rationale: spec.rationale,
+      epistemicBasis: nextRegister.epistemicBasis,
+      sourceIds: nextRegister.sourceIds,
+    };
+  });
+
+  const nextTypography = { ...current.typography };
+  (['display', 'body', 'mono'] as TypeTokenRole[]).forEach((role) => {
+    const token = nextTypography[role];
+    if (token.locked) return;
+    const pool = FONT_CATALOG.filter(
+      (f) => f.role === role || (role !== 'mono' && f.role === 'versatile')
+    );
+    const idx = pool.findIndex((f) => f.id === token.fontId);
+    const picked = pool[(Math.max(0, idx) + 1) % pool.length];
+    if (picked) {
+      const cls = getTypographicClassification(picked.classificationId);
+      nextTypography[role] = {
+        ...token,
+        fontId: picked.id,
+        family: picked.family,
+        cssStack: picked.cssStack,
+        classificationId: picked.classificationId,
+        availability: picked.availability,
+        license: picked.license,
+        licenseCommercialOk: picked.licenseCommercialOk,
+        rendererNote: picked.rendererCompatibility.note,
+        weight: picked.variableAxes.weight.default,
+        italic: role === 'display' && picked.variableAxes.italicSupported && picked.role === 'display',
+        epistemicBasis: cls?.epistemicBasis || token.epistemicBasis,
+        sourceIds: cls?.sourceIds || token.sourceIds,
+      };
+    }
+  });
+
+  const nextDirections = {
+    ...record.workingDirections,
+    [directionId]: {
+      ...current,
+      registerId: nextRegister.id,
+      registerAlias: nextRegister.alias,
+      registerLabel: nextRegister.label,
+      colors: nextColors,
+      typography: nextTypography,
+      materialAnalogyIds: [...nextRegister.materialAnalogyIds],
+      associationMechanisms: [...nextRegister.associationMechanisms],
+      dimensionProfile: { ...nextRegister.dimensions },
+    },
+  };
+
+  return {
+    ...record,
+    regenerationCount: nextStep,
+    workingDirections: nextDirections,
+  };
+}
+
+export function setPlateOverride(
+  record: EditorialCalibrationRecord,
+  override: Omit<PlateCalibrationOverride, 'updatedAt'>
+): EditorialCalibrationRecord {
+  return {
+    ...record,
+    plateOverrides: {
+      ...record.plateOverrides,
+      [override.plateKey]: {
+        ...override,
+        groundHex: override.groundHex ? normalizeHex(override.groundHex) : undefined,
+        inkHex: override.inkHex ? normalizeHex(override.inkHex) : undefined,
+        accentHex: override.accentHex ? normalizeHex(override.accentHex) : undefined,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  };
+}
+
+export function clearPlateOverride(
+  record: EditorialCalibrationRecord,
+  plateKey: string
+): EditorialCalibrationRecord {
+  const next = { ...record.plateOverrides };
+  delete next[plateKey];
+  return { ...record, plateOverrides: next };
+}
+
+export function saveNamedRevision(
+  record: EditorialCalibrationRecord,
+  label: string
+): EditorialCalibrationRecord {
+  const revision: EditorialCalibrationRevision = {
+    id: `rev-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    label: label.trim() || `Designer Revision ${record.revisions.length}`,
+    createdAt: new Date().toISOString(),
+    author: 'designer',
+    selectedDirectionId: record.selectedDirectionId,
+    directions: structuredClone(record.workingDirections),
+    plateOverrides: structuredClone(record.plateOverrides),
+  };
+  return {
+    ...record,
+    revisions: [revision, ...record.revisions].slice(0, 12),
+  };
+}
+
+export function restoreRevision(
+  record: EditorialCalibrationRecord,
+  revisionId: string
+): EditorialCalibrationRecord {
+  const target = record.revisions.find((r) => r.id === revisionId);
+  if (!target) return record;
+  return {
+    ...record,
+    selectedDirectionId: target.selectedDirectionId,
+    workingDirections: structuredClone(target.directions),
+    plateOverrides: structuredClone(target.plateOverrides),
+  };
+}
+
+export function diffFromOriginalProposal(
+  record: EditorialCalibrationRecord,
+  directionId: EditorialDirectionId = record.selectedDirectionId
+): CalibrationDiffEntry[] {
+  const orig = record.originalProposal.directions[directionId];
+  const curr = record.workingDirections[directionId];
+  const diffs: CalibrationDiffEntry[] = [];
+
+  (Object.keys(orig.colors) as ColorTokenRole[]).forEach((role) => {
+    if (orig.colors[role].hex !== curr.colors[role].hex) {
+      diffs.push({
+        directionId,
+        scope: 'color',
+        field: role,
+        label: curr.colors[role].label,
+        originalValue: orig.colors[role].hex,
+        currentValue: curr.colors[role].hex,
+        locked: curr.colors[role].locked,
+      });
+    }
+  });
+
+  (['display', 'body', 'mono'] as TypeTokenRole[]).forEach((role) => {
+    const o = orig.typography[role];
+    const c = curr.typography[role];
+    if (o.fontId !== c.fontId) {
+      diffs.push({
+        directionId,
+        scope: 'typography',
+        field: `${role}.font`,
+        label: `${c.label} Face`,
+        originalValue: o.family,
+        currentValue: c.family,
+        locked: c.locked,
+      });
+    }
+    if (o.weight !== c.weight) {
+      diffs.push({
+        directionId,
+        scope: 'typography',
+        field: `${role}.weight`,
+        label: `${c.label} Weight`,
+        originalValue: String(o.weight),
+        currentValue: String(c.weight),
+        locked: c.locked,
+      });
+    }
+    if (o.trackingEm !== c.trackingEm) {
+      diffs.push({
+        directionId,
+        scope: 'typography',
+        field: `${role}.tracking`,
+        label: `${c.label} Tracking`,
+        originalValue: `${o.trackingEm}em`,
+        currentValue: `${c.trackingEm}em`,
+        locked: c.locked,
+      });
+    }
+    if (o.leading !== c.leading) {
+      diffs.push({
+        directionId,
+        scope: 'typography',
+        field: `${role}.leading`,
+        label: `${c.label} Leading`,
+        originalValue: String(o.leading),
+        currentValue: String(c.leading),
+        locked: c.locked,
+      });
+    }
+  });
+
+  (['contrastShift', 'temperatureShift', 'hierarchyScale', 'trackingDeltaEm', 'leadingDelta'] as Array<keyof CalibrationDials>).forEach(
+    (key) => {
+      if (orig.dials[key] !== curr.dials[key]) {
+        diffs.push({
+          directionId,
+          scope: 'dials',
+          field: key,
+          label: key,
+          originalValue: String(orig.dials[key]),
+          currentValue: String(curr.dials[key]),
+          locked: false,
+        });
+      }
+    }
+  );
+
+  return diffs;
+}
+
+export function exportDesignBriefJson(record: EditorialCalibrationRecord): string {
+  const active = record.workingDirections[record.selectedDirectionId];
+  const inkContrast = evaluateContrastLevel(active.colors.ink.hex, active.colors.ground.hex);
+  const mutedContrast = evaluateContrastLevel(active.colors.muted.hex, active.colors.ground.hex);
+  const sources = active.sourceIds
+    .map((id) => getOntologySource(id))
+    .filter(Boolean);
+
+  return JSON.stringify(
+    {
+      schema: 'mimi.editorial_calibration_brief.v1',
+      ontologyVersion: record.ontologyVersion,
+      engineVersion: record.engineVersion,
+      issueId: record.issueId || null,
+      compiledAt: record.compiledAt,
+      selectedDirection: {
+        id: active.id,
+        label: active.label,
+        registerAlias: active.registerAlias,
+        epistemicBasis: active.epistemicBasis,
+        semanticRationale: active.semanticRationale,
+        alternativeInterpretations: active.alternativeInterpretations,
+        practicalGuidance: active.practicalGuidance,
+      },
+      entities: record.entities,
+      palette: active.colors,
+      typography: active.typography,
+      dials: active.dials,
+      wcagChecks: {
+        inkOnGround: inkContrast,
+        mutedOnGround: mutedContrast,
+      },
+      plateOverrides: record.plateOverrides,
+      sources,
+      designerRevisionsCount: Math.max(0, record.revisions.length - 1),
+      modificationsFromOriginal: diffFromOriginalProposal(record),
+    },
+    null,
+    2
+  );
+}
+
+export function exportDesignBriefMarkdown(record: EditorialCalibrationRecord, issueTitle?: string): string {
+  const active = record.workingDirections[record.selectedDirectionId];
+  const inkContrast = evaluateContrastLevel(active.colors.ink.hex, active.colors.ground.hex);
+  const mutedContrast = evaluateContrastLevel(active.colors.muted.hex, active.colors.ground.hex);
+  const sources = active.sourceIds
+    .map((id) => getOntologySource(id))
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+  const diffs = diffFromOriginalProposal(record);
+
+  const lines = [
+    `# Editorial Calibration Brief${issueTitle ? ` — ${issueTitle}` : ''}`,
+    `Ontology v${record.ontologyVersion} · Direction: **${active.label}** (\`${active.registerAlias}\`) · Epistemic Basis: ${EPISTEMIC_LABELS[active.epistemicBasis].label}`,
+    '',
+    '## Resolved Semantic Entities',
+    ...record.entities.map((e) => `- \`${e.alias}\` (${e.kind}) — ${e.label} [${e.origin}]`),
+    '',
+    '## Chromatic Palette',
+    ...(['ground', 'surface', 'ink', 'muted', 'accent', 'rule'] as ColorTokenRole[]).map((r) => {
+      const c = active.colors[r];
+      return `- **${c.label}**: \`${c.hex}\`${c.locked ? ' [LOCKED]' : ''} — ${c.rationale}`;
+    }),
+    `- WCAG Ink/Ground: **${inkContrast.label}** · Muted/Ground: **${mutedContrast.label}**`,
+    '',
+    '## Typography Prescription',
+    ...(['display', 'body', 'mono'] as TypeTokenRole[]).map((r) => {
+      const t = active.typography[r];
+      return `- **${t.label}**: ${t.family} (w${t.weight}, tracking ${t.trackingEm}em, leading ${t.leading})${t.locked ? ' [LOCKED]' : ''} · License: ${t.license}`;
+    }),
+    '',
+    '## Semantic Rationale',
+    active.semanticRationale,
+    '',
+    '## Alternative Interpretations & Limitations',
+    ...active.alternativeInterpretations.map((note) => `- ${note}`),
+    '',
+    '## Practical Application Guidance',
+    ...active.practicalGuidance.map((note) => `- ${note}`),
+    '',
+    '## References',
+    ...sources.map((s) => `- ${s.authors} (${s.year}). *${s.title}*. ${s.publication}. [${EPISTEMIC_LABELS[s.epistemicBasis].short}]`),
+  ];
+
+  if (diffs.length > 0) {
+    lines.push('', '## Designer Revisions vs. Initial Engine Proposal');
+    diffs.forEach((d) => {
+      lines.push(`- ${d.label}: \`${d.originalValue}\` → \`${d.currentValue}\``);
+    });
+  }
+
+  return lines.join('\n');
+}
+
+export function mapEditorialRecordToIssueCssVars(
+  record?: EditorialCalibrationRecord | null
+): Record<string, string> | undefined {
+  if (!record || !record.appliedToIssue) return undefined;
+  const active = record.workingDirections[record.selectedDirectionId];
+  if (!active) return undefined;
+
+  return {
+    '--mimi-issue-ground': active.colors.ground.hex,
+    '--mimi-issue-surface': active.colors.surface.hex,
+    '--mimi-issue-ink': active.colors.ink.hex,
+    '--mimi-issue-muted': active.colors.muted.hex,
+    '--mimi-issue-accent': active.colors.accent.hex,
+    '--mimi-issue-rule': active.colors.rule.hex,
+    '--mimi-issue-font-display': active.typography.display.cssStack,
+    '--mimi-issue-font-body': active.typography.body.cssStack,
+    '--mimi-issue-font-mono': active.typography.mono.cssStack,
+    '--mimi-issue-display-weight': String(active.typography.display.weight),
+    '--mimi-issue-body-leading': String(round(active.typography.body.leading + active.dials.leadingDelta, 2)),
+    '--mimi-issue-display-tracking': `${round(active.typography.display.trackingEm + active.dials.trackingDeltaEm, 3)}em`,
+  };
+}

@@ -14,6 +14,10 @@ import {
   saveLocalFoundryPresets,
   getLocalFoundryMotifs,
   saveLocalFoundryMotifs,
+  getLocalRecentFoundryCustomizations,
+  saveLocalRecentFoundryCustomization,
+  removeLocalRecentFoundryCustomization,
+  type FoundryRecentCustomization,
 } from './foundryLocalCache';
 
 export {
@@ -22,6 +26,10 @@ export {
   saveLocalFoundryPresets,
   getLocalFoundryMotifs,
   saveLocalFoundryMotifs,
+  getLocalRecentFoundryCustomizations,
+  saveLocalRecentFoundryCustomization,
+  removeLocalRecentFoundryCustomization,
+  type FoundryRecentCustomization,
 };
 
 const FOUNDRY_ACTIVE_SESSION_KEY = 'mimi_foundry_session_preset_id_v1';
@@ -122,6 +130,7 @@ export async function saveFoundryPresetForAccount(
   }
 
   saveLocalFoundryPresets(updatedList, uid);
+  saveLocalRecentFoundryCustomization(nextPreset, uid);
 
   if (uid && isCloudUser(uid)) {
     const toPersist = options.makeDefault

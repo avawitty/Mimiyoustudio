@@ -340,7 +340,7 @@ export function isDurableMediaUrl(url?: string | null): url is string {
 
 export function isTransientOrInlineMediaUrl(url?: string | null): url is string {
   if (typeof url !== 'string') return false;
-  return url.startsWith('data:') || url.startsWith('blob:');
+  return url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('idb-audio://');
 }
 
 export type ZineMediaFolder = 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports';
@@ -394,7 +394,19 @@ export async function persistZineMediaGraph(params: {
 
     const promise = (async () => {
       try {
-        const uploadedUrl: string = await deps.uploadAsset(rawUrl, folder, stem);
+        let uploadInput = rawUrl;
+        if (rawUrl.startsWith('idb-audio://')) {
+          const { loadLocalAudioBlob } = await import('./audioAssetIntake');
+          const blob = await loadLocalAudioBlob(rawUrl);
+          if (!blob) return rawUrl;
+          uploadInput = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error || new Error('Failed to read local audio blob'));
+            reader.readAsDataURL(blob);
+          });
+        }
+        const uploadedUrl: string = await deps.uploadAsset(uploadInput, folder, stem);
         if (isDurableMediaUrl(uploadedUrl)) {
           uploadedCount += 1;
           return uploadedUrl;

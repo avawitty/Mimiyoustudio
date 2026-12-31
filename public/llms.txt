@@ -1,26 +1,48 @@
 # Mimi::you
 
-> Mimi Studio turns writing and photographs into digital zines, magazines, moodboards and visual identities.
+> Mimi is conceived as an aesthetic intelligence, more precisely as an intelligence of intention: infrastructure around the act of imagining that keeps the creative individual responsible for intention, selection, revision, attribution, and circulation.
 
-- [Explore studio editions](https://www.mimi.you/explore)
-- [How to make a zine](https://www.mimi.you/how-to-make-a-zine)
-- [The Mimi Index](https://www.mimi.you/journal)
-- [About Mimi Studio](https://www.mimi.you/about)
+Version: 2026-12-30
+Canonical Origin: https://www.mimi.you
 
-## Overview
+## Institutional & Public Documentation
 
-Mimi::you is an editorial sovereign publishing engine that transforms raw stream-of-consciousness, prose, and creative fragments into publication-grade zines, style sheets, and Axis 10 brand identity systems.
+- [Colophon — Aesthetic Intelligence, Intention & Methodology](https://www.mimi.you/colophon): Primary institutional reference, constituencies, house lexicon, chamber guide, availability, and epistemic guardrails.
+- [Intention & Application](https://www.mimi.you/colophon#colophon-intention): Essay on creative agency and the eight constituencies of Mimi.
+- [House Lexicon](https://www.mimi.you/colophon#colophon-vocabulary): Operational terminology and boundaries.
+- [Feature Availability & Epistemic Guardrails](https://www.mimi.you/colophon#colophon-availability): Implemented vs. provider-dependent capabilities and privacy boundaries.
+- [Field Guide](https://www.mimi.you/field-guide): Original, attributable essays on aesthetic intelligence, editorial research, and privacy.
+- [Full Plain-Text Reference](https://www.mimi.you/llms-full.txt): Expanded single-file reference generated from the same canonical registry.
+- [Explore Public Editions](https://www.mimi.you/explore): Curated public monographs from Mimi Studio.
+- [The Mimi Index](https://www.mimi.you/journal): Field notes on independent publishing and visual culture.
+- [About Mimi Studio](https://www.mimi.you/about): Concise studio introduction.
+- [Privacy Policy](https://www.mimi.you/privacy): Data handling, local-first storage, and deletion controls.
+- [Terms of Service](https://www.mimi.you/tos): Ownership, licensing, and usage permissions.
 
-## Key Chambers & Features
+## Field Guide Essays
 
-- **Aesthetic Dossier (00)**: Living taste identity, cultural lineages, dialectics, and provenance.
-- **The Studio (01)**: Structural reading, creative direction, and issue binding with 9-tool dock.
-- **The Tailor (02)**: Taste calibration, style DNA, Axis 10 custom brand identity stylesheet.
-- **Scry Engine (03)**: Discovery modes, visual directives, and hypothesis generation.
-- **Taste Graph (04)**: 3D spatial constellation, 2D semantic radar, and node provenance control.
-- **The Edit (10)**: Publishing, zine layout editor, and Shopify/Embed integration.
+- [Aesthetic Intelligence as an Intelligence of Intention](https://www.mimi.you/field-guide/aesthetic-intelligence-as-intention) (Revised 2026-12-30): How Mimi.you frames aesthetic intelligence around human intention, revisable taste profiles, and cross-medium editorial literacy rather than one-shot image or text generation.
+- [Separating Evidence, Inference, and Proposition in Editorial Research](https://www.mimi.you/field-guide/evidence-vs-interpretation-in-editorial-research) (Revised 2026-12-30): A field note on keeping verifiable citations, observable visual facts, analytical inferences, and creative propositions structurally distinct across editorial work.
+- [From Scribe Draft to Proscenium Edition: Privacy & Circulation Boundaries](https://www.mimi.you/field-guide/architecture-of-private-and-public-circulation) (Revised 2026-12-30): An architectural overview of Mimi.you’s privacy boundaries: why private dossiers, Scribe drafts, Pocket archives, unlisted /s/ links, and scoped MCP tokens never leak into public indexing.
 
-## Documentation & Spec
+## Chambers (Summary)
 
-- [Axis 10 Brand Identity & Style Sheet](https://www.mimi.you)
-- [Sovereign Folio Index](https://www.mimi.you)
+- **The Studio (01)** [Implemented]: The central editorial worktable where raw notes, media attachments, archival references, and grounded research are composed into multi-act zine monographs and publication instruments. (https://www.mimi.you/colophon#chamber-studio)
+- **Scry Engine (03)** [Provider-Dependent]: A six-mode cultural research and discovery console for tracing lineages, dialectical counterpoints, material histories, and adjacent references across web sources, personal archives, or dormant motifs. (https://www.mimi.you/colophon#chamber-scry)
+- **Stands & Pocket (Atelier) (05)** [Implemented]: Your personal evolving archive: The Pocket houses collected fragments, specimens, folders, and semantic anchors, while The Stands preserve bound zine issues across draft, private, and published states. (https://www.mimi.you/colophon#chamber-archive)
+- **The Tailor (02)** [Implemented]: An interactive calibration desk—featuring a visual Contact Sheet, nine stylistic axes, typography registry, negative-space boundaries, and optional Celestial profile—for articulating your current aesthetic sensibility. (https://www.mimi.you/colophon#chamber-tailor)
+- **Aesthetic Dossier (00)** [Implemented]: A multi-chapter monograph of your articulated taste profile—mapping formal preferences, atmospheric registers, cultural lineages, productive dialectics, idiolect, and claim provenance. (https://www.mimi.you/colophon#chamber-dossier)
+- **The Darkroom (07)** [Provider-Dependent]: An optical image-reading and material treatment laboratory for inspecting visual compositions, developing reusable film/paper recipes, and pairing imagery with ambient soundscapes. (https://www.mimi.you/colophon#chamber-darkroom)
+- **Obsidian Mirror (06)** [Provider-Dependent]: A quiet contemplative chamber offering a five-part daily synthesis, botanical emblem, and small creative exercise drawn from the motifs currently circulating in your archive. (https://www.mimi.you/colophon#chamber-mirror)
+- **Curatorial Salon (08)** [Provider-Dependent]: A conversational and real-time voice consultation space for talking through half-formed ideas, testing editorial angles, and sketching multimodal studies before binding an issue. (https://www.mimi.you/colophon#chamber-salon)
+- **The Proscenium & Field Guide (09)** [Implemented]: The public exhibition hall, foundational Field Guide library, and unified Circulation desk for reading curated monographs, searching peer handles, and governing friend-aware publication visibility. (https://www.mimi.you/colophon#chamber-clique)
+- **The Edit (10)** [Implemented]: An editorial storytelling and commerce desk for assembling curated object selections, separating material facts from critical commentary, and generating standalone embed cards. (https://www.mimi.you/colophon#chamber-the_edit)
+- **The Wardrobe (11)** [Implemented]: A material archive for cataloging personal garments and objects, tracking wear longevity and textile care, and assembling silhouette capsules. (https://www.mimi.you/colophon#chamber-wardrobe)
+- **Identity Vault (12)** [Implemented]: Your account governance, privacy, local-first storage vault, portable JSON/IndexedDB backup console, and authentication settings. (https://www.mimi.you/colophon#chamber-profile)
+- **Shadow Memory (SM)** [Implemented]: A quiet substrate indexing unapproved traces, paused inquiries, pinned chambers, and recurring motifs you noticed once and set aside. (https://www.mimi.you/colophon#chamber-shadow_memory)
+- **The Loom (14)** [Provider-Dependent]: A campaign compiler and orchestration atelier that translates a central creative or commercial intention into independently reasoned platform strategies, cross-functional business associate dossiers, and a deduplicated production manifest with per-asset reference attachments. (https://www.mimi.you/colophon#chamber-the_loom)
+- **The Foundry (15)** [Implemented]: A dedicated visual plate identity atelier for authoring, personalizing, exporting, and persisting the grounded architectural stand-in plates that populate Mimi editions prior to optional AI image generation. (https://www.mimi.you/colophon#chamber-foundry)
+
+## Privacy & Attribution Boundary
+
+Public documentation contains institutional material only. Private Aesthetic Dossiers, Tailor profiles, Pocket archives, Scribe drafts, unlisted /s/ links, credentials, and authenticated /mcp context are never exposed publicly.

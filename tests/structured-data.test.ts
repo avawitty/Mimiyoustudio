@@ -92,6 +92,8 @@ test('production HTML matches the copied standalone artifact and preserves metad
     const pathname = new URL(url).pathname;
     if (pathname === '/') continue;
     const route = routes.find((r: any) => r.src && new RegExp('^'+r.src+'$').test(pathname));
+    assert.ok(route, `missing vercel route for ${pathname}`);
+    if (route.dest === '/api/server') continue;
     assert.equal(pathname.replace(new RegExp(route.src),route.dest),pathname+'/index.html');
     const page = fs.readFileSync(path.join(outDir,pathname,'index.html'),'utf8');
     assert.ok(page.includes('rel="canonical" href="'+url+'"'));
@@ -155,8 +157,10 @@ test('robots advertises a public discovery sitemap using the canonical origin', 
   assert.match(robots, /Sitemap: https:\/\/www\.mimi\.you\/sitemap\.xml/);
   assert.match(sitemap, /<urlset xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9">/);
   const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.equal(locations.length, 14);
+  assert.equal(locations.length, 19);
   assert.equal(new Set(locations).size, locations.length);
   assert.ok(locations.includes(origin + '/'));
-  for (const url of locations) assert.match(url, /^https:\/\/www\.mimi\.you\/[a-z-]*$/);
+  assert.ok(locations.includes(origin + '/colophon'));
+  assert.ok(locations.includes(origin + '/field-guide'));
+  for (const url of locations) assert.match(url, /^https:\/\/www\.mimi\.you\/[a-z0-9/-]*$/);
 });

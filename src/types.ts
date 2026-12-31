@@ -624,6 +624,14 @@ export interface ZineContent {
   compositionalIntent?: CompositionalIntentInput;
   gatewayPacket?: CompositionalGatewayPacket;
   celestialCalibration?: CelestialCalibrationPlate;
+  editorialCalibration?: import('./utils/aestheticCorrespondenceEngine').EditorialCalibrationRecord;
+  /** Optional creator Taste Reading added plate (opt-in; prompt block stripped unless includePromptBlock === true). */
+  tasteReadingPlate?: TasteReadingProfile | null;
+  /** Opt-in branding put forward first when sharing or generating OpenGraph cards */
+  shareBrandingMode?: 'cover' | 'calibration';
+  /** Optional curated palette identifier selected for share/OpenGraph branding (e.g. 'house_swatches', 'issue_calibration', or custom theme ID). */
+  shareBrandingPaletteId?: string | null;
+  shareBrandingPaletteLabel?: string | null;
   marketResearchPlate?: MarketResearchBriefPlate;
   structuralConclusion?: string;
   screenwritePlate?: ScreenwritePlate;
@@ -1053,6 +1061,44 @@ export interface AccountDataExport {
   };
 }
 
+export interface TasteReadingFoundryPreview {
+  presetId: string;
+  name: string;
+  archetype: string;
+  typographyStyle: string;
+  backgroundHex: string;
+  inkHex: string;
+  accentHex: string;
+  previewSvgDataUri?: string;
+}
+
+export interface TasteReadingProfile {
+  /** Profile-level opt-in master switch (mirrors Celestial opt-in behavior). */
+  enabled: boolean;
+  /** Prompt blocks are private by default unless the creator explicitly opts in. */
+  includePromptBlock: boolean;
+  /** Whether to attach the Taste Reading as an added plate on new/published zines by default. */
+  includeAsZinePlateByDefault: boolean;
+  /** Whether to include the Taste Reading vertical card on the Profile Handshake share card. */
+  showOnHandshakeCard: boolean;
+  /** Issue-level visibility override when attached to a zine. */
+  includedInPublication?: boolean;
+  /** Concise editorial profile on the creator's taste. */
+  tasteSummary?: string;
+  /** Optional curated register label (e.g. "Archival · Editorial"). */
+  registerLabel?: string;
+  /** Public-safe handle / display attribution. */
+  curatorHandle?: string;
+  displayName?: string;
+  /** Curated House Swatches snapshot (row of swatches). */
+  houseSwatches: Array<{ hex: string; label?: string }>;
+  /** Compiled Tailor prompt block — omitted/stripped unless includePromptBlock === true. */
+  tailorPromptBlock?: string;
+  /** Snapshot of the creator's active Foundry plate specimen. */
+  foundryPlate?: TasteReadingFoundryPreview | null;
+  updatedAt?: number;
+}
+
 export interface UserProfile {
   cloudRevision?: number;
   activeStyleDna?: StyleDNA;
@@ -1086,6 +1132,8 @@ export interface UserProfile {
     dominant_archetypes?: string[];
   };
   celestialProfile?: CelestialProfile | null;
+  /** Profile-level opt-in Taste Reading & Handshake share card preferences. */
+  tasteReadingProfile?: TasteReadingProfile | null;
   transmissions?: {
     dailyTransmission: boolean;
     marginalia: boolean;
@@ -1210,6 +1258,10 @@ export interface ZineMetadata {
   authorCredit?: string;
   publicationDate?: string;
   visibility?: PublicationVisibility;
+  /** Opt-in branding put forward first when sharing or generating OpenGraph cards */
+  shareBrandingMode?: 'cover' | 'calibration';
+  shareBrandingPaletteId?: string | null;
+  shareBrandingPaletteLabel?: string | null;
   relatedPublicationIds?: string[];
   externalLinks?: Array<{
     label: string;
@@ -2489,6 +2541,8 @@ export interface PublicationEditionManifest {
   researchIntelligence?: ZineResearchIntelligence;
   editorialBlueprint?: EditorialBlueprint;
   editorialPresentation?: EditorialPresentation;
+  /** Opt-in branding put forward first when sharing or generating OpenGraph cards */
+  shareBrandingMode?: 'cover' | 'calibration';
   validatedInquiryId?: string;
   contextColophon?: EditionContextColophon;
 }
@@ -3128,6 +3182,11 @@ export interface TailorEditorialHouseStyle {
   referenceNotes?: TailorReferenceNote[];
   /** Evidence-backed observations from Step 02 (replaces mandatory standalone Aura Read). */
   observations?: TailorObservation[];
+  /** Opt-in default share branding choice when sharing an issue from Studio/Tailor. */
+  defaultShareBrandingMode?: 'cover' | 'calibration';
+  /** Which curated branding palette leads first when shareBrandingMode === 'calibration'. */
+  preferredSharePaletteId?: string | null;
+  preferredSharePaletteLabel?: string | null;
 }
 
 export interface TailorAestheticDetailing {

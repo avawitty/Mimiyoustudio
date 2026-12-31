@@ -109,6 +109,9 @@ interface StudioContextPanelProps {
   onResetSession: () => void;
   // Camera Capture
   onCaptureImageFile: (file: File) => void;
+  // Sonic Signature (shares the same userId & draft spec as InputStudio)
+  userId?: string;
+  onChangeSonicSpec?: (spec: import('../types/sonicSignature').SonicColophonSpec | null) => void;
 }
 
 export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
@@ -148,6 +151,8 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
   onToggleRawMode,
   onResetSession,
   onCaptureImageFile,
+  userId,
+  onChangeSonicSpec,
 }) => {
   const [presetNameInput, setPresetNameInput] = useState('');
   const [specimenQuery, setSpecimenQuery] = useState('');
@@ -1144,7 +1149,11 @@ export const StudioContextPanel: React.FC<StudioContextPanelProps> = ({
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-nous-text block mb-2.5">
                   Sonic Signature &middot; Soundtrack Tailoring
                 </span>
-                <SonicSignatureTailorControl userId="current-user" compact={true} />
+                <SonicSignatureTailorControl
+                  userId={userId || 'guest'}
+                  compact={true}
+                  onChangeSonicSpec={onChangeSonicSpec}
+                />
               </div>
             </div>
           )}

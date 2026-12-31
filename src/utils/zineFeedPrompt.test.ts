@@ -64,13 +64,17 @@ test('extractZineChromaticRegister parses hexes and named pigments without dupli
   assert.equal(uniqueHexes.size, swatches.length);
 });
 
-test('extractZineDossierSummary returns editorial notes, chromatic register, and credits', () => {
+test('extractZineDossierSummary returns editorial notes, chromatic register, credits, and citations', () => {
   const zine = createMockZine();
   const summary = extractZineDossierSummary(zine);
   assert.ok(summary.notes.length >= 2);
   assert.ok(summary.chromaticRegister.length >= 3);
+  assert.ok(summary.chromaticRegister.length <= 4);
   assert.ok(summary.credits.some((c) => c.label === 'Curator' && c.value.includes('@marcel_archive')));
   assert.ok(summary.credits.some((c) => c.label === 'Sequence' && c.value === '2 Plates'));
+  assert.ok(summary.suggestedTypeface.length > 0);
+  assert.ok(summary.citations.some((c) => c.scope === 'color'));
+  assert.ok(summary.citations.some((c) => c.scope === 'type'));
   assert.ok(summary.previewLine.includes('@marcel_archive'));
 });
 

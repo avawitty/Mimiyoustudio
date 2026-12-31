@@ -148,7 +148,7 @@ export function acceptRemoteSavedState<T>(uid: string, kind: string, payload: T,
 const profileFields = [
   'uid', 'handle', 'displayName', 'photoURL', 'processingMode', 'currentSeason', 'coreNeed',
   'createdAt', 'isSwan', 'discoverableByHandle', 'preferredLanguage', 'tasteProfile',
-  'frequencyProfile', 'aestheticFrequency', 'celestialProfile', 'activeStyleDna',
+  'frequencyProfile', 'aestheticFrequency', 'celestialProfile', 'tasteReadingProfile', 'activeStyleDna',
 ] as const;
 
 export function serializeProfile(profile: UserProfile): string {

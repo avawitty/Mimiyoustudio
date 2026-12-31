@@ -631,6 +631,114 @@ async function renderNativeCover(
   };
 }
 
+function escapeSvgText(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function wrapSvgLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current += ` ${word}`;
+    } else {
+      lines.push(current);
+      if (lines.length >= maxLines - 1) {
+        current = word;
+        break;
+      }
+      current = word;
+    }
+  }
+  if (current && lines.length < maxLines) lines.push(current);
+  return lines;
+}
+
+async function renderCalibrationShareCardComposition(
+  meta: ResolvedEditionShareMetadata,
+  aspect: ShareCardAspect
+): Promise<{ buffer: Buffer; width: number; height: number }> {
+  const { width, height } = SHARE_CARD_DIMENSIONS[aspect];
+  const card = meta.calibrationCard;
+  const ground = card.swatches[0]?.hex || '#FBF9F5';
+  const surface = card.swatches[1]?.hex || '#EBE6DF';
+  const ink = card.swatches[2]?.hex || '#1C1917';
+  const accent = card.swatches[3]?.hex || '#6D3D2E';
+  const isLandscape = aspect === 'landscape';
+  const pad = isLandscape ? 64 : 84;
+  const titleFontSize = isLandscape ? 58 : aspect === 'story' ? 84 : 74;
+  const maxTitleChars = isLandscape ? 30 : 22;
+  const titleLines = wrapSvgLines(meta.title, maxTitleChars, 3);
+  const descLines = wrapSvgLines(meta.description, isLandscape ? 64 : 44, isLandscape ? 2 : 3);
+  const svgFontFamily = card.cssStack.toLowerCase().includes('mono')
+    ? 'monospace'
+    : card.cssStack.toLowerCase().includes('sans')
+    ? 'sans-serif'
+    : 'Georgia, serif';
+
+  const swatchGap = 18;
+  const totalSwatchWidth = width - pad * 2;
+  const swatchWidth = Math.floor((totalSwatchWidth - swatchGap * 3) / 4);
+  const swatchHeight = isLandscape ? 110 : aspect === 'story' ? 210 : 185;
+  const swatchTop = isLandscape ? height - pad - swatchHeight - 62 : height - pad - swatchHeight - 130;
+
+  const swatchesSvg = card.swatches
+    .slice(0, 4)
+    .map((sw, idx) => {
+      const x = pad + idx * (swatchWidth + swatchGap);
+      return `
+        <g>
+          <rect x="${x}" y="${swatchTop}" width="${swatchWidth}" height="${swatchHeight}" rx="14" fill="${sw.hex}" stroke="${ink}" stroke-opacity="0.14" stroke-width="1.5" />
+          <text x="${x}" y="${swatchTop + swatchHeight + 28}" font-family="monospace" font-size="${isLandscape ? 16 : 20}" fill="${ink}" letter-spacing="1">${escapeSvgText(sw.hex)}</text>
+          <text x="${x}" y="${swatchTop + swatchHeight + 50}" font-family="sans-serif" font-size="${isLandscape ? 13 : 16}" fill="${ink}" fill-opacity="0.62">${escapeSvgText(sw.label)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  const titleStartY = isLandscape ? 168 : aspect === 'story' ? 390 : 300;
+  const titleSvg = titleLines
+    .map(
+      (line, idx) =>
+        `<text x="${pad}" y="${titleStartY + idx * (titleFontSize * 1.12)}" font-family="${svgFontFamily}" font-size="${titleFontSize}" font-weight="500" fill="${ink}">${escapeSvgText(line)}</text>`
+    )
+    .join('\n');
+
+  const descStartY = titleStartY + titleLines.length * (titleFontSize * 1.12) + (isLandscape ? 24 : 38);
+  const descSvg = descLines
+    .map(
+      (line, idx) =>
+        `<text x="${pad}" y="${descStartY + idx * (isLandscape ? 28 : 38)}" font-family="sans-serif" font-size="${isLandscape ? 20 : 27}" fill="${ink}" fill-opacity="0.72">${escapeSvgText(line)}</text>`
+    )
+    .join('\n');
+
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+      <rect width="${width}" height="${height}" fill="${ground}" />
+      <rect x="${pad - 24}" y="${pad - 24}" width="${width - (pad - 24) * 2}" height="${height - (pad - 24) * 2}" rx="28" fill="${surface}" fill-opacity="0.32" stroke="${ink}" stroke-opacity="0.14" stroke-width="1.5" />
+      <rect x="${pad}" y="${pad}" width="54" height="5" fill="${accent}" />
+      <text x="${pad}" y="${pad + 34}" font-family="monospace" font-size="${isLandscape ? 15 : 19}" fill="${ink}" fill-opacity="0.65" letter-spacing="2.2">EDITORIAL CALIBRATION · 1 TYPE · 4 REGISTERS</text>
+      <text x="${width - pad}" y="${pad + 34}" text-anchor="end" font-family="monospace" font-size="${isLandscape ? 15 : 19}" fill="${ink}" fill-opacity="0.65" letter-spacing="1.6">${escapeSvgText(meta.creatorAttribution.toUpperCase())}</text>
+      ${titleSvg}
+      ${descSvg}
+      <text x="${pad}" y="${swatchTop - 22}" font-family="monospace" font-size="${isLandscape ? 14 : 18}" fill="${ink}" fill-opacity="0.58" letter-spacing="1.6">TYPE: ${escapeSvgText(card.primaryTypeface.toUpperCase())} · ${escapeSvgText(card.directionLabel.toUpperCase())}</text>
+      ${swatchesSvg}
+      ${card.citationLine ? `<text x="${pad}" y="${height - pad + 4}" font-family="monospace" font-size="${isLandscape ? 12 : 15}" fill="${ink}" fill-opacity="0.52">${escapeSvgText(card.citationLine)}</text>` : ''}
+    </svg>
+  `;
+
+  const buffer = await sharp(Buffer.from(svg)).png({ quality: 92 }).toBuffer();
+  return { buffer, width, height };
+}
+
 /**
  * Dynamic Editorial Share Card Renderer with deterministic cover-version caching.
  */
@@ -644,10 +752,6 @@ export async function renderEditorialShareCard(params: {
   const aspect = params.aspect || params.meta.aspect;
   const publicDir = params.publicDir || path.resolve(process.cwd(), 'public');
 
-  if (!params.meta.hasApprovedCover || !params.meta.approvedCoverUrl) {
-    return null;
-  }
-
   const cacheKey = `${params.meta.editionId}:${params.meta.coverVersion}:${mode}:${aspect}`;
   const cached = renderCache.get(cacheKey);
   if (cached) {
@@ -656,19 +760,26 @@ export async function renderEditorialShareCard(params: {
     return { ...cached, cacheHit: true };
   }
 
-  const coverBuffer = await loadApprovedCoverBuffer(params.meta.approvedCoverUrl, publicDir);
-  if (!coverBuffer) {
-    return null;
+  let rendered: { buffer: Buffer; width: number; height: number };
+  if (mode === 'calibration') {
+    rendered = await renderCalibrationShareCardComposition(params.meta, aspect);
+  } else {
+    if (!params.meta.hasApprovedCover || !params.meta.approvedCoverUrl) {
+      return null;
+    }
+    const coverBuffer = await loadApprovedCoverBuffer(params.meta.approvedCoverUrl, publicDir);
+    if (!coverBuffer) {
+      return null;
+    }
+    rendered =
+      mode === 'native'
+        ? await renderNativeCover(coverBuffer)
+        : aspect === 'landscape'
+        ? await renderEditorialLandscapeComposition(coverBuffer, params.meta, publicDir)
+        : aspect === 'story'
+        ? await renderEditorialStoryComposition(coverBuffer, params.meta, publicDir)
+        : await renderEditorialPortraitComposition(coverBuffer, params.meta, publicDir);
   }
-
-  const rendered =
-    mode === 'native'
-      ? await renderNativeCover(coverBuffer)
-      : aspect === 'landscape'
-      ? await renderEditorialLandscapeComposition(coverBuffer, params.meta, publicDir)
-      : aspect === 'story'
-      ? await renderEditorialStoryComposition(coverBuffer, params.meta, publicDir)
-      : await renderEditorialPortraitComposition(coverBuffer, params.meta, publicDir);
 
   const etag = `"mimi-og-${params.meta.coverVersion}-${mode}-${aspect}"`;
   const entry: Omit<RenderedShareCard, 'cacheHit'> = {

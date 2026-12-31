@@ -29,6 +29,8 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { hasConfiguredCelestialProfile } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
+import { TasteReadingCard } from './TasteReadingCard';
+import { buildTasteReadingSnapshot } from '../utils/tasteReading';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
@@ -731,6 +733,9 @@ export const UserProfileView: React.FC = () => {
   const [keywords, setKeywords] = useState('');
   const [celestialDraft, setCelestialDraft] = useState<UserProfile['celestialProfile']>(null);
   const [celestialEnabled, setCelestialEnabled] = useState(false);
+  const [tasteReadingDraft, setTasteReadingDraft] = useState<UserProfile['tasteReadingProfile']>(
+    null
+  );
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
 
   // Connections & Privacy (persisted per UID)
@@ -828,6 +833,7 @@ export const UserProfileView: React.FC = () => {
         setCelestialDraft(null);
         setCelestialEnabled(false);
       }
+      setTasteReadingDraft(profile.tasteReadingProfile || null);
     }
   }, [profile?.uid, profile?.lastSyncedAt]);
 
@@ -1088,6 +1094,13 @@ export const UserProfileView: React.FC = () => {
         frequencyProfile,
         aestheticFrequency: frequencyProfile,
         celestialProfile: celestial,
+        tasteReadingProfile: tasteReadingDraft
+          ? buildTasteReadingSnapshot({
+              uid,
+              profile: { ...profile, handle: validation.normalized, displayName: displayName.trim() || `@${validation.normalized}` },
+              existing: tasteReadingDraft,
+            })
+          : null,
         transmissions,
         tasteProfile: {
           ...profile.tasteProfile,
@@ -2536,6 +2549,118 @@ export const UserProfileView: React.FC = () => {
                 />
               )}
             </div>
+
+            {/* Taste Reading & Handshake Share Card (Profile Opt-in) */}
+            <div
+              data-testid="profile-taste-reading-optin"
+              className="pt-5 border-t border-nous-border/50 space-y-4"
+            >
+              {(() => {
+                const liveTaste = buildTasteReadingSnapshot({
+                  uid,
+                  profile: {
+                    ...profile,
+                    handle: handle || profile.handle,
+                    displayName: displayName || profile.displayName,
+                    tasteProfile: {
+                      ...profile.tasteProfile,
+                      inspirations,
+                      keywords,
+                    },
+                  },
+                  existing: tasteReadingDraft,
+                });
+                const updateTasteDraft = (
+                  patch: Partial<NonNullable<UserProfile['tasteReadingProfile']>>
+                ) => {
+                  const next = buildTasteReadingSnapshot({
+                    uid,
+                    profile: {
+                      ...profile,
+                      handle: handle || profile.handle,
+                      displayName: displayName || profile.displayName,
+                      tasteProfile: {
+                        ...profile.tasteProfile,
+                        inspirations,
+                        keywords,
+                      },
+                    },
+                    existing: { ...liveTaste, ...patch },
+                  });
+                  setTasteReadingDraft(next);
+                  void updateProfile({ tasteReadingProfile: next });
+                };
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5 max-w-xl">
+                        <p className="font-sans text-sm font-medium text-nous-text">
+                          Taste Reading &amp; Handshake Card
+                        </p>
+                        <p className="font-sans text-xs text-nous-subtle">
+                          Optional profile reading pairing your taste summary, house swatches, and Foundry plate. Prompt blocks stay private unless you opt in.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-pressed={liveTaste.enabled}
+                        onClick={() => updateTasteDraft({ enabled: !liveTaste.enabled })}
+                        className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                          liveTaste.enabled
+                            ? 'border-[#109E6C]/50 bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#109E6C]'
+                            : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
+                        }`}
+                      >
+                        {liveTaste.enabled ? 'Enabled' : 'Enable'}
+                      </button>
+                    </div>
+
+                    {liveTaste.enabled && (
+                      <div className="space-y-3">
+                        <div className="grid sm:grid-cols-3 gap-2.5">
+                          <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={liveTaste.includeAsZinePlateByDefault}
+                              onChange={(e) =>
+                                updateTasteDraft({ includeAsZinePlateByDefault: e.target.checked })
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                            />
+                            <span className="text-xs text-nous-text">Add as zine plate</span>
+                          </label>
+                          <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={liveTaste.showOnHandshakeCard}
+                              onChange={(e) =>
+                                updateTasteDraft({ showOnHandshakeCard: e.target.checked })
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                            />
+                            <span className="text-xs text-nous-text">Show on handshake card</span>
+                          </label>
+                          <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={liveTaste.includePromptBlock}
+                              onChange={(e) =>
+                                updateTasteDraft({ includePromptBlock: e.target.checked })
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                            />
+                            <span className="text-xs text-nous-text">Share prompt block</span>
+                          </label>
+                        </div>
+
+                        <TasteReadingCard reading={liveTaste} variant="preview" />
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </section>
 
           {/* Saved Darkroom Treatments synced to account */}
@@ -2694,68 +2819,106 @@ export const UserProfileView: React.FC = () => {
             </div>
 
             <div className="grid lg:grid-cols-12 gap-6 items-start">
-              {/* Accurate Handshake Preview */}
-              <div className="lg:col-span-6 rounded-2xl border border-nous-border/80 bg-nous-base/55 p-5 space-y-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl overflow-hidden bg-nous-surface border border-nous-border shrink-0">
-                    <img
-                      src={
-                        profile.photoURL && !portraitLoadFailed
-                          ? profile.photoURL
-                          : createEditorialSvgDataUri(handle, 'Editorial')
-                      }
-                      alt="Handshake Avatar"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-serif italic text-xl text-nous-text truncate">
-                        {displayName || `@${handle}`}
-                      </span>
-                      {isSwan && isSignedInCloudAccount && <span>🦢</span>}
-                    </div>
-                    <div className="font-mono text-xs text-nous-subtle">
-                      @{handle}
-                      {celestial
-                        ? ` · ${[
-                            celestial.sunSign ? `${celestial.sunSign} Sun` : null,
-                            celestial.moonSign ? `${celestial.moonSign} Moon` : null,
-                            celestial.risingSign ? `${celestial.risingSign} Rising` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}`
-                        : ''}
-                    </div>
-                    <div className="font-sans text-xs text-[#0D7A53] dark:text-[#109E6C]">
-                      Role: {profile.cliqueRole || 'Witness'} · Discoverable:{' '}
-                      {discoverableByHandle ? 'On' : 'Off'}
-                    </div>
-                  </div>
-                </div>
+              {/* Accurate Handshake Preview — upgrades to Taste Reading vertical card when opted in */}
+              {(() => {
+                const handshakeTaste = tasteReadingDraft || profile.tasteReadingProfile || null;
+                const showTasteHandshake = Boolean(
+                  handshakeTaste?.enabled && handshakeTaste.showOnHandshakeCard !== false
+                );
+                const celestialLine = celestial
+                  ? [
+                      celestial.sunSign ? `${celestial.sunSign} Sun` : null,
+                      celestial.moonSign ? `${celestial.moonSign} Moon` : null,
+                      celestial.risingSign ? `${celestial.risingSign} Rising` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  : '';
+                const avatarSrc =
+                  profile.photoURL && !portraitLoadFailed
+                    ? profile.photoURL
+                    : createEditorialSvgDataUri(handle, 'Editorial');
+                const actionButtons = (
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleCopyHandshakeLink}
+                      className="flex-1 py-2.5 px-4 rounded-xl text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      style={{ backgroundColor: currentPalette.accent || '#109E6C' }}
+                    >
+                      {copiedHandshake ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedHandshake ? 'Handshake Link Copied' : 'Copy Handshake Link'}</span>
+                    </button>
 
-                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-nous-border/60">
-                  <button
-                    type="button"
-                    onClick={handleCopyHandshakeLink}
-                    className="flex-1 py-2.5 px-4 rounded-xl text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    style={{ backgroundColor: currentPalette.accent || '#109E6C' }}
-                  >
-                    {copiedHandshake ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copiedHandshake ? 'Handshake Link Copied' : 'Copy Handshake Link'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={handleNativeShareHandshake}
+                      className="px-4 py-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Share2 size={13} />
+                      <span>Share</span>
+                    </button>
+                  </div>
+                );
 
-                  <button
-                    type="button"
-                    onClick={handleNativeShareHandshake}
-                    className="px-4 py-2.5 rounded-xl border border-nous-border bg-nous-surface text-nous-text hover:border-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Share2 size={13} />
-                    <span>Share</span>
-                  </button>
-                </div>
-              </div>
+                if (showTasteHandshake && handshakeTaste) {
+                  return (
+                    <div className="lg:col-span-6">
+                      <TasteReadingCard
+                        reading={buildTasteReadingSnapshot({
+                          uid,
+                          profile: {
+                            ...profile,
+                            handle: handle || profile.handle,
+                            displayName: displayName || profile.displayName,
+                          },
+                          existing: handshakeTaste,
+                        })}
+                        variant="handshake"
+                        isReadingMode
+                        avatarUrl={avatarSrc}
+                        celestialLine={celestialLine || undefined}
+                        roleLine={`Role: ${profile.cliqueRole || 'Witness'} · Discoverable: ${discoverableByHandle ? 'On' : 'Off'}`}
+                        isSwan={Boolean(isSwan && isSignedInCloudAccount)}
+                        footerSlot={actionButtons}
+                      />
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="lg:col-span-6 rounded-2xl border border-nous-border/80 bg-nous-base/55 p-5 space-y-4">
+                    <div className="flex items-center gap-4">
+                      <div className="w-16 h-16 rounded-2xl overflow-hidden bg-nous-surface border border-nous-border shrink-0">
+                        <img
+                          src={avatarSrc}
+                          alt="Handshake Avatar"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-serif italic text-xl text-nous-text truncate">
+                            {displayName || `@${handle}`}
+                          </span>
+                          {isSwan && isSignedInCloudAccount && <span>🦢</span>}
+                        </div>
+                        <div className="font-mono text-xs text-nous-subtle">
+                          @{handle}
+                          {celestialLine ? ` · ${celestialLine}` : ''}
+                        </div>
+                        <div className="font-sans text-xs text-[#0D7A53] dark:text-[#109E6C]">
+                          Role: {profile.cliqueRole || 'Witness'} · Discoverable:{' '}
+                          {discoverableByHandle ? 'On' : 'Off'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-nous-border/60">{actionButtons}</div>
+                  </div>
+                );
+              })()}
 
               {/* Dispatch Friend Invitation */}
               <div className="lg:col-span-6 space-y-3">

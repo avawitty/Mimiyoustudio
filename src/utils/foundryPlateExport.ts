@@ -243,3 +243,40 @@ export async function exportFoundryPlateHighResImage(
     bytes: blob.size,
   };
 }
+
+/**
+ * Renders a Foundry plate preset (including all customizations: imprint logos, motifs,
+ * surface colors, repertoire, typography, and custom layered plates) directly into a
+ * self-contained PNG data URL for attaching into Studio issues or previews.
+ */
+export async function rasterizeFoundryPresetToPngDataUrl(
+  preset: FoundryPlatePreset,
+  context: FoundryPlateRenderContext,
+  scale: FoundryExportScale = 2
+): Promise<{ dataUrl: string; width: number; height: number; mimeType: 'image/png' }> {
+  const safePreset = await resolvePresetForSelfContainedExport(preset);
+  const cleanContext: FoundryPlateRenderContext = {
+    ...context,
+    showAnatomyOverlay: false,
+  };
+  const svgMarkup = renderFoundryPlateSvgString(safePreset, cleanContext);
+  const { blob, width, height } = await rasterizeFoundrySvgToBlob(svgMarkup, {
+    format: 'png',
+    scale,
+    quality: 0.94,
+    backgroundHex: safePreset.surface.backgroundHex,
+  });
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Failed to encode Foundry plate PNG.'));
+    reader.readAsDataURL(blob);
+  });
+  return {
+    dataUrl,
+    width,
+    height,
+    mimeType: 'image/png',
+  };
+}
+

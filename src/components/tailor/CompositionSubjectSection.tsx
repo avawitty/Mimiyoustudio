@@ -14,9 +14,7 @@ interface CompositionSubjectSectionProps {
 }
 
 /**
- * Tailor Axis 04 sub-section letting creators define baseline subject/type archetypes,
- * framing bias, recurring motifs, and image exclusions that steer image generations
- * and populate Studio's pre-generation prompt autocomplete & auto-fill.
+ * Concise Tailor Axis 04 sub-section for baseline image subjects, framing, and motifs.
  */
 export const CompositionSubjectSection: React.FC<CompositionSubjectSectionProps> = ({
   value,
@@ -36,7 +34,6 @@ export const CompositionSubjectSection: React.FC<CompositionSubjectSectionProps>
     } else if (normalized.primaryTypes.length < MAX_PRIMARY_SUBJECT_TYPES) {
       nextTypes = [...normalized.primaryTypes, presetId];
     } else {
-      // Replace oldest selection so tapping always responds predictably
       nextTypes = [...normalized.primaryTypes.slice(1), presetId];
     }
     onChange({
@@ -48,29 +45,22 @@ export const CompositionSubjectSection: React.FC<CompositionSubjectSectionProps>
   return (
     <div
       data-testid="tailor-composition-subject-section"
-      className="pt-5 mt-2 border-t border-nous-border/70 space-y-5"
+      className="pt-4 border-t border-nous-border/60 space-y-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="space-y-1 max-w-2xl">
-          <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.22em] text-nous-text">
-            Composition Subject &amp; Image Thematics
-          </h3>
-          <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-            Guide the baseline subjects, visual types, and framing your Studio plates and Oracle
-            Auto-Render default toward. Pick up to {MAX_PRIMARY_SUBJECT_TYPES} primary archetypes
-            and optionally refine recurring motifs below.
-          </p>
-        </div>
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle">
+          Image Subjects
+        </span>
         <span className="font-mono text-[10px] tabular-nums text-nous-subtle shrink-0">
-          {normalized.primaryTypes.length} / {MAX_PRIMARY_SUBJECT_TYPES} selected
+          Up to {MAX_PRIMARY_SUBJECT_TYPES} ({normalized.primaryTypes.length}/{MAX_PRIMARY_SUBJECT_TYPES})
         </span>
       </div>
 
-      {/* Primary Subject / Type Selector Grid */}
+      {/* Compact single-row pill selector */}
       <div
         role="group"
         aria-label="Primary composition subject types"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5"
+        className="flex flex-wrap gap-1.5"
       >
         {COMPOSITION_SUBJECT_PRESETS.map((preset) => {
           const active = normalized.primaryTypes.includes(preset.id);
@@ -79,112 +69,81 @@ export const CompositionSubjectSection: React.FC<CompositionSubjectSectionProps>
               key={preset.id}
               type="button"
               aria-pressed={active}
+              title={preset.summary}
               data-testid={`tailor-subject-preset-${preset.id}`}
               onClick={() => togglePrimaryType(preset.id)}
-              className={`text-left p-3 rounded-xl border transition-colors cursor-pointer space-y-1 min-h-[68px] ${
+              className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                 active
-                  ? 'border-[#0D7A53] bg-[#E6F7F0]/70 dark:bg-emerald-950/35 text-nous-text'
-                  : 'border-nous-border/80 bg-nous-base/50 hover:border-nous-text/60 text-nous-text'
+                  ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-[#0D7A53] dark:text-emerald-300'
+                  : 'border-nous-border/80 bg-nous-base/60 text-nous-subtle hover:text-nous-text hover:border-nous-text/40'
               }`}
             >
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="font-sans text-xs font-medium leading-tight">
-                  {preset.label}
-                </span>
-                {active && (
-                  <span
-                    className="font-mono text-[9.5px] font-semibold text-[#0D7A53] dark:text-emerald-400 shrink-0"
-                    aria-hidden="true"
-                  >
-                    ON
-                  </span>
-                )}
-              </div>
-              <p className="font-sans text-[11px] text-nous-subtle leading-snug">
-                {preset.summary}
-              </p>
+              {preset.label}
             </button>
           );
         })}
       </div>
 
-      {/* Framing Bias + Recurring Motifs + Image Exclusions */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <label className="space-y-1.5 block">
-          <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-            Framing Baseline
-          </span>
-          <select
-            data-testid="tailor-subject-framing-select"
-            value={normalized.framingBias || 'mixed-cadence'}
-            onChange={(e) =>
-              onChange({
-                ...normalized,
-                framingBias: e.target.value,
-              })
-            }
-            className="w-full h-10 px-3 rounded-xl border border-nous-border/80 bg-white dark:bg-[#141413] font-sans text-xs text-nous-text focus:outline-none focus:border-[#0D7A53]"
-          >
-            {COMPOSITION_FRAMING_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      {/* Clean inline 3-column row */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+        <select
+          aria-label="Framing baseline"
+          data-testid="tailor-subject-framing-select"
+          value={normalized.framingBias || 'mixed-cadence'}
+          onChange={(e) =>
+            onChange({
+              ...normalized,
+              framingBias: e.target.value,
+            })
+          }
+          className="w-full h-9 px-3 rounded-lg border border-nous-border/80 bg-nous-base font-sans text-xs text-nous-text focus:outline-none focus:border-[#0D7A53]"
+        >
+          {COMPOSITION_FRAMING_OPTIONS.map((opt) => (
+            <option key={opt.id} value={opt.id}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
 
-        <label className="space-y-1.5 block">
-          <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-            Recurring Motifs &amp; Subjects
-          </span>
-          <input
-            type="text"
-            data-testid="tailor-subject-focus-input"
-            value={normalized.subjectFocus || ''}
-            onChange={(e) =>
-              onChange({
-                ...normalized,
-                subjectFocus: e.target.value,
-              })
-            }
-            placeholder="e.g. frosted glass, handwritten margins, solitary chairs"
-            className="w-full h-10 px-3 rounded-xl border border-nous-border/80 bg-white dark:bg-[#141413] font-sans text-xs text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#0D7A53]"
-          />
-        </label>
+        <input
+          type="text"
+          aria-label="Recurring motifs"
+          data-testid="tailor-subject-focus-input"
+          value={normalized.subjectFocus || ''}
+          onChange={(e) =>
+            onChange({
+              ...normalized,
+              subjectFocus: e.target.value,
+            })
+          }
+          placeholder="Recurring motifs (e.g. frosted glass, chairs)"
+          className="w-full h-9 px-3 rounded-lg border border-nous-border/80 bg-nous-base font-sans text-xs text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#0D7A53]"
+        />
 
-        <label className="space-y-1.5 block">
-          <span className="block font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
-            Avoid in Imagery
-          </span>
-          <input
-            type="text"
-            data-testid="tailor-subject-avoid-input"
-            value={normalized.subjectAvoid || ''}
-            onChange={(e) =>
-              onChange({
-                ...normalized,
-                subjectAvoid: e.target.value,
-              })
-            }
-            placeholder="e.g. crowded backgrounds, floating text, harsh flash"
-            className="w-full h-10 px-3 rounded-xl border border-nous-border/80 bg-white dark:bg-[#141413] font-sans text-xs text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#0D7A53]"
-          />
-        </label>
+        <input
+          type="text"
+          aria-label="Avoid in imagery"
+          data-testid="tailor-subject-avoid-input"
+          value={normalized.subjectAvoid || ''}
+          onChange={(e) =>
+            onChange({
+              ...normalized,
+              subjectAvoid: e.target.value,
+            })
+          }
+          placeholder="Avoid (e.g. harsh flash, floating text)"
+          className="w-full h-9 px-3 rounded-lg border border-nous-border/80 bg-nous-base font-sans text-xs text-nous-text placeholder:text-nous-subtle focus:outline-none focus:border-[#0D7A53]"
+        />
       </div>
 
-      {/* Live Preview of Baseline Thematic Directive */}
       {liveDirective && (
-        <div
+        <p
           data-testid="tailor-composition-subject-preview"
-          className="pt-3 border-t border-nous-border/50 flex flex-wrap items-baseline justify-between gap-2 text-xs"
+          className="font-serif italic text-xs text-nous-subtle leading-relaxed truncate"
+          title={liveDirective}
         >
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 shrink-0">
-            Active Image Baseline
-          </span>
-          <p className="font-serif italic text-[13.5px] text-nous-text/90 flex-1 min-w-[200px]">
-            {liveDirective}
-          </p>
-        </div>
+          {liveDirective}
+        </p>
       )}
     </div>
   );

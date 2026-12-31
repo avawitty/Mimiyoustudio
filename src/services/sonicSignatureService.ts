@@ -80,10 +80,10 @@ export function getDefaultSonicSignature(userId: string): SonicSignatureConfig {
 export function loadSonicSignature(userId: string): SonicSignatureConfig {
   try {
     const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${userId}`);
-    if (!raw) return getDefaultSonicSignature(userId);
+    if (!raw) return hydrateSessionAudioIntoConfig(getDefaultSonicSignature(userId));
     const parsed = JSON.parse(raw);
     const base = getDefaultSonicSignature(userId);
-    return {
+    return hydrateSessionAudioIntoConfig({
       ...base,
       ...parsed,
       generationParameters: {
@@ -94,13 +94,49 @@ export function loadSonicSignature(userId: string): SonicSignatureConfig {
         ...base.sharingPermissions,
         ...(parsed.sharingPermissions || {}),
       },
-    };
+    });
   } catch {
-    return getDefaultSonicSignature(userId);
+    return hydrateSessionAudioIntoConfig(getDefaultSonicSignature(userId));
   }
 }
 
 const MAX_INLINE_AUDIO_MIRROR_CHARS = 180_000;
+const sessionAudioUrlMirror = new Map<string, string>();
+const sessionAudioMetaMirror = new Map<
+  string,
+  { audioTrackTitle?: string; audioSourceType?: 'lyria' | 'uploaded_mp3' }
+>();
+
+function audioMirrorKey(userId: string, zineKey: string): string {
+  return `${userId}::${zineKey}`;
+}
+
+function hydrateSessionAudioIntoConfig(config: SonicSignatureConfig): SonicSignatureConfig {
+  const nextRefs: Record<string, string> = { ...(config.audioAssetReferences || {}) };
+  const nextSpecs: Record<string, SonicColophonSpec> = { ...(config.perZineSpecs || {}) };
+  const prefix = `${config.userId}::`;
+  for (const [k, url] of sessionAudioUrlMirror.entries()) {
+    if (!k.startsWith(prefix)) continue;
+    const zineKey = k.slice(prefix.length);
+    if (!nextRefs[zineKey] && url) {
+      nextRefs[zineKey] = url;
+    }
+    if (nextSpecs[zineKey] && !nextSpecs[zineKey].audioAssetUrl && url) {
+      const meta = sessionAudioMetaMirror.get(k);
+      nextSpecs[zineKey] = {
+        ...nextSpecs[zineKey],
+        audioAssetUrl: url,
+        ...(meta?.audioTrackTitle ? { audioTrackTitle: meta.audioTrackTitle } : {}),
+        ...(meta?.audioSourceType ? { audioSourceType: meta.audioSourceType } : {}),
+      };
+    }
+  }
+  return {
+    ...config,
+    audioAssetReferences: nextRefs,
+    perZineSpecs: nextSpecs,
+  };
+}
 
 function sanitizeAudioUrlForLocalStorage(url?: string | null): string | null | undefined {
   if (!url) return url;
@@ -112,6 +148,31 @@ function sanitizeAudioUrlForLocalStorage(url?: string | null): string | null | u
 
 export function saveSonicSignature(config: SonicSignatureConfig): void {
   try {
+    // Keep oversized inline audio alive in session memory so Studio-level uploads & jingles never disappear
+    if (config.audioAssetReferences) {
+      for (const [zineKey, url] of Object.entries(config.audioAssetReferences)) {
+        const mk = audioMirrorKey(config.userId, zineKey);
+        if (typeof url === 'string' && url) {
+          sessionAudioUrlMirror.set(mk, url);
+        } else {
+          sessionAudioUrlMirror.delete(mk);
+          sessionAudioMetaMirror.delete(mk);
+        }
+      }
+    }
+    if (config.perZineSpecs) {
+      for (const [zineKey, spec] of Object.entries(config.perZineSpecs)) {
+        const mk = audioMirrorKey(config.userId, zineKey);
+        if (spec?.audioAssetUrl) {
+          sessionAudioUrlMirror.set(mk, spec.audioAssetUrl);
+          sessionAudioMetaMirror.set(mk, {
+            audioTrackTitle: spec.audioTrackTitle,
+            audioSourceType: spec.audioSourceType,
+          });
+        }
+      }
+    }
+
     const sanitizedSpecs: Record<string, SonicColophonSpec> | undefined = config.perZineSpecs
       ? Object.fromEntries(
           Object.entries(config.perZineSpecs).map(([k, spec]) => [
@@ -138,7 +199,11 @@ export function saveSonicSignature(config: SonicSignatureConfig): void {
     };
     localStorage.setItem(`${STORAGE_KEY_PREFIX}${config.userId}`, JSON.stringify(updated));
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-      window.dispatchEvent(new CustomEvent('mimi:sonic-signature-updated', { detail: updated }));
+      window.dispatchEvent(
+        new CustomEvent('mimi:sonic-signature-updated', {
+          detail: hydrateSessionAudioIntoConfig(config),
+        })
+      );
     }
   } catch (err) {
     console.warn('Failed to persist Sonic Signature:', err);
@@ -389,10 +454,18 @@ export function saveEditionSonicPreference(params: {
 
   if (params.audioAssetUrl !== undefined) {
     sig.audioAssetReferences = sig.audioAssetReferences || {};
+    const mk = audioMirrorKey(params.userId, targetKey);
     if (params.audioAssetUrl) {
       sig.audioAssetReferences[targetKey] = params.audioAssetUrl;
+      sessionAudioUrlMirror.set(mk, params.audioAssetUrl);
+      sessionAudioMetaMirror.set(mk, {
+        audioTrackTitle: params.audioTrackTitle,
+        audioSourceType: params.audioSourceType,
+      });
     } else {
       delete sig.audioAssetReferences[targetKey];
+      sessionAudioUrlMirror.delete(mk);
+      sessionAudioMetaMirror.delete(mk);
     }
   }
 
@@ -454,12 +527,20 @@ export async function generateZineSoundtrack(params: {
   });
 
   const targetKey = params.zineId || 'studio_draft';
+  const { persistAudioDataUrlDurably } = await import('../utils/audioAssetIntake');
+  const persisted = await persistAudioDataUrlDurably({
+    audioUrl: res.audioDataUrl,
+    userId: params.userId,
+    filename: `lyria_${targetKey}_${Date.now()}`,
+  });
+
   sig.audioAssetReferences = sig.audioAssetReferences || {};
-  sig.audioAssetReferences[targetKey] = res.audioDataUrl;
+  sig.audioAssetReferences[targetKey] = persisted.audioUrl;
   saveSonicSignature(sig);
 
   return {
     ...res,
+    audioDataUrl: persisted.audioUrl,
     sourcePrompt: prompt,
   };
 }

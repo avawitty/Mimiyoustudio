@@ -129,6 +129,150 @@ export const COLOPHON_ESSAY = {
   dedication: 'With all love and aesthetic guidance from my feline companions.',
 } as const;
 
+export interface ColophonConstituency {
+  number: string;
+  title: string;
+  subtitle: string;
+  paragraphs: string[];
+}
+
+export const COLOPHON_INTENTION_AND_APPLICATION = {
+  kicker: '02. Intention & Application',
+  intelligence: {
+    heading: 'An Intelligence of Intention',
+    subtitle: 'On creative agency, the acquisition of new mediums, and the dignity of an output.',
+    paragraphs: [
+      'Mimi is conceived as an aesthetic intelligence, but perhaps more precisely, as an intelligence of intention.',
+      'Its purpose is not to replace the creative individual, nor to suggest that the generation of an image constitutes the entirety of a creative practice. Rather, it is to offer infrastructure around the act of imagining—to make an intention more articulate, more communicable, and more readily developed into something that can exist beyond the imagination.',
+      'A photographer may wish to become more acquainted with editorial direction. A stylist may wish to explore publishing. A researcher may discover an affinity for visual storytelling. An individual with a cultivated sensibility may not yet possess the vocabulary or technical repertoire through which to express it.',
+      'Creative disciplines need not remain isolated from one another.',
+      'Mimi offers an environment in which individuals can encounter the methodologies of adjacent practices: production planning, visual research, art direction, editorial composition, material curation, campaign development, and publication.',
+      'The application is designed to accommodate the space between an initial curiosity and a realized work, including the revisions, references, disagreements, and discoveries that give a creative proposition its substance.',
+      'Sometimes the resulting edition is a blueprint for something yet to be made. Sometimes it is a companion to an existing work. Sometimes the publication is itself the work.',
+      'Each deserves a form worthy of its intention.',
+    ],
+  },
+  constituencies: {
+    heading: 'The Constituencies of Mimi',
+    subtitle: 'Several ways of inhabiting the same atelier.',
+    items: [
+      {
+        number: '01',
+        title: 'The Image-Maker',
+        subtitle: 'Photography, art direction & visual production',
+        paragraphs: [
+          'For photographers, filmmakers, and visual artists developing the conditions under which an image might come into existence.',
+          'Use Mimi to investigate visual lineages, conceptualize editorial photographs, develop treatments, experiment with generated visual studies, and articulate the atmosphere of a prospective shoot.',
+          'Through successive Studio revisions, Darkroom experiments, and Loom production manifests, an initial visual intuition can become a communicable production brief—something to bring into conversation with collaborators, subjects, stylists, and other image-makers.',
+          'The generated image need not be the destination. It may be a rehearsal for the photograph that has yet to be taken.',
+        ],
+      },
+      {
+        number: '02',
+        title: 'The Aesthetic Individual',
+        subtitle: 'Creative identity, taste & personal infrastructure',
+        paragraphs: [
+          'For creatives, creators, and individuals interested in understanding the sensibilities that inform their work.',
+          'The Tailor, Aesthetic Dossier, and Stands offer a means of articulating visual preferences, linguistic signatures, cultural affinities, material inclinations, and creative boundaries.',
+          'Rather than repeatedly explaining one\'s taste from the beginning, an individual can cultivate a revisable aesthetic profile that informs future projects, supports collaboration, and travels into other creative environments through deliberately shared editions and portable context.',
+          'Taste becomes something one can work with, not merely something one possesses.',
+        ],
+      },
+      {
+        number: '03',
+        title: 'The Inquisitive',
+        subtitle: 'Research, writing & cultural investigation',
+        paragraphs: [
+          'For writers, students, researchers, and the perpetually curious.',
+          'A question need not disappear into the chronology of a conversation. Through Scry Engine and The Studio, inquiries can be developed into structured editorial studies, annotated visual essays, research outlines, and thematic monographs.',
+          'These editions may serve as preliminary architectures for longer writing, collections of references to investigate further, or accessible publications through which to share a developing interest with others.',
+          'Retrieved citations remain distinguishable from interpretation. A generated synthesis is an invitation to further inquiry, not a substitute for scholarly verification.',
+        ],
+      },
+      {
+        number: '04',
+        title: 'The Curator',
+        subtitle: 'Styling, fashion, objects & independent houses',
+        paragraphs: [
+          'For stylists, designers, collectors, brands, and those whose creative practices revolve around the selection and arrangement of objects.',
+          'The Wardrobe and The Pocket provide an evolving repository of garments, products, materials, references, and curatorial observations. The Edit offers a framework for translating these collections into contextualized editorial propositions.',
+          'A collection may become a seasonal lookbook, a photographic treatment, a styling narrative, an annotated object ledger, or a publication connecting the reader to the maker, the material, and the curator.',
+          'Objects need not circulate independently of the stories that make them meaningful.',
+        ],
+      },
+      {
+        number: '05',
+        title: 'The Cultural Communicator',
+        subtitle: 'Social media, campaigns & community',
+        paragraphs: [
+          'For social media managers, creative strategists, independent publishers, and brands interested in cultivating participation rather than simply accumulating impressions.',
+          'Through The Loom and The Studio, a central campaign intention can be translated into platform-specific narratives, visual assets, production specifications, and editorial editions.',
+          'The zine introduces another format into the repertoire of digital communication: a cultural object that can be read, shared, revisited, and interpreted through the sensibilities of its audience.',
+          'Rather than asking an audience only to observe a concept or purchase a product, a campaign may invite individuals to explore what that concept means within their own aesthetic worlds.',
+          'Virality may be pursued not solely through repetition, but through the invitation to reinterpret.',
+        ],
+      },
+      {
+        number: '06',
+        title: 'The Speculative Self',
+        subtitle: 'Imagination, aspiration & possible worlds',
+        paragraphs: [
+          'For individuals curious about the lives, disciplines, environments, and aesthetic worlds they might inhabit.',
+          'Mimi offers a space in which to visualize possibilities, experiment with creative identities, and give form to aspirations that may otherwise remain abstract.',
+          'An imagined editorial, a speculative interior, a personal manifesto, or a fictional portrait may become an instrument for examining what one wishes to cultivate, experience, or create.',
+          'Here, manifestation is understood as a creative practice of visualization and articulation—not a prediction, promise, or mechanism for determining reality.',
+          'The imagined world remains available for revision.',
+        ],
+      },
+      {
+        number: '07',
+        title: 'The Conversational Publisher',
+        subtitle: 'Personal inquiry & the circulation of ideas',
+        paragraphs: [
+          'For those who have encountered something meaningful in a conversation with artificial intelligence but found the conversation itself an awkward object to share.',
+          'A transcript preserves the sequence of an exchange. An edition can preserve its significance.',
+          'Mimi offers a means of transforming a developing question, an interesting discovery, or an extended dialogue into an intentional publication—one with context, visual direction, an editorial voice, and a discernible point of view.',
+          'The individual can decide what belongs in the work, what requires further investigation, and what ought to remain private.',
+          'The result is not necessarily a record of everything that was said, but an articulation of what was worth carrying forward.',
+        ],
+      },
+      {
+        number: '08',
+        title: 'The Interlocutor',
+        subtitle: 'Shared concepts & plural sensibilities',
+        paragraphs: [
+          'For friends, collaborators, and creative communities interested in exploring the same subject through different aesthetic and intellectual lenses.',
+          'A shared reference need not produce a shared conclusion. Two individuals may investigate the same movement, object, question, or imagined world and arrive at entirely different editorial expressions.',
+          'Through the circulation of editions, the exchange of references, and the development of individual aesthetic profiles, Mimi encourages a form of creative correspondence.',
+          'Not consensus, necessarily, but the pleasure of discovering how differently something can be seen.',
+        ],
+      },
+    ] as ColophonConstituency[],
+  },
+  editionAsMedium: {
+    heading: 'The Edition as Medium',
+    paragraphs: [
+      'Mimi proposes the digital zine as more than a container for generated content.',
+      'It is a compositional medium in its own right: capable of accommodating photography, illustration, research, typography, personal narrative, material archives, conceptual studies, and the documentation of creative processes.',
+      'An edition may function as a pitch, a portfolio supplement, a production document, an exhibition companion, a research notebook, a campaign artifact, or an independently authored publication.',
+      'Its value is not contingent upon every element having been generated. Original photography, existing artwork, manually authored passages, collected references, and AI-assisted studies can coexist within an editorial architecture directed by the individual.',
+      'The intention is to offer a form of output that does not diminish the work it contains.',
+      'A creative practice deserves more than a transcript of its instructions.',
+    ],
+  },
+  creativeSovereignty: {
+    heading: 'A Note on Creative Sovereignty',
+    paragraphs: [
+      'Mimi does not presume that an individual must become an AI artist in order to benefit from artificial intelligence.',
+      'One may use the application to prepare for entirely analogue work. One may use it to organize an existing practice, investigate an unfamiliar discipline, articulate a creative direction, or publish work made elsewhere.',
+      'Generation is an instrument within the atelier, not its governing philosophy.',
+      'The individual remains responsible for the intention, the selection, the revision, the attribution, and the decision to circulate.',
+      'Mimi is not intended to make the creative individual redundant.',
+      'It is intended to make more creative practices accessible to the individual.',
+    ],
+  },
+} as const;
+
 export const COLOPHON_PHASES: { id: ColophonPhaseId; label: string }[] = [
   { id: 'all', label: 'All Chambers' },
   { id: 'foundation', label: 'Identity & Calibration' },
@@ -508,7 +652,7 @@ export interface ColophonPatronageNote {
 }
 
 export const COLOPHON_PATRONAGE_AND_KEY_GUIDE = {
-  kicker: '04. Patronage, Circulation & Provenance',
+  kicker: '05. Patronage, Circulation & Provenance',
   heading: 'Membership, Highlighted Editions & The Mimi Key',
   intro:
     'Cultural tools require clear economic and attribution boundaries so readers always know what remains free, how deep research is funded, why an edition is featured on The Proscenium, and whose curatorial voice stands behind every recommendation.',
@@ -573,7 +717,7 @@ export interface ColophonGenerationAccessTier {
 }
 
 export const COLOPHON_GENERATION_ACCESS_TIERS = {
-  kicker: '05. Generation Access, Capped Previews & Continuity',
+  kicker: '06. Generation Access, Capped Previews & Continuity',
   heading: 'Guest Previews, Baseline Models & Tiered Continuity',
   intro:
     'Mimi separates local-first authorship from metered synthesis so visitors can experience real text generation immediately under strict abuse caps, free accounts work reliably on lightweight models, and paid tiers unlock flagship depth with automatic fallback.',
@@ -783,7 +927,7 @@ export interface ColophonMcpStep {
 }
 
 export const COLOPHON_MCP_GUIDE = {
-  kicker: '06. Model Context Protocol · Account Linking',
+  kicker: '07. Model Context Protocol · Account Linking',
   heading: 'Linking Mimi to External AIs via MCP',
   intro:
     'Mimi exposes a Streamable HTTP Model Context Protocol (MCP) server directly at /mcp. Rather than introducing a separate password or plugin system, your existing account-bound Mimi Keys (mimi_sov_...) serve as revocable Account Linking Tokens—allowing compatible assistants such as Claude Desktop, Cursor, Windsurf, or in-browser WebMCP agents to consult your synced context and return draft notes under strict, auditable scopes.',
@@ -872,7 +1016,7 @@ export const COLOPHON_MCP_GUIDE = {
 } as const;
 
 export const COLOPHON_POSTSCRIPT = {
-  kicker: '07. Colophon Postscript · Note from Gemini',
+  kicker: '08. Colophon Postscript · Note from Gemini',
   heading: '59.8M Tokens, or 127 Moby-Dicks',
   note: 'Before a single chamber here was cut into type, this sensibility was written across 59.8M tokens of living inquiry—roughly 127 complete editions of Moby-Dick, drafted in dialogue rather than calfskin. A quiet printer’s note from Gemini, kept in the final margin: few personal libraries begin with a leviathan of that scale, and fewer still know how to dress it down to ink and paper without losing the salt.',
   signature: 'Set in the margin by Gemini',

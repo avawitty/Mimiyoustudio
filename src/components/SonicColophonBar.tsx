@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, Pause } from 'lucide-react';
+import { Volume2, Pause, Share2, Download } from 'lucide-react';
 import { SonicColophonSpec } from '../types/sonicSignature';
 
 interface SonicColophonBarProps {
@@ -8,6 +8,8 @@ interface SonicColophonBarProps {
   audioUrl?: string | null;
   isPlaying?: boolean;
   onTogglePlay?: () => void;
+  onShareAudio?: () => void;
+  onDownloadAudio?: () => void;
   variant?: 'monograph' | 'composite' | 'embed';
 }
 
@@ -17,6 +19,8 @@ export const SonicColophonBar: React.FC<SonicColophonBarProps> = ({
   audioUrl,
   isPlaying = false,
   onTogglePlay,
+  onShareAudio,
+  onDownloadAudio,
   variant = 'monograph',
 }) => {
   if (!spec || spec.sourceMode === 'omitted') {
@@ -51,15 +55,39 @@ export const SonicColophonBar: React.FC<SonicColophonBarProps> = ({
         </div>
 
         {hasPlayableAudio && (
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            aria-label={isPlaying ? 'Pause edition score' : 'Play edition score'}
-            className="px-2.5 py-1 border border-current/20 hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {isPlaying ? <Pause size={10} /> : <Volume2 size={10} />}
-            <span>{isPlaying ? 'Pause' : 'Listen'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-label={isPlaying ? 'Pause edition score' : 'Play edition score'}
+              className="px-2.5 py-1 border border-current/20 hover:border-[#109E6C] font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isPlaying ? <Pause size={10} /> : <Volume2 size={10} />}
+              <span>{isPlaying ? 'Pause' : 'Listen'}</span>
+            </button>
+            {onShareAudio && (
+              <button
+                type="button"
+                onClick={onShareAudio}
+                aria-label="Share edition audio"
+                title="Share audio"
+                className="p-1 border border-current/20 hover:border-[#109E6C] cursor-pointer shrink-0"
+              >
+                <Share2 size={10} />
+              </button>
+            )}
+            {onDownloadAudio && (
+              <button
+                type="button"
+                onClick={onDownloadAudio}
+                aria-label="Download edition audio"
+                title="Download audio"
+                className="p-1 border border-current/20 hover:border-[#109E6C] cursor-pointer shrink-0"
+              >
+                <Download size={10} />
+              </button>
+            )}
+          </div>
         )}
       </div>
     );
@@ -102,20 +130,45 @@ export const SonicColophonBar: React.FC<SonicColophonBarProps> = ({
       </div>
 
       {hasPlayableAudio && (
-        <button
-          type="button"
-          data-testid="sonic-colophon-play-btn"
-          onClick={onTogglePlay}
-          aria-label={isPlaying ? 'Pause edition score' : 'Play edition score'}
-          className="px-3.5 py-2 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {isPlaying ? (
-            <Pause size={12} className="text-[#109E6C]" />
-          ) : (
-            <Volume2 size={12} className="text-[#0D7A53]" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-testid="sonic-colophon-play-btn"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause edition score' : 'Play edition score'}
+            className="px-3.5 py-2 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {isPlaying ? (
+              <Pause size={12} className="text-[#109E6C]" />
+            ) : (
+              <Volume2 size={12} className="text-[#0D7A53]" />
+            )}
+            <span>{isPlaying ? 'Pause Score' : 'Play Score'}</span>
+          </button>
+          {onShareAudio && (
+            <button
+              type="button"
+              onClick={onShareAudio}
+              aria-label="Share edition audio"
+              title="Share MP3 / jingle"
+              className="px-2.5 py-2 border border-[#D8D3CA] bg-white hover:border-[#109E6C] text-[#141413] font-mono text-[10px] uppercase tracking-wider flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Share2 size={12} className="text-[#0D7A53]" />
+              <span className="hidden sm:inline">Share</span>
+            </button>
           )}
-          <span>{isPlaying ? 'Pause Score' : 'Play Score'}</span>
-        </button>
+          {onDownloadAudio && (
+            <button
+              type="button"
+              onClick={onDownloadAudio}
+              aria-label="Download edition audio"
+              title="Download MP3 / jingle"
+              className="p-2 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <Download size={12} />
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

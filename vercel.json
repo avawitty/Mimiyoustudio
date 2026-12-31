@@ -24,6 +24,11 @@
     { "src": "/sitemap\\.xml", "dest": "/api/server" },
     { "src": "/sitemap-[0-9]+\\.xml", "dest": "/api/server" },
     { "src": "/robots\\.txt", "dest": "/api/server" },
+    { "src": "/llms\\.txt", "dest": "/api/server" },
+    { "src": "/llms-full\\.txt", "dest": "/api/server" },
+    { "src": "/colophon/?$", "dest": "/api/server" },
+    { "src": "/field-guide/?$", "dest": "/api/server" },
+    { "src": "/field-guide/(.*)", "dest": "/api/server" },
     { "src": "/(ai-zine-maker|digital-magazine-maker|ai-moodboard-generator|visual-journal|brand-identity-generator|photo-zine-maker|fashion-zine-maker|editorial-design|examples|how-to-make-a-zine|about|explore|journal)/?$", "dest": "/$1/index.html" },
     {
       "src": "/(sw\\.js|manifest\\.json|index\\.html)$",

@@ -6,6 +6,16 @@ import React, { Suspense, lazy, useState, useCallback, useEffect, useMemo, useRe
 import type { ScryInquiryContext } from './types/aestheticIntelligence';
 import { savePendingScryInquiryContext } from './utils/intelligencePrivacy';
 import {
+  COLOPHON_SEO_META,
+  FIELD_GUIDE_SEO_META,
+  PUBLIC_KNOWLEDGE_ORIGIN,
+} from './data/publicKnowledgeRegistry';
+import {
+  buildColophonJsonLd,
+  buildFieldGuideIndexJsonLd,
+  serializeJsonLdSafe,
+} from './utils/publicKnowledgeRenderer';
+import {
   AppState,
   BrandLikenessOverlayConfig,
   ContinuumBridgeLineage,
@@ -714,6 +724,67 @@ const MainApp: React.FC<MainAppProps> = ({
       prosceniumTab
     );
     document.title = targetTitle;
+
+    // Keep canonical, description, social metadata, and page JSON-LD aligned with SSR for institutional routes.
+    const setMetaContent = (attr: 'name' | 'property', key: string, value: string) => {
+      let el = document.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null;
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', value);
+    };
+    const setCanonicalHref = (href: string) => {
+      let el = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!el) {
+        el = document.createElement('link');
+        el.setAttribute('rel', 'canonical');
+        document.head.appendChild(el);
+      }
+      el.setAttribute('href', href);
+    };
+    const existingPageSchema = document.getElementById('mimi-page-schema');
+    if (viewMode === 'colophon') {
+      document.title = COLOPHON_SEO_META.title;
+      setCanonicalHref(COLOPHON_SEO_META.canonicalUrl);
+      setMetaContent('name', 'description', COLOPHON_SEO_META.description);
+      setMetaContent('property', 'og:title', COLOPHON_SEO_META.title);
+      setMetaContent('property', 'og:description', COLOPHON_SEO_META.description);
+      setMetaContent('property', 'og:url', COLOPHON_SEO_META.canonicalUrl);
+      setMetaContent('property', 'og:image', COLOPHON_SEO_META.ogImage);
+      setMetaContent('name', 'twitter:title', COLOPHON_SEO_META.title);
+      setMetaContent('name', 'twitter:description', COLOPHON_SEO_META.description);
+      setMetaContent('name', 'twitter:image', COLOPHON_SEO_META.ogImage);
+      const script = existingPageSchema || document.createElement('script');
+      script.id = 'mimi-page-schema';
+      script.setAttribute('type', 'application/ld+json');
+      script.textContent = serializeJsonLdSafe(buildColophonJsonLd(PUBLIC_KNOWLEDGE_ORIGIN));
+      if (!existingPageSchema && document.head) {
+        document.head.appendChild(script);
+      }
+    } else if ((viewMode === 'clique' || viewMode === 'proscenium') && prosceniumTab === 'field-guide') {
+      document.title = FIELD_GUIDE_SEO_META.title;
+      setCanonicalHref(FIELD_GUIDE_SEO_META.canonicalUrl);
+      setMetaContent('name', 'description', FIELD_GUIDE_SEO_META.description);
+      setMetaContent('property', 'og:title', FIELD_GUIDE_SEO_META.title);
+      setMetaContent('property', 'og:description', FIELD_GUIDE_SEO_META.description);
+      setMetaContent('property', 'og:url', FIELD_GUIDE_SEO_META.canonicalUrl);
+      setMetaContent('property', 'og:image', FIELD_GUIDE_SEO_META.ogImage);
+      setMetaContent('name', 'twitter:title', FIELD_GUIDE_SEO_META.title);
+      setMetaContent('name', 'twitter:description', FIELD_GUIDE_SEO_META.description);
+      setMetaContent('name', 'twitter:image', FIELD_GUIDE_SEO_META.ogImage);
+      const script = existingPageSchema || document.createElement('script');
+      script.id = 'mimi-page-schema';
+      script.setAttribute('type', 'application/ld+json');
+      script.textContent = serializeJsonLdSafe(buildFieldGuideIndexJsonLd(PUBLIC_KNOWLEDGE_ORIGIN));
+      if (!existingPageSchema && document.head) {
+        document.head.appendChild(script);
+      }
+    } else if (existingPageSchema) {
+      existingPageSchema.remove();
+      setCanonicalHref(PUBLIC_KNOWLEDGE_ORIGIN);
+    }
 
     const currentPath =
       window.location.pathname.length > 1
@@ -2381,16 +2452,24 @@ const MainApp: React.FC<MainAppProps> = ({
                 Directory
               </button>
               <a className="min-h-[44px] flex items-center hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
-              <button
-                type="button"
-                onClick={() => {
+              <a
+                href="/colophon"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
                   setViewMode('colophon');
                   setAppState(AppState.IDLE);
                 }}
-                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text transition-colors cursor-pointer"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer"
               >
                 Colophon
-              </button>
+              </a>
+              <a
+                href="/field-guide"
+                className="min-h-[44px] flex items-center text-left text-nous-subtle hover:text-nous-text hover:underline underline-offset-4 transition-colors"
+              >
+                Field Guide
+              </a>
               <button
                 type="button"
                 data-testid="footer-curator-note-mobile"
@@ -2487,16 +2566,24 @@ const MainApp: React.FC<MainAppProps> = ({
                   Directory
                 </button>
                 <a className="py-2 hover:underline" href="/explore" target="_blank" rel="noopener noreferrer">Explore editions ↗</a>
-                <button
-                  type="button"
-                  onClick={() => {
+                <a
+                  href="/colophon"
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
                     setViewMode('colophon');
                     setAppState(AppState.IDLE);
                   }}
                   className="hover:text-nous-text hover:underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Colophon
-                </button>
+                </a>
+                <a
+                  href="/field-guide"
+                  className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+                >
+                  Field Guide
+                </a>
                 <button
                   type="button"
                   onClick={() => setViewMode('dossier')}

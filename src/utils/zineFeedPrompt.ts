@@ -1,5 +1,7 @@
 import type { ToneTag, ZineMetadata } from '../types';
 import { resolveZineContinuumBridge } from './continuumBridge';
+import { compileEditorialCalibration } from './aestheticCorrespondenceEngine';
+import { EPISTEMIC_LABELS, getOntologySource } from '../data/aestheticCorrespondenceOntology';
 
 export const PENDING_STUDIO_ATTRIBUTION_STORAGE_KEY = 'mimi_pending_studio_source_attribution';
 export const STUDIO_REMIX_MILESTONES_STORAGE_KEY = 'mimi_studio_remix_milestones_v1';
@@ -19,11 +21,22 @@ export interface ZineDossierCredit {
   value: string;
 }
 
+export interface ZineDossierCitation {
+  id: string;
+  scope: 'color' | 'type';
+  authors: string;
+  year: number;
+  title: string;
+  basis: string;
+}
+
 export interface ZineDossierSummary {
   previewLine: string;
   notes: ZineDossierNote[];
   chromaticRegister: ZineChromaticSwatch[];
   credits: ZineDossierCredit[];
+  citations: ZineDossierCitation[];
+  suggestedTypeface: string;
   forkedFromLabel: string | null;
 }
 
@@ -307,14 +320,61 @@ export function extractZineDossierSummary(zine: ZineMetadata): ZineDossierSummar
     credits.push({ label: 'Lineage', value: forkedFromLabel });
   }
 
-  const swatchSummary = `${chromaticRegister.length} swatches`;
+  // Derive zine-relevant color & typography citations from the versioned ontology
+  const calibration = compileEditorialCalibration({
+    issueId: zine.id,
+    title: zine.title || zine.content?.title,
+    seedPrompt: zine.content?.seedPrompt,
+    summaryBrief: zine.content?.expanded_reflection || zine.content?.oracular_mirror || zine.abstract,
+    coreThesis: zine.conceptualThesis || zine.content?.oracular_mirror || zine.content?.structuralConclusion,
+    register: [zine.tone, zine.content?.archetype_identity].filter(Boolean).join(' · '),
+    centralMetaphor: zine.content?.analysis?.centralMetaphor,
+    colorTheory: zine.content?.analysis?.colorTheory,
+    ambientDirection: zine.content?.ambientDirection,
+    recurringThemes: zine.content?.analysis?.recurringThemes,
+    emotionalPalette: zine.content?.analysis?.emotionalPalette,
+    vibeIndex: zine.content?.analysis?.vibeIndex,
+    visualPalette: zine.content?.analysis?.visualPalette,
+  });
+  const activeDir = calibration.workingDirections[calibration.selectedDirectionId];
+  const suggestedTypeface = activeDir.typography.display.family;
+
+  const citations: ZineDossierCitation[] = [];
+  const seenCitationIds = new Set<string>();
+  const pushCitation = (sourceId: string, scope: 'color' | 'type') => {
+    if (seenCitationIds.has(sourceId)) return;
+    const src = getOntologySource(sourceId);
+    if (!src) return;
+    seenCitationIds.add(sourceId);
+    citations.push({
+      id: src.id,
+      scope,
+      authors: src.authors,
+      year: src.year,
+      title: src.title,
+      basis: EPISTEMIC_LABELS[src.epistemicBasis].short,
+    });
+  };
+
+  for (const id of activeDir.colors.accent.sourceIds.slice(0, 2)) {
+    pushCitation(id, 'color');
+  }
+  for (const id of activeDir.typography.display.sourceIds.slice(0, 2)) {
+    pushCitation(id, 'type');
+  }
+
+  credits.push({ label: 'Type', value: suggestedTypeface });
+
+  const swatchSummary = `${Math.min(chromaticRegister.length, 4)} swatches`;
   const previewLine = `${notes.length} ${notes.length === 1 ? 'note' : 'notes'} · ${swatchSummary} · @${handle}`;
 
   return {
     previewLine,
     notes: notes.slice(0, 3),
-    chromaticRegister,
-    credits: credits.slice(0, 6),
+    chromaticRegister: chromaticRegister.slice(0, 4),
+    credits: credits.slice(0, 7),
+    citations,
+    suggestedTypeface,
     forkedFromLabel,
   };
 }

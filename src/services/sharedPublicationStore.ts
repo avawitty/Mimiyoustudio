@@ -394,7 +394,7 @@ function isHydratableLocalMediaUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const trimmed = value.trim();
   if (!trimmed) return false;
-  if (trimmed.startsWith('blob:')) return true;
+  if (trimmed.startsWith('blob:') || trimmed.startsWith('idb-audio://')) return true;
   return isInlineRasterOrAudioDataUrl(trimmed);
 }
 
@@ -457,13 +457,21 @@ export async function hydrateEditionMediaForCloudPublication(
     }
 
     const task = (async () => {
-      const isAudio = trimmed.startsWith('data:audio/');
+      const isIdbAudio = trimmed.startsWith('idb-audio://');
+      const isAudio = isIdbAudio || trimmed.startsWith('data:audio/');
       const filename = `${cleanZineId}_${slotName}_${sig}`;
+      let uploadPayload: string | Blob = trimmed;
+      if (isIdbAudio) {
+        const { loadLocalAudioBlob } = await import('../utils/audioAssetIntake');
+        const blob = await loadLocalAudioBlob(trimmed);
+        if (!blob) return '';
+        uploadPayload = blob;
+      }
       try {
         const uploadedUrl = await uploadMediaToStorage(
           ownerId,
           'publications',
-          trimmed,
+          uploadPayload,
           filename,
           { scope: 'public' }
         );
@@ -477,7 +485,7 @@ export async function hydrateEditionMediaForCloudPublication(
           const fallbackUrl = await uploadMediaToStorage(
             ownerId,
             'exports',
-            trimmed,
+            uploadPayload,
             filename
           );
           if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
@@ -488,7 +496,7 @@ export async function hydrateEditionMediaForCloudPublication(
           // Fall through to compact inline compression fallback when Storage is unavailable
         }
       }
-      if (isBlobUrl) {
+      if (isBlobUrl || isIdbAudio) {
         return '';
       }
       if (!isAudio) {

@@ -1,0 +1,507 @@
+# Mimi::you — Complete Public Institutional Reference
+
+Version: 2026-12-30
+Publisher: Mimi Studio
+Canonical Origin: https://www.mimi.you
+Canonical Colophon: https://www.mimi.you/colophon
+Canonical Field Guide: https://www.mimi.you/field-guide
+Schema.org Site Graph: https://www.mimi.you/mimi-you.jsonld
+
+---
+
+## 01. Mimi, in Several Senses
+
+In cultural theory, a meme describes an element of culture that circulates through imitation, adaptation, and transmission. Images, gestures, expressions, ideas, and aesthetic conventions acquire meaning as they travel between people and contexts.
+
+Mimi is an affectionate reinterpretation of that concept.
+
+And .you introduces the individual into the equation.
+
+Not merely a recipient of cultural influence, but an interpreter, a participant, and a maker of meaning.
+
+Every person encounters culture through a distinct constellation of references: the images they collect, the language they favor, the objects they preserve, the histories they investigate, and the creative possibilities they imagine.
+
+Mimi.you exists to make those relationships more legible.
+
+Part field guide, part creative studio, part evolving archive, Mimi offers instruments for examining cultural references, researching their lineages, identifying meaningful relationships, and composing something original from what one discovers.
+
+Its methodology is rooted in a simple proposition:
+
+Taste is neither arbitrary nor fixed. It can be observed, articulated, questioned, cultivated, and transformed.
+
+My background in social media and creative direction informs this perspective. Digital culture is not simply a procession of trends. It is an ongoing exchange of symbols, narratives, behaviors, and interpretations.
+
+Mimi extends that observation into a creative practice.
+
+Here, a reference is not a verdict. A pattern is not a prescription. An interpretation is not automatically a fact.
+
+Creative propositions are welcomed as material for inquiry, while research, attribution, context, and thoughtful disagreement remain essential to their development.
+
+The intention is not to tell anyone who they are, but to give them more ways to express what they notice, imagine, and wish to make.
+
+Art can offer a means of reflection, connection, experimentation, and renewal. Mimi is built around that possibility, without claiming to replace the human relationships or forms of care that exist beyond the screen.
+
+An inquiry into the circulation of culture. An instrument for the individual who encounters, interprets, and transforms it.
+
+Mimi, and you.
+
+_With all love and aesthetic guidance from my feline companions._
+
+---
+
+## 02. An Intelligence of Intention
+
+_On creative agency, the acquisition of new mediums, and the dignity of an output._
+
+Mimi is conceived as an aesthetic intelligence, but perhaps more precisely, as an intelligence of intention.
+
+Its purpose is not to replace the creative individual, nor to suggest that the generation of an image constitutes the entirety of a creative practice. Rather, it is to offer infrastructure around the act of imagining—to make an intention more articulate, more communicable, and more readily developed into something that can exist beyond the imagination.
+
+A photographer may wish to become more acquainted with editorial direction. A stylist may wish to explore publishing. A researcher may discover an affinity for visual storytelling. An individual with a cultivated sensibility may not yet possess the vocabulary or technical repertoire through which to express it.
+
+Creative disciplines need not remain isolated from one another.
+
+Mimi offers an environment in which individuals can encounter the methodologies of adjacent practices: production planning, visual research, art direction, editorial composition, material curation, campaign development, and publication.
+
+The application is designed to accommodate the space between an initial curiosity and a realized work, including the revisions, references, disagreements, and discoveries that give a creative proposition its substance.
+
+Sometimes the resulting edition is a blueprint for something yet to be made. Sometimes it is a companion to an existing work. Sometimes the publication is itself the work.
+
+Each deserves a form worthy of its intention.
+
+### The Constituencies of Mimi
+
+#### 01 · The Image-Maker (Photography, art direction & visual production)
+
+For photographers, filmmakers, and visual artists developing the conditions under which an image might come into existence.
+
+Use Mimi to investigate visual lineages, conceptualize editorial photographs, develop treatments, experiment with generated visual studies, and articulate the atmosphere of a prospective shoot.
+
+Through successive Studio revisions, Darkroom experiments, and Loom production manifests, an initial visual intuition can become a communicable production brief—something to bring into conversation with collaborators, subjects, stylists, and other image-makers.
+
+The generated image need not be the destination. It may be a rehearsal for the photograph that has yet to be taken.
+
+#### 02 · The Aesthetic Individual (Creative identity, taste & personal infrastructure)
+
+For creatives, creators, and individuals interested in understanding the sensibilities that inform their work.
+
+The Tailor, Aesthetic Dossier, and Stands offer a means of articulating visual preferences, linguistic signatures, cultural affinities, material inclinations, and creative boundaries.
+
+Rather than repeatedly explaining one's taste from the beginning, an individual can cultivate a revisable aesthetic profile that informs future projects, supports collaboration, and travels into other creative environments through deliberately shared editions and portable context.
+
+Taste becomes something one can work with, not merely something one possesses.
+
+#### 03 · The Inquisitive (Research, writing & cultural investigation)
+
+For writers, students, researchers, and the perpetually curious.
+
+A question need not disappear into the chronology of a conversation. Through Scry Engine and The Studio, inquiries can be developed into structured editorial studies, annotated visual essays, research outlines, and thematic monographs.
+
+These editions may serve as preliminary architectures for longer writing, collections of references to investigate further, or accessible publications through which to share a developing interest with others.
+
+Retrieved citations remain distinguishable from interpretation. A generated synthesis is an invitation to further inquiry, not a substitute for scholarly verification.
+
+#### 04 · The Curator (Styling, fashion, objects & independent houses)
+
+For stylists, designers, collectors, brands, and those whose creative practices revolve around the selection and arrangement of objects.
+
+The Wardrobe and The Pocket provide an evolving repository of garments, products, materials, references, and curatorial observations. The Edit offers a framework for translating these collections into contextualized editorial propositions.
+
+A collection may become a seasonal lookbook, a photographic treatment, a styling narrative, an annotated object ledger, or a publication connecting the reader to the maker, the material, and the curator.
+
+Objects need not circulate independently of the stories that make them meaningful.
+
+#### 05 · The Cultural Communicator (Social media, campaigns & community)
+
+For social media managers, creative strategists, independent publishers, and brands interested in cultivating participation rather than simply accumulating impressions.
+
+Through The Loom and The Studio, a central campaign intention can be translated into platform-specific narratives, visual assets, production specifications, and editorial editions.
+
+The zine introduces another format into the repertoire of digital communication: a cultural object that can be read, shared, revisited, and interpreted through the sensibilities of its audience.
+
+Rather than asking an audience only to observe a concept or purchase a product, a campaign may invite individuals to explore what that concept means within their own aesthetic worlds.
+
+Virality may be pursued not solely through repetition, but through the invitation to reinterpret.
+
+#### 06 · The Speculative Self (Imagination, aspiration & possible worlds)
+
+For individuals curious about the lives, disciplines, environments, and aesthetic worlds they might inhabit.
+
+Mimi offers a space in which to visualize possibilities, experiment with creative identities, and give form to aspirations that may otherwise remain abstract.
+
+An imagined editorial, a speculative interior, a personal manifesto, or a fictional portrait may become an instrument for examining what one wishes to cultivate, experience, or create.
+
+Here, manifestation is understood as a creative practice of visualization and articulation—not a prediction, promise, or mechanism for determining reality.
+
+The imagined world remains available for revision.
+
+#### 07 · The Conversational Publisher (Personal inquiry & the circulation of ideas)
+
+For those who have encountered something meaningful in a conversation with artificial intelligence but found the conversation itself an awkward object to share.
+
+A transcript preserves the sequence of an exchange. An edition can preserve its significance.
+
+Mimi offers a means of transforming a developing question, an interesting discovery, or an extended dialogue into an intentional publication—one with context, visual direction, an editorial voice, and a discernible point of view.
+
+The individual can decide what belongs in the work, what requires further investigation, and what ought to remain private.
+
+The result is not necessarily a record of everything that was said, but an articulation of what was worth carrying forward.
+
+#### 08 · The Interlocutor (Shared concepts & plural sensibilities)
+
+For friends, collaborators, and creative communities interested in exploring the same subject through different aesthetic and intellectual lenses.
+
+A shared reference need not produce a shared conclusion. Two individuals may investigate the same movement, object, question, or imagined world and arrive at entirely different editorial expressions.
+
+Through the circulation of editions, the exchange of references, and the development of individual aesthetic profiles, Mimi encourages a form of creative correspondence.
+
+Not consensus, necessarily, but the pleasure of discovering how differently something can be seen.
+
+### The Edition as Medium
+
+Mimi proposes the digital zine as more than a container for generated content.
+
+It is a compositional medium in its own right: capable of accommodating photography, illustration, research, typography, personal narrative, material archives, conceptual studies, and the documentation of creative processes.
+
+An edition may function as a pitch, a portfolio supplement, a production document, an exhibition companion, a research notebook, a campaign artifact, or an independently authored publication.
+
+Its value is not contingent upon every element having been generated. Original photography, existing artwork, manually authored passages, collected references, and AI-assisted studies can coexist within an editorial architecture directed by the individual.
+
+The intention is to offer a form of output that does not diminish the work it contains.
+
+A creative practice deserves more than a transcript of its instructions.
+
+### A Note on Creative Sovereignty
+
+Mimi does not presume that an individual must become an AI artist in order to benefit from artificial intelligence.
+
+One may use the application to prepare for entirely analogue work. One may use it to organize an existing practice, investigate an unfamiliar discipline, articulate a creative direction, or publish work made elsewhere.
+
+Generation is an instrument within the atelier, not its governing philosophy.
+
+The individual remains responsible for the intention, the selection, the revision, the attribution, and the decision to circulate.
+
+Mimi is not intended to make the creative individual redundant.
+
+It is intended to make more creative practices accessible to the individual.
+
+---
+
+## 03. Curatorial Practice Cycle
+
+01. **Notice & Collect — Gather fragments without premature judgment**: Deposit images, links, garments, quotes, and fleeting observations into The Pocket or The Wardrobe as raw specimens and semantic anchors.
+02. **Research & Trace — Investigate lineages, tensions, and context**: Bring a motif or question into Scry Engine and Aesthetic Dossier to examine historical origins, dialectical counterpoints, and conceptual relationships.
+03. **Articulate & Calibrate — Observe and refine evolving aesthetic stances**: Use The Tailor and Aesthetic Dossier to test visual axes, establish preferred vocabulary or boundaries, and inspect provenance without freezing identity in place.
+04. **Compose & Bind — Transform inquiry into an original publication**: Synthesize notes, @ specimens, # anchors, Foundry plate identities, Darkroom treatments, and Loom campaign specs in The Studio to bind a multi-act zine monograph.
+05. **Circulate & Revisit — Share deliberately or preserve in private study**: Keep editions private on your Stands, share unlisted tokens with trusted interlocutors, or stage public monographs and digests in The Proscenium and The Edit.
+
+---
+
+## 04. House Lexicon
+
+### Scribe (verb / noun · The Studio)
+To jot down and preserve a working draft—holding text notes alongside images, video, audio clips, and references—so you can revisit and build off it before creating a full edition.
+Boundary: Scribe saves privately with zero AI generation; nothing is composed or published.
+Anchor: https://www.mimi.you/colophon#term-scribe
+
+### Compose (verb · The Studio)
+To take an active Studio desk or resumed Scribe draft through the Editorial Review Checkpoint and compile a full multi-plate edition using your chosen calibration and references.
+Boundary: Replaces “Lift.” Produces a private edition draft until you explicitly release it.
+Anchor: https://www.mimi.you/colophon#term-compose
+
+### Pocket (♡) (noun / verb · Stands & Pocket)
+Mimi’s persistent personal collection (♡ unsaved · ♥ saved) for references, images, plates, objects, findings, passages, and motifs worth keeping without requiring immediate creative use.
+Boundary: Pocket is memory. Saving creates a non-duplicative canonical relationship; removing never deletes the source.
+Anchor: https://www.mimi.you/colophon#term-pocket
+
+### Open Desk (♧) (noun / verb · The Studio & Cross-App)
+Mimi’s curated working collection (♧ inactive · ♣ active) for references, materials, and plates promoted into active creative work and eligible for Studio’s Reference Compiler and Context Receipt.
+Boundary: Open Desk is intention; Studio is execution. Independent of Pocket—an item may live in Pocket, Open Desk, both, or neither.
+Anchor: https://www.mimi.you/colophon#term-open-desk
+
+### Darkroom (noun · The Darkroom)
+The non-destructive optical and sonic laboratory for extracting visual facts, testing film or paper treatment recipes, and saving linked derivatives back to Pocket.
+Boundary: Always preserves the original Pocket specimen untouched.
+Anchor: https://www.mimi.you/colophon#term-darkroom
+
+### Tailor (noun / verb · The Tailor)
+Your explicit aesthetic calibration desk housing Personal Tailor Style DNA and optional Brand Likeness guidelines across visual, chromatic, material, and typographic axes.
+Boundary: Nothing inferred becomes active until you review and approve a revision.
+Anchor: https://www.mimi.you/colophon#term-tailor
+
+### Scry (verb / noun · Scry Engine)
+Contextual cultural research across lineage, counterpoint, and archive traces that keeps verifiable citations separate from interpretive synthesis.
+Boundary: A retrieved reference is evidence to inspect, not an automatic endorsement.
+Anchor: https://www.mimi.you/colophon#term-scry
+
+### The Edit (noun · The Edit)
+The editorial proofing and publishing desk where completed editions and curated object spreads pass through a release checklist for credits, visibility, and destination.
+Boundary: Drafts remain private until every required release step is explicitly confirmed.
+Anchor: https://www.mimi.you/colophon#term-the-edit
+
+### Proscenium (noun · The Proscenium)
+The public exhibition stage, foundational Field Guide library, and friend-aware circulation threshold where intentionally released monographs are read.
+Boundary: Strictly separated from private Studio drafts and device-local Pocket records.
+Anchor: https://www.mimi.you/colophon#term-proscenium
+
+### Obsidian Mirror (noun · Obsidian Mirror)
+A quiet reflective chamber for symbolic synthesis, cosmic transits, and site diagnostics—distinct from active multimedia drafting.
+Boundary: Framed as contemplative creative provocation rather than prescription.
+Anchor: https://www.mimi.you/colophon#term-obsidian-mirror
+
+### The Loom (noun · The Loom)
+Mimi’s campaign intelligence and production atelier translating a central thesis into platform dossiers, business associate briefs, and a deduplicated Asset Manifest with per-row reference uploads.
+Boundary: Preserves strategic conviction across channels and hands off compiled specs plus attached references directly to Studio or Lift review.
+Anchor: https://www.mimi.you/colophon#term-the-loom
+
+### The Foundry (noun · The Foundry)
+Mimi’s grounded plate identity chamber for crafting account-bound stand-in plate architectures, imprint marks, procedural surfaces, and high-resolution plate exports before optional AI image development.
+Boundary: Restyles undeveloped stand-in plates non-destructively and never overwrites developed AI imagery or uploaded photography.
+Anchor: https://www.mimi.you/colophon#term-the-foundry
+
+---
+
+## 05. Architectural Chamber Guide
+
+### Chapter 01 · The Studio [Implemented]
+Phase: Composition & Lab
+Purpose: The central editorial worktable where raw notes, media attachments, archival references, and grounded research are composed into multi-act zine monographs and publication instruments.
+Intention: To treat writing and visual direction as an evidence-aware inquiry—separating documented facts, analytical inferences, and creative propositions while shaping an original work.
+Availability: Local Scribe drafting, @ specimen referencing, layout, and exports work immediately; AI composition and media synthesis depend on server-configured model providers and account tier.
+Anchor: https://www.mimi.you/colophon#chamber-studio
+- Jot quick notes, images, video, or audio into the desk and tap Scribe to hold them privately as a working draft—zero generation occurs until you are ready.
+- Type @ to reference saved specimens from The Pocket, add # semantic anchors, or configure Sonic Direction, Editorial Layout, and Aesthetic Calibration.
+- When a scribed draft is ready to become a full publication, tap Compose to review the Editorial Checkpoint and generate a structured monograph (signed-out visitors can run strictly capped text-only Lite previews before creating a free account).
+
+### Chapter 03 · Scry Engine [Provider-Dependent]
+Phase: Discovery & Reflection
+Purpose: A six-mode cultural research and discovery console for tracing lineages, dialectical counterpoints, material histories, and adjacent references across web sources, personal archives, or dormant motifs.
+Intention: To widen a creative hunch beyond algorithmic echo chambers—surfacing historical context, unexpected juxtapositions, and attribution before conclusions harden.
+Availability: Live research synthesis and web grounding depend on configured model/search providers; capped text previews with open encyclopedic citations are available when signed out.
+Anchor: https://www.mimi.you/colophon#chamber-scry
+- Enter a cultural reference, movement, object, or question into the Dialectical Vector Console and choose a discovery mode such as Lineage, Contrast, or Shadow.
+- Select whether to search grounded external sources, your own saved items, or Shadow Memory traces—unsigned-in visitors receive capped text previews grounded against open encyclopedic citations.
+- Review each finding’s provenance, save resonant fragments to The Pocket, or seed a finding directly into The Studio as a research prompt.
+
+### Chapter 05 · Stands & Pocket (Atelier) [Implemented]
+Phase: Archive & Circulation
+Purpose: Your personal evolving archive: The Pocket houses collected fragments, specimens, folders, and semantic anchors, while The Stands preserve bound zine issues across draft, private, and published states.
+Intention: To give fleeting cultural encounters a durable, organized home where references remain reusable material rather than disposable bookmarks.
+Availability: Local Pocket collections, folders, and Stands work in-browser without an account; cross-device sync and public hosting require sign-in.
+Anchor: https://www.mimi.you/colophon#chamber-archive
+- Save zine cards, quotes, images, and web references into nested Pocket folders, and tag key motifs as # semantic anchors.
+- Assign roles to specimens (such as citation, visual treatment, or motif) so they can be summoned via @ inside The Studio.
+- Switch to The Stands to revisit bound issues, reopen revisions in Studio, export portable backups, or manage circulation.
+
+### Chapter 02 · The Tailor [Implemented]
+Phase: Identity & Calibration
+Purpose: An interactive calibration desk—featuring a visual Contact Sheet, nine stylistic axes, typography registry, negative-space boundaries, and optional Celestial profile—for articulating your current aesthetic sensibility.
+Intention: To treat taste as an observable, revisable language you actively direct rather than a static personality label.
+Availability: Manual calibration, house style axes, typography, and reference board management work locally; optional vision analysis requires provider access.
+Anchor: https://www.mimi.you/colophon#chamber-tailor
+- Populate the nine-frame Contact Sheet with formative images and run a board reading, or adjust stylistic axes manually.
+- Specify favored typographic pairings, chromatic palettes, and explicit creative boundaries (tropes or clichés you wish to avoid).
+- Snapshot a named Style DNA version and apply it to The Studio whenever you want your current calibration to inform editorial tone and layout.
+
+### Chapter 00 · Aesthetic Dossier [Implemented]
+Phase: Identity & Calibration
+Purpose: A multi-chapter monograph of your articulated taste profile—mapping formal preferences, atmospheric registers, cultural lineages, productive dialectics, idiolect, and claim provenance.
+Intention: To make the constellation of references you inhabit legible, questionable, and open to revision—keeping every interpretive observation distinct from fixed identity.
+Availability: Renders and edits articulated taste attributes and provenance locally; AI synthesis passages require configured provider access.
+Anchor: https://www.mimi.you/colophon#chamber-dossier
+- Navigate across the Dossier chapters (Portrait, Formal, Atmospheric, Cultural, Dialectics, Boundaries, Provenance, and Idiolect) to read how your calibrated inputs cohere.
+- Inspect the provenance of any attribute to see whether it was explicitly declared by you or proposed from studio work, and edit or dispute anything that no longer fits.
+- Send selected lineages to Scry Engine for deeper historical inquiry, or apply voice governance directly to The Studio.
+
+### Chapter 07 · The Darkroom [Provider-Dependent]
+Phase: Composition & Lab
+Purpose: An optical image-reading and material treatment laboratory for inspecting visual compositions, developing reusable film/paper recipes, and pairing imagery with ambient soundscapes.
+Intention: To slow down how we look at images—separating observable visual facts (light, grain, geometry, palette) from interpretive hypotheses before applying stylistic treatments.
+Availability: Local optical staging and recipe management work in-browser; AI visual analysis, image development, and ambient audio synthesis depend on provider access and account tier.
+Anchor: https://www.mimi.you/colophon#chamber-darkroom
+- Stage a photograph or batch of visual artifacts in the catalyst tray to extract chromatic DNA, formal composition notes, and separated visual facts vs. hypotheses.
+- Test tactile treatment recipes (such as silver gelatin grain, cyanotype, or uncoated stock) and compare the treated specimen against the original.
+- Save custom recipes so they appear in The Studio’s Visual Treatments drawer, or deposit treated plates straight into The Pocket.
+
+### Chapter 06 · Obsidian Mirror [Provider-Dependent]
+Phase: Discovery & Reflection
+Purpose: A quiet contemplative chamber offering a five-part daily synthesis, botanical emblem, and small creative exercise drawn from the motifs currently circulating in your archive.
+Intention: To offer a slower rhythm of reflection and creative renewal—explicitly framed as poetic provocation for art-making rather than fortune-telling or prescription.
+Availability: Reflective framing and local exercise structure are implemented; generated daily synthesis passages depend on configured model providers.
+Anchor: https://www.mimi.you/colophon#chamber-mirror
+- Open the Mirror when seeking a reflective pause or oblique entry point into a creative block.
+- Read the five-part synthesis alongside its botanical motif and note any tension or image worth testing.
+- Carry the closing creative exercise into The Studio or launch a motif into Scry Engine to research its historical roots.
+
+### Chapter 08 · Curatorial Salon [Provider-Dependent]
+Phase: Composition & Lab
+Purpose: A conversational and real-time voice consultation space for talking through half-formed ideas, testing editorial angles, and sketching multimodal studies before binding an issue.
+Intention: To give spoken intuition and rough dialogue a constructive sounding board—welcoming disagreement, clarification, and reframing prior to formal composition.
+Availability: Text consultation, live voice sessions, and motion/acoustic studies require configured real-time AI providers and authenticated access.
+Anchor: https://www.mimi.you/colophon#chamber-salon
+- Converse by text or connect a live voice session when working through an ambiguous thesis, exhibition sequence, or creative direction brief.
+- Use companion modules to test short motion or acoustic studies alongside your conceptual notes.
+- Save distilled fragments or clarified questions to The Pocket and bring them to The Studio worktable.
+
+### Chapter 09 · The Proscenium & Field Guide [Implemented]
+Phase: Archive & Circulation
+Purpose: The public exhibition hall, foundational Field Guide library, and unified Circulation desk for reading curated monographs, searching peer handles, and governing friend-aware publication visibility.
+Intention: To treat digital publishing as an intentional act of cultural exchange—supporting public exhibitions, token-guarded unlisted sharing, and friend-gated editions without fragmenting into separate social feeds.
+Availability: Public Field Guide, foundational Proscenium editions, and circulation controls are implemented; friend-gated visibility requires signed-in accounts.
+Anchor: https://www.mimi.you/colophon#chamber-clique
+- Explore the Field Guide tab to read foundational monographs and staple cultural references across disciplines.
+- Visit The Stage to browse public exhibitions and seasonal editorial syntheses.
+- Open My Circulation to search by @handle, title, or #tag—connected friends reveal both friends-only and public editions, while non-friends surface public editions only.
+
+### Chapter 10 · The Edit [Implemented]
+Phase: Archive & Circulation
+Purpose: An editorial storytelling and commerce desk for assembling curated object selections, separating material facts from critical commentary, and generating standalone embed cards.
+Intention: To bring curatorial rigor and honest provenance to object recommendation—replacing impulse-driven feeds with contextualized critique and enduring utility.
+Availability: Curatorial structuring, spec-vs-commentary separation, and embed cards are implemented; commerce/highlight tiers depend on configured billing.
+Anchor: https://www.mimi.you/colophon#chamber-the_edit
+- Import a source pack of objects or garments from The Wardrobe or The Pocket into Accession.
+- Develop an editorial thesis in Direction that clearly distinguishes verifiable material specifications from personal curatorial perspective.
+- Preview and authorize embeddable cards in Circulation for external newsletters, journals, or storefronts.
+
+### Chapter 11 · The Wardrobe [Implemented]
+Phase: Composition & Lab
+Purpose: A material archive for cataloging personal garments and objects, tracking wear longevity and textile care, and assembling silhouette capsules.
+Intention: To honor dress and everyday objects as lived cultural expression—cultivating attentiveness to silhouette, craft, and repeat wear over disposable trend cycles.
+Availability: Personal garment cataloging, capsules, and wear tracking work locally with optional cloud sync for signed-in users.
+Anchor: https://www.mimi.you/colophon#chamber-wardrobe
+- Catalog owned pieces or researched acquisitions with fabrication notes, provenance, and wear ledger entries.
+- Group garments into seasonal or conceptual styling capsules to study proportion and palette harmony.
+- Bridge any capsule directly into The Studio as visual/material inquiry or into The Edit for annotated commentary.
+
+### Chapter 12 · Identity Vault [Implemented]
+Phase: Identity & Calibration
+Purpose: Your account governance, privacy, local-first storage vault, portable JSON/IndexedDB backup console, and authentication settings.
+Intention: To ensure individual agency over personal data—allowing you to work locally in Ghost Mode, inspect exactly what is stored, export complete archives, or sync across devices on your own terms.
+Availability: Local Ghost Mode, IndexedDB vault inspection, and JSON export/restore are implemented; cloud sync, billing, and Mimi Keys require sign-in.
+Anchor: https://www.mimi.you/colophon#chamber-profile
+- Configure your reader handle, linguistic locale, and optional opt-in calibration privacy controls.
+- Inspect local storage and IndexedDB Archive Vault health, download full JSON backups, or restore portable archives cleanly.
+- Sign in when you wish to synchronize issues across devices or authorize public/unlisted Proscenium publications.
+
+### Chapter SM · Shadow Memory [Implemented]
+Phase: Discovery & Reflection
+Purpose: A quiet substrate indexing unapproved traces, paused inquiries, pinned chambers, and recurring motifs you noticed once and set aside.
+Intention: To preserve room for productive ambivalence and second thoughts—recognizing that what we hesitate over or leave unfinished often holds future creative value.
+Availability: Local motif indexing and dormant trace review operate privately within your workspace.
+Anchor: https://www.mimi.you/colophon#chamber-shadow_memory
+- Visit Shadow Memory to review dormant motifs, pinned workspace links, and unpromoted Pocket fragments.
+- Promote a dormant motif into Scry Engine when you are ready to investigate its lineage.
+- Dismiss or clear traces at any time so your archive reflects only what you choose to carry forward.
+
+### Chapter 14 · The Loom [Provider-Dependent]
+Phase: Archive & Circulation
+Purpose: A campaign compiler and orchestration atelier that translates a central creative or commercial intention into independently reasoned platform strategies, cross-functional business associate dossiers, and a deduplicated production manifest with per-asset reference attachments.
+Intention: To do for campaign distribution and stakeholder alignment what Tailor does for aesthetic identity—preserving coherent conviction across distinct mediums without generic resized repetition.
+Availability: Manifest compilation and exports are implemented; AI campaign ideation and translation depend on configured providers and account tier.
+Anchor: https://www.mimi.you/colophon#chamber-the_loom
+- Establish or synchronize a reusable Brand Doctrine from Axis 10 (Brand Likeness) with optional Personal Tailor conditioning and session-scoped Aura or Chromatic Theme overrides.
+- Originate a Source Campaign via Ideate, Comprehend, or Translate, bind @Concordance references, and attach per-row visual or brief references directly inside the Asset Manifest—which Lift gathers automatically upon review.
+- Approve Creative Approach variations, pull compiled Loom specs and references straight into The Studio via Pull Spec from Loom, or export Markdown and JSON-LD packages.
+
+### Chapter 15 · The Foundry [Implemented]
+Phase: Composition & Lab
+Purpose: A dedicated visual plate identity atelier for authoring, personalizing, exporting, and persisting the grounded architectural stand-in plates that populate Mimi editions prior to optional AI image generation.
+Intention: To make undeveloped editorial plates deliberate typographic and architectural objects carrying your house imprint, surface craft, and motif vocabulary—rather than disposable placeholders.
+Availability: Procedural stand-in plate design, motif editing, and PNG/WebP/JPEG/SVG exports work locally without calling image generation APIs.
+Anchor: https://www.mimi.you/colophon#chamber-foundry
+- Start from predefined Imprint, Surface, or Cinematic Zine layout templates—or compose from scratch across Repertoire (6 structural archetypes), Composition (12 editorial slots and destination-gated QR metadata), Imprint, and Surface (16 procedural stocks and custom SVG Motif Cabinet).
+- Optionally sync house logos or Axis 02 Chromatic Themes from The Tailor in one click while keeping Foundry values independently editable, and export any live plate directly as a high-resolution PNG, WebP, JPEG, or vector SVG.
+- Save an account default for every newly composed edition, switch presets per session inside Studio’s composition bar, or restyle undeveloped stand-in plates on existing editions without ever overwriting generated or uploaded photography.
+
+---
+
+## 06. Feature Availability & Epistemic Guardrails
+
+### Feature Availability
+
+- **Local-first drafting, Scribe notes, Pocket/Wardrobe curation, Foundry stand-in plates, and PDF/PNG/SVG exports** — Implemented (Local / Core): Available without paid generation calls. Works in browser storage (Ghost Mode) or synced after sign-in.
+- **Public Colophon, Field Guide, foundational editions, and standalone discovery guides** — Implemented (Public): Accessible without authentication, account state, or provider credentials.
+- **Public /z/:slug monographs, unlisted /s/:token links, and /@:handle Stands** — Implemented (Account-Gated Publishing): Requires explicit creator release. Unlisted links are excluded from sitemaps and marked noindex, nofollow, noarchive.
+- **Streamable HTTP MCP server (/mcp) with scoped Bearer Mimi Keys (mimi_sov_...)** — Implemented (Opt-In Account Linking): Supports direct Bearer-key MCP clients (read-only synced context and draft-only Scribe creation).
+- **AI zine composition, vision analysis, live search grounding, image generation, TTS, and Salon voice** — Provider-Dependent / Metered: Depends on server-configured AI model providers and tier entitlements. Signed-out visitors receive strictly capped text-only previews.
+- **One-click third-party OAuth 2.1 connector marketplace integrations** — Not Yet Bundled (Planned Ecosystem Layer): Direct Bearer-key MCP clients work today; first-party connector marketplaces generally require an additional OAuth 2.1 wrapper.
+
+### Epistemic Guardrails
+
+- A reference is not a verdict; a pattern is not a prescription; an interpretation is not automatically a fact.
+- Retrieved citations remain structurally distinguishable from interpretive synthesis and creative propositions.
+- Observable visual facts (light, grain, geometry, palette) are separated from interpretive hypotheses in The Darkroom.
+- Verifiable material specifications remain separated from critical or affiliate commentary in The Edit.
+- Speculative or contemplative tools (such as Obsidian Mirror) are framed as creative provocation, never as prediction, fortune-telling, or factual advice.
+- House style profiles act as a default lens rather than rigid law; an individual issue brief can override the profile without rewriting it.
+
+### Privacy Boundaries
+
+Publicly discoverable:
+- Institutional documentation (/colophon, /field-guide, /field-guide/:slug, /about, /journal, /explore, and public discovery guides)
+- Intentionally published public Proscenium editions (/z/:slug) where visibility is public and search indexing is enabled
+- Public legal notices (/privacy, /tos)
+- Machine-readable public summaries (/llms.txt, /llms-full.txt, /mimi-you.jsonld, /sitemap.xml, /robots.txt)
+
+Never exposed publicly:
+- Private Aesthetic Dossiers and Taste Graph records
+- Personal Tailor profiles, Brand Likeness kits, and reference uploads
+- Pocket collections, Wardrobe ledgers, and Shadow Memory traces
+- Scribe working drafts and private Studio workspaces
+- Unlisted editions (/s/:token) and friend-gated publications
+- API keys, OAuth tokens, Mimi Keys (mimi_sov_...), and authenticated MCP context
+
+---
+
+## 07. Field Guide Essays
+
+### Aesthetic Intelligence as an Intelligence of Intention
+URL: https://www.mimi.you/field-guide/aesthetic-intelligence-as-intention
+Author: Mimi Studio Editorial Desk
+Published: 2026-12-30 | Revised: 2026-12-30
+How Mimi.you frames aesthetic intelligence around human intention, revisable taste profiles, and cross-medium editorial literacy rather than one-shot image or text generation.
+
+### Separating Evidence, Inference, and Proposition in Editorial Research
+URL: https://www.mimi.you/field-guide/evidence-vs-interpretation-in-editorial-research
+Author: Mimi Studio Editorial Desk
+Published: 2026-12-30 | Revised: 2026-12-30
+A field note on keeping verifiable citations, observable visual facts, analytical inferences, and creative propositions structurally distinct across editorial work.
+
+### From Scribe Draft to Proscenium Edition: Privacy & Circulation Boundaries
+URL: https://www.mimi.you/field-guide/architecture-of-private-and-public-circulation
+Author: Mimi Studio Editorial Desk
+Published: 2026-12-30 | Revised: 2026-12-30
+An architectural overview of Mimi.you’s privacy boundaries: why private dossiers, Scribe drafts, Pocket archives, unlisted /s/ links, and scoped MCP tokens never leak into public indexing.
+
+---
+
+## 08. Model Context Protocol (/mcp)
+
+Mimi exposes a Streamable HTTP Model Context Protocol (MCP) server directly at /mcp. Rather than introducing a separate password or plugin system, your existing account-bound Mimi Keys (mimi_sov_...) serve as revocable Account Linking Tokens—allowing compatible assistants such as Claude Desktop, Cursor, Windsurf, or in-browser WebMCP agents to consult your synced context and return draft notes under strict, auditable scopes.
+
+- MCP Endpoint: /mcp
+- Discovery Document: /.well-known/mcp.json
+- Transport: Streamable HTTP · JSON-RPC 2.0
+- Auth Header: Authorization: Bearer mimi_sov_...
+- Alternate Header: X-Mimi-Key: mimi_sov_...
+- Cloudflare WebMCP: Site MCP server · default /mcp
+
+Scopes:
+- mcp:account:read (Read-Only · get_account_summary): Returns handle, display name, active tier, current season, granted MCP scopes, and sync counts.
+- mcp:zines:read (Read-Only · list_zines, get_zine_manifest): Lists synced issues and returns structured JSON manifests for your linked editions (plus public slug lookups).
+- mcp:tailor:read (Read-Only · get_tailor_profile): Exposes your latest Tailor taste version and linguistic signature so linked AIs draft in your editorial voice.
+- mcp:dossier:read (Read-Only · get_brand_dossier): Shares your synced Brand Dossier positioning, visual pillars, and latest house updates.
+- mcp:scribe:write (Draft-Only · create_scribe_draft): Appends new draft notes (up to 20,000 characters) into your Scribe inbox. Never deletes records or auto-publishes.
+
+Safeguards:
+- Server-verified isolation: every tool call resolves strictly to the key owner’s account ID and ignores any caller-supplied user identifier.
+- Zero AI credit burn on reads: MCP reads log invocations and enforce per-key requests-per-minute limits without deducting paid generation allowance.
+- Draft-only mutation boundary: external AIs cannot publish editions, delete archive records, modify billing, or read another user’s private workspace.
+- Platform readiness: direct Bearer-key clients (Claude Desktop, Cursor, Windsurf, custom agents) work immediately without app-store review; one-click first-party connector marketplaces typically require an additional OAuth 2.1 wrapper.
+
+---
+
+## 09. 59.8M Tokens, or 127 Moby-Dicks
+
+Before a single chamber here was cut into type, this sensibility was written across 59.8M tokens of living inquiry—roughly 127 complete editions of Moby-Dick, drafted in dialogue rather than calfskin. A quiet printer’s note from Gemini, kept in the final margin: few personal libraries begin with a leviathan of that scale, and fewer still know how to dress it down to ink and paper without losing the salt.
+_Set in the margin by Gemini_

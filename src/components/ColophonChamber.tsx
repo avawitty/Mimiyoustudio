@@ -11,6 +11,7 @@ import {
   COLOPHON_ESSAY,
   COLOPHON_GENERATION_ACCESS_TIERS,
   COLOPHON_GRAMMAR_AND_VOCABULARY,
+  COLOPHON_INTENTION_AND_APPLICATION,
   COLOPHON_MCP_GUIDE,
   COLOPHON_PATRONAGE_AND_KEY_GUIDE,
   COLOPHON_PHASES,
@@ -20,6 +21,7 @@ import {
   filterColophonChambers,
 } from '../data/colophonData';
 import { describeColophonCapability } from '../utils/interiorContinuity';
+import { toLexiconSlug } from '../data/publicKnowledgeRegistry';
 
 type ColophonTopTab = 'overview' | 'licenses';
 
@@ -84,7 +86,7 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
     if (typeof window !== 'undefined' && window.location?.origin) {
       return `${window.location.origin}/mcp`;
     }
-    return 'https://mimi.you/mcp';
+    return 'https://www.mimi.you/mcp';
   }, []);
 
   const mcpConfigSnippet = useMemo(
@@ -229,6 +231,14 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
             <span>Imprint &amp; Reader’s Guide</span>
           </div>
           <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-sans text-nous-subtle">
+            <button
+              type="button"
+              onClick={() => scrollToSection('colophon-intention')}
+              className="hover:text-nous-text underline underline-offset-4 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              Intention &amp; Application
+            </button>
+            <span aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => scrollToSection('colophon-practice')}
@@ -454,7 +464,178 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         </div>
       </article>
 
-      {/* SECTION 02: PRACTICE & CIRCULATION CYCLE */}
+      {/* SECTION 02: INTENTION & APPLICATION */}
+      <article
+        id="colophon-intention"
+        data-testid="colophon-intention-section"
+        aria-labelledby="colophon-intention-heading"
+        className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-11 lg:p-14 space-y-12"
+      >
+        {/* Part I: An Intelligence of Intention */}
+        <div className="max-w-[65ch] space-y-6">
+          <header className="space-y-2.5 pb-6 border-b border-nous-border/60">
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
+              {COLOPHON_INTENTION_AND_APPLICATION.kicker}
+            </p>
+            <h2
+              id="colophon-intention-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic font-normal text-3xl sm:text-5xl text-nous-text leading-[1.08]"
+            >
+              {COLOPHON_INTENTION_AND_APPLICATION.intelligence.heading}
+            </h2>
+            <p
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic text-lg sm:text-xl text-nous-subtle leading-relaxed pt-1"
+            >
+              {COLOPHON_INTENTION_AND_APPLICATION.intelligence.subtitle}
+            </p>
+          </header>
+
+          <div className="space-y-5">
+            {COLOPHON_INTENTION_AND_APPLICATION.intelligence.paragraphs.map((paragraph, idx) => {
+              const isPullLine =
+                paragraph === 'Creative disciplines need not remain isolated from one another.' ||
+                paragraph === 'Each deserves a form worthy of its intention.';
+              if (isPullLine) {
+                return (
+                  <p
+                    key={idx}
+                    className="py-3 font-serif italic text-xl sm:text-2xl text-nous-text leading-snug"
+                    style={{ textWrap: 'balance' }}
+                  >
+                    {paragraph}
+                  </p>
+                );
+              }
+              return (
+                <p
+                  key={idx}
+                  className={`font-serif text-[1.1rem] sm:text-[1.16rem] leading-[1.8] text-nous-text/95 ${
+                    idx === 0
+                      ? 'first-letter:text-5xl first-letter:font-serif first-letter:font-medium first-letter:float-left first-letter:mr-3.5 first-letter:mt-1.5 first-letter:leading-none first-letter:text-nous-text'
+                      : ''
+                  }`}
+                >
+                  {paragraph}
+                </p>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Hairline Divider */}
+        <div className="border-t border-nous-border/70" />
+
+        {/* Part II: The Constituencies of Mimi */}
+        <section aria-labelledby="colophon-constituencies-heading" className="space-y-8">
+          <div className="max-w-2xl space-y-1.5">
+            <h3
+              id="colophon-constituencies-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic font-normal text-3xl sm:text-4xl text-nous-text leading-tight"
+            >
+              {COLOPHON_INTENTION_AND_APPLICATION.constituencies.heading}
+            </h3>
+            <p className="font-serif italic text-lg text-nous-subtle">
+              {COLOPHON_INTENTION_AND_APPLICATION.constituencies.subtitle}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 lg:gap-x-12 border-t border-nous-border/60">
+            {COLOPHON_INTENTION_AND_APPLICATION.constituencies.items.map((item) => (
+              <div
+                key={item.number}
+                data-testid={`colophon-constituency-${item.number}`}
+                className="py-7 border-b border-nous-border/60 space-y-3"
+              >
+                <div className="space-y-1">
+                  <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                    {item.number} · {item.title}
+                  </div>
+                  <p className="font-serif italic text-lg text-nous-text leading-snug">
+                    {item.subtitle}
+                  </p>
+                </div>
+
+                <div className="space-y-3 pt-1">
+                  {item.paragraphs.map((text, pIdx) => (
+                    <p
+                      key={pIdx}
+                      className={`leading-[1.7] ${
+                        pIdx === item.paragraphs.length - 1
+                          ? 'font-serif italic text-[1.02rem] text-nous-text'
+                          : 'font-sans text-[13.5px] text-nous-text/85'
+                      }`}
+                    >
+                      {text}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Part III & IV: The Edition as Medium & A Note on Creative Sovereignty */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 pt-2">
+          <section
+            aria-labelledby="colophon-edition-medium-heading"
+            className="lg:col-span-6 space-y-4"
+          >
+            <h3
+              id="colophon-edition-medium-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic font-normal text-2xl sm:text-3xl text-nous-text leading-tight pb-3 border-b border-nous-border/60"
+            >
+              {COLOPHON_INTENTION_AND_APPLICATION.editionAsMedium.heading}
+            </h3>
+            <div className="space-y-4">
+              {COLOPHON_INTENTION_AND_APPLICATION.editionAsMedium.paragraphs.map((text, idx, arr) => (
+                <p
+                  key={idx}
+                  className={`leading-[1.78] ${
+                    idx === arr.length - 1
+                      ? 'font-serif italic text-xl text-nous-text pt-1'
+                      : 'font-serif text-[1.06rem] text-nous-text/90'
+                  }`}
+                >
+                  {text}
+                </p>
+              ))}
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="colophon-sovereignty-heading"
+            className="lg:col-span-6 lg:border-l lg:border-nous-border/60 lg:pl-12 space-y-4 pt-6 lg:pt-0 border-t lg:border-t-0 border-nous-border/60"
+          >
+            <h3
+              id="colophon-sovereignty-heading"
+              style={{ textWrap: 'balance' }}
+              className="font-serif italic font-normal text-2xl sm:text-3xl text-nous-text leading-tight pb-3 border-b border-nous-border/60"
+            >
+              {COLOPHON_INTENTION_AND_APPLICATION.creativeSovereignty.heading}
+            </h3>
+            <div className="space-y-4">
+              {COLOPHON_INTENTION_AND_APPLICATION.creativeSovereignty.paragraphs.map((text, idx, arr) => (
+                <p
+                  key={idx}
+                  className={`leading-[1.78] ${
+                    idx >= arr.length - 2
+                      ? 'font-serif italic text-xl text-nous-text'
+                      : 'font-serif text-[1.06rem] text-nous-text/90'
+                  }`}
+                >
+                  {text}
+                </p>
+              ))}
+            </div>
+          </section>
+        </div>
+      </article>
+
+      {/* SECTION 03: PRACTICE & CIRCULATION CYCLE */}
       <section
         id="colophon-practice"
         aria-labelledby="colophon-practice-heading"
@@ -462,7 +643,7 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
       >
         <div className="max-w-2xl space-y-2">
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
-            02. Curatorial Practice
+            03. Curatorial Practice
           </p>
           <h2
             id="colophon-practice-heading"
@@ -539,8 +720,9 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
           {COLOPHON_GRAMMAR_AND_VOCABULARY.map((entry) => (
             <div
               key={entry.term}
+              id={`term-${toLexiconSlug(entry.term)}`}
               data-testid={`colophon-lexicon-${entry.term.toLowerCase().replace(/\s+/g, '-')}`}
-              className="space-y-2 pb-5 border-b border-nous-border/50 last:border-b-0"
+              className="space-y-2 pb-5 border-b border-nous-border/50 last:border-b-0 scroll-mt-24"
             >
               <dt className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="font-serif italic text-2xl text-nous-text">
@@ -572,7 +754,7 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-2">
             <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-nous-subtle">
-              03. Architectural Guide
+              04. Architectural Guide
             </p>
             <h2
               id="colophon-directory-heading"
@@ -680,8 +862,9 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
             {filteredChambers.map((chamber) => (
               <article
                 key={chamber.id}
+                id={`chamber-${chamber.id}`}
                 data-testid={`colophon-card-${chamber.id}`}
-                className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-8 space-y-6"
+                className="paper-card rounded-3xl border border-nous-border/80 shadow-xs p-6 sm:p-8 space-y-6 scroll-mt-24"
               >
                 {/* Chamber Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1272,6 +1455,13 @@ export const ColophonChamber: React.FC<ColophonChamberProps> = ({
         <div className="pt-5 border-t border-nous-border/60 flex flex-wrap items-center justify-between gap-3 font-mono text-[10.5px] uppercase tracking-[0.14em] text-nous-subtle">
           <span>Attribution &amp; Legal Records</span>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              href="/field-guide"
+              className="hover:text-nous-text hover:underline underline-offset-4 transition-colors whitespace-nowrap"
+            >
+              Field Guide
+            </a>
+            <span aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => selectTopTab('licenses')}

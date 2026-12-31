@@ -221,6 +221,7 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
   const [savedPresets, setSavedPresets] = useState<CustomEditorialPreset[]>(() =>
     loadCustomEditorialPresets()
   );
+  const [showFullControls, setShowFullControls] = useState(!compact);
   const [customPresetName, setCustomPresetName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [expandedPresetId, setExpandedPresetId] = useState<EditorialLayoutPresetId | null>(null);
@@ -415,6 +416,17 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
     );
   };
 
+  const selectPreset = (presetId: EditorialLayoutPresetId) => {
+    triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
+    onChange(
+      applyEditorialPreset(presetId, {
+        source,
+        preserveReadingMode: presentation.readingMode,
+        preserveHapticsEnabled: hapticsOn,
+      })
+    );
+  };
+
   const selectFontPairing = (pairingId: ZineFontPairingId) => {
     triggerEditorialHaptic('preset_select', { enabled: hapticsOn });
     onChange(
@@ -543,6 +555,205 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
     );
   };
 
+  if (!showFullControls) {
+    return (
+      <div
+        data-testid="editorial-presentation-control"
+        className="space-y-4 text-nous-text"
+      >
+        {/* Header row: Reading Mode toggle only */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-nous-subtle block">
+              {title}
+            </span>
+            {subtitle && (
+              <p className="font-sans text-xs text-nous-subtle leading-snug max-w-xl">
+                {subtitle}
+              </p>
+            )}
+          </div>
+
+          {showReadingMode && (
+            <div
+              role="group"
+              aria-label="Reading Mode"
+              className="inline-flex shrink-0 rounded-lg border border-nous-border bg-nous-base p-0.5"
+            >
+              {(
+                [
+                  { id: 'scroll' as EditorialReadingMode, label: 'Scroll', Icon: ScrollText },
+                  { id: 'spread' as EditorialReadingMode, label: 'Spread', Icon: BookOpen },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = presentation.readingMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`reading-mode-${id}`}
+                    onClick={() => updateField('readingMode', id, 'preset_select')}
+                    className={`px-3 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-nous-surface text-nous-text shadow-xs'
+                        : 'text-nous-subtle hover:text-nous-text'
+                    }`}
+                  >
+                    <Icon size={12} className="shrink-0" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Clean 4-preset grid — no search/filter/sort clutter */}
+        <div
+          data-testid="editorial-preset-grid"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+        >
+          {ORDERED_EDITORIAL_PRESETS.map((preset) => {
+            const active = presentation.preset === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-testid={`layout-preset-${preset.id}`}
+                aria-pressed={active}
+                onClick={() => selectPreset(preset.id)}
+                className={`text-left rounded-xl border p-2.5 space-y-2 transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#0D7A53] bg-[#0D7A53]/6'
+                    : 'border-nous-border/80 bg-nous-base/60 hover:border-nous-text/40'
+                }`}
+              >
+                <PresetThumbnail presetId={preset.id} active={active} />
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-nous-text truncate">
+                    {preset.name}
+                  </span>
+                  {active && <Check size={12} className="text-[#0D7A53] shrink-0" />}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Compact row: Font pairing, Spacing, Image Cadence */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <label className="block space-y-1">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle block">
+              Type Pairing
+            </span>
+            <select
+              aria-label="Editorial Font Pairing"
+              data-testid="editorial-font-pairing-select"
+              value={tokens.fonts.pairingId}
+              onChange={(e) => selectFontPairing(e.target.value as ZineFontPairingId)}
+              className="w-full h-9 px-2.5 rounded-lg border border-nous-border/80 bg-nous-base text-xs text-nous-text focus:outline-none focus:border-[#0D7A53]"
+            >
+              {ZINE_FONT_PAIRING_OPTIONS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label} ({p.displayName} + {p.bodyName})
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle block">
+              Spacing
+            </span>
+            <select
+              aria-label="Editorial Spacing"
+              value={presentation.spacing}
+              onChange={(e) =>
+                updateField('spacing', e.target.value as EditorialSpacingMode, 'preset_select')
+              }
+              className="w-full h-9 px-2.5 rounded-lg border border-nous-border/80 bg-nous-base text-xs text-nous-text focus:outline-none focus:border-[#0D7A53]"
+            >
+              <option value="generous">Generous</option>
+              <option value="balanced">Balanced</option>
+              <option value="compact">Compact</option>
+            </select>
+          </label>
+
+          <label className="block space-y-1">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle block">
+              Image Cadence
+            </span>
+            <select
+              aria-label="Editorial Image Cadence"
+              value={presentation.imageCadence}
+              onChange={(e) =>
+                updateField('imageCadence', e.target.value as EditorialImageCadence, 'preset_select')
+              }
+              className="w-full h-9 px-2.5 rounded-lg border border-nous-border/80 bg-nous-base text-xs text-nous-text focus:outline-none focus:border-[#0D7A53]"
+            >
+              <option value="cinematic-alternating">Alternating</option>
+              <option value="paired-spread">Paired Spread</option>
+              <option value="plate-led">Plate-Led</option>
+              <option value="essay-led">Essay-Led</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Two concise sliders */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+              <span>Asymmetry ↔ Symmetry</span>
+              <span className="text-nous-text tabular-nums">{presentation.symmetry}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={presentation.symmetry}
+              aria-label="Editorial Symmetry"
+              onChange={(e) => updateField('symmetry', Number(e.target.value), 'margin_tick')}
+              className="w-full accent-[#141413] dark:accent-white cursor-pointer"
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <div className="flex items-center justify-between font-mono text-[9.5px] uppercase tracking-[0.14em] text-nous-subtle">
+              <span>Image-to-Text</span>
+              <span className="text-nous-text tabular-nums">{presentation.imageToTextRatio}%</span>
+            </div>
+            <input
+              type="range"
+              min={25}
+              max={80}
+              value={presentation.imageToTextRatio}
+              aria-label="Image to Text Ratio"
+              onChange={(e) =>
+                updateField('imageToTextRatio', Number(e.target.value), 'margin_tick')
+              }
+              className="w-full accent-[#109E6C] cursor-pointer"
+            />
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <span className="font-mono text-[9.5px] text-nous-subtle truncate">
+            {tokens.fonts.pairing.displayName} + {tokens.fonts.pairing.bodyName} · {tokens.optical.scalePct}% · {tokens.margins.inlinePx}px margin
+          </span>
+          <button
+            type="button"
+            data-testid="editorial-expand-advanced-btn"
+            onClick={() => setShowFullControls(true)}
+            className="text-xs text-nous-subtle hover:text-nous-text inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+          >
+            <span>More options</span>
+            <ChevronDown size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="editorial-presentation-control"
@@ -550,6 +761,17 @@ export const EditorialPresentationControl: React.FC<EditorialPresentationControl
         compact ? 'p-4 sm:p-5 space-y-5' : 'p-5 sm:p-6 space-y-5'
       }`}
     >
+      {compact && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowFullControls(false)}
+            className="text-xs font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
+          >
+            Back to concise view
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-nous-border/70 pb-3.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-400">

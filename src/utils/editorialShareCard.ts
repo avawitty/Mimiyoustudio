@@ -2,9 +2,23 @@ import type { PublicationVisibility, ZineMetadata } from '../types';
 import { projectPublicAperture } from './publicAperture';
 import { CANONICAL_MIMI_ORIGIN, normalizeCanonicalPublicationSlug } from './semanticGraph';
 import { extractDiscoveryKeywords } from './unlistedDiscoveryIndex';
+import {
+  PRIMARY_CHROMATIC_ROLES,
+  compileEditorialCalibration,
+} from './aestheticCorrespondenceEngine';
+import { EPISTEMIC_LABELS, getOntologySource } from '../data/aestheticCorrespondenceOntology';
 
-export type ShareCardRenderMode = 'editorial' | 'native';
+export type ShareCardRenderMode = 'editorial' | 'native' | 'calibration';
 export type ShareCardAspect = 'portrait' | 'landscape' | 'story';
+
+export interface ShareCardCalibrationSummary {
+  directionLabel: string;
+  primaryTypeface: string;
+  cssStack: string;
+  classificationLabel: string;
+  swatches: Array<{ role: string; label: string; hex: string }>;
+  citationLine: string;
+}
 
 export const GLOBAL_FALLBACK_OG_IMAGE = `${CANONICAL_MIMI_ORIGIN}/opengraph.png`;
 export const GLOBAL_FALLBACK_OG_WIDTH = 2400;
@@ -55,6 +69,8 @@ export interface ResolvedEditionShareMetadata {
   shareUrl: string;
   renderMode: ShareCardRenderMode;
   aspect: ShareCardAspect;
+  shareBrandingMode: 'cover' | 'calibration';
+  calibrationCard: ShareCardCalibrationSummary;
   ogImageUrl: string;
   ogImageWidth: number;
   ogImageHeight: number;
@@ -66,7 +82,9 @@ export interface ResolvedEditionShareMetadata {
 
 export function normalizeShareCardMode(raw?: unknown): ShareCardRenderMode {
   const val = String(raw || '').trim().toLowerCase();
-  return val === 'native' ? 'native' : 'editorial';
+  if (val === 'native') return 'native';
+  if (val === 'calibration' || val === 'brand' || val === 'palette') return 'calibration';
+  return 'editorial';
 }
 
 export function normalizeShareCardAspect(raw?: unknown): ShareCardAspect {
@@ -378,7 +396,76 @@ export function resolveEditionShareMetadata(params: {
     provenanceLine,
   });
 
-  const renderMode = normalizeShareCardMode(params.mode);
+  const rawZineAny = rawZine as Record<string, any>;
+  const explicitBrandingPref: 'cover' | 'calibration' =
+    projectedZine.shareBrandingMode === 'calibration' ||
+    projectedZine.content?.shareBrandingMode === 'calibration' ||
+    rawZineAny.shareBrandingMode === 'calibration' ||
+    rawZineAny.content?.shareBrandingMode === 'calibration' ||
+    (publication as any)?.shareBrandingMode === 'calibration'
+      ? 'calibration'
+      : 'cover';
+
+  const calibrationRecord =
+    projectedZine.content?.editorialCalibration?.workingDirections
+      ? projectedZine.content.editorialCalibration
+      : rawZineAny.content?.editorialCalibration?.workingDirections
+      ? rawZineAny.content.editorialCalibration
+      : compileEditorialCalibration({
+          issueId: projectedZine.id,
+          title,
+          seedPrompt: projectedZine.content?.seedPrompt,
+          summaryBrief:
+            projectedZine.content?.expanded_reflection ||
+            projectedZine.content?.oracular_mirror ||
+            projectedZine.abstract,
+          coreThesis:
+            projectedZine.conceptualThesis ||
+            projectedZine.content?.oracular_mirror ||
+            projectedZine.content?.structuralConclusion,
+          register: [projectedZine.tone, projectedZine.content?.archetype_identity]
+            .filter(Boolean)
+            .join(' · '),
+          centralMetaphor: projectedZine.content?.analysis?.centralMetaphor,
+          colorTheory: projectedZine.content?.analysis?.colorTheory,
+          ambientDirection: projectedZine.content?.ambientDirection,
+          recurringThemes: projectedZine.content?.analysis?.recurringThemes,
+          emotionalPalette: projectedZine.content?.analysis?.emotionalPalette,
+          vibeIndex: projectedZine.content?.analysis?.vibeIndex,
+          visualPalette: projectedZine.content?.analysis?.visualPalette,
+        });
+
+  const activeDir = calibrationRecord.workingDirections[calibrationRecord.selectedDirectionId];
+  const colorSrc = getOntologySource(activeDir.colors.accent.sourceIds[0] || '');
+  const typeSrc = getOntologySource(activeDir.typography.display.sourceIds[0] || '');
+  const citationLine = [
+    colorSrc ? `Color: ${colorSrc.authors.split('&')[0].trim()} (${colorSrc.year}) [${EPISTEMIC_LABELS[colorSrc.epistemicBasis].short}]` : '',
+    typeSrc && typeSrc.id !== colorSrc?.id
+      ? `Type: ${typeSrc.authors.split('&')[0].trim()} (${typeSrc.year}) [${EPISTEMIC_LABELS[typeSrc.epistemicBasis].short}]`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const calibrationCard: ShareCardCalibrationSummary = {
+    directionLabel: activeDir.label,
+    primaryTypeface: activeDir.typography.display.family,
+    cssStack: activeDir.typography.display.cssStack,
+    classificationLabel: activeDir.typography.display.classificationId.replace(/_/g, ' '),
+    swatches: PRIMARY_CHROMATIC_ROLES.map((role) => ({
+      role,
+      label: activeDir.colors[role].label,
+      hex: activeDir.colors[role].hex,
+    })),
+    citationLine,
+  };
+
+  const renderMode: ShareCardRenderMode =
+    params.mode !== undefined && params.mode !== null && String(params.mode).trim() !== ''
+      ? normalizeShareCardMode(params.mode)
+      : explicitBrandingPref === 'calibration'
+      ? 'calibration'
+      : 'editorial';
   const aspect = normalizeShareCardAspect(params.aspect);
 
   const canonicalBase = normalizeOrigin(params.canonicalOrigin || CANONICAL_MIMI_ORIGIN);
@@ -394,22 +481,26 @@ export function resolveEditionShareMetadata(params: {
       : `${assetBase}/s/${encodeURIComponent(routeKey)}`;
 
   const dims = SHARE_CARD_DIMENSIONS[aspect];
-  const ogImageUrl = hasApprovedCover
+  const useDynamicOgCard = hasApprovedCover || renderMode === 'calibration';
+  const ogImageUrl = useDynamicOgCard
     ? `${assetBase}/api/publications/${encodeURIComponent(routeKey)}/og-image?mode=${renderMode}&aspect=${aspect}&v=${coverVersion}`
     : GLOBAL_FALLBACK_OG_IMAGE;
 
-  const ogImageWidth = hasApprovedCover
+  const ogImageWidth = useDynamicOgCard
     ? dims.width
     : GLOBAL_FALLBACK_OG_WIDTH;
-  const ogImageHeight = hasApprovedCover
+  const ogImageHeight = useDynamicOgCard
     ? dims.height
     : GLOBAL_FALLBACK_OG_HEIGHT;
 
-  const ogImageAlt = hasApprovedCover
-    ? /mimi/i.test(creatorAttribution)
-      ? `${title} by ${creatorAttribution}`
-      : `${title} by ${creatorAttribution} — Mimi Studio`
-    : GLOBAL_FALLBACK_OG_ALT;
+  const ogImageAlt =
+    renderMode === 'calibration'
+      ? `${title} — ${calibrationCard.primaryTypeface} & ${calibrationCard.swatches.map((s) => s.hex).join(', ')} calibration card`
+      : hasApprovedCover
+      ? /mimi/i.test(creatorAttribution)
+        ? `${title} by ${creatorAttribution}`
+        : `${title} by ${creatorAttribution} — Mimi Studio`
+      : GLOBAL_FALLBACK_OG_ALT;
 
   // Strictly enforce indexing architecture: ONLY public Proscenium (/z/) editions are indexable.
   // Unlisted (/s/) editions preserve social sharing cards but are ALWAYS noindex, nofollow, noarchive.
@@ -442,6 +533,8 @@ export function resolveEditionShareMetadata(params: {
     shareUrl,
     renderMode,
     aspect,
+    shareBrandingMode: explicitBrandingPref,
+    calibrationCard,
     ogImageUrl,
     ogImageWidth,
     ogImageHeight,
