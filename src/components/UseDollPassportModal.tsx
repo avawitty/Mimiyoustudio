@@ -1,0 +1,737 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  Download,
+  ExternalLink,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import type { AspectRatio, DollRecord } from '../types';
+import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import {
+  attachUploadedImageToDollPassport,
+  registerDollManifestationAndStamp,
+} from '../utils/dollPassport';
+import { normalizeUploadedImageFile } from '../utils/imageNormalization';
+import {
+  imageUrlToBase64,
+  translateVisualAssetWithProvider,
+} from '../services/geminiService';
+
+export interface DollPassportPlateTarget {
+  /** Unique identifier for this plate (e.g. plateCode, plate id, or ref id). */
+  plateKey: string;
+  /** Optional zero-based plate index inside PublishedZineReader. */
+  plateIndex?: number;
+  plateCode?: string;
+  headline: string;
+  subhead?: string;
+  imagePrompt?: string;
+  /** Base Omni Loop plate image used as the ghostly BJD scene reference. */
+  baseImageUrl: string;
+  aspectRatio?: AspectRatio;
+  editionSlug?: string;
+  editionTitle?: string;
+}
+
+const OMNI_LOOP_SLUGS = new Set([
+  'omni-loop-001-origin-fragment',
+  'omni-loop-002-supermodel-cult',
+  'omni-loop-003-the-interior',
+]);
+
+/**
+ * Returns true for any monograph belonging to the Omni Loop trilogy/house series
+ * (Biofragment Merge, Supermodel Cult, The Interior, or future omni-loop-* editions).
+ */
+export function isOmniLoopZine(zine?: {
+  slug?: string | null;
+  id?: string | null;
+  title?: string | null;
+  tags?: string[] | null;
+  content?: {
+    collectionSlug?: string | null;
+    suiteSlug?: string | null;
+    enclosure?: { collectionSlug?: string | null; urn?: string | null } | null;
+  } | null;
+} | null): boolean {
+  if (!zine) return false;
+  const slug = String(zine.slug || '').trim().toLowerCase();
+  if (OMNI_LOOP_SLUGS.has(slug) || slug.startsWith('omni-loop-')) return true;
+
+  const id = String(zine.id || '').trim().toLowerCase();
+  if (id.startsWith('omni-loop-') || id.startsWith('edition-omni-loop-')) return true;
+
+  const colSlug = String(
+    zine.content?.collectionSlug ||
+      zine.content?.suiteSlug ||
+      zine.content?.enclosure?.collectionSlug ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+  if (colSlug === 'omni-loop-cult' || colSlug.includes('omni-loop')) return true;
+
+  const urn = String(zine.content?.enclosure?.urn || '').toLowerCase();
+  if (urn.includes('omni-loop')) return true;
+
+  return false;
+}
+
+/**
+ * Resolves the best portrait photo to map the user's face onto the BJD.
+ * Used strictly inside the explicit user-initiated local Doll Passport modal.
+ */
+function resolvePrivateFaceReferenceUrl(doll?: DollRecord | null): string | undefined {
+  if (!doll) return undefined;
+  return (
+    doll.characterMeta?.userPhotoUrl ||
+    doll.canonicalPortraitUrl ||
+    doll.characterMeta?.profileImageUrl ||
+    doll.baseDollUrl ||
+    doll.manifestations?.find((m) => m.approvalState === 'approved')?.derivativeAssetUrl
+  );
+}
+
+function buildFaceOntoBjdPrompt(params: {
+  target: DollPassportPlateTarget;
+  doll?: DollRecord | null;
+  customDirection?: string;
+}): string {
+  const { target, doll, customDirection } = params;
+  const subjectName = doll?.name?.trim() || 'the user';
+  const sceneContext = [target.headline, target.subhead].filter(Boolean).join(' — ');
+  const promptDetail = (target.imagePrompt || '').trim();
+  const extra = (customDirection || '').trim();
+
+  return [
+    `EDITORIAL BJD LIKENESS PORTRAIT — PLACE ${subjectName.toUpperCase()}'S FACE ONTO THE BALL-JOINTED DOLL.`,
+    `Reference Image 1 is the base Omni Loop editorial scene plate ("${sceneContext || target.plateCode || 'Omni Loop Plate'}").`,
+    `Reference Image 2 is the user's Doll Passport base portrait photo.`,
+    `Preserve Reference Image 1's exact composition, camera framing, environment, architectural backdrop, wardrobe, color palette, lighting atmosphere, and sculptural ball-jointed doll (BJD) body silhouette with visible delicate porcelain neck/shoulder/wrist joints.`,
+    `Map the authentic facial identity of the person in Reference Image 2 — their exact eye shape, nose bridge, lips, brows, cheekbones, jawline, facial proportions, skin undertone adapted smoothly into luminous semi-translucent porcelain-bisque finish, and calm editorial expression — seamlessly onto the ball-jointed doll's sculpted head so this person is unmistakably depicted inside the scene as the doll.`,
+    promptDetail ? `Scene & material styling notes: ${promptDetail}` : '',
+    extra ? `Additional direction: ${extra}` : '',
+    `Maintain fine-art fashion photography realism, crisp optical detail, and respectful natural likeness integration. No text overlays, watermarks, split frames, or collage borders.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+interface UseDollPassportTagProps {
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  hasOverride?: boolean;
+  className?: string;
+  label?: string;
+}
+
+/**
+ * Compact emerald badge placed directly on Omni Loop image gen plates.
+ */
+export const UseDollPassportTag: React.FC<UseDollPassportTagProps> = ({
+  onClick,
+  hasOverride = false,
+  className = '',
+  label,
+}) => {
+  return (
+    <button
+      type="button"
+      data-testid="use-doll-passport-tag"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onClick(e);
+      }}
+      className={`inline-flex items-center gap-1.5 rounded-full bg-[#0D7A53]/95 hover:bg-[#0A6242] text-white px-2.5 py-1 border border-white/25 shadow-sm backdrop-blur-xs font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] leading-none transition-colors cursor-pointer whitespace-nowrap ${className}`}
+      title="Regenerate this scene with your Doll Passport face on the ball-jointed doll"
+    >
+      <UserCheck size={11} className="shrink-0" />
+      <span>{label || (hasOverride ? 'Passport Applied' : 'Use Doll Passport')}</span>
+    </button>
+  );
+};
+
+interface UseDollPassportModalProps {
+  isOpen: boolean;
+  target: DollPassportPlateTarget | null;
+  uid: string;
+  currentOverrideUrl?: string;
+  onClose: () => void;
+  onApplyToPlate?: (imageUrl: string) => void;
+  onResetPlate?: () => void;
+  onOpenDollPassport?: () => void;
+}
+
+export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
+  isOpen,
+  target,
+  uid,
+  currentOverrideUrl,
+  onClose,
+  onApplyToPlate,
+  onResetPlate,
+  onOpenDollPassport,
+}) => {
+  const [dolls, setDolls] = useState<DollRecord[]>([]);
+  const [isLoadingDolls, setIsLoadingDolls] = useState(false);
+  const [selectedDollId, setSelectedDollId] = useState<string>('');
+  const [localUploadUrl, setLocalUploadUrl] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+
+  const [customDirection, setCustomDirection] = useState('');
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [isSavingManifestation, setIsSavingManifestation] = useState(false);
+  const [savedToPassport, setSavedToPassport] = useState(false);
+  const [appliedToPlate, setAppliedToPlate] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setGeneratedUrl(currentOverrideUrl || null);
+    setGenerationError(null);
+    setUploadNotice(null);
+    setSavedToPassport(false);
+    setAppliedToPlate(Boolean(currentOverrideUrl));
+    setShowOriginal(false);
+    setCustomDirection('');
+    setLocalUploadUrl(null);
+  }, [isOpen, target?.plateKey, currentOverrideUrl]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setIsLoadingDolls(true);
+    fetchCompleteDolls(uid)
+      .then((list) => {
+        if (cancelled) return;
+        setDolls(list);
+        const firstWithPhoto =
+          list.find((d) => Boolean(resolvePrivateFaceReferenceUrl(d))) || list[0];
+        setSelectedDollId(firstWithPhoto?.id || '');
+      })
+      .catch(() => {
+        if (!cancelled) setDolls([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDolls(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, uid]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
+
+  const selectedDoll = useMemo(
+    () => dolls.find((d) => d.id === selectedDollId) || null,
+    [dolls, selectedDollId]
+  );
+
+  const activeFaceUrl = localUploadUrl || resolvePrivateFaceReferenceUrl(selectedDoll) || '';
+
+  if (!isOpen || !target) return null;
+
+  const displayedPreviewUrl =
+    !showOriginal && generatedUrl ? generatedUrl : target.baseImageUrl;
+
+  const handleUploadPortrait = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || isUploading) return;
+
+    setIsUploading(true);
+    setUploadNotice(null);
+    setGenerationError(null);
+
+    try {
+      const normalized = await normalizeUploadedImageFile(file, {
+        maxEdge: 1280,
+        quality: 0.88,
+        maxBytes: 420_000,
+      });
+      const dataUrl = normalized.dataUrl;
+      setLocalUploadUrl(dataUrl);
+
+      if (uid) {
+        const attached = attachUploadedImageToDollPassport({
+          dataUrl,
+          fileName: normalized.fileName || file.name,
+          uid,
+          targetDoll: selectedDoll || dolls[0] || null,
+          slotLabel: target.headline || target.plateCode || 'Omni Loop Base Portrait',
+          editionSlug: target.editionSlug,
+          editionTitle: target.editionTitle || target.headline,
+        });
+        const dollWithPrivatePhoto: DollRecord = {
+          ...attached.doll,
+          canonicalPortraitUrl: attached.doll.canonicalPortraitUrl || dataUrl,
+          characterMeta: attached.doll.characterMeta
+            ? {
+                ...attached.doll.characterMeta,
+                userPhotoUrl: attached.doll.characterMeta.userPhotoUrl || dataUrl,
+              }
+            : undefined,
+          visibility: 'private',
+        };
+        const updated = await saveCompleteDoll(uid, dollWithPrivatePhoto);
+        setDolls(updated);
+        setSelectedDollId(dollWithPrivatePhoto.id);
+        setUploadNotice(
+          attached.createdNewDoll
+            ? `Saved privately as "${dollWithPrivatePhoto.name}" in your Doll Passport.`
+            : `Updated base portrait on "${dollWithPrivatePhoto.name}" (private).`
+        );
+      } else {
+        setUploadNotice('Portrait ready for this preview. Sign in to save it to your Doll Passport.');
+      }
+    } catch {
+      setGenerationError('Could not read that image. Try a clear JPG, PNG, or WebP portrait.');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleRegenerate = async () => {
+    if (isGenerating || !activeFaceUrl) return;
+    setIsGenerating(true);
+    setGenerationError(null);
+    setSavedToPassport(false);
+    setAppliedToPlate(false);
+    setShowOriginal(false);
+
+    try {
+      const baseRefDataUrl = target.baseImageUrl.startsWith('data:')
+        ? target.baseImageUrl
+        : await imageUrlToBase64(target.baseImageUrl);
+
+      const faceRefDataUrl = activeFaceUrl.startsWith('data:')
+        ? activeFaceUrl
+        : await imageUrlToBase64(activeFaceUrl);
+
+      const compiledPrompt = buildFaceOntoBjdPrompt({
+        target,
+        doll: selectedDoll,
+        customDirection,
+      });
+
+      const result = await translateVisualAssetWithProvider({
+        prompt: compiledPrompt,
+        aspectRatio: target.aspectRatio || '3:4',
+        size: '1K',
+        translationMode: 'translation',
+        allowFallbackToInterpretation: false,
+        referenceImages: [
+          {
+            objectId: target.plateKey,
+            handle: target.plateCode || 'omni-loop-plate',
+            title: target.headline,
+            role: 'scene_and_bjd_composition_reference',
+            imageInput: baseRefDataUrl,
+            allowGeneration: true,
+            preserveDirectives: [
+              'Preserve exact scene composition, background architecture, lighting, wardrobe, and ball-jointed doll body silhouette.',
+            ],
+          },
+          {
+            objectId: selectedDoll?.id || 'doll-passport-face',
+            handle: selectedDoll?.starTag || '*UserPassport',
+            title: `${selectedDoll?.name || 'User'} Doll Passport Face Portrait`,
+            role: 'user_face_likeness_reference',
+            imageInput: faceRefDataUrl,
+            allowGeneration: true,
+            preserveDirectives: [
+              'Transfer the authentic facial identity and features onto the porcelain ball-jointed doll head.',
+            ],
+          },
+        ],
+      });
+
+      setGeneratedUrl(result.imageUrl);
+      if (onApplyToPlate) {
+        onApplyToPlate(result.imageUrl);
+        setAppliedToPlate(true);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not regenerate this plate with your face right now.';
+      setGenerationError(message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSaveToPassport = async () => {
+    if (!generatedUrl || isSavingManifestation || !uid) return;
+    setIsSavingManifestation(true);
+    setGenerationError(null);
+    try {
+      let baseDoll = selectedDoll || dolls[0] || null;
+      if (!baseDoll) {
+        const attached = attachUploadedImageToDollPassport({
+          dataUrl: activeFaceUrl || generatedUrl,
+          fileName: `${target.plateCode || 'omni-loop'}-passport.jpg`,
+          uid,
+          targetDoll: null,
+          slotLabel: target.headline,
+          editionSlug: target.editionSlug,
+          editionTitle: target.editionTitle,
+        });
+        baseDoll = attached.doll;
+      }
+
+      const registered = registerDollManifestationAndStamp(baseDoll, {
+        label: `${target.editionTitle || 'Omni Loop'} · ${target.headline}`,
+        role: target.editionSlug?.includes('supermodel') ? 'haute_editorial' : 'treated_derivative',
+        derivativeAssetUrl: generatedUrl,
+        sourceAssetRef: target.baseImageUrl,
+        recipeId: 'doll_passport_bjd_cast',
+        recipeName: `Doll Passport Cast · ${target.plateCode || target.headline}`,
+        editionSlug: target.editionSlug,
+        mode: 'cloud_ai',
+        model: 'gemini-image',
+        customArtDirection: customDirection || undefined,
+        allowPublication: false,
+        setAsActive: false,
+      });
+
+      const updated = await saveCompleteDoll(uid, registered.doll);
+      setDolls(updated);
+      setSelectedDollId(registered.doll.id);
+      setSavedToPassport(true);
+      setUploadNotice(`Saved privately to "${registered.doll.name}" Doll Passport.`);
+    } catch {
+      setGenerationError('Could not save this generated plate to your Doll Passport.');
+    } finally {
+      setIsSavingManifestation(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!generatedUrl) return;
+    const link = document.createElement('a');
+    link.href = generatedUrl;
+    const safeName = (target.plateCode || target.headline || 'omni-loop-passport')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 48);
+    link.download = `${safeName}-doll-passport.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Use Doll Passport on ${target.headline}`}
+      data-testid="use-doll-passport-modal"
+      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-4xl max-h-[92vh] rounded-[18px] bg-white text-[#141413] border border-[#D8D3CA] shadow-2xl flex flex-col overflow-hidden my-auto">
+        {/* Header */}
+        <header className="px-5 sm:px-7 py-4 border-b border-[#E5E0D8] flex items-center justify-between gap-4 bg-[#FAF8F5]">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#0D7A53] text-white px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.14em]">
+                <UserCheck size={10} />
+                Use Doll Passport
+              </span>
+              {target.plateCode && (
+                <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#6E6A63]">
+                  {target.plateCode}
+                </span>
+              )}
+            </div>
+            <h3 className="font-serif italic text-xl sm:text-2xl text-[#141413] leading-snug truncate">
+              {target.headline}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Doll Passport casting modal"
+            className="w-9 h-9 rounded-full border border-[#D8D3CA] bg-white hover:border-[#141413] flex items-center justify-center text-[#141413] transition-colors cursor-pointer shrink-0"
+          >
+            <X size={16} />
+          </button>
+        </header>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-7 grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+          {/* Left: Plate Stage Preview */}
+          <div className="md:col-span-5 space-y-3">
+            <div className="relative rounded-[14px] overflow-hidden border border-[#D8D3CA] bg-[#121214] aspect-[3/4]">
+              {displayedPreviewUrl && (
+                <img
+                  src={displayedPreviewUrl}
+                  alt={target.headline}
+                  className="w-full h-full object-cover object-top"
+                />
+              )}
+              {isGenerating && (
+                <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2.5 text-white p-4 text-center">
+                  <Loader2 size={24} className="animate-spin text-emerald-400" />
+                  <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
+                    Casting Your Face Into Scene…
+                  </span>
+                </div>
+              )}
+              {generatedUrl && !isGenerating && (
+                <button
+                  type="button"
+                  onClick={() => setShowOriginal((prev) => !prev)}
+                  className="absolute bottom-3 left-3 rounded-full bg-black/70 hover:bg-black/85 text-white px-3 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] border border-white/20 cursor-pointer transition-colors"
+                >
+                  {showOriginal ? 'Show Your Cast' : 'View Base Plate'}
+                </button>
+              )}
+            </div>
+
+            {generatedUrl && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="flex-1 min-h-[36px] px-3 rounded-full border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Download size={12} />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingManifestation || savedToPassport || !uid}
+                  onClick={() => void handleSaveToPassport()}
+                  className="flex-1 min-h-[36px] px-3 rounded-full border border-[#0D7A53] bg-[#0D7A53]/10 hover:bg-[#0D7A53] hover:text-white text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  {isSavingManifestation ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Check size={12} />
+                  )}
+                  <span>{savedToPassport ? 'Saved' : 'Save to Passport'}</span>
+                </button>
+              </div>
+            )}
+
+            {currentOverrideUrl && onResetPlate && (
+              <button
+                type="button"
+                onClick={() => {
+                  onResetPlate();
+                  setGeneratedUrl(null);
+                  setAppliedToPlate(false);
+                }}
+                className="w-full py-1.5 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#6E6A63] hover:text-[#141413] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw size={11} />
+                <span>Restore Base Omni Loop Plate</span>
+              </button>
+            )}
+          </div>
+
+          {/* Right: Doll Passport Setup & Face-onto-BJD Controls */}
+          <div className="md:col-span-7 space-y-5">
+            <div className="space-y-1.5">
+              <h4 className="font-serif text-xl text-[#141413] leading-snug">
+                Step inside the ball-jointed doll
+              </h4>
+              <p className="font-sans text-xs sm:text-sm text-[#524E48] leading-relaxed">
+                This regenerates the base Omni Loop plate while placing your face onto the sculpted porcelain doll so you appear directly in the scene. Your base portrait is saved privately inside your Doll Passport.
+              </p>
+            </div>
+
+            {/* Doll Passport Selector / Upload Prompt */}
+            <div className="rounded-[14px] border border-[#E5E0D8] bg-[#FAF8F5] p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#524E48] font-semibold">
+                  1. Your Doll Passport Base Photo
+                </span>
+                {onOpenDollPassport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenDollPassport();
+                    }}
+                    className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Open Passport</span>
+                    <ExternalLink size={10} />
+                  </button>
+                )}
+              </div>
+
+              {isLoadingDolls ? (
+                <div className="py-3 flex items-center gap-2 text-xs text-[#6E6A63]">
+                  <Loader2 size={14} className="animate-spin" />
+                  <span>Loading your Doll Passport…</span>
+                </div>
+              ) : dolls.length > 0 ? (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                  {dolls.map((doll) => {
+                    const thumb = resolvePrivateFaceReferenceUrl(doll);
+                    const isSelected = doll.id === selectedDollId && !localUploadUrl;
+                    return (
+                      <button
+                        key={doll.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDollId(doll.id);
+                          setLocalUploadUrl(null);
+                          setUploadNotice(null);
+                        }}
+                        className={`shrink-0 rounded-[12px] p-2 pr-3 border flex items-center gap-2.5 bg-white transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]'
+                            : 'border-[#D8D3CA] hover:border-[#141413]'
+                        }`}
+                      >
+                        {thumb ? (
+                          <img
+                            src={thumb}
+                            alt={doll.name}
+                            className="w-10 h-10 rounded-full object-cover object-top border border-[#E5E0D8]"
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full border border-dashed border-[#A19D95] flex items-center justify-center text-[#0D7A53]">
+                            <UserCheck size={14} />
+                          </div>
+                        )}
+                        <div className="text-left min-w-0 max-w-[110px]">
+                          <div className="font-sans text-xs font-medium text-[#141413] truncate">
+                            {doll.name}
+                          </div>
+                          <div className="font-mono text-[9px] text-[#6E6A63] truncate">
+                            {thumb ? 'Ready' : 'Needs photo'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="rounded-[10px] border border-dashed border-[#C9C3B8] bg-white p-3.5 text-xs text-[#524E48] leading-relaxed">
+                  No Doll Passport photo set up yet. Upload a clear front-facing portrait below to create your private Doll Passport and cast yourself into this scene.
+                </div>
+              )}
+
+              {/* Active Selected Portrait + Upload Trigger */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {activeFaceUrl && (
+                  <div className="flex items-center gap-2.5 rounded-full bg-white border border-[#D8D3CA] pl-1 pr-3 py-1">
+                    <img
+                      src={activeFaceUrl}
+                      alt="Selected Doll Passport face"
+                      className="w-8 h-8 rounded-full object-cover object-top border border-[#0D7A53]"
+                    />
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] font-semibold">
+                      Face Reference Ready
+                    </span>
+                  </div>
+                )}
+
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,.heic,.heif"
+                  onChange={handleUploadPortrait}
+                  className="hidden"
+                  aria-label="Upload base profile photo for Doll Passport"
+                />
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="min-h-[38px] px-4 rounded-full border border-[#141413] bg-white hover:bg-[#141413] hover:text-white text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {isUploading ? (
+                    <Loader2 size={12} className="animate-spin" />
+                  ) : (
+                    <Upload size={12} />
+                  )}
+                  <span>
+                    {activeFaceUrl ? 'Upload Different Photo' : 'Upload Base Portrait'}
+                  </span>
+                </button>
+              </div>
+
+              {uploadNotice && (
+                <p className="font-sans text-[11.5px] text-[#0D7A53]">{uploadNotice}</p>
+              )}
+            </div>
+
+            {/* Optional Direction */}
+            <label className="space-y-1.5 block">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E6A63] block">
+                2. Optional Likeness or Mood Note
+              </span>
+              <input
+                type="text"
+                value={customDirection}
+                onChange={(e) => setCustomDirection(e.target.value)}
+                placeholder="e.g., soft rose blush, poised calm gaze, keep dark hair framing face…"
+                className="w-full min-h-[42px] px-3.5 rounded-[12px] border border-[#D8D3CA] bg-[#FAF8F5] text-xs font-sans text-[#141413] focus:outline-none focus:border-[#0D7A53]"
+              />
+            </label>
+
+            {generationError && (
+              <div className="rounded-[12px] border border-[#8B1E24]/30 bg-[#8B1E24]/5 p-3 font-sans text-xs text-[#8B1E24] leading-relaxed">
+                {generationError}
+              </div>
+            )}
+
+            {/* Primary CTA */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="regenerate-with-doll-passport-btn"
+                disabled={isGenerating || !activeFaceUrl}
+                onClick={() => void handleRegenerate()}
+                className="min-h-[44px] px-5 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isGenerating ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Sparkles size={13} />
+                )}
+                <span>
+                  {isGenerating ? 'Regenerating Scene…' : 'Regenerate With My Face'}
+                </span>
+              </button>
+
+              {appliedToPlate && (
+                <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#0D7A53] inline-flex items-center gap-1">
+                  <Check size={12} />
+                  Applied to plate
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

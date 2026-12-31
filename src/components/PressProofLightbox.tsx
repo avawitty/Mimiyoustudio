@@ -2,6 +2,7 @@ import React from 'react';
 import { PublicationPlateItem } from '../types';
 import { Sparkles, Maximize2, Code2 } from 'lucide-react';
 import { MimiWordmark } from './MimiWordmark';
+import { UseDollPassportTag } from './UseDollPassportModal';
 import {
   normalizeEditorialSentenceCase,
   toEditorialTitleCase,
@@ -16,6 +17,8 @@ interface PressProofLightboxProps {
   disableInternalTear?: boolean;
   onExpandLightbox?: () => void;
   onOpenEmbed?: () => void;
+  onUseDollPassport?: () => void;
+  dollPassportOverrideUrl?: string;
 }
 
 export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
@@ -27,6 +30,8 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
   disableInternalTear = false,
   onExpandLightbox,
   onOpenEmbed,
+  onUseDollPassport,
+  dollPassportOverrideUrl,
 }) => {
   const isMobileStage = previewMode === 'mobile';
   const [animKey, setAnimKey] = React.useState(plate.plateNumber);
@@ -77,9 +82,9 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
 
         {/* Artwork Stage Frame */}
         <div className="relative rounded-2xl overflow-hidden bg-black/60 border border-zinc-800 aspect-[4/3] flex items-center justify-center group">
-          {plate.imageUrl ? (
+          {(dollPassportOverrideUrl || plate.imageUrl) ? (
             <img
-              src={plate.imageUrl}
+              src={dollPassportOverrideUrl || plate.imageUrl || undefined}
               alt={plate.headline}
               className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
             />
@@ -90,6 +95,14 @@ export const PressProofLightbox: React.FC<PressProofLightboxProps> = ({
                 {plate.imagePrompt || 'Visual frequency pending accession'}
               </p>
             </div>
+          )}
+
+          {onUseDollPassport && (dollPassportOverrideUrl || plate.imageUrl) && (
+            <UseDollPassportTag
+              hasOverride={Boolean(dollPassportOverrideUrl)}
+              onClick={onUseDollPassport}
+              className="absolute top-3 left-3 z-10"
+            />
           )}
 
           {/* Provenance Badge */}

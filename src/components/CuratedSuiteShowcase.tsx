@@ -47,6 +47,12 @@ import {
   type ProsceniumFrameFit,
   ProsceniumPlateFrame,
 } from './ProsceniumPlateFrame';
+import {
+  type DollPassportPlateTarget,
+  UseDollPassportModal,
+  UseDollPassportTag,
+  isOmniLoopZine,
+} from './UseDollPassportModal';
 
 interface CuratedSuiteShowcaseProps {
   collection: CuratedCollectionManifest;
@@ -102,6 +108,8 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   // Proscenium Framing Mode for the onboarding showcase (defaults to each slot's native framing register)
   const [suiteFramingMode, setSuiteFramingMode] = useState<SuiteFramingMode>('slot_native');
   const [suiteFrameFit, setSuiteFrameFit] = useState<ProsceniumFrameFit>('cover');
+  const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
+  const [passportCoverOverrides, setPassportCoverOverrides] = useState<Record<string, string>>({});
   const [slotFramingOverrides, setSlotFramingOverrides] = useState<
     Record<string, ProsceniumFramingId>
   >({});
@@ -538,32 +546,60 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
               >
                 <div>
                   {/* Proscenium-Framed Monograph Cover / Active Reference Frame */}
-                  <button
-                    type="button"
-                    onClick={() => onOpenEdition(ed)}
-                    className="w-full border-b border-nous-border block cursor-pointer group text-left"
-                    aria-label={`Read ${ed.title}`}
-                  >
-                    <ProsceniumPlateFrame
-                      framingId={cardFramingId}
-                      fit={suiteFrameFit}
-                      imageUrl={displayedCoverUrl}
-                      alt={activeRefPlate?.label || ed.title}
-                      slotCode={issueFraction}
-                      captionCode={
-                        canonSlot
-                          ? `${canonSlot.canonPrefix} · ${cardFraming.shortLabel.toUpperCase()}`
-                          : `${issueFraction} · ${cardFraming.shortLabel.toUpperCase()}`
-                      }
-                      objectPositionClass={canonSlot?.coverObjectPosition || 'object-center'}
-                      hoverZoom
-                      onImageError={(e) => {
-                        const target = e.currentTarget;
-                        target.onerror = null;
-                        target.src = fallbackCoverSvg(ed.title, ed.tone || 'Editorial');
-                      }}
-                    />
-                  </button>
+                  <div className="relative border-b border-nous-border">
+                    <button
+                      type="button"
+                      onClick={() => onOpenEdition(ed)}
+                      className="w-full block cursor-pointer group text-left"
+                      aria-label={`Read ${ed.title}`}
+                    >
+                      <ProsceniumPlateFrame
+                        framingId={cardFramingId}
+                        fit={suiteFrameFit}
+                        imageUrl={
+                          (activeRefPlate?.id && passportCoverOverrides[activeRefPlate.id]) ||
+                          passportCoverOverrides[ed.slug || ed.id] ||
+                          displayedCoverUrl
+                        }
+                        alt={activeRefPlate?.label || ed.title}
+                        slotCode={issueFraction}
+                        captionCode={
+                          canonSlot
+                            ? `${canonSlot.canonPrefix} · ${cardFraming.shortLabel.toUpperCase()}`
+                            : `${issueFraction} · ${cardFraming.shortLabel.toUpperCase()}`
+                        }
+                        objectPositionClass={canonSlot?.coverObjectPosition || 'object-center'}
+                        hoverZoom
+                        onImageError={(e) => {
+                          const target = e.currentTarget;
+                          target.onerror = null;
+                          target.src = fallbackCoverSvg(ed.title, ed.tone || 'Editorial');
+                        }}
+                      />
+                    </button>
+                    {isOmniLoopZine(ed) && displayedCoverUrl && (
+                      <UseDollPassportTag
+                        hasOverride={Boolean(
+                          (activeRefPlate?.id && passportCoverOverrides[activeRefPlate.id]) ||
+                            passportCoverOverrides[ed.slug || ed.id]
+                        )}
+                        onClick={() =>
+                          setDollPassportTarget({
+                            plateKey: activeRefPlate?.id || ed.slug || ed.id,
+                            plateCode: issueFraction,
+                            headline: activeRefPlate?.label || ed.title,
+                            subhead: ed.title,
+                            imagePrompt: activeRefPlate?.caption || canonSlot?.aestheticSummary,
+                            baseImageUrl: displayedCoverUrl,
+                            aspectRatio: cardFraming.generationAspectRatio || '3:4',
+                            editionSlug: ed.slug,
+                            editionTitle: ed.title,
+                          })
+                        }
+                        className="absolute top-3 left-3 z-10"
+                      />
+                    )}
+                  </div>
 
                   {/* Interactive General Reference Sheet Thumbnail Strip */}
                   {canonSlot && canonSlot.referencePlates.length > 1 && (
@@ -829,6 +865,35 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
         onMintComplete={(record) => {
           setMintLedger(loadCanonMintLedger());
           onCanonMintSuccess?.(record);
+        }}
+      />
+
+      <UseDollPassportModal
+        isOpen={Boolean(dollPassportTarget)}
+        target={dollPassportTarget}
+        uid={uid}
+        currentOverrideUrl={
+          dollPassportTarget?.plateKey
+            ? passportCoverOverrides[dollPassportTarget.plateKey]
+            : undefined
+        }
+        onClose={() => setDollPassportTarget(null)}
+        onApplyToPlate={(url) => {
+          if (dollPassportTarget?.plateKey) {
+            setPassportCoverOverrides((prev) => ({
+              ...prev,
+              [dollPassportTarget.plateKey]: url,
+            }));
+          }
+        }}
+        onResetPlate={() => {
+          if (dollPassportTarget?.plateKey) {
+            setPassportCoverOverrides((prev) => {
+              const next = { ...prev };
+              delete next[dollPassportTarget.plateKey];
+              return next;
+            });
+          }
         }}
       />
     </>

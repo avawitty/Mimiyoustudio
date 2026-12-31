@@ -18,6 +18,12 @@ import {
 import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { resolveEditionProvocation } from '../utils/zineCompositionDirectives';
 import { PressProofLightbox } from './PressProofLightbox';
+import {
+  type DollPassportPlateTarget,
+  UseDollPassportModal,
+  UseDollPassportTag,
+  isOmniLoopZine,
+} from './UseDollPassportModal';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
 import { MarketResearchPlateComponent } from './MarketResearchPlateComponent';
@@ -512,6 +518,8 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [isTypographyPanelOpen, setIsTypographyPanelOpen] = useState(false);
   const [showZipBundleModal, setShowZipBundleModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
+  const [dollPassportPlateOverrides, setDollPassportPlateOverrides] = useState<Record<number, string>>({});
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
   const [spreadTransitionStyle, setSpreadTransitionStyle] = useState<SpreadTransitionStyle>(() => {
@@ -3115,6 +3123,28 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
               previewMode="desktop"
               disableInternalTear={true}
               onOpenEmbed={() => setShowEmbedModal(true)}
+              dollPassportOverrideUrl={dollPassportPlateOverrides[activePlateIdx]}
+              onUseDollPassport={
+                isOmniLoopZine(zine) &&
+                (manifest.plates[activePlateIdx] || manifest.plates[0])?.imageUrl
+                  ? () => {
+                      const pl = manifest.plates[activePlateIdx] || manifest.plates[0];
+                      if (!pl?.imageUrl) return;
+                      setDollPassportTarget({
+                        plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${activePlateIdx}`,
+                        plateIndex: activePlateIdx,
+                        plateCode: pl.plateCode,
+                        headline: pl.headline,
+                        subhead: pl.subhead,
+                        imagePrompt: pl.imagePrompt,
+                        baseImageUrl: pl.imageUrl,
+                        aspectRatio: '3:4',
+                        editionSlug: zine?.slug,
+                        editionTitle: manifest.title,
+                      });
+                    }
+                  : undefined
+              }
             />
           </AnimatedSpreadStage>
         </main>
@@ -3275,13 +3305,33 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     >
                       {activePlate.imageUrl ? (
                         <figure className="space-y-2.5 my-auto">
-                          <div className="overflow-hidden border border-neutral-200 bg-neutral-950">
+                          <div className="relative overflow-hidden border border-neutral-200 bg-neutral-950">
                             <OracleManifestImage
-                              src={activePlate.imageUrl}
+                              src={dollPassportPlateOverrides[boundedPlateIdx] || activePlate.imageUrl}
                               alt={activePlate.headline}
                               manifestKey={`reader-spread-${zine.id}-${boundedPlateIdx}`}
                               className="w-full max-h-[460px] object-cover block"
                             />
+                            {isOmniLoopZine(zine) && (
+                              <UseDollPassportTag
+                                hasOverride={Boolean(dollPassportPlateOverrides[boundedPlateIdx])}
+                                onClick={() =>
+                                  setDollPassportTarget({
+                                    plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${boundedPlateIdx}`,
+                                    plateIndex: boundedPlateIdx,
+                                    plateCode: activePlate.plateCode,
+                                    headline: activePlate.headline,
+                                    subhead: activePlate.subhead,
+                                    imagePrompt: activePlate.imagePrompt,
+                                    baseImageUrl: activePlate.imageUrl!,
+                                    aspectRatio: '3:4',
+                                    editionSlug: zine?.slug,
+                                    editionTitle: manifest.title,
+                                  })
+                                }
+                                className="absolute top-3 left-3 z-10"
+                              />
+                            )}
                           </div>
                           <figcaption
                             style={editionPresentationTokens.optical.captionStyle}
@@ -3908,16 +3958,36 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           } space-y-2.5`}
                         >
                           <div
-                            className={`overflow-hidden rounded-[15px] border border-[#D8D3CA] bg-[#121214] shadow-[0_18px_45px_-28px_rgba(20,20,19,0.45)] ${
+                            className={`relative overflow-hidden rounded-[15px] border border-[#D8D3CA] bg-[#121214] shadow-[0_18px_45px_-28px_rgba(20,20,19,0.45)] ${
                               plateGrid.mediaAspectRatio === '4:3' ? 'aspect-[4/3]' : 'aspect-[3/4]'
                             }`}
                           >
                             <OracleManifestImage
-                              src={plate.imageUrl}
+                              src={dollPassportPlateOverrides[plateIdx] || plate.imageUrl}
                               alt={plate.headline}
                               manifestKey={`reader-scroll-split-${zine.id}-${plateIdx}`}
                               className="w-full h-full object-cover object-top"
                             />
+                            {isOmniLoopZine(zine) && (
+                              <UseDollPassportTag
+                                hasOverride={Boolean(dollPassportPlateOverrides[plateIdx])}
+                                onClick={() =>
+                                  setDollPassportTarget({
+                                    plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${plateIdx}`,
+                                    plateIndex: plateIdx,
+                                    plateCode: plate.plateCode,
+                                    headline: plate.headline,
+                                    subhead: plate.subhead,
+                                    imagePrompt: plate.imagePrompt,
+                                    baseImageUrl: plate.imageUrl!,
+                                    aspectRatio: plateGrid.mediaAspectRatio === '4:3' ? '4:3' : '3:4',
+                                    editionSlug: zine?.slug,
+                                    editionTitle: manifest.title,
+                                  })
+                                }
+                                className="absolute top-3 left-3 z-10"
+                              />
+                            )}
                           </div>
                           <figcaption
                             style={editionPresentationTokens.optical.captionStyle}
@@ -3981,16 +4051,36 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                         {plate.imageUrl && (
                           <figure className="space-y-2 w-full">
                             <div
-                              className={`overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
+                              className={`relative overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] ${
                                 plateIdx === 0 ? 'max-w-xl mx-auto aspect-[3/4]' : 'aspect-[16/10]'
                               }`}
                             >
                               <OracleManifestImage
-                                src={plate.imageUrl}
+                                src={dollPassportPlateOverrides[plateIdx] || plate.imageUrl}
                                 alt={plate.headline}
                                 manifestKey={`reader-scroll-stack-${zine.id}-${plateIdx}`}
                                 className="w-full h-full object-cover object-top"
                               />
+                              {isOmniLoopZine(zine) && (
+                                <UseDollPassportTag
+                                  hasOverride={Boolean(dollPassportPlateOverrides[plateIdx])}
+                                  onClick={() =>
+                                    setDollPassportTarget({
+                                      plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${plateIdx}`,
+                                      plateIndex: plateIdx,
+                                      plateCode: plate.plateCode,
+                                      headline: plate.headline,
+                                      subhead: plate.subhead,
+                                      imagePrompt: plate.imagePrompt,
+                                      baseImageUrl: plate.imageUrl!,
+                                      aspectRatio: plateIdx === 0 ? '3:4' : '16:9',
+                                      editionSlug: zine?.slug,
+                                      editionTitle: manifest.title,
+                                    })
+                                  }
+                                  className="absolute top-3 left-3 z-10"
+                                />
+                              )}
                             </div>
                             <figcaption
                               style={editionPresentationTokens.optical.captionStyle}
@@ -5063,6 +5153,40 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
           </div>
         </div>
       )}
+
+      <UseDollPassportModal
+        isOpen={Boolean(dollPassportTarget)}
+        target={dollPassportTarget}
+        uid={uid}
+        currentOverrideUrl={
+          dollPassportTarget?.plateIndex !== undefined
+            ? dollPassportPlateOverrides[dollPassportTarget.plateIndex]
+            : undefined
+        }
+        onClose={() => setDollPassportTarget(null)}
+        onApplyToPlate={(imageUrl) => {
+          if (dollPassportTarget?.plateIndex !== undefined) {
+            setDollPassportPlateOverrides((prev) => ({
+              ...prev,
+              [dollPassportTarget.plateIndex!]: imageUrl,
+            }));
+          }
+        }}
+        onResetPlate={() => {
+          if (dollPassportTarget?.plateIndex !== undefined) {
+            setDollPassportPlateOverrides((prev) => {
+              const next = { ...prev };
+              delete next[dollPassportTarget.plateIndex!];
+              return next;
+            });
+          }
+        }}
+        onOpenDollPassport={() =>
+          onNavigateToChamber
+            ? onNavigateToChamber('open_doll_passport')
+            : onExitReader?.()
+        }
+      />
 
       {/* Mobile One-Hand Thumb-Zone Reading Bar (< 768px, 54px + safe-area) */}
       <nav

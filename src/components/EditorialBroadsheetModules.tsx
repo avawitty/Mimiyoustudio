@@ -41,6 +41,11 @@ import { sanitizeEditorialCopy } from '../utils/zineReaderHelpers';
 import { normalizeEditorialSentenceCase } from '../utils/zineLogic';
 import { TreatmentEmblemTrigger } from './TreatmentEmblemSystem';
 import { BiofragmentCastingOffice } from './BiofragmentCastingOffice';
+import {
+  UseDollPassportModal,
+  UseDollPassportTag,
+  isOmniLoopZine,
+} from './UseDollPassportModal';
 
 /**
  * 1. Classic Broadsheet Dispatch Ticker (Gossip Girl × Mimi Salon Report)
@@ -619,6 +624,8 @@ const StandardDollPassportCastingPlateCard: React.FC<{
   const [stagedNotice, setStagedNotice] = useState<boolean>(false);
   const [passportFeedback, setPassportFeedback] = useState<string | null>(null);
   const [isSyncingPassport, setIsSyncingPassport] = useState<boolean>(false);
+  const [isFaceModalOpen, setIsFaceModalOpen] = useState<boolean>(false);
+  const [castOverrideUrl, setCastOverrideUrl] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -892,15 +899,23 @@ const StandardDollPassportCastingPlateCard: React.FC<{
       <div className="p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Visual Scene Frame + Active Doll Passport Strip */}
         <div className="lg:col-span-5 space-y-3">
-          <div className="overflow-hidden rounded-[12px] border border-[#D8D3CA] bg-[#121214] aspect-[4/5]">
-            {plate.referenceImageUrl?.trim() && (
+          <div className="relative overflow-hidden rounded-[12px] border border-[#D8D3CA] bg-[#121214] aspect-[4/5]">
+            {(castOverrideUrl || plate.referenceImageUrl?.trim()) && (
               <img
-                src={plate.referenceImageUrl.trim()}
+                src={castOverrideUrl || plate.referenceImageUrl!.trim()}
                 alt={plate.title}
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover object-center"
               />
             )}
+            {(isOmniLoopZine(sourceZine) || plate.plateCode?.startsWith('OL-')) &&
+              plate.referenceImageUrl?.trim() && (
+                <UseDollPassportTag
+                  hasOverride={Boolean(castOverrideUrl)}
+                  onClick={() => setIsFaceModalOpen(true)}
+                  className="absolute top-3 left-3 z-10"
+                />
+              )}
           </div>
           <div className="rounded-[10px] bg-[#141413] border border-[#2A2927] p-3 flex items-center gap-3 text-[#FAF8F5]">
             {activeOption?.previewUrl ? (
@@ -1112,6 +1127,31 @@ const StandardDollPassportCastingPlateCard: React.FC<{
           </div>
         </div>
       </div>
+
+      <UseDollPassportModal
+        isOpen={isFaceModalOpen}
+        target={
+          plate.referenceImageUrl?.trim()
+            ? {
+                plateKey: `casting-${plate.plateCode}`,
+                plateCode: plate.plateCode,
+                headline: plate.title,
+                subhead: plate.subtitle,
+                imagePrompt: livePrompt,
+                baseImageUrl: plate.referenceImageUrl.trim(),
+                aspectRatio: '3:4',
+                editionSlug: sourceZine?.slug,
+                editionTitle: sourceZine?.title || plate.title,
+              }
+            : null
+        }
+        uid={uid}
+        currentOverrideUrl={castOverrideUrl || undefined}
+        onClose={() => setIsFaceModalOpen(false)}
+        onApplyToPlate={(url) => setCastOverrideUrl(url)}
+        onResetPlate={() => setCastOverrideUrl(null)}
+        onOpenDollPassport={onOpenDollPassport}
+      />
     </section>
   );
 };
