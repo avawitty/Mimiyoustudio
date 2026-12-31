@@ -102,13 +102,14 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
   const dossierSummary = useMemo(() => extractZineDossierSummary(zine), [zine]);
 
   const canMakePrivate = Boolean(
-    isOwnZine &&
+    (isOwnZine || canCurateStage) &&
       audience === 'proscenium' &&
       onMakePrivate &&
       zine.edition !== 'foundational' &&
-      zine.userId &&
       zine.userId !== 'system'
   );
+  const unpublishLabel = isOwnZine ? 'Unpublish' : 'Remove Public';
+  const confirmUnpublishLabel = isOwnZine ? 'Confirm Unpublish' : 'Confirm Remove';
 
   const showPromoteToFieldGuide = Boolean(
     canPromoteToFieldGuide &&
@@ -692,100 +693,110 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                   </button>
                 )}
 
-                {showStageModeration && onToggleStageSpotlight && (
-                  <button
-                    type="button"
-                    data-testid="proscenium-featured-spotlight-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleStageSpotlight(zine);
-                    }}
-                    className={`px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      stageCurationAction === 'spotlight'
-                        ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
-                        : 'border-white/15 bg-white/5 text-zinc-300 hover:border-amber-400/60 hover:text-amber-200'
-                    }`}
-                    title={
-                      stageCurationAction === 'spotlight'
-                        ? 'Unpin from Stage Spotlight'
-                        : 'Pin as Stage Spotlight (Tier 01)'
-                    }
-                  >
-                    <Pin size={13} />
-                    <span>{stageCurationAction === 'spotlight' ? 'Unpin' : 'Pin Spotlight'}</span>
-                  </button>
-                )}
-
-                {showStageModeration && onToggleStageHidden && (
-                  <button
-                    type="button"
-                    data-testid="proscenium-featured-hide-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onToggleStageHidden(zine);
-                    }}
-                    className={`px-3 py-2 rounded-full border font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      stageCurationAction === 'hidden'
-                        ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                        : 'border-white/15 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200'
-                    }`}
-                    title={
-                      stageCurationAction === 'hidden'
-                        ? 'Restore to public Stage'
-                        : 'Hide from public Stage (keeps author copy)'
-                    }
-                  >
-                    {stageCurationAction === 'hidden' ? <Eye size={13} /> : <EyeOff size={13} />}
-                    <span>{stageCurationAction === 'hidden' ? 'Restore' : 'Hide'}</span>
-                  </button>
-                )}
-
-                {canMakePrivate && (
-                  confirmingPrivate ? (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="flex items-center gap-1.5"
-                    >
-                      <button
-                        type="button"
-                        data-testid="proscenium-featured-confirm-private-btn"
-                        disabled={isMakingPrivate}
-                        onClick={(e) => void handleConfirmMakePrivate(e)}
-                        className="px-3 py-2 rounded-full border border-rose-400/70 bg-[#6E1E24] text-white font-mono text-[9.5px] font-semibold uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#85252c] transition-colors cursor-pointer disabled:opacity-60"
-                      >
-                        {isMakingPrivate ? <Loader2 size={12} className="animate-spin" /> : <Lock size={12} />}
-                        <span>{isMakingPrivate ? 'Removing…' : 'Confirm Private'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isMakingPrivate}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmingPrivate(false);
-                        }}
-                        className="px-2.5 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:text-white font-mono text-[9.5px] uppercase tracking-wider transition-colors cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="proscenium-featured-make-private-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirmingPrivate(true);
-                      }}
-                      className="px-3 py-2 rounded-full border border-white/15 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200 font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 transition-colors cursor-pointer"
-                      title="Remove from Proscenium and make Private"
-                    >
-                      <Lock size={12} />
-                      <span>Make Private</span>
-                    </button>
-                  )
-                )}
                 </div>
               </div>
+
+              {(showStageModeration || canMakePrivate) && (
+                <div
+                  data-testid="proscenium-featured-controls-bar"
+                  onClick={(e) => e.stopPropagation()}
+                  className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-2"
+                >
+                  {showStageModeration && onToggleStageHidden && (
+                    <button
+                      type="button"
+                      data-testid="proscenium-featured-hide-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleStageHidden(zine);
+                      }}
+                      className={`min-h-[36px] px-3.5 py-1.5 rounded-full border font-mono text-[10px] font-medium uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        stageCurationAction === 'hidden'
+                          ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                          : 'border-white/25 bg-white/10 text-zinc-100 hover:border-rose-400/70 hover:bg-rose-500/20 hover:text-rose-100'
+                      }`}
+                      title={
+                        stageCurationAction === 'hidden'
+                          ? 'Restore to public Stage'
+                          : 'Hide from public Stage (keeps author copy)'
+                      }
+                    >
+                      {stageCurationAction === 'hidden' ? <Eye size={12} /> : <EyeOff size={12} />}
+                      <span>{stageCurationAction === 'hidden' ? 'Restore to Stage' : 'Hide from Stage'}</span>
+                    </button>
+                  )}
+
+                  {canMakePrivate && (
+                    confirmingPrivate ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="proscenium-featured-confirm-private-btn"
+                          disabled={isMakingPrivate}
+                          onClick={(e) => void handleConfirmMakePrivate(e)}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-full border border-rose-400/80 bg-[#6E1E24] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 hover:bg-[#85252c] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {isMakingPrivate ? <Loader2 size={12} className="animate-spin" /> : <Lock size={12} />}
+                          <span>{isMakingPrivate ? 'Removing…' : confirmUnpublishLabel}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isMakingPrivate}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmingPrivate(false);
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:text-white font-mono text-[10px] uppercase tracking-[0.12em] transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        data-testid="proscenium-featured-make-private-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmingPrivate(true);
+                        }}
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-full border border-rose-400/45 bg-rose-500/15 text-rose-100 hover:border-rose-300 hover:bg-rose-500/25 font-mono text-[10px] font-medium uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                        title={
+                          isOwnZine
+                            ? 'Unpublish from Proscenium and make Private'
+                            : 'Unpublish this edition from the public Stage (keeps author copy)'
+                        }
+                      >
+                        <Lock size={12} />
+                        <span>{unpublishLabel}</span>
+                      </button>
+                    )
+                  )}
+
+                  {showStageModeration && onToggleStageSpotlight && (
+                    <button
+                      type="button"
+                      data-testid="proscenium-featured-spotlight-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleStageSpotlight(zine);
+                      }}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-full border font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        stageCurationAction === 'spotlight'
+                          ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
+                          : 'border-white/20 bg-white/5 text-zinc-200 hover:border-amber-400/60 hover:text-amber-200'
+                      }`}
+                      title={
+                        stageCurationAction === 'spotlight'
+                          ? 'Unpin from Stage Spotlight'
+                          : 'Pin as Stage Spotlight (Tier 01)'
+                      }
+                    >
+                      <Pin size={12} />
+                      <span>{stageCurationAction === 'spotlight' ? 'Unpin' : 'Pin Spotlight'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1030,104 +1041,6 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               <Award size={13} />
             </button>
           )}
-          {showStageModeration && onToggleStageSpotlight && (
-            <button
-              type="button"
-              data-testid="proscenium-card-spotlight-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleStageSpotlight(zine);
-              }}
-              aria-label={
-                stageCurationAction === 'spotlight'
-                  ? 'Unpin from Stage Spotlight'
-                  : 'Pin as Stage Spotlight'
-              }
-              title={
-                stageCurationAction === 'spotlight'
-                  ? 'Unpin from Stage Spotlight'
-                  : 'Pin to Tier 01 Spotlight (Admin)'
-              }
-              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
-                stageCurationAction === 'spotlight'
-                  ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
-                  : 'border-white/20 bg-white/5 text-zinc-300 hover:border-amber-400/60 hover:text-amber-200'
-              }`}
-            >
-              <Pin size={13} />
-            </button>
-          )}
-          {showStageModeration && onToggleStageHidden && (
-            <button
-              type="button"
-              data-testid="proscenium-card-hide-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleStageHidden(zine);
-              }}
-              aria-label={
-                stageCurationAction === 'hidden'
-                  ? 'Restore to public Stage'
-                  : 'Hide from public Stage'
-              }
-              title={
-                stageCurationAction === 'hidden'
-                  ? 'Restore to public Stage (Admin)'
-                  : 'Hide from public Stage without deleting author copy (Admin)'
-              }
-              className={`p-1.5 rounded-full border transition-colors cursor-pointer ${
-                stageCurationAction === 'hidden'
-                  ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                  : 'border-white/20 bg-white/5 text-zinc-300 hover:border-rose-400/60 hover:text-rose-200'
-              }`}
-            >
-              {stageCurationAction === 'hidden' ? <Eye size={13} /> : <EyeOff size={13} />}
-            </button>
-          )}
-          {canMakePrivate && (
-            confirmingPrivate ? (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1"
-              >
-                <button
-                  type="button"
-                  data-testid="proscenium-card-confirm-private-btn"
-                  disabled={isMakingPrivate}
-                  onClick={(e) => void handleConfirmMakePrivate(e)}
-                  className="px-2.5 py-1.5 rounded-full border border-rose-400/70 bg-[#6E1E24] font-mono text-[9px] font-semibold uppercase tracking-wider text-white hover:bg-[#85252c] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-60"
-                >
-                  {isMakingPrivate ? <Loader2 size={10} className="animate-spin" /> : <Lock size={10} />}
-                  <span>{isMakingPrivate ? 'Removing…' : 'Private'}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isMakingPrivate}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirmingPrivate(false);
-                  }}
-                  className="px-2 py-1.5 rounded-full border border-white/20 bg-white/5 font-mono text-[9px] uppercase tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                data-testid="proscenium-card-make-private-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmingPrivate(true);
-                }}
-                aria-label="Remove from Proscenium and make Private"
-                title="Remove from Proscenium and make Private"
-                className="p-1.5 rounded-full border border-white/20 bg-white/5 text-zinc-300 hover:border-rose-400/70 hover:text-rose-200 transition-colors cursor-pointer"
-              >
-                <Lock size={13} />
-              </button>
-            )
-          )}
           <button
             type="button"
             onClick={(e) => {
@@ -1141,6 +1054,117 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
           </button>
         </div>
         </div>
+
+        {(showStageModeration || canMakePrivate) && (
+          <div
+            data-testid="proscenium-card-controls-bar"
+            onClick={(e) => e.stopPropagation()}
+            className="pt-2.5 border-t border-white/10 flex flex-wrap items-center gap-1.5"
+          >
+            {showStageModeration && onToggleStageHidden && (
+              <button
+                type="button"
+                data-testid="proscenium-card-hide-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleStageHidden(zine);
+                }}
+                aria-label={
+                  stageCurationAction === 'hidden'
+                    ? 'Restore to public Stage'
+                    : 'Hide from public Stage'
+                }
+                title={
+                  stageCurationAction === 'hidden'
+                    ? 'Restore to public Stage (Admin)'
+                    : 'Hide from public Stage without deleting author copy (Admin)'
+                }
+                className={`min-h-[34px] px-3 py-1.5 rounded-full border font-mono text-[9.5px] font-medium uppercase tracking-[0.12em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  stageCurationAction === 'hidden'
+                    ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+                    : 'border-white/25 bg-white/10 text-zinc-100 hover:border-rose-400/70 hover:bg-rose-500/20 hover:text-rose-100'
+                }`}
+              >
+                {stageCurationAction === 'hidden' ? <Eye size={12} /> : <EyeOff size={12} />}
+                <span>{stageCurationAction === 'hidden' ? 'Restore' : 'Hide'}</span>
+              </button>
+            )}
+            {canMakePrivate && (
+              confirmingPrivate ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="proscenium-card-confirm-private-btn"
+                    disabled={isMakingPrivate}
+                    onClick={(e) => void handleConfirmMakePrivate(e)}
+                    className="min-h-[34px] px-3 py-1.5 rounded-full border border-rose-400/80 bg-[#6E1E24] font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-white hover:bg-[#85252c] transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    {isMakingPrivate ? <Loader2 size={11} className="animate-spin" /> : <Lock size={11} />}
+                    <span>{isMakingPrivate ? 'Removing…' : confirmUnpublishLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMakingPrivate}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmingPrivate(false);
+                    }}
+                    className="min-h-[34px] px-2.5 py-1.5 rounded-full border border-white/20 bg-white/5 font-mono text-[9.5px] uppercase tracking-[0.1em] text-zinc-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="proscenium-card-make-private-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmingPrivate(true);
+                  }}
+                  aria-label={isOwnZine ? 'Unpublish and make Private' : 'Remove from public Stage'}
+                  title={
+                    isOwnZine
+                      ? 'Unpublish from Proscenium and make Private'
+                      : 'Unpublish from public Stage (keeps author copy)'
+                  }
+                  className="min-h-[34px] px-3 py-1.5 rounded-full border border-rose-400/45 bg-rose-500/15 font-mono text-[9.5px] font-medium uppercase tracking-[0.12em] text-rose-100 hover:border-rose-300 hover:bg-rose-500/25 transition-colors inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Lock size={11} />
+                  <span>{unpublishLabel}</span>
+                </button>
+              )
+            )}
+            {showStageModeration && onToggleStageSpotlight && (
+              <button
+                type="button"
+                data-testid="proscenium-card-spotlight-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleStageSpotlight(zine);
+                }}
+                aria-label={
+                  stageCurationAction === 'spotlight'
+                    ? 'Unpin from Stage Spotlight'
+                    : 'Pin as Stage Spotlight'
+                }
+                title={
+                  stageCurationAction === 'spotlight'
+                    ? 'Unpin from Stage Spotlight'
+                    : 'Pin to Tier 01 Spotlight (Admin)'
+                }
+                className={`min-h-[34px] px-2.5 py-1.5 rounded-full border font-mono text-[9.5px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  stageCurationAction === 'spotlight'
+                    ? 'border-amber-400/80 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35'
+                    : 'border-white/20 bg-white/5 text-zinc-200 hover:border-amber-400/60 hover:text-amber-200'
+                }`}
+              >
+                <Pin size={11} />
+                <span>{stageCurationAction === 'spotlight' ? 'Unpin' : 'Pin'}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );

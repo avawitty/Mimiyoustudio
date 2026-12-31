@@ -7553,6 +7553,366 @@ ${worksDigest}`;
     }
   });
 
+  // 4b. Account Dossier Reading — Living Core Thesis, Orientation, Chromatic Registers & Journal Citations
+  const DOSSIER_ACCOUNT_READING_CACHE = new Map<
+    string,
+    {
+      expiresAt: number;
+      payload: {
+        livingCoreThesis: string;
+        orientation: string;
+        chromaticRead: string;
+        journalCitations: Array<{
+          id?: string;
+          title: string;
+          tone?: string;
+          dateLabel?: string;
+          note: string;
+        }>;
+        undercurrents: string[];
+        openQuestion: string;
+        sourceCounts: { journals: number; swatches: number; motifs: number };
+        generatedAt: number;
+        source: "ai" | "account_fallback";
+      };
+    }
+  >();
+
+  app.post("/api/dossier/account-reading", async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const forceRefresh = Boolean(body.forceRefresh);
+
+      const accountKey = String(body.accountKey || body.accountHandle || "anonymous")
+        .trim()
+        .slice(0, 120);
+      const accountHandle = String(body.accountHandle || "curator")
+        .replace(/^@+/, "")
+        .replace(/\s+/g, "")
+        .trim()
+        .slice(0, 60);
+      const displayName = String(body.displayName || accountHandle)
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80);
+      const authoredStatement = String(body.authoredStatement || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 460);
+      const registerLabel = String(body.registerLabel || "Measured Editorial")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 100);
+
+      const palette: Array<{ hex: string; name: string; role?: string }> = Array.isArray(body.palette)
+        ? body.palette
+            .slice(0, 8)
+            .map((p: any) => ({
+              hex: String(p?.hex || "").trim().slice(0, 16),
+              name: String(p?.name || p?.hex || "").replace(/\s+/g, " ").trim().slice(0, 60),
+              role: p?.role ? String(p.role).replace(/\s+/g, " ").trim().slice(0, 80) : undefined,
+            }))
+            .filter((p: { hex: string }) => p.hex.length > 0)
+        : [];
+
+      const atmosphereKeywords: string[] = Array.isArray(body.atmosphereKeywords)
+        ? body.atmosphereKeywords.slice(0, 8).map((k: any) => String(k || "").trim().slice(0, 40)).filter(Boolean)
+        : [];
+      const materialities: string[] = Array.isArray(body.materialities)
+        ? body.materialities.slice(0, 6).map((m: any) => String(m || "").trim().slice(0, 60)).filter(Boolean)
+        : [];
+      const motifs: string[] = Array.isArray(body.motifs)
+        ? body.motifs.slice(0, 8).map((m: any) => String(m || "").trim().slice(0, 60)).filter(Boolean)
+        : [];
+
+      const journals: Array<{
+        id: string;
+        title: string;
+        tone?: string;
+        tags: string[];
+        excerpt: string;
+        dateLabel?: string;
+      }> = Array.isArray(body.journals)
+        ? body.journals
+            .slice(0, 10)
+            .map((j: any) => ({
+              id: String(j?.id || "").trim().slice(0, 80),
+              title: String(j?.title || "").replace(/\s+/g, " ").trim().slice(0, 140),
+              tone: j?.tone ? String(j.tone).replace(/\s+/g, " ").trim().slice(0, 40) : undefined,
+              tags: Array.isArray(j?.tags)
+                ? j.tags.slice(0, 5).map((t: any) => String(t || "").trim().slice(0, 36)).filter(Boolean)
+                : [],
+              excerpt: String(j?.excerpt || "").replace(/\s+/g, " ").trim().slice(0, 240),
+              dateLabel: j?.dateLabel ? String(j.dateLabel).trim().slice(0, 32) : undefined,
+            }))
+            .filter((j: { title: string }) => j.title.length > 0)
+        : [];
+
+      const cacheKey = `${accountKey}::${authoredStatement.slice(0, 80)}::${palette
+        .map((p) => p.hex)
+        .join(",")}::${journals.map((j) => `${j.id}:${j.title}`).join("|")}`;
+
+      const cached = DOSSIER_ACCOUNT_READING_CACHE.get(cacheKey);
+      if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+        return res.json({ ...cached.payload, cached: true });
+      }
+
+      const buildFallback = () => {
+        const citedTitles = journals.slice(0, 2).map((j) => `“${j.title}”`);
+        const toneSet = Array.from(
+          new Set(journals.map((j) => j.tone || "").filter(Boolean))
+        ).slice(0, 3);
+        const swatchNames = palette.map((p) => p.name).filter(Boolean);
+        const leadSwatches =
+          swatchNames.length >= 3
+            ? `${swatchNames.slice(0, 2).join(", ")}, and ${swatchNames[2]}`
+            : swatchNames.join(" and ");
+
+        const livingCoreThesis =
+          journals.length >= 2
+            ? `Across ${citedTitles.join(" and ")}${
+                journals.length > 2 ? ` alongside ${journals.length - 2} other entries` : ""
+              }, @${accountHandle}'s archive returns to a steady editorial line${
+                toneSet.length > 0 ? ` across ${toneSet.join(" and ").toLowerCase()} registers` : ""
+              }.${authoredStatement ? ` Authored thesis: ${authoredStatement}` : ""}`
+            : journals.length === 1
+            ? `In ${citedTitles[0]}, @${accountHandle} establishes an opening editorial direction${
+                toneSet[0] ? ` in a ${toneSet[0].toLowerCase()} register` : ""
+              }.${authoredStatement ? ` Authored thesis: ${authoredStatement}` : ""}`
+            : authoredStatement ||
+              "No journal entries are indexed yet. Write or save your first edition to compile an observable living thesis grounded in your own archive.";
+
+        const orientationCues = [
+          atmosphereKeywords.slice(0, 3).join(", "),
+          materialities.slice(0, 2).join(" and "),
+        ].filter(Boolean);
+
+        const orientation =
+          orientationCues.length > 0
+            ? `Your dossier orients toward ${orientationCues.join(" paired with ")}, paced through a ${registerLabel.toLowerCase()} posture.`
+            : motifs.length > 0
+            ? `Observable motifs currently gather around ${motifs.slice(0, 3).join(", ")} in a ${registerLabel.toLowerCase()} cadence.`
+            : `Currently set to a ${registerLabel.toLowerCase()} orientation. Add journals and material notes to deepen Mimi's longitudinal reading.`;
+
+        const chromaticRead =
+          swatchNames.length > 0
+            ? `Your chromatic register is anchored by ${leadSwatches}${
+                palette.length > 3 ? ` with ${palette.length - 3} supporting swatch${palette.length - 3 === 1 ? "" : "es"}` : ""
+              }.`
+            : "No house swatches or chromatic palette entries are recorded yet.";
+
+        const undercurrents = Array.from(
+          new Set([
+            ...motifs.slice(0, 2),
+            ...journals.flatMap((j) => j.tags).slice(0, 2),
+            ...toneSet.slice(0, 1),
+          ])
+        )
+          .filter(Boolean)
+          .slice(0, 3);
+
+        return {
+          livingCoreThesis,
+          orientation,
+          chromaticRead,
+          journalCitations: journals.slice(0, 3).map((j) => ({
+            id: j.id,
+            title: j.title,
+            tone: j.tone,
+            dateLabel: j.dateLabel,
+            note:
+              j.excerpt ||
+              `Indexed${j.tone ? ` in a ${j.tone.toLowerCase()} register` : ""}${
+                j.tags.length > 0 ? ` · ${j.tags.slice(0, 3).join(", ")}` : ""
+              }.`,
+          })),
+          undercurrents:
+            undercurrents.length > 0
+              ? undercurrents
+              : ["Authored voice", "Chromatic restraint", "Emerging archive"],
+          openQuestion:
+            journals.length > 0
+              ? `What unspoken thread from ${citedTitles[0]} wants room in your next journal?`
+              : "What recurring image, memory, or material should open your first journal entry?",
+          sourceCounts: {
+            journals: journals.length,
+            swatches: palette.length,
+            motifs: motifs.length,
+          },
+          generatedAt: Date.now(),
+          source: "account_fallback" as const,
+        };
+      };
+
+      const hasServerKey = Boolean(String(process.env.GEMINI_API_KEY || "").trim());
+      if (!hasServerKey) {
+        const fallback = buildFallback();
+        DOSSIER_ACCOUNT_READING_CACHE.set(cacheKey, {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          payload: fallback,
+        });
+        return res.json({ ...fallback, cached: false });
+      }
+
+      const journalsDigest =
+        journals.length > 0
+          ? journals
+              .map(
+                (j, i) =>
+                  `[${i + 1}] "${j.title}"${j.tone ? ` (Register: ${j.tone})` : ""}${
+                    j.dateLabel ? ` [${j.dateLabel}]` : ""
+                  }${j.tags.length ? ` | Tags: ${j.tags.join(", ")}` : ""}${
+                    j.excerpt ? `\nExcerpt: ${j.excerpt}` : ""
+                  }`
+              )
+              .join("\n\n")
+          : "(No journal entries saved yet — rely honestly on dossier swatches, orientation, and authored statement only, and do NOT invent any journal titles.)";
+
+      const swatchesDigest =
+        palette.length > 0
+          ? palette
+              .map((p) => `- ${p.name} (${p.hex})${p.role ? ` — ${p.role}` : ""}`)
+              .join("\n")
+          : "(No palette swatches recorded yet.)";
+
+      const prompt = `You are Mimi, the editorial archivist writing a quiet, observant Notes & Provenance style account reading for @${accountHandle} (${displayName}) inside their private Account Dossier ("01. Living Core Thesis & Orientation").
+
+GROUNDING RULES:
+- Base every single claim ONLY on the account data provided below. NEVER invent journal titles, traits, quotes, or colors.
+- Write in calm, literary, straightforward English—astute and observant like an Aperture or Kunsthalle wall note, never hype, never corporate jargon, never flattering filler.
+- Cite actual journal titles naturally inside livingCoreThesis and journalCitations ONLY when journals are listed below. If no journals are listed, return journalCitations as an empty array [].
+- livingCoreThesis: 2 crisp sentences naming the observable living thesis across this account's authored statement and journals.
+- orientation: 1 to 2 concrete sentences describing their observable aesthetic orientation, cadence, and material instincts.
+- chromaticRead: 1 to 2 sentences interpreting their actual chromatic register swatches—how those colors relate and what mood/structure they establish.
+- journalCitations: up to 3 objects { title, note } citing exact journal titles supplied below, with a 1-sentence note explaining why each entry evidences the thesis or orientation.
+- undercurrents: exactly 3 short noun-phrase motifs (2 to 4 words each).
+- openQuestion: 1 concise, thought-provoking question about what feels ready to emerge next.
+
+ACCOUNT DATA FOR @${accountHandle}:
+Authored Statement: ${authoredStatement || "(None authored yet)"}
+Register / Cadence: ${registerLabel}
+Atmosphere Keywords: ${atmosphereKeywords.join(", ") || "(None recorded)"}
+Materialities: ${materialities.join(", ") || "(None recorded)"}
+Recurring Motifs: ${motifs.join(", ") || "(None recorded)"}
+
+CHROMATIC REGISTER SWATCHES:
+${swatchesDigest}
+
+USER JOURNALS & EDITIONS (${journals.length}):
+${journalsDigest}`;
+
+      try {
+        const ai = resolveAiClient(undefined, "managed");
+        const response = await ai.models.generateContent({
+          model: "gemini-4-hydrogen",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                livingCoreThesis: { type: Type.STRING },
+                orientation: { type: Type.STRING },
+                chromaticRead: { type: Type.STRING },
+                journalCitations: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      note: { type: Type.STRING },
+                    },
+                    required: ["title", "note"],
+                  },
+                },
+                undercurrents: { type: Type.ARRAY, items: { type: Type.STRING } },
+                openQuestion: { type: Type.STRING },
+              },
+              required: [
+                "livingCoreThesis",
+                "orientation",
+                "chromaticRead",
+                "journalCitations",
+                "undercurrents",
+                "openQuestion",
+              ],
+            },
+          },
+        });
+
+        const parsed = JSON.parse(response.text?.trim() || "{}");
+        const fallback = buildFallback();
+        const validTitleMap = new Map(
+          journals.map((j) => [j.title.toLowerCase(), j])
+        );
+        const rawCitations = Array.isArray(parsed.journalCitations)
+          ? parsed.journalCitations
+          : [];
+        const groundedCitations = rawCitations
+          .map((c: any) => {
+            const rawTitle = String(c?.title || "").trim();
+            const match = validTitleMap.get(rawTitle.toLowerCase());
+            if (!match) return null;
+            return {
+              id: match.id,
+              title: match.title,
+              tone: match.tone,
+              dateLabel: match.dateLabel,
+              note: String(c?.note || "").replace(/\s+/g, " ").trim().slice(0, 220) || match.excerpt,
+            };
+          })
+          .filter(Boolean)
+          .slice(0, 3) as Array<{
+          id?: string;
+          title: string;
+          tone?: string;
+          dateLabel?: string;
+          note: string;
+        }>;
+
+        const payload = {
+          livingCoreThesis:
+            String(parsed.livingCoreThesis || "").trim() || fallback.livingCoreThesis,
+          orientation: String(parsed.orientation || "").trim() || fallback.orientation,
+          chromaticRead: String(parsed.chromaticRead || "").trim() || fallback.chromaticRead,
+          journalCitations:
+            groundedCitations.length > 0 ? groundedCitations : fallback.journalCitations,
+          undercurrents: Array.isArray(parsed.undercurrents)
+            ? parsed.undercurrents
+                .map((u: any) => String(u || "").trim())
+                .filter(Boolean)
+                .slice(0, 3)
+            : fallback.undercurrents,
+          openQuestion: String(parsed.openQuestion || "").trim() || fallback.openQuestion,
+          sourceCounts: fallback.sourceCounts,
+          generatedAt: Date.now(),
+          source: "ai" as const,
+        };
+
+        if (DOSSIER_ACCOUNT_READING_CACHE.size > 64) {
+          const oldestKey = DOSSIER_ACCOUNT_READING_CACHE.keys().next().value;
+          if (oldestKey) DOSSIER_ACCOUNT_READING_CACHE.delete(oldestKey);
+        }
+        DOSSIER_ACCOUNT_READING_CACHE.set(cacheKey, {
+          expiresAt: Date.now() + 10 * 60 * 1000,
+          payload,
+        });
+        return res.json({ ...payload, cached: false });
+      } catch (aiErr: any) {
+        console.warn(
+          "[Dossier Account Reading Fallback]:",
+          redactSecrets(String(aiErr?.message || aiErr))
+        );
+        const fallback = buildFallback();
+        return res.json({ ...fallback, cached: false });
+      }
+    } catch (error: any) {
+      res.status(500).json({
+        error: redactSecrets(error?.message || "Failed to compile account dossier reading."),
+      });
+    }
+  });
+
   // 5. The Loom — Campaign Intelligence & Platform/Stakeholder Orchestration (gemini-4-hydrogen)
   app.post("/api/gemini/loom-compile", async (req, res) => {
     const aiCtx = res.locals.aiContext as RouteAiContext | undefined;

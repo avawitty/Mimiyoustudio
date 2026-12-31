@@ -2347,3 +2347,78 @@ export async function listPublicEditionsForCurator(params: {
     }));
 }
 
+/**
+ * Allows an authenticated admin curator (permitted by firestore.rules `isAdmin()`)
+ * to unpublish/revoke any live public `/shared_publications/{routeKey}` record
+ * without deleting the author's private draft archive.
+ */
+export async function revokeSharedPublicationAsAdmin(
+  zine: ZineMetadata
+): Promise<{ revokedCount: number; routeKeys: string[] }> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.isAnonymous) {
+    throw new Error('Administrator sign-in is required to unpublish public editions.');
+  }
+
+  const candidateKeys = new Set<string>();
+  const chunkedKey = (zine as { __chunkedCloudRouteKey?: unknown })?.__chunkedCloudRouteKey;
+  if (typeof chunkedKey === 'string' && chunkedKey.trim()) {
+    candidateKeys.add(chunkedKey.trim());
+  }
+  if (typeof zine.slug === 'string' && zine.slug.trim()) {
+    candidateKeys.add(zine.slug.trim());
+  }
+
+  if (zine.id) {
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, SHARED_PUBLICATIONS_COLLECTION),
+          where('zineId', '==', zine.id),
+          limit(20)
+        )
+      );
+      snap.forEach((row) => candidateKeys.add(row.id));
+    } catch {
+      // Fall back to direct routeKey checks below if query is unavailable.
+    }
+  }
+
+  let revokedCount = 0;
+  const revokedKeys: string[] = [];
+
+  for (const routeKey of candidateKeys) {
+    const ref = doc(db, SHARED_PUBLICATIONS_COLLECTION, routeKey);
+    let snap;
+    try {
+      snap = await getDoc(ref);
+    } catch {
+      continue;
+    }
+    if (!snap.exists()) continue;
+    const data = snap.data() as Partial<SharedPublicationRecord>;
+    if (zine.id && data.zineId && data.zineId !== zine.id) {
+      continue;
+    }
+    if (data.status === 'revoked' && data.visibility === 'private' && !data.allowSearchIndexing) {
+      revokedKeys.push(routeKey);
+      revokedCount += 1;
+      continue;
+    }
+    await updateDoc(ref, {
+      visibility: 'private',
+      status: 'revoked',
+      allowEmbed: false,
+      allowSearchIndexing: false,
+      searchKeywords: [],
+      version: Math.max(1, (Number(data.version) || 1) + 1),
+      updatedAt: serverTimestamp(),
+    });
+    revokedKeys.push(routeKey);
+    revokedCount += 1;
+  }
+
+  return { revokedCount, routeKeys: revokedKeys };
+}
+
+

@@ -1,5 +1,6 @@
 import { isCloudUser, auth } from './firebase';
 import {
+  getDeletedDollIds,
   getLocalAnchors,
   getLocalAssetProvenance,
   getLocalDolls,
@@ -356,8 +357,11 @@ export function writeLocalArchiveDomainBundle(
         break;
       case 'dolls':
         if (Array.isArray(payload)) {
+          const deletedSet = new Set(getDeletedDollIds(uid));
           saveLocalDolls(
-            payload.map((item) => reownRecord(item as DollRecord, uid)),
+            payload
+              .filter((item) => item && !deletedSet.has((item as DollRecord).id))
+              .map((item) => reownRecord(item as DollRecord, uid)),
             uid,
             { emitMutation: false }
           );

@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { Analytics } from '@vercel/analytics/react';
 import App from './App.tsx';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { LaunchSplashScreen } from './components/LaunchSplashScreen';
 import {
   installMobileRuntimeGuards,
   isConstrainedMobileBrowser,
@@ -103,6 +104,7 @@ if (typeof window !== 'undefined') {
 
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary scopeLabel="mimi.you Studio">
+    <LaunchSplashScreen />
     <App />
     <Analytics />
   </AppErrorBoundary>

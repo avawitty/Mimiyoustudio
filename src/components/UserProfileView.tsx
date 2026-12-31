@@ -25,12 +25,15 @@ import {
   Sliders,
   Users,
   Database,
+  ChevronDown,
+  Edit3,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import { hasConfiguredCelestialProfile } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { TasteReadingCard } from './TasteReadingCard';
 import { buildTasteReadingSnapshot } from '../utils/tasteReading';
+import { describeHexAsPlainColor } from '../utils/tailorHouseStyle';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
@@ -54,6 +57,7 @@ import {
   saveCompleteTreatmentRecipes,
 } from '../services/workspaceRecords';
 import type { DollRecord, TreatmentRecipe } from '../types';
+import { isMimiExampleDoll } from '../utils/dollSafety';
 import {
   getActivePassportStamps,
   getApprovedManifestations,
@@ -351,16 +355,17 @@ export const UserProfileView: React.FC = () => {
   }, [uid]);
 
   const primaryPassportDoll = useMemo(() => {
-    if (passportDolls.length === 0) return null;
+    const userDolls = passportDolls.filter((d) => !isMimiExampleDoll(d));
+    if (userDolls.length === 0) return null;
     if (profile?.mimiCharacter?.id) {
-      const matched = passportDolls.find(
+      const matched = userDolls.find(
         (d) =>
           d.id === profile.mimiCharacter?.id ||
           d.characterMeta?.id === profile.mimiCharacter?.id
       );
       if (matched) return matched;
     }
-    return passportDolls.find((d) => (d.manifestations || []).length > 0) || passportDolls[0];
+    return userDolls.find((d) => (d.manifestations || []).length > 0) || userDolls[0];
   }, [passportDolls, profile?.mimiCharacter?.id]);
 
   const handleSelectDollManifestation = async (
@@ -1476,12 +1481,151 @@ export const UserProfileView: React.FC = () => {
     }, 60);
   };
 
+  const latestTailorVersion = (() => {
+    try {
+      const versions = getLocalTasteVersions(uid);
+      if (!versions.length) return null;
+      return [...versions].sort(
+        (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
+      )[0];
+    } catch {
+      return null;
+    }
+  })();
+
+  const passportSwatches: Array<{ hex: string; label: string }> = (() => {
+    const isValidHex = (h: unknown): h is string =>
+      typeof h === 'string' && /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(h.trim());
+    const normalizeHex = (h: string) => {
+      const s = h.trim().toUpperCase();
+      if (s.length === 4) {
+        return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+      }
+      return s;
+    };
+    const fromTailor = (latestTailorVersion?.calibration?.chromatics?.favoriteColors || [])
+      .filter(isValidHex)
+      .map(normalizeHex);
+    const fromTasteReading = (
+      (tasteReadingDraft || profile.tasteReadingProfile)?.houseSwatches || []
+    )
+      .map((s) => s?.hex)
+      .filter(isValidHex)
+      .map(normalizeHex);
+    const fromPalette = (currentPalette?.swatches || [])
+      .filter(isValidHex)
+      .map(normalizeHex);
+
+    const chosenSource =
+      fromTailor.length > 0
+        ? fromTailor
+        : fromTasteReading.length > 0
+        ? fromTasteReading
+        : fromPalette;
+    return Array.from(new Set(chosenSource))
+      .slice(0, 4)
+      .map((hex) => ({
+        hex,
+        label: describeHexAsPlainColor(hex) || hex,
+      }));
+  })();
+
+  const hasCustomHouseSwatches = Boolean(
+    (latestTailorVersion?.calibration?.chromatics?.favoriteColors || []).length > 0 ||
+      ((tasteReadingDraft || profile.tasteReadingProfile)?.houseSwatches || []).length > 0
+  );
+
+  const chromaticStatement = (() => {
+    const names = passportSwatches.map((s) => s.label).filter(Boolean);
+    const listText =
+      names.length >= 3
+        ? `${names.slice(0, 2).join(', ')}, and ${names[2]}`
+        : names.join(' and ');
+
+    if (hasCustomHouseSwatches && listText) {
+      return `House swatches lean into ${listText}, keeping your visual register consistent across editions.`;
+    }
+    if (currentPalette?.name) {
+      return listText
+        ? `Set in ${currentPalette.name} — ${listText} across your reading room and previews.`
+        : `Set in ${currentPalette.name}${currentPalette.subtitle ? ` — ${currentPalette.subtitle}` : ''}.`;
+    }
+    return listText
+      ? `Currently anchored in ${listText}.`
+      : 'Choose house swatches in Tailor to lock in a reusable color register.';
+  })();
+
+  const tailorPlainBlurb = (() => {
+    const trimSentence = (raw: string, max = 190) => {
+      const clean = raw.replace(/\s+/g, ' ').trim();
+      if (!clean) return '';
+      return clean.length > max ? `${clean.slice(0, max - 1).trim()}…` : clean;
+    };
+
+    const calibrationIntent = trimSentence(
+      latestTailorVersion?.calibration?.editorialIntent || ''
+    );
+    if (calibrationIntent) return calibrationIntent;
+
+    const savedSummary = trimSentence(
+      (tasteReadingDraft || profile.tasteReadingProfile)?.tasteSummary || ''
+    );
+    if (savedSummary) return savedSummary;
+
+    const cleanInspirations = trimSentence(inspirations || profile.tasteProfile?.inspirations || '', 150);
+    if (cleanInspirations) {
+      return `Draws from ${cleanInspirations.replace(/\.+$/, '')}.`;
+    }
+
+    const modePhrase: Record<string, string> = {
+      movie: 'stories told in scenes',
+      list: 'crisp notes and lists',
+      'fever-dream': 'loose, dreamlike connections',
+    };
+    const seasonPhrase: Record<string, string> = {
+      rotting: 'unhurried, reflective pacing',
+      blooming: 'open, forward-looking energy',
+      frozen: 'still, stripped-back clarity',
+      burning: 'direct, high-energy momentum',
+    };
+    const needPhrase: Record<string, string> = {
+      truth: 'honesty first',
+      comfort: 'warmth and steadiness',
+      chaos: 'surprise and friction',
+      silence: 'quiet breathing room',
+    };
+    const m = modePhrase[processingMode] || 'clean editorial pacing';
+    const s = seasonPhrase[currentSeason] || 'steady energy';
+    const n = needPhrase[coreNeed] || 'clarity first';
+    const keywordTail = (keywords || profile.tasteProfile?.keywords || '')
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(', ');
+    const base = `Shapes edits like ${m}, favoring ${s} and ${n}.`;
+    return keywordTail ? `${base} Recurring cues: ${keywordTail}.` : base;
+  })();
+
+  const passportRegisterMeta = (() => {
+    const tone = latestTailorVersion?.calibration?.tonePreference;
+    const register = latestTailorVersion?.calibration?.narrativeRegister?.[0];
+    const parts = [register, tone].filter(Boolean);
+    if (parts.length > 0) return parts.join(' · ');
+    return activePresetName || currentPalette.name;
+  })();
+
+  const custody = describeIdentityVaultCustody({
+    isSignedInCloudAccount,
+    syncStatus,
+  });
+
   return (
     <ChamberInterior chamber="profile" className="max-w-5xl mx-auto px-4 sm:px-6 md:px-10 py-6 sm:py-10 space-y-6 text-nous-text">
       {/* =====================================================================
-          HERO IDENTITY HEADER — Clean Portrait + Unboxed Metadata + At-a-Glance Counts
+          PROFILE PASSPORT HEADER — Rounded White Editorial Passport
           ===================================================================== */}
-      <header className="rounded-3xl border border-nous-border/80 bg-white dark:bg-[#121110] paper-container paper-card p-5 sm:p-8 shadow-xs transition-colors space-y-6">
+      <header className="rounded-3xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#121110] p-6 sm:p-8 space-y-6 transition-colors">
         <input
           type="file"
           ref={profilePhotoInputRef}
@@ -1491,110 +1635,155 @@ export const UserProfileView: React.FC = () => {
           aria-label="Upload profile photo"
         />
 
-        <div className="grid grid-cols-[96px_minmax(0,1fr)] sm:grid-cols-[136px_minmax(0,1fr)] gap-5 sm:gap-7 items-start">
-          {/* Portrait Column */}
-          <div className="flex flex-col items-center gap-2">
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDraggingPhoto(true);
-              }}
-              onDragLeave={() => setIsDraggingPhoto(false)}
-              onDrop={handlePortraitDrop}
-              className={`relative w-full aspect-square rounded-2xl overflow-hidden border transition-colors bg-nous-base/60 ${
-                isDraggingPhoto
-                  ? 'border-[#109E6C] ring-2 ring-[#109E6C]/30'
-                  : 'border-nous-border/90 hover:border-[#109E6C]/70'
-              }`}
-            >
-              <button
-                type="button"
-                data-testid="vault-profile-photo-trigger"
-                onClick={() => profilePhotoInputRef.current?.click()}
-                disabled={isUploadingPhoto}
-                className="group relative w-full h-full block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] disabled:opacity-60"
-                title={profile.photoURL ? 'Change profile photo' : 'Upload profile photo'}
-              >
-                {profile.photoURL && !portraitLoadFailed ? (
-                  <img
-                    src={profile.photoURL}
-                    alt={`${displayName || handle} profile photo`}
-                    referrerPolicy="no-referrer"
-                    onError={() => setPortraitLoadFailed(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <img
-                    src={createEditorialSvgDataUri(handle || 'subject_01', 'Editorial')}
-                    alt={`${displayName || handle} monogram placeholder`}
-                    className="w-full h-full object-cover"
-                  />
-                )}
+        {/* Top Eyebrow Line */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-black/8 dark:border-white/10">
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle">
+            CHAMBER 12 · INTERIOR · IDENTITY VAULT
+          </p>
 
-                <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/25 to-transparent opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex flex-col items-center justify-end pb-2.5 px-2 text-white">
-                  <Camera size={15} className="mb-0.5" />
-                  <span className="font-mono text-[9px] uppercase tracking-[0.14em] whitespace-nowrap">
-                    {profile.photoURL ? 'Change' : 'Upload'}
-                  </span>
-                </span>
-
-                {isUploadingPhoto && (
-                  <span className="absolute inset-0 bg-black/55 flex items-center justify-center text-white">
-                    <Loader2 size={18} className="animate-spin" />
-                  </span>
-                )}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-center">
-              <button
-                type="button"
-                onClick={() => profilePhotoInputRef.current?.click()}
-                disabled={isUploadingPhoto}
-                className="font-mono text-[10px] uppercase tracking-wider text-[#0D7A53] dark:text-[#109E6C] hover:underline inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Upload size={10} />
-                <span>{profile.photoURL ? 'Change' : 'Upload'}</span>
-              </button>
-              {profile.photoURL && (
-                <>
-                  <span aria-hidden="true" className="text-nous-subtle text-[10px]">·</span>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[10px] tracking-[0.14em] uppercase text-nous-subtle">
+            {autoSaveStatus === 'saving' && (
+              <span className="text-amber-600 dark:text-amber-400">Saving…</span>
+            )}
+            {autoSaveStatus === 'saved' && (
+              <span className="text-[#0D7A53] dark:text-[#109E6C]">Auto-saved</span>
+            )}
+            {autoSaveStatus === 'unsaved' && <span>Unsaved edits</span>}
+            {autoSaveStatus && <span aria-hidden="true">·</span>}
+            {syncStatus === 'synced' ? (
+              <span className="text-[#0D7A53] dark:text-emerald-400">Account Sync Confirmed</span>
+            ) : syncStatus === 'failed' ? (
+              <span className="inline-flex items-center gap-2 normal-case tracking-normal">
+                <button
+                  type="button"
+                  onClick={() => retrySync().catch((error) => setFeedbackMessage(error.message))}
+                  className="text-rose-600 dark:text-rose-400 underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RefreshCw size={11} />
+                  <span>Retry Sync</span>
+                </button>
+                {!uid.startsWith('ghost_') && (
                   <button
                     type="button"
-                    onClick={handleRemoveProfilePhoto}
-                    disabled={isUploadingPhoto}
-                    className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle hover:text-rose-600 dark:hover:text-rose-400 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                    title="Remove profile photo"
+                    onClick={async () => {
+                      try {
+                        await handleSaveAll();
+                      } catch (error) {
+                        if (!(error instanceof SaveConflictError)) return;
+                      }
+                      loadAccountVersion().catch((error) => setFeedbackMessage(error.message));
+                    }}
+                    className="underline text-nous-subtle hover:text-nous-text cursor-pointer"
                   >
-                    <Trash2 size={10} />
-                    <span>Remove</span>
+                    Load cloud copy
                   </button>
-                </>
-              )}
-            </div>
+                )}
+              </span>
+            ) : (
+              <span>Saved on this device</span>
+            )}
           </div>
+        </div>
 
-          {/* Identity Summary & Primary Controls */}
-          <div className="min-w-0 flex flex-col justify-between gap-4">
-            <div className="space-y-2">
-              <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] dark:text-[#109E6C]">
-                CHAMBER 12 · INTERIOR · IDENTITY VAULT
-              </p>
+        {/* Passport Identity Row */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4 sm:gap-5 min-w-0">
+            {/* Rounded Portrait Frame */}
+            <div className="flex flex-col items-center gap-1.5 shrink-0">
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingPhoto(true);
+                }}
+                onDragLeave={() => setIsDraggingPhoto(false)}
+                onDrop={handlePortraitDrop}
+                className={`relative w-[78px] h-[78px] sm:w-[88px] sm:h-[88px] rounded-2xl overflow-hidden border transition-colors bg-[#FAF8F5] dark:bg-zinc-900 ${
+                  isDraggingPhoto
+                    ? 'border-[#109E6C] ring-2 ring-[#109E6C]/25'
+                    : 'border-black/10 dark:border-white/10 hover:border-[#0D7A53]/60'
+                }`}
+              >
+                <button
+                  type="button"
+                  data-testid="vault-profile-photo-trigger"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                  disabled={isUploadingPhoto}
+                  className="group relative w-full h-full block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#109E6C] disabled:opacity-60"
+                  title={profile.photoURL ? 'Change profile photo' : 'Upload profile photo'}
+                >
+                  {profile.photoURL && !portraitLoadFailed ? (
+                    <img
+                      src={profile.photoURL}
+                      alt={`${displayName || handle} profile photo`}
+                      referrerPolicy="no-referrer"
+                      onError={() => setPortraitLoadFailed(true)}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <img
+                      src={createEditorialSvgDataUri(handle || 'subject_01', 'Editorial')}
+                      alt={`${displayName || handle} monogram placeholder`}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
 
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h1 className="font-serif italic text-2xl sm:text-4xl text-nous-text tracking-tight leading-tight truncate">
+                  <span className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity flex flex-col items-center justify-center text-white gap-0.5">
+                    <Camera size={14} />
+                    <span className="font-mono text-[8.5px] uppercase tracking-[0.14em]">
+                      {profile.photoURL ? 'Change' : 'Upload'}
+                    </span>
+                  </span>
+
+                  {isUploadingPhoto && (
+                    <span className="absolute inset-0 bg-black/50 flex items-center justify-center text-white">
+                      <Loader2 size={16} className="animate-spin" />
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.1em] text-nous-subtle">
+                <button
+                  type="button"
+                  onClick={() => profilePhotoInputRef.current?.click()}
+                  disabled={isUploadingPhoto}
+                  className="hover:text-nous-text inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Upload size={9} />
+                  <span>{profile.photoURL ? 'Edit' : 'Upload'}</span>
+                </button>
+                {profile.photoURL && (
+                  <>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <button
+                      type="button"
+                      onClick={handleRemoveProfilePhoto}
+                      disabled={isUploadingPhoto}
+                      className="hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer disabled:opacity-50"
+                      title="Remove profile photo"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Name, Handle & Tier */}
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                <h1 className="font-serif italic text-3xl sm:text-[2.25rem] text-nous-text tracking-tight leading-[1.08] truncate">
                   {displayName || `@${handle}`}
                 </h1>
                 {isSwan && isSignedInCloudAccount && (
-                  <span title="Swan Identity" className="text-base" aria-label="Swan Identity">
+                  <span title="Swan Identity" className="text-base shrink-0" aria-label="Swan Identity">
                     🦢
                   </span>
                 )}
               </div>
 
-              {/* Clean Unboxed Metadata Line (Zero Pill Clutter) */}
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-sans text-nous-subtle">
-                <span className="font-mono text-nous-text">@{handle}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10.5px] text-nous-subtle">
+                <span className="text-nous-text">@{handle}</span>
                 <span aria-hidden="true">·</span>
                 <span>{isSignedInCloudAccount ? user?.email || 'Cloud Account' : 'Local Ghost Session'}</span>
                 <span aria-hidden="true">·</span>
@@ -1608,163 +1797,205 @@ export const UserProfileView: React.FC = () => {
                 >
                   {activeTierMeta.badgeLabel}
                 </span>
-                <span aria-hidden="true">·</span>
-                {syncStatus === 'synced' ? (
-                  <span className="text-[#0D7A53] dark:text-emerald-400">Account Sync Confirmed</span>
-                ) : syncStatus === 'failed' ? (
-                  <span className="inline-flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => retrySync().catch((error) => setFeedbackMessage(error.message))}
-                      className="text-rose-600 dark:text-rose-400 underline inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw size={11} />
-                      <span>Retry Sync</span>
-                    </button>
-                    {!uid.startsWith('ghost_') && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await handleSaveAll();
-                          } catch (error) {
-                            if (!(error instanceof SaveConflictError)) return;
-                          }
-                          loadAccountVersion().catch((error) => setFeedbackMessage(error.message));
-                        }}
-                        className="underline text-nous-subtle hover:text-nous-text cursor-pointer"
-                      >
-                        Load cloud copy
-                      </button>
-                    )}
-                  </span>
-                ) : (
-                  <span>Saved on this device</span>
-                )}
               </div>
             </div>
+          </div>
 
-            {/* Clean Action Row */}
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {/* Primary Rounded Action Controls */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isGhost && (
               <button
                 type="button"
-                onClick={() => handleSaveAll().catch(() => {})}
-                disabled={isSaving}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                onClick={() => jumpToAccountAccess('signin')}
+                className="min-h-[38px] px-3.5 py-2 rounded-xl border border-[#109E6C]/45 bg-white dark:bg-zinc-900 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/8 font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                {isSaving ? 'Saving…' : 'Save Changes'}
+                <KeyRound size={12} />
+                <span>Sign In</span>
               </button>
+            )}
 
-              {isGhost && (
-                <button
-                  type="button"
-                  onClick={() => jumpToAccountAccess('signin')}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#109E6C]/50 text-[#0D7A53] dark:text-[#109E6C] hover:bg-[#109E6C]/10 font-sans text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <KeyRound size={13} />
-                  <span>Sign In / Reset Password</span>
-                </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('patronage')}
+              className="min-h-[38px] px-3.5 py-2 rounded-xl border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-900 hover:bg-[#FAF8F5] dark:hover:bg-zinc-800 text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Database size={12} className="text-nous-subtle" />
+              <span>Archive Export &amp; Keys</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-h-[38px] px-3 py-2 rounded-xl border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-900 hover:bg-[#FAF8F5] dark:hover:bg-zinc-800 text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Toggle Light / Dark Mode"
+            >
+              {resolvedMode === 'dark' ? (
+                <Moon size={12} className="text-amber-300" />
+              ) : (
+                <Sun size={12} className="text-amber-500" />
               )}
+              <span>{resolvedMode === 'dark' ? 'Night' : 'Day'}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('patronage')}
-                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Database size={13} className="text-[#109E6C]" />
-                <span>Archive Export &amp; Keys</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base/60 hover:bg-nous-base text-nous-text font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="Toggle Light / Dark Mode"
-              >
-                {resolvedMode === 'dark' ? (
-                  <Moon size={13} className="text-amber-300" />
-                ) : (
-                  <Sun size={13} className="text-amber-500" />
-                )}
-                <span>{resolvedMode === 'dark' ? 'Night' : 'Day'}</span>
-              </button>
-
-              <span className="font-mono text-[11px] text-nous-subtle whitespace-nowrap ml-1">
-                {autoSaveStatus === 'saving' && (
-                  <span className="text-amber-600 dark:text-amber-400">Saving…</span>
-                )}
-                {autoSaveStatus === 'saved' && (
-                  <span className="text-[#0D7A53] dark:text-[#109E6C]">Auto-saved</span>
-                )}
-                {autoSaveStatus === 'unsaved' && <span>Unsaved edits</span>}
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={() => handleSaveAll().catch(() => {})}
+              disabled={isSaving}
+              className="min-h-[38px] px-4 py-2 rounded-xl bg-[#0D7A53] hover:bg-[#109E6C] text-white font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isSaving ? 'Saving…' : 'Save Changes'}
+            </button>
           </div>
         </div>
 
-        {/* Section 12 Custody, Storage Scope & Public/Private Boundary Ledger */}
-        {(() => {
-          const custody = describeIdentityVaultCustody({
-            isSignedInCloudAccount,
-            syncStatus,
-          });
-          return (
-            <div
-              data-testid="identity-vault-custody-ledger"
-              className="rounded-2xl border border-nous-border/70 bg-nous-base/60 p-4 space-y-2 text-xs"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.18em]">
-                <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold">
-                  {custody.accountModeLabel} · {custody.storageHeadline}
-                </span>
-                <span className="text-nous-subtle">Billing derived from verified service state</span>
-              </div>
-              <p className="font-sans text-xs text-nous-subtle leading-relaxed">
-                {custody.syncScopeExplanation}
-              </p>
-              <div className="grid sm:grid-cols-2 gap-2 pt-1 font-sans text-[11px] text-nous-subtle border-t border-nous-border/50">
-                <p>{custody.publicFieldsSummary}</p>
-                <p>{custody.privateFieldsSummary}</p>
-              </div>
+        {/* Aestheticized Tailor Profile Write-Up Card (mirrors Dossier Thesis card) */}
+        <div className="rounded-2xl border border-black/8 dark:border-white/10 bg-white dark:bg-zinc-950/60 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.18em]">
+              <span className="text-nous-subtle">01. Tailor Profile &amp; Orientation</span>
+              <span aria-hidden="true" className="text-nous-subtle/40">·</span>
+              <span className="text-[#0D7A53] dark:text-[#109E6C]">{passportRegisterMeta}</span>
             </div>
-          );
-        })()}
 
-        {/* Real At-a-Glance Profile Overview Strip */}
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-5 border-t border-nous-border/60">
-          <div className="space-y-0.5">
-            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-              Saved Zines
-            </dt>
-            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
-              {archiveCounts.zinesCount}
-            </dd>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#0D7A53] dark:text-emerald-400">
+                Active: {latestTailorVersion?.proofCode || 'Initial Calibration'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('taste')}
+                className="min-h-[32px] px-3 py-1 rounded-xl border border-black/12 dark:border-white/15 bg-white dark:bg-zinc-900 hover:bg-[#FAF8F5] dark:hover:bg-zinc-800 text-nous-text font-sans text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Edit3 size={11} className="text-nous-subtle" />
+                <span>Edit Tailor</span>
+              </button>
+            </div>
           </div>
-          <div className="space-y-0.5">
-            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-              Pocket Specimens
-            </dt>
-            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
-              {archiveCounts.pocketCount}
-            </dd>
+
+          <p
+            data-testid="profile-passport-tailor-blurb"
+            className="font-serif italic text-[19px] sm:text-[22px] leading-[1.5] text-nous-text max-w-3xl"
+          >
+            &ldquo;{tailorPlainBlurb}&rdquo;
+          </p>
+
+          <p className="border-l-2 border-[#109E6C]/45 pl-3.5 font-serif italic text-[13.5px] sm:text-[14.5px] text-nous-subtle leading-relaxed">
+            {chromaticStatement}
+          </p>
+        </div>
+
+        {/* Chromatic Register & Passport Ledger Drawer (mirrors Notes & Provenance card) */}
+        <div
+          data-testid="profile-passport-swatches"
+          className="rounded-2xl border border-black/8 dark:border-white/10 bg-[#FAF8F5]/75 dark:bg-zinc-900/50 p-4 sm:p-5 space-y-4"
+        >
+          {/* Drawer Header with Signature Circular Swatch Dots */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/8 dark:border-white/10">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.16em]">
+              <span className="font-semibold text-nous-text">
+                {hasCustomHouseSwatches ? 'House Swatches' : 'Chromatic Register'}
+              </span>
+              <span aria-hidden="true" className="text-nous-subtle/40">·</span>
+              <span className="text-nous-subtle">{currentPalette.name}</span>
+              <span aria-hidden="true" className="text-nous-subtle/40">·</span>
+              <span className="text-nous-subtle normal-case tracking-normal">@{handle}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5" aria-hidden="true">
+              {passportSwatches.map((swatch, idx) => (
+                <span
+                  key={`dot-${swatch.hex}-${idx}`}
+                  className="w-3 h-3 rounded-full border border-black/15 dark:border-white/20"
+                  style={{ backgroundColor: swatch.hex }}
+                  title={`${swatch.label} (${swatch.hex})`}
+                />
+              ))}
+            </div>
           </div>
-          <div className="space-y-0.5">
-            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-              Connections
-            </dt>
-            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
-              {friends.length}
-            </dd>
+
+          {/* Rounded White Micro-Swatch Chips */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {passportSwatches.map((swatch, idx) => (
+              <div
+                key={`${swatch.hex}-${idx}`}
+                className="rounded-xl border border-black/8 dark:border-white/10 bg-white dark:bg-zinc-900 px-3 py-2 flex items-center gap-2.5 min-w-0"
+              >
+                <span
+                  className="w-5 h-5 rounded-md border border-black/12 dark:border-white/20 shrink-0"
+                  style={{ backgroundColor: swatch.hex }}
+                  title={`${swatch.label} (${swatch.hex})`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <span className="block font-mono text-[10px] font-medium text-nous-text uppercase tabular-nums truncate leading-tight">
+                    {swatch.hex}
+                  </span>
+                  <span className="block font-sans text-[10px] text-nous-subtle truncate leading-tight mt-0.5">
+                    {swatch.label}
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="space-y-0.5">
-            <dt className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle">
-              Active Mimi Keys
-            </dt>
-            <dd className="font-serif italic text-xl text-nous-text tabular-nums">
-              {activeValidKeysCount}
-            </dd>
+
+          {/* Hairline-Separated Passport Ledger Metadata Rows */}
+          <dl className="divide-y divide-black/6 dark:divide-white/8 text-xs pt-1">
+            <div className="py-2 flex items-baseline justify-between gap-4">
+              <dt className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                Curator
+              </dt>
+              <dd className="font-mono text-[11px] text-nous-text text-right truncate">
+                {displayName || `@${handle}`} (@{handle})
+              </dd>
+            </div>
+            <div className="py-2 flex items-baseline justify-between gap-4">
+              <dt className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                Register
+              </dt>
+              <dd className="font-mono text-[11px] text-nous-text text-right truncate">
+                {passportRegisterMeta}
+              </dd>
+            </div>
+            <div className="py-2 flex items-baseline justify-between gap-4">
+              <dt className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                Archive
+              </dt>
+              <dd className="font-mono text-[11px] text-nous-text text-right tabular-nums">
+                {archiveCounts.zinesCount} Zines · {archiveCounts.pocketCount} Specimens
+              </dd>
+            </div>
+            <div className="py-2 flex items-baseline justify-between gap-4">
+              <dt className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-nous-subtle shrink-0">
+                Connections
+              </dt>
+              <dd className="font-mono text-[11px] text-nous-text text-right tabular-nums">
+                {friends.length} Connections · {activeValidKeysCount} Keys
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        {/* Rounded Disclosure Pill for Custody & Storage Ledger (mirrors "WHY THIS READING? v") */}
+        <details
+          data-testid="identity-vault-custody-ledger"
+          className="group"
+        >
+          <summary className="list-none cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-black/10 dark:border-white/12 bg-white dark:bg-zinc-900 hover:bg-[#FAF8F5] dark:hover:bg-zinc-800 font-mono text-[10px] uppercase tracking-[0.14em] text-nous-subtle hover:text-nous-text transition-colors select-none">
+            <span>{custody.accountModeLabel} · {custody.storageHeadline}</span>
+            <ChevronDown
+              size={12}
+              className="shrink-0 transition-transform duration-200 group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-3 rounded-2xl border border-black/8 dark:border-white/10 bg-[#FAF8F5]/75 dark:bg-zinc-900/50 p-4 space-y-2 font-sans text-xs text-nous-subtle leading-relaxed">
+            <p>{custody.syncScopeExplanation}</p>
+            <div className="grid sm:grid-cols-2 gap-2 pt-1 text-[11px]">
+              <p>{custody.publicFieldsSummary}</p>
+              <p>{custody.privateFieldsSummary}</p>
+            </div>
+            <p className="text-[11px] opacity-80">Billing derived from verified service state.</p>
           </div>
-        </dl>
+        </details>
       </header>
 
       {/* Global Feedback Banner */}

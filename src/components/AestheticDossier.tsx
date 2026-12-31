@@ -44,6 +44,7 @@ import {
   DOSSIER_FOLIO_CHAPTERS,
   describeDossierEpistemicSummary,
 } from '../utils/interiorContinuity';
+import { createEditorialSvgDataUri } from '../utils/zineLogic';
 import {
   synthesizeLinguisticSignature,
   computeDeterministicStylometry,
@@ -88,6 +89,7 @@ import { DestinationControls } from './DestinationControls';
 import { UnratifiedLexiconPanel } from './UnratifiedLexiconPanel';
 import { SemioticSlipsCabinet } from './SemioticSlipsCabinet';
 import { DossierCelestialCard } from './DossierCelestialCard';
+import { DossierThesisReadingCard } from './DossierThesisReadingCard';
 import { MimiMintDossierPanel } from './MimiMintDossierPanel';
 import { useMimiSuggestions } from '../hooks/useMimiSuggestions';
 import { MimiObservationCard } from './intelligence/MimiObservationCard';
@@ -878,17 +880,30 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
 
   const activePortraitOption = useMemo(() => {
     const list = dossier.availablePortraits || [];
+    const safeUrl =
+      dossier.portraitUrl && !dossier.portraitUrl.toLowerCase().includes('img_1857_42cc1508')
+        ? dossier.portraitUrl
+        : '';
+    const handleLabel = (profile?.handle || uid.slice(0, 10)).toUpperCase();
     return (
       list.find((p) => p.source === dossier.portraitSource) ||
       list[0] || {
         id: 'default',
-        source: 'identity_vault' as const,
-        label: 'Mimi_001 Vault Avatar',
-        url: dossier.portraitUrl || '/assets/aistudio/IMG_1857_42cc1508.jpeg',
-        provenance: 'Identity Vault · Passport 001',
+        source: 'monogram' as const,
+        label: `Monogram: @${profile?.handle || uid.slice(0, 10)}`,
+        url:
+          safeUrl ||
+          createEditorialSvgDataUri(
+            handleLabel,
+            'ARCHIVE MONOGRAM',
+            '#1C1917',
+            '#F9F7F2',
+            '#109E6C'
+          ),
+        provenance: 'Indexical Typographic Seal',
       }
     );
-  }, [dossier.availablePortraits, dossier.portraitSource, dossier.portraitUrl]);
+  }, [dossier.availablePortraits, dossier.portraitSource, dossier.portraitUrl, profile?.handle, uid]);
 
   const unresolvedDriftAlerts = useMemo(
     () =>
@@ -1335,89 +1350,20 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
           </div>
         </div>
 
-        {/* Living Core Thesis Block */}
-        <div className="p-5 sm:p-6 rounded-3xl border border-nous-border/80 bg-nous-surface paper-card space-y-3 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
-                01. LIVING CORE THESIS & ORIENTATION
-              </span>
-              <span aria-hidden="true" className="text-nous-border text-xs">
-                ·
-              </span>
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-300">
-                Authored narrative
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-300 font-semibold">
-                ACTIVE: {dossier.versionLabel.toUpperCase()}
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsEditingStatement(!isEditingStatement)}
-                aria-expanded={isEditingStatement}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-nous-border bg-nous-base text-nous-text hover:border-[#109E6C] font-mono text-[10px] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                title="Edit authored thesis statement"
-              >
-                <Edit3 size={12} />
-                <span>{isEditingStatement ? 'Close Editor' : 'Edit Thesis'}</span>
-              </button>
-            </div>
-          </div>
-
-          {isEditingStatement ? (
-            <div className="space-y-3">
-              <textarea
-                aria-label="Authored aesthetic core thesis"
-                value={statementDraft}
-                onChange={(e) => setStatementDraft(e.target.value)}
-                rows={3}
-                className="w-full p-3 rounded-2xl border border-nous-border bg-nous-base font-serif italic text-base text-nous-text focus:outline-none focus:border-[#109E6C]"
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingStatement(false)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl border border-nous-border font-mono text-[10px] uppercase text-nous-subtle cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveStatement}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#0D7A53] text-white font-mono text-[10px] font-bold uppercase cursor-pointer"
-                >
-                  Save Thesis
-                </button>
-              </div>
-            </div>
-          ) : (
-            <p className="font-serif italic text-lg sm:text-xl text-nous-text leading-relaxed max-w-[70ch]">
-              “{dossier.statement}”
-            </p>
-          )}
-
-          {/* Snapshot History Drawer if snapshots exist */}
-          {snapshots.length > 0 && (
-            <div className="pt-3 border-t border-nous-border/60 flex flex-wrap items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-nous-subtle shrink-0">
-                HISTORICAL SNAPSHOTS (RESTORE INTO WORKING DOSSIER):
-              </span>
-              {snapshots.map((snap) => (
-                <button
-                  key={snap.versionLabel}
-                  type="button"
-                  onClick={() => handleRollbackSnapshot(snap)}
-                  className="min-h-[36px] px-3 py-1 rounded-xl border border-nous-border bg-nous-base hover:border-[#109E6C] font-mono text-[10px] uppercase text-nous-subtle hover:text-nous-text shrink-0 flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>{snap.versionLabel}</span>
-                  <History size={11} className="text-[#109E6C]" />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* 01. Living Core Thesis & Orientation — Vertical Notes & Provenance Mimi Reading */}
+        <DossierThesisReadingCard
+          uid={uid}
+          profile={profile}
+          dossier={dossier}
+          journals={accountZines}
+          snapshots={snapshots}
+          isEditingStatement={isEditingStatement}
+          onToggleEditStatement={() => setIsEditingStatement(!isEditingStatement)}
+          statementDraft={statementDraft}
+          onStatementDraftChange={setStatementDraft}
+          onSaveStatement={handleSaveStatement}
+          onRollbackSnapshot={handleRollbackSnapshot}
+        />
 
         {/* Big Three Orientation, Why This Reading Trace & Current Solar Season Transit */}
         <DossierCelestialCard

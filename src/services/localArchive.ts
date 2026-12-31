@@ -103,6 +103,12 @@ import {
   toEditorialTitleCase,
 } from '../utils/zineLogic';
 import { computeCryptographicLedger, formatStarTag } from '../utils/starTagLedger';
+import {
+  MIMI_EXAMPLE_DOLL_ID,
+  MIMI_EXAMPLE_DOLL_SAFETY_RULES,
+  isMimiExampleAssetUrl,
+  isMimiExampleDoll,
+} from '../utils/dollSafety';
 import { extractZineSemanticSignals } from '../utils/scryTelemetryAndVectors';
 import {
   mergeTasteEvents,
@@ -3043,17 +3049,18 @@ export const recordLedgerAction = (
 };
 
 const LOCAL_DOLLS_KEY = 'mimi_local_dolls_v1';
+const LOCAL_DELETED_DOLLS_KEY = 'mimi_deleted_dolls_v1';
 
 export const SEED_DOLLS: DollRecord[] = [
   {
-    id: 'doll_001_mimi',
+    id: MIMI_EXAMPLE_DOLL_ID,
     ownerId: 'ghost_user',
     createdAt: Date.now() - 86400000 * 7,
     updatedAt: Date.now() - 86400000 * 2,
     schemaVersion: 1,
-    source: 'user_stated',
+    source: 'system_example',
     approvalState: 'approved',
-    visibility: 'shared',
+    visibility: 'private',
     name: 'Mimi_001 Doll',
     aliases: ['Mimi_001', 'Mimi Doll', 'The Atelier Muse'],
     canonicalPortraitUrl: '/assets/aistudio/IMG_1857_42cc1508.jpeg',
@@ -3064,46 +3071,73 @@ export const SEED_DOLLS: DollRecord[] = [
       'Sleek brown bob haircut',
       'Smooth porcelain skin',
       'Warm amber eyes',
-      'Sovereign beauty mark on right cheek',
       'Jointed porcelain doll neck',
       'Warm ivory strapless bustier',
       'Minimalist studio posture',
     ],
     narrativeDossier:
-      'Mimi_001 is the founding avatar and curatorial muse of the mimi.you ecosystem. Character persona calibrated for unhurried editorial reflections, architectural styling, and tactile publishing.',
+      'Optional example zine doll you can opt into including inside zines. It is not your account profile or personal identity, includes editorial depiction safety controls, and may be deleted at any time.',
     personalityAndVoiceNotes:
-      'Soft-spoken, precise, observant, favoring architectural metaphors and quiet emotional restraint.',
+      'Editorial art-zine example mannequin for calm, respectful visual storytelling.',
     passport: {
       specimenId: 'spec_doll_001',
-      canonicalTitle: 'Mimi_001 Doll // Passport 001',
+      canonicalTitle: 'Mimi_001 Example Zine Doll (Opt-In)',
       description:
-        'Approved reference identity package for fictional character compositions and curatorial world-building.',
+        'Optional example reference doll for editorial zine compositions. Subject to depiction safety controls: no NSFW/explicit, violent, harassing, impersonating, or deceptive use. Safe to delete anytime.',
       assetType: 'doll',
-      rightsStatus: 'original_user_creation',
-      creatorAttribution: 'Curatorial Studio // Mimi',
+      rightsStatus: 'opt_in_example_asset',
+      creatorAttribution: 'Optional Example Asset · Mimi Studio',
       usagePermissions: {
         allowAnalysis: true,
         allowImageGeneration: true,
         allowPublication: true,
-        allowLikenessUse: true,
+        allowLikenessUse: false,
+        allowProfileAvatar: false,
+        friendAccessMode: 'private_only',
       },
       createdAt: Date.now() - 86400000 * 7,
       approvedAttributes: [
-        'Portrait',
-        'Bob haircut & beauty mark',
-        'Appearance traits',
-        'Narrative dossier',
-        'Permissions',
+        'Opt-in example zine doll',
+        'Depiction safety controls active',
+        'Deletable anytime',
       ],
     },
     identityConsistencyStrength: 95,
     negativeConstraints: [
+      ...MIMI_EXAMPLE_DOLL_SAFETY_RULES,
       'No bright neon cyberpunk colors',
-      'No smiling cartoon expressions',
       'No casual sportswear',
     ],
   },
 ];
+
+export const getDeletedDollIds = (uid?: string | null): string[] => {
+  try {
+    const key = scopedKey(LOCAL_DELETED_DOLLS_KEY, uid);
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? Array.from(new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+        : [];
+    }
+    if (uid && uid.startsWith('ghost_') && uid !== 'ghost_user') {
+      const legacyRaw = localStorage.getItem(scopedKey(LOCAL_DELETED_DOLLS_KEY, 'ghost_user'));
+      if (legacyRaw) {
+        const parsed = JSON.parse(legacyRaw);
+        return Array.isArray(parsed)
+          ? Array.from(new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0)))
+          : [];
+      }
+    }
+  } catch {}
+  return [];
+};
+
+const saveDeletedDollIds = (ids: string[], uid?: string | null): void => {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  safeStorageSet(scopedKey(LOCAL_DELETED_DOLLS_KEY, uid), JSON.stringify(unique));
+};
 
 export const DOLL_CABINET_UPDATED_EVENT = 'mimi:dolls-updated';
 
@@ -3174,28 +3208,78 @@ function hydrateDollFromStorage(doll: DollRecord): DollRecord {
 }
 
 export const getLocalDolls = (uid?: string | null): DollRecord[] => {
+  const deletedSet = new Set(getDeletedDollIds(uid));
+  const filterDeleted = (list: DollRecord[]) =>
+    deletedSet.size > 0 ? list.filter((d) => d && !deletedSet.has(d.id)) : list;
+
   try {
     const key = scopedKey(LOCAL_DOLLS_KEY, uid);
     const raw = localStorage.getItem(key);
     if (raw) {
-      return readMemoizedList<DollRecord>(key, raw, (rawStr) => {
+      const list = readMemoizedList<DollRecord>(key, raw, (rawStr) => {
         const parsed = JSON.parse(rawStr);
         return Array.isArray(parsed) ? parsed.map(hydrateDollFromStorage) : SEED_DOLLS;
       });
+      return filterDeleted(list);
     }
     // Seamless fallback if a Ghost Mode user previously saved dolls under the generic ghost_user key
     if (uid && uid.startsWith('ghost_') && uid !== 'ghost_user') {
       const legacyKey = scopedKey(LOCAL_DOLLS_KEY, 'ghost_user');
       const legacyGhostRaw = localStorage.getItem(legacyKey);
       if (legacyGhostRaw) {
-        return readMemoizedList<DollRecord>(legacyKey, legacyGhostRaw, (rawStr) => {
+        const list = readMemoizedList<DollRecord>(legacyKey, legacyGhostRaw, (rawStr) => {
           const parsed = JSON.parse(rawStr);
           return Array.isArray(parsed) ? parsed.map(hydrateDollFromStorage) : SEED_DOLLS;
         });
+        return filterDeleted(list);
       }
     }
   } catch {}
-  return SEED_DOLLS;
+  return filterDeleted(SEED_DOLLS);
+};
+
+export const deleteLocalDoll = (
+  dollId: string,
+  uid?: string | null,
+  options?: { emitEvent?: boolean; emitMutation?: boolean }
+): DollRecord[] => {
+  const current = getLocalDolls(uid);
+  const next = current.filter((d) => d.id !== dollId);
+  const deletedIds = getDeletedDollIds(uid);
+  if (!deletedIds.includes(dollId)) {
+    saveDeletedDollIds([...deletedIds, dollId], uid);
+  }
+  const key = scopedKey(LOCAL_DOLLS_KEY, uid);
+  const serialized = JSON.stringify(next.map((d) => compactDollForStorage(d, false)));
+  safeStorageSet(key, serialized);
+
+  const shouldEmitEvent = options?.emitEvent !== false;
+  const shouldEmitMutation = options?.emitMutation !== false;
+  if (shouldEmitMutation) emitLocalArchiveMutated('dolls', uid);
+  if (shouldEmitEvent && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DOLL_CABINET_UPDATED_EVENT, { detail: { uid, deletedDollId: dollId } })
+    );
+  }
+  return next;
+};
+
+export const restoreMimiExampleDoll = (
+  uid?: string | null,
+  options?: { emitEvent?: boolean; emitMutation?: boolean }
+): DollRecord[] => {
+  const deletedIds = getDeletedDollIds(uid).filter((id) => id !== MIMI_EXAMPLE_DOLL_ID);
+  saveDeletedDollIds(deletedIds, uid);
+  const current = getLocalDolls(uid);
+  const exampleDoll = {
+    ...SEED_DOLLS[0],
+    ownerId: uid || 'ghost_user',
+    updatedAt: Date.now(),
+  };
+  const next = current.some((d) => d.id === MIMI_EXAMPLE_DOLL_ID)
+    ? current
+    : [...current, exampleDoll];
+  return saveLocalDolls(next, uid, options);
 };
 
 export const saveLocalDollWithResult = (
@@ -3333,8 +3417,8 @@ export const buildDefaultAestheticDossier = (
     version: 1,
     versionLabel: 'v1.0 (Initial Calibration)',
     updatedAt: Date.now(),
-    portraitUrl: '/assets/aistudio/IMG_1857_42cc1508.jpeg',
-    portraitSource: 'identity_vault',
+    portraitUrl: '',
+    portraitSource: 'monogram',
     statement:
       'An unhurried aesthetic synthesis balancing monastic architectural rationalism, tactile limestone/travertine materiality, and cinematic French Left-Bank melancholy.',
     dimensions: {
@@ -4448,8 +4532,9 @@ export function reconcileAccountAestheticDossier(
   const linguisticSignature = getLocalLinguisticSignature(uid);
   const graph = reconcileAccountTasteGraph(uid, profile);
 
-  // 1. Build Available Account Portraits (Identity Vault -> Profile -> Latest Zine -> Monogram)
-  const primaryDoll = dolls[0];
+  // 1. Build Available Account Portraits (Profile Photo -> Latest Zine -> Monogram -> Custom User Doll)
+  //    Never leak the optional Mimi_001 example zine doll or founder photo onto account dossiers.
+  const customPrimaryDoll = dolls.find((d) => !isMimiExampleDoll(d)) || null;
   const latestZine = zines[0];
   const latestZineCover =
     latestZine?.coverImageUrl ||
@@ -4465,17 +4550,9 @@ export function reconcileAccountAestheticDossier(
     '#109E6C'
   );
 
-  const availablePortraits: DossierPortraitOption[] = [
-    {
-      id: 'portrait_identity_vault',
-      source: 'identity_vault',
-      label: primaryDoll?.name || 'Mimi_001 Vault Avatar',
-      url: primaryDoll?.canonicalPortraitUrl || '/assets/aistudio/IMG_1857_42cc1508.jpeg',
-      provenance: `Identity Vault · ${primaryDoll?.passport?.canonicalTitle || 'Passport 001'}`,
-    },
-  ];
+  const availablePortraits: DossierPortraitOption[] = [];
 
-  if (profile?.photoURL) {
+  if (profile?.photoURL && !isMimiExampleAssetUrl(profile.photoURL)) {
     availablePortraits.push({
       id: 'portrait_profile_photo',
       source: 'profile_photo',
@@ -4503,14 +4580,29 @@ export function reconcileAccountAestheticDossier(
     provenance: 'Indexical Typographic Seal',
   });
 
-  // Never keep the legacy Firebase Hosting screenshot IMG_5018_0471846d.png
-  const isLegacyScreenshot =
-    !current.portraitUrl || current.portraitUrl.includes('IMG_5018_0471846d');
-  const activePortraitSource = current.portraitSource || 'identity_vault';
+  if (customPrimaryDoll?.canonicalPortraitUrl) {
+    availablePortraits.push({
+      id: 'portrait_identity_vault',
+      source: 'identity_vault',
+      label: customPrimaryDoll.name,
+      url: customPrimaryDoll.canonicalPortraitUrl,
+      provenance: `Doll Cabinet · ${customPrimaryDoll.passport?.canonicalTitle || customPrimaryDoll.name}`,
+    });
+  }
+
+  // Never keep legacy screenshots or the optional Mimi_001 example doll asset as an account dossier portrait
+  const isInvalidAccountPortrait =
+    !current.portraitUrl ||
+    current.portraitUrl.includes('IMG_5018_0471846d') ||
+    isMimiExampleAssetUrl(current.portraitUrl);
+  const preferredSource =
+    current.portraitSource === 'identity_vault' && !customPrimaryDoll
+      ? availablePortraits[0].source
+      : current.portraitSource || availablePortraits[0].source;
   const matchedOption =
-    availablePortraits.find((p) => p.source === activePortraitSource) ||
+    availablePortraits.find((p) => p.source === preferredSource) ||
     availablePortraits[0];
-  const resolvedPortraitUrl = isLegacyScreenshot
+  const resolvedPortraitUrl = isInvalidAccountPortrait
     ? matchedOption.url
     : current.portraitUrl || matchedOption.url;
 
@@ -4533,18 +4625,18 @@ export function reconcileAccountAestheticDossier(
       ? freq.temporalDrift
       : current.dimensions.atmospheric.theatricality;
 
-  // 3. Build Live Account-Grounded Provenance Links
+  // 3. Build Live Account-Grounded Provenance Links (never include optional example doll Mimi_001)
   const liveProvenanceLinks: DossierProvenanceLinkItem[] = [];
 
-  if (primaryDoll) {
+  if (customPrimaryDoll) {
     liveProvenanceLinks.push({
-      sourceId: primaryDoll.id,
-      title: primaryDoll.name,
+      sourceId: customPrimaryDoll.id,
+      title: customPrimaryDoll.name,
       type: 'identity',
       intent: 'identity',
-      note: `Sovereign avatar & likeness passport (${primaryDoll.appearanceTraits.slice(0, 3).join(', ')}).`,
-      thumbnailUrl: primaryDoll.canonicalPortraitUrl,
-      accessionCode: primaryDoll.starTag || 'VAULT.001',
+      note: `Doll Cabinet character reference (${customPrimaryDoll.appearanceTraits.slice(0, 3).join(', ')}).`,
+      thumbnailUrl: customPrimaryDoll.canonicalPortraitUrl,
+      accessionCode: customPrimaryDoll.starTag || 'VAULT.001',
       sourceChamber: 'Identity Vault',
     });
   }

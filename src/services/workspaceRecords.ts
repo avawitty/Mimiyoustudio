@@ -17,6 +17,8 @@ import {
   getLocalLinguisticSignature,
   saveLocalLinguisticSignature,
   DOLL_CABINET_UPDATED_EVENT,
+  deleteLocalDoll,
+  getDeletedDollIds,
   getLocalDolls,
   saveLocalDoll,
   saveLocalDollWithResult,
@@ -437,10 +439,11 @@ export async function fetchCompleteDolls(uid: string): Promise<DollRecord[]> {
       }
     }
 
-    const merged = Array.from(byId.values()).sort(
-      (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
-    );
-    if (merged.length > 0 && durable.length > 0) {
+    const deletedSet = new Set(getDeletedDollIds(uid));
+    const merged = Array.from(byId.values())
+      .filter((d) => !deletedSet.has(d.id))
+      .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+    if (durable.length > 0) {
       // Cache hydration from a read must never re-emit DOLL_CABINET_UPDATED_EVENT or trigger a cloud push.
       saveLocalDolls(merged, uid, { emitEvent: false, emitMutation: false });
     }
@@ -503,4 +506,21 @@ export async function saveCompleteDoll(uid: string, doll: DollRecord): Promise<D
   return [normalized, ...localAttempt.dolls.filter((d) => d.id !== normalized.id)].sort(
     (a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)
   );
+}
+
+export async function deleteCompleteDoll(uid: string, dollId: string): Promise<DollRecord[]> {
+  const remaining = deleteLocalDoll(dollId, uid, { emitEvent: false, emitMutation: true });
+  try {
+    await workspaceRecords.remove(uid, 'dolls', dollId);
+  } catch {
+    // Local deletion + tombstone already persisted; ignore if record only existed locally/as example.
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DOLL_CABINET_UPDATED_EVENT, {
+        detail: { uid, deletedDollId: dollId },
+      })
+    );
+  }
+  return remaining;
 }

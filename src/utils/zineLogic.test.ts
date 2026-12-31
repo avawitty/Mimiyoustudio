@@ -325,7 +325,8 @@ describe('Mimi the Zine v1.0 Domain Logic & Ephemeris Tests', () => {
 
     const dossier = reconcileAccountAestheticDossier('user_test_reconcile', null);
     assert.notEqual(dossier.portraitUrl, '/assets/aistudio/IMG_5018_0471846d.png');
-    assert.ok(dossier.availablePortraits && dossier.availablePortraits.length >= 3);
+    assert.ok(!String(dossier.portraitUrl || '').includes('IMG_1857_42cc1508'));
+    assert.ok(dossier.availablePortraits && dossier.availablePortraits.length >= 2);
     assert.ok(dossier.accountAudit);
     assert.ok(dossier.accountAudit.totalArtifactsAnalyzed > 5);
     assert.ok(dossier.accountAudit.coverageScore > 0);

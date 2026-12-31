@@ -34,6 +34,7 @@ import {
   getLocalTreatmentRecipes,
   getLocalDolls,
 } from '../services/localArchive';
+import { checkDollDepictionSafety } from '../utils/dollSafety';
 import {
   buildStarTagCatalog,
   resolveStarTagsForScene,
@@ -130,7 +131,7 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   const [bodyCopy, setBodyCopy] = useState(page.bodyCopy || '');
   const [platePrompt, setPlatePrompt] = useState(
     page.imagePrompt ||
-      'Examine the tension between brutalist stone permanence and ephemeral digital presence. Reference @Mimi_001 and @LimestoneMonolith against #BrutalistThreshold *honed-travertine.'
+      'Examine the tension between brutalist stone permanence and ephemeral digital presence. Reference @LimestoneMonolith against #BrutalistThreshold *honed-travertine.'
   );
   const promptHistoryStorageKey = useMemo(
     () => buildPlatePromptStorageKey(zineId, plateKey ?? page.pageNumber ?? pageIndex + 1),
@@ -182,15 +183,6 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
   const [references, setReferences] = useState<PlateReference[]>(() => {
     if (page.references && page.references.length > 0) return page.references;
     return [
-      {
-        specimenId: 'doll_001_mimi',
-        handle: 'Mimi_001',
-        displayName: 'Mimi_001 Doll',
-        kind: 'character',
-        sourceChamber: 'cabinet',
-        usage: ['text'],
-        strength: 'balanced',
-      },
       {
         specimenId: 'spec_limestone_monolith',
         handle: 'LimestoneMonolith',
@@ -1064,9 +1056,23 @@ export const StructuredPlateEditorModal: React.FC<StructuredPlateEditorModalProp
             rows={3}
             value={platePrompt}
             onChange={(e) => handlePromptChange(e.target.value)}
-            placeholder="Examine the tension between brutalist stone permanence and ephemeral digital presence. Reference *honed-travertine, *imperial-green, @Mimi_001 and @LimestoneMonolith against #BrutalistThreshold."
+            placeholder="Examine the tension between brutalist stone permanence and ephemeral digital presence. Reference *honed-travertine, *imperial-green, and @LimestoneMonolith against #BrutalistThreshold (optional example doll: @Mimi_001)."
             className="w-full px-4 py-3 rounded-xl bg-[#FAF8F5] border border-black/20 font-serif text-base text-zinc-900 focus:outline-none focus:border-[#141413] leading-relaxed"
           />
+
+          {(() => {
+            const safetyCheck = checkDollDepictionSafety(platePrompt, references);
+            if (safetyCheck.allowed) return null;
+            return (
+              <div
+                role="alert"
+                data-testid="plate-mimi-safety-warning"
+                className="px-3.5 py-2.5 border border-rose-500/40 bg-rose-50 text-rose-800 font-sans text-xs leading-relaxed"
+              >
+                {safetyCheck.message}
+              </div>
+            );
+          })()}
 
           {/* Floating * Name-Tag Specimen Box / Semantic Marker / Asset Theme Autocomplete Popup */}
           {mentionTrigger === '*' && (

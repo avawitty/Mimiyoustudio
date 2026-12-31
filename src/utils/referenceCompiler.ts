@@ -22,6 +22,10 @@ import {
 } from '../services/localArchive';
 import { createEditorialSvgDataUri } from './zineLogic';
 import { compileEditorialFrequency } from './editorialFrequency';
+import {
+  checkDollDepictionSafety,
+  isMimiExampleDoll,
+} from './dollSafety';
 
 export function toSpecimenHandle(rawTitle: string): string {
   const cleaned = rawTitle
@@ -62,6 +66,7 @@ export function buildUnifiedSpecimenIndex(
     const thumb =
       doll.canonicalPortraitUrl ||
       createEditorialSvgDataUri(doll.name, 'DOLL SPECIMEN', '#FBF9F5', '#141413', '#109E6C');
+    const isExampleDoll = isMimiExampleDoll(doll);
     results.push({
       id: doll.id,
       userId: doll.ownerId || uid,
@@ -69,12 +74,16 @@ export function buildUnifiedSpecimenIndex(
       displayName: doll.name,
       kind: 'character',
       sourceChamber: 'cabinet',
-      summary: doll.narrativeDossier || 'Approved character identity specimen.',
+      summary: isExampleDoll
+        ? 'Optional example zine doll (opt-in, deletable anytime). Depiction safety controls active: editorial, clothed, respectful framing only.'
+        : doll.narrativeDossier || 'Approved character identity specimen.',
       visualDescriptors: doll.appearanceTraits || [],
-      styleTags: ['porcelain', 'atelier', 'editorial'],
+      styleTags: isExampleDoll
+        ? ['opt-in-example', 'porcelain', 'atelier', 'editorial']
+        : ['porcelain', 'atelier', 'editorial'],
       palette: ['#FBF9F5', '#1C1917', '#D6CEBE'],
       referenceImages: [{ id: `${doll.id}_img`, url: thumb, isPrimary: true }],
-      visibility: 'clique',
+      visibility: isExampleDoll ? 'private' : 'clique',
       allowInGeneration: doll.passport?.usagePermissions?.allowImageGeneration ?? true,
       createdAt: new Date(doll.createdAt).toISOString(),
       updatedAt: new Date(doll.updatedAt || doll.createdAt).toISOString(),
@@ -566,6 +575,10 @@ export interface CompiledPlateGenerationContext {
   promptHash: string;
   sourceHash: string;
   exclusions: string[];
+  safetyBlocked?: boolean;
+  safetyViolations?: string[];
+  safetyMessage?: string | null;
+  mimiSafetyDirective?: string | null;
 }
 
 export function extractQuotedPassages(text: string): string[] {
@@ -654,12 +667,22 @@ export function compilePlateGenerationContext(params: {
       ? 'NOVELTY THRESHOLD: CONSERVATIVE. Maintain high lexical fidelity to the current plate draft, polishing cadence and precision.'
       : 'NOVELTY THRESHOLD: BALANCED. Refresh imagery and phrasing while preserving the core thematic thesis.';
 
-  const tier1Text = resolvedReferences
+  const dollSafety = checkDollDepictionSafety(params.prompt, mergedRefs);
+  const safeResolvedReferences = dollSafety.allowed
+    ? resolvedReferences
+    : resolvedReferences.filter(
+        (r) =>
+          !isMimiExampleDoll(r.specimenId) &&
+          !isMimiExampleDoll(r.handle) &&
+          !isMimiExampleDoll(r.displayName)
+      );
+
+  const tier1Text = safeResolvedReferences
     .map((r) => [r.compiledTextDirective, r.compiledStyleDirective].filter(Boolean).join(' '))
     .filter(Boolean)
     .join('\n');
 
-  const tier1Image = resolvedReferences
+  const tier1Image = safeResolvedReferences
     .map((r) => [r.compiledImageDirective, r.compiledStyleDirective].filter(Boolean).join(' '))
     .filter(Boolean)
     .join(' ');
@@ -674,7 +697,7 @@ export function compilePlateGenerationContext(params: {
       ? `PRESERVE APPROVED QUOTATIONS VERBATIM: ${preservedQuotes.join(' | ')}`
       : '';
 
-  const allUrls = resolvedReferences.map((r) => r.primaryImageUrl || '').filter(Boolean);
+  const allUrls = safeResolvedReferences.map((r) => r.primaryImageUrl || '').filter(Boolean);
   const exclusions = getAutomaticExclusions(allUrls);
 
   const exclusionBlock =
@@ -689,9 +712,12 @@ export function compilePlateGenerationContext(params: {
     : null;
 
   const textPromptBlock = [
-    `CURATORIAL DIRECTION: ${params.prompt}`,
+    dollSafety.allowed
+      ? `CURATORIAL DIRECTION: ${params.prompt}`
+      : `CURATORIAL DIRECTION: [BLOCKED — ${dollSafety.message}]`,
     `ZINE CONTEXT: "${params.zineTitle || 'Untitled Monograph'}" — ${params.zineSeedPrompt || ''}`,
     tier1Text ? `TIER 1 EXPLICIT @SPECIMEN REFERENCES:\n${tier1Text}` : 'NO EXPLICIT @SPECIMEN REFERENCES BOUND (Do not inject unrelated Cabinet items).',
+    dollSafety.safeguardDirective || '',
     compiledFreq?.textDirective
       ? `EDITORIAL FREQUENCY DIRECTIVE (${compiledFreq.provenanceTag}): ${compiledFreq.textDirective}`
       : '',
@@ -707,22 +733,25 @@ export function compilePlateGenerationContext(params: {
     .filter(Boolean)
     .join('\n\n');
 
-  const imagePromptBlock = [
-    params.prompt,
-    tier1Image,
-    compiledFreq?.imageDirective,
-    scryBlock,
-    exclusionBlock,
-    '35mm medium-format archival photography, honed travertine & warm alabaster gallery light, restrained museum-grade composition.',
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const imagePromptBlock = dollSafety.allowed
+    ? [
+        params.prompt,
+        tier1Image,
+        dollSafety.safeguardDirective,
+        compiledFreq?.imageDirective,
+        scryBlock,
+        exclusionBlock,
+        '35mm medium-format archival photography, honed travertine & warm alabaster gallery light, restrained museum-grade composition.',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : `[SAFETY BLOCKED]: ${dollSafety.message}`;
 
   const promptHash = calculatePromptHash(params.prompt, params.references);
   const sourceHash = calculateSourceHash(allUrls.join('|'));
 
   return {
-    resolvedReferences,
+    resolvedReferences: safeResolvedReferences,
     activeScryTags,
     textPromptBlock,
     imagePromptBlock,
@@ -730,5 +759,9 @@ export function compilePlateGenerationContext(params: {
     promptHash,
     sourceHash,
     exclusions,
+    safetyBlocked: !dollSafety.allowed,
+    safetyViolations: dollSafety.violations,
+    safetyMessage: dollSafety.message,
+    mimiSafetyDirective: dollSafety.safeguardDirective,
   };
 }

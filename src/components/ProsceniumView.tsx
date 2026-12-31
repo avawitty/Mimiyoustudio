@@ -34,6 +34,7 @@ import {
 import {
   subscribeToPublicProsceniumEditions,
   getStoredStableShareToken,
+  revokeSharedPublicationAsAdmin,
 } from '../services/sharedPublicationStore';
 import { resolveCdnMediaUrl } from '../services/mediaCdn';
 import {
@@ -401,8 +402,60 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
     if (makingPrivateZineId) return;
     setMakingPrivateZineId(zine.id);
     setQuickPublishFeedback(null);
-    const existingPub = getZinePublication(zine.id);
+    const isForeignOwner =
+      Boolean(zine.userId) &&
+      zine.userId !== uid &&
+      zine.userId !== 'local_user' &&
+      zine.userId !== 'public_edition';
+
     try {
+      if (isForeignOwner && canEditFoundational) {
+        const result = await revokeSharedPublicationAsAdmin(zine);
+        if (result.revokedCount > 0) {
+          try {
+            const { getAuthenticatedBearerHeaders } = await import('../services/commerceClient');
+            const headers = await getAuthenticatedBearerHeaders();
+            if (headers) {
+              await fetch('/api/publications/cache-invalidate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...headers },
+                body: JSON.stringify({
+                  routeKeys: result.routeKeys,
+                  authorHandle: zine.userHandle || '',
+                  ownerId: zine.userId || '',
+                }),
+              }).catch(() => null);
+            }
+          } catch {
+            // Non-fatal; Firestore revocation is already committed.
+          }
+          setCommunityZines((prev) => prev.filter((item) => item.id !== zine.id));
+          setLiveCloudPublicZines((prev) => (prev ? prev.filter((item) => item.id !== zine.id) : prev));
+          showNotice(`“${zine.title || 'Edition'}” unpublished from the public Stage.`);
+          setQuickPublishFeedback({
+            zineId: zine.id,
+            tone: 'ok',
+            message: 'Unpublished from public Proscenium Stage — author draft kept.',
+          });
+        } else {
+          await setStageCurationInCloud({
+            editionId: zine.id,
+            action: 'hidden',
+            reason: 'Removed from public Stage by admin',
+            curatorHandle: handle,
+          });
+          setStageCurations(getCachedStageCurations());
+          showNotice(`Hidden “${zine.title || 'Edition'}” from the public Stage.`);
+          setQuickPublishFeedback({
+            zineId: zine.id,
+            tone: 'ok',
+            message: 'No live shared route found — hidden from the public Stage.',
+          });
+        }
+        return;
+      }
+
+      const existingPub = getZinePublication(zine.id);
       const snapshot = await circulateZineDraft(zine, 'private', {
         authorHandle: handle,
         sourceType: 'issue',

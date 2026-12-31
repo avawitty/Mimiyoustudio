@@ -25,12 +25,19 @@ import {
   updateLocalSpecimen,
   deleteLocalSpecimen,
   getLocalDolls,
+  restoreMimiExampleDoll,
   DOLL_CABINET_UPDATED_EVENT,
 } from '../services/localArchive';
 import {
+  deleteCompleteDoll,
   fetchCompleteDolls,
   saveCompleteDoll,
 } from '../services/workspaceRecords';
+import {
+  MIMI_EXAMPLE_DOLL_ID,
+  MIMI_EXAMPLE_DOLL_SAFETY_RULES,
+  isMimiExampleDoll,
+} from '../utils/dollSafety';
 import {
   persistDollPortraitAsset,
   readAndNormalizeDollImageFile,
@@ -182,6 +189,8 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const [isUpdatingSelectedDollPhoto, setIsUpdatingSelectedDollPhoto] = useState(false);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
   const [dollSaveNotice, setDollSaveNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [confirmDeleteDollId, setConfirmDeleteDollId] = useState<string | null>(null);
+  const [isDeletingDoll, setIsDeletingDoll] = useState(false);
   const [authorizedFriendsDraft, setAuthorizedFriendsDraft] = useState('');
   const newDollFileInputRef = useRef<HTMLInputElement>(null);
   const replaceDollFileInputRef = useRef<HTMLInputElement>(null);
@@ -207,7 +216,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     applyDolls(getLocalDolls(uid));
     void fetchCompleteDolls(uid)
       .then((complete) => {
-        if (complete.length > 0) applyDolls(complete);
+        applyDolls(complete);
       })
       .catch(() => {});
 
@@ -669,6 +678,42 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     }
   };
 
+  const handleDeleteDoll = async (doll: DollRecord) => {
+    setIsDeletingDoll(true);
+    try {
+      const remaining = await deleteCompleteDoll(uid, doll.id);
+      setDolls(remaining);
+      setSelectedDoll((prev) =>
+        prev?.id === doll.id ? remaining[0] || null : prev
+      );
+      setConfirmDeleteDollId(null);
+      setDollSaveNotice({
+        tone: 'ok',
+        text: isMimiExampleDoll(doll)
+          ? 'Removed the optional Mimi_001 example doll from your cabinet.'
+          : `Deleted "${doll.name}" from your Doll Cabinet.`,
+      });
+    } catch (err: any) {
+      setDollSaveNotice({
+        tone: 'error',
+        text: err?.message || 'Could not delete this doll right now.',
+      });
+    } finally {
+      setIsDeletingDoll(false);
+    }
+  };
+
+  const handleRestoreExampleDoll = () => {
+    const updated = restoreMimiExampleDoll(uid);
+    setDolls(updated);
+    const restored = updated.find((d) => d.id === MIMI_EXAMPLE_DOLL_ID) || null;
+    if (restored) setSelectedDoll(restored);
+    setDollSaveNotice({
+      tone: 'ok',
+      text: 'Added the optional Mimi_001 example zine doll with depiction safety controls enabled.',
+    });
+  };
+
   const atelierSubTabs = [
     { id: 'pocket', label: 'The Pocket', shortLabel: 'Pocket', icon: Folder },
     { id: 'issues', label: 'Stands', shortLabel: 'Stands', icon: BookOpen },
@@ -913,50 +958,71 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                 <span className="block font-mono text-[9.5px] uppercase tracking-[0.22em] text-nous-subtle font-bold">
                   APPROVED CHARACTER DOLLS ({dolls.length})
                 </span>
-                {dolls.map((doll) => {
-                  const active = selectedDoll?.id === doll.id;
-                  const dollTag = formatStarTag(doll.starTag || doll.name, doll.id);
-                  return (
-                    <button
-                      key={doll.id}
-                      type="button"
-                      onClick={() => setSelectedDoll(doll)}
-                      className={`w-full p-4 rounded-2xl border text-left transition-all flex items-start gap-3 shadow-2xs ${
-                        active
-                          ? 'border-[#109E6C] bg-[#E6F7F0]/60 dark:bg-emerald-950/60'
-                          : 'border-nous-border bg-nous-surface hover:border-nous-text'
-                      }`}
-                    >
-                      {doll.canonicalPortraitUrl ? (
-                        <img
-                          src={resolveCdnMediaUrl(doll.canonicalPortraitUrl, { width: 160, quality: 78 })}
-                          alt={doll.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
-                        />
-                      ) : (
-                        <div className="w-14 h-14 rounded-xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
-                          <User size={20} className="text-[#109E6C]" />
-                        </div>
-                      )}
+                {dolls.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-nous-border text-xs text-nous-subtle font-sans space-y-2">
+                    <p>No dolls in your cabinet yet. Create your own character doll below.</p>
+                  </div>
+                ) : (
+                  dolls.map((doll) => {
+                    const active = selectedDoll?.id === doll.id;
+                    const isExample = isMimiExampleDoll(doll);
+                    const dollTag = formatStarTag(doll.starTag || doll.name, doll.id);
+                    return (
+                      <button
+                        key={doll.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDoll(doll);
+                          setConfirmDeleteDollId(null);
+                        }}
+                        className={`w-full p-4 rounded-2xl border text-left transition-all flex items-start gap-3 shadow-2xs ${
+                          active
+                            ? 'border-[#109E6C] bg-[#E6F7F0]/60 dark:bg-emerald-950/60'
+                            : 'border-nous-border bg-nous-surface hover:border-nous-text'
+                        }`}
+                      >
+                        {doll.canonicalPortraitUrl ? (
+                          <img
+                            src={resolveCdnMediaUrl(doll.canonicalPortraitUrl, { width: 160, quality: 78 })}
+                            alt={doll.name}
+                            loading="lazy"
+                            decoding="async"
+                            className="w-14 h-14 rounded-xl object-cover border border-nous-border shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 rounded-xl bg-nous-panel border border-nous-border flex items-center justify-center shrink-0">
+                            <User size={20} className="text-[#109E6C]" />
+                          </div>
+                        )}
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <h3 className="font-serif italic text-xl text-nous-text font-semibold truncate">
-                            {doll.name}
-                          </h3>
-                          <span className="font-mono text-[9px] font-bold px-2 py-0.5 rounded bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 shrink-0">
-                            {dollTag}
-                          </span>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-serif italic text-xl text-nous-text font-semibold truncate">
+                              {doll.name}
+                            </h3>
+                            <span className="font-mono text-[9px] font-bold px-2 py-0.5 rounded bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C]/30 shrink-0">
+                              {isExample ? 'OPT-IN EXAMPLE' : dollTag}
+                            </span>
+                          </div>
+                          <p className="font-sans text-xs text-nous-subtle line-clamp-2">
+                            {doll.narrativeDossier}
+                          </p>
                         </div>
-                        <p className="font-sans text-xs text-nous-subtle line-clamp-2">
-                          {doll.narrativeDossier}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })
+                )}
+
+                {!dolls.some((d) => isMimiExampleDoll(d)) && (
+                  <button
+                    type="button"
+                    data-testid="cabinet-restore-mimi-example-btn"
+                    onClick={handleRestoreExampleDoll}
+                    className="w-full py-2 px-3 border border-dashed border-nous-border hover:border-[#0D7A53] text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer"
+                  >
+                    + Opt in to Mimi_001 example zine doll
+                  </button>
+                )}
               </div>
 
               {/* Create New Character Doll Card */}
@@ -1076,7 +1142,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C] font-semibold">
-                            Confirmed Likeness
+                            {isMimiExampleDoll(selectedDoll) ? 'Optional Example Zine Doll' : 'Confirmed Likeness'}
                           </span>
                           <span className="text-nous-subtle">·</span>
                           <button
@@ -1179,8 +1245,64 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
                         <span>Use in Studio</span>
                         <ArrowUpRight size={13} />
                       </button>
+
+                      {confirmDeleteDollId === selectedDoll.id ? (
+                        <div className="inline-flex items-center gap-1.5 border border-rose-500/40 bg-rose-500/5 px-2.5 py-1.5">
+                          <span className="font-mono text-[10px] uppercase tracking-wider text-rose-700 dark:text-rose-300">
+                            Delete?
+                          </span>
+                          <button
+                            type="button"
+                            data-testid="cabinet-confirm-delete-doll-btn"
+                            disabled={isDeletingDoll}
+                            onClick={() => void handleDeleteDoll(selectedDoll)}
+                            className="px-2 py-0.5 bg-rose-600 text-white font-mono text-[10px] uppercase tracking-wider hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isDeletingDoll ? 'Deleting…' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteDollId(null)}
+                            className="px-2 py-0.5 border border-nous-border text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-wider cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="cabinet-delete-doll-btn"
+                          onClick={() => setConfirmDeleteDollId(selectedDoll.id)}
+                          className="px-3 py-2 rounded-xl border border-nous-border hover:border-rose-500/60 text-nous-subtle hover:text-rose-600 dark:hover:text-rose-400 font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          title={
+                            isMimiExampleDoll(selectedDoll)
+                              ? 'Delete optional Mimi_001 example doll'
+                              : `Delete ${selectedDoll.name}`
+                          }
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete</span>
+                        </button>
+                      )}
                     </div>
                   </div>
+
+                  {isMimiExampleDoll(selectedDoll) && (
+                    <div
+                      data-testid="mimi-example-doll-safety-notice"
+                      className="border border-nous-border bg-nous-base/60 p-4 space-y-2"
+                    >
+                      <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-[#109E6C]">
+                        <Shield size={12} />
+                        <span>Opt-In Example &amp; Depiction Safety Controls</span>
+                      </div>
+                      <ul className="space-y-1 font-sans text-xs text-nous-subtle leading-relaxed list-disc pl-4">
+                        {MIMI_EXAMPLE_DOLL_SAFETY_RULES.map((rule) => (
+                          <li key={rule}>{rule}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
                   {/* Confirmed Portrait Reference */}
                   <div className="space-y-3">
