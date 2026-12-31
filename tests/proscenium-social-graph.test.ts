@@ -5,6 +5,9 @@ import path from 'node:path';
 import {
   buildDiscoverableCuratorCollections,
   buildFriendshipPairId,
+  buildHouseWelcomeFriendshipPayload,
+  HOUSE_WELCOME_HANDLE,
+  HOUSE_WELCOME_SOURCE_REQUEST_ID,
   isValidBlueprintHandle,
   normalizeHandleForLookup,
   sanitizeSocialId,
@@ -265,6 +268,9 @@ test('firestore.rules includes hardened social graph rules and invariants', () =
     'match /direct_shares_v2/{shareId}',
     'function isMutualFriend(',
     'function isValidBlockRecord(',
+    'function isOfficialHouseWelcomeFriendship(',
+    'house_welcome_mimigawd',
+    'usernames/mimigawd',
     'blocks/$(request.auth.uid)',
     'getAfter(/databases/$(database)/documents/friend_requests_v2/',
     'existsAfter(/databases/$(database)/documents/social_digests_v2/',
@@ -274,4 +280,33 @@ test('firestore.rules includes hardened social graph rules and invariants', () =
   for (const snippet of requiredSnippets) {
     assert.ok(rules.includes(snippet), `Missing security rule invariant: ${snippet}`);
   }
+});
+
+test('buildHouseWelcomeFriendshipPayload produces canonical sorted pair for @mimigawd signup auto-add', () => {
+  const payloadA = buildHouseWelcomeFriendshipPayload({
+    newUserUid: 'uid_aaa_new',
+    newUserHandle: '@New_Curator',
+    newUserDisplayName: 'New Curator',
+    mimigawdUid: 'uid_zzz_mimi',
+    mimigawdDisplayName: 'Mimigawd',
+  });
+  assert.equal(payloadA.pairId, 'uid_aaa_new__uid_zzz_mimi');
+  assert.equal(payloadA.userA, 'uid_aaa_new');
+  assert.equal(payloadA.userB, 'uid_zzz_mimi');
+  assert.deepEqual(payloadA.participants, ['uid_aaa_new', 'uid_zzz_mimi']);
+  assert.equal(payloadA.handleA, 'new_curator');
+  assert.equal(payloadA.handleB, HOUSE_WELCOME_HANDLE);
+  assert.equal(payloadA.sourceRequestId, HOUSE_WELCOME_SOURCE_REQUEST_ID);
+
+  const payloadB = buildHouseWelcomeFriendshipPayload({
+    newUserUid: 'uid_zzz_new',
+    newUserHandle: 'late_curator',
+    mimigawdUid: 'uid_aaa_mimi',
+  });
+  assert.equal(payloadB.pairId, 'uid_aaa_mimi__uid_zzz_new');
+  assert.equal(payloadB.userA, 'uid_aaa_mimi');
+  assert.equal(payloadB.userB, 'uid_zzz_new');
+  assert.equal(payloadB.handleA, HOUSE_WELCOME_HANDLE);
+  assert.equal(payloadB.handleB, 'late_curator');
+  assert.equal(payloadB.sourceRequestId, HOUSE_WELCOME_SOURCE_REQUEST_ID);
 });

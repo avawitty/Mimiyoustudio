@@ -101,5 +101,8 @@ describe('admin governance pure helpers', () => {
     }
     assert.doesNotMatch(rules, /avaawittkop@gmail\.com/i);
     assert.doesNotMatch(rules, /LyJ48MIFN9UT7YUpzB3TvPZYK7m1/);
+    assert.match(rules, /allow list:\s*if isAdmin\(\) && resource\.data\.status in \['active', 'revoked'\];/);
+    assert.match(rules, /allow list:\s*if resource\.data\.action in \['spotlight', 'hidden'\];/);
+    assert.match(rules, /exists\(\/databases\/\$\(database\)\/documents\/admins\/\$\(request\.auth\.uid\)\)/);
   });
 });

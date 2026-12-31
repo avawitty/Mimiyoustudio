@@ -1414,3 +1414,253 @@ export async function fetchCuratorPublicZines(authorUid: string): Promise<ZineMe
     return [];
   }
 }
+
+// ============================================================================
+// 6. OFFICIAL HOUSE WELCOME CONNECTION (@mimigawd on new user signup)
+// ============================================================================
+
+export const HOUSE_WELCOME_HANDLE = 'mimigawd';
+export const HOUSE_WELCOME_SOURCE_REQUEST_ID = 'house_welcome_mimigawd';
+
+const LOCAL_HOUSE_WELCOME_PENDING_PREFIX = 'mimi_house_welcome_mimigawd_pending_v1_';
+const LOCAL_HOUSE_WELCOME_DONE_PREFIX = 'mimi_house_welcome_mimigawd_v1_';
+
+export type HouseWelcomeConnectionStatus =
+  | 'connected'
+  | 'already_connected'
+  | 'already_completed'
+  | 'skipped_self'
+  | 'blocked'
+  | 'unverified'
+  | 'target_not_found'
+  | 'error';
+
+export function hasCompletedMimigawdWelcome(uid?: string | null): boolean {
+  if (!uid || typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(`${LOCAL_HOUSE_WELCOME_DONE_PREFIX}${sanitizeSocialId(uid)}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markCompletedMimigawdWelcome(uid?: string | null): void {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    const cleanUid = sanitizeSocialId(uid);
+    localStorage.setItem(`${LOCAL_HOUSE_WELCOME_DONE_PREFIX}${cleanUid}`, '1');
+    localStorage.removeItem(`${LOCAL_HOUSE_WELCOME_PENDING_PREFIX}${cleanUid}`);
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+export function hasPendingMimigawdWelcome(uid?: string | null): boolean {
+  if (!uid || typeof localStorage === 'undefined') return false;
+  try {
+    const cleanUid = sanitizeSocialId(uid);
+    if (localStorage.getItem(`${LOCAL_HOUSE_WELCOME_DONE_PREFIX}${cleanUid}`) === '1') {
+      return false;
+    }
+    return localStorage.getItem(`${LOCAL_HOUSE_WELCOME_PENDING_PREFIX}${cleanUid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markPendingMimigawdWelcome(uid?: string | null): void {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    const cleanUid = sanitizeSocialId(uid);
+    if (localStorage.getItem(`${LOCAL_HOUSE_WELCOME_DONE_PREFIX}${cleanUid}`) === '1') {
+      return;
+    }
+    localStorage.setItem(`${LOCAL_HOUSE_WELCOME_PENDING_PREFIX}${cleanUid}`, '1');
+  } catch {
+    // Ignore storage quota restrictions
+  }
+}
+
+export function clearPendingMimigawdWelcome(uid?: string | null): void {
+  if (!uid || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(`${LOCAL_HOUSE_WELCOME_PENDING_PREFIX}${sanitizeSocialId(uid)}`);
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
+export interface HouseWelcomeFriendshipPayload {
+  pairId: string;
+  userA: string;
+  userB: string;
+  participants: [string, string];
+  handleA: string;
+  displayNameA: string;
+  avatarUrlA: string;
+  handleB: string;
+  displayNameB: string;
+  avatarUrlB: string;
+  sourceRequestId: typeof HOUSE_WELCOME_SOURCE_REQUEST_ID;
+}
+
+export function buildHouseWelcomeFriendshipPayload(params: {
+  newUserUid: string;
+  newUserHandle: string;
+  newUserDisplayName?: string;
+  newUserAvatarUrl?: string;
+  mimigawdUid: string;
+  mimigawdDisplayName?: string;
+  mimigawdAvatarUrl?: string;
+}): HouseWelcomeFriendshipPayload {
+  const newUid = sanitizeSocialId(params.newUserUid);
+  const mimiUid = sanitizeSocialId(params.mimigawdUid);
+  const pairId = buildFriendshipPairId(newUid, mimiUid);
+  const newUserIsA = newUid < mimiUid;
+  const userA = newUserIsA ? newUid : mimiUid;
+  const userB = newUserIsA ? mimiUid : newUid;
+
+  const newHandle =
+    clampString(normalizeHandleForLookup(params.newUserHandle) || params.newUserHandle, 40) ||
+    'curator';
+  const newDisplay =
+    clampString(params.newUserDisplayName || `@${newHandle}`, 80) || `@${newHandle}`;
+  const newAvatar = clampString(params.newUserAvatarUrl || '', 2000);
+
+  const mimiHandle = HOUSE_WELCOME_HANDLE;
+  const mimiDisplay =
+    clampString(params.mimigawdDisplayName || '@mimigawd', 80) || '@mimigawd';
+  const mimiAvatar = clampString(params.mimigawdAvatarUrl || '', 2000);
+
+  return {
+    pairId,
+    userA,
+    userB,
+    participants: [userA, userB],
+    handleA: newUserIsA ? newHandle : mimiHandle,
+    displayNameA: newUserIsA ? newDisplay : mimiDisplay,
+    avatarUrlA: newUserIsA ? newAvatar : mimiAvatar,
+    handleB: newUserIsA ? mimiHandle : newHandle,
+    displayNameB: newUserIsA ? mimiDisplay : newDisplay,
+    avatarUrlB: newUserIsA ? mimiAvatar : newAvatar,
+    sourceRequestId: HOUSE_WELCOME_SOURCE_REQUEST_ID,
+  };
+}
+
+const inFlightHouseWelcomeByUid = new Map<
+  string,
+  Promise<{ ok: boolean; status: HouseWelcomeConnectionStatus }>
+>();
+
+/**
+ * Automatically connects a newly signed-up verified curator with @mimigawd once
+ * (both mutual friendship in `friendships_v2` and collection follow in `users/{uid}/follows`).
+ * Never re-adds @mimigawd if the user later unfriends, unfollows, or blocks @mimigawd.
+ */
+export async function ensureDefaultMimigawdConnection(params: {
+  uid: string;
+  handle: string;
+  displayName?: string;
+  avatarUrl?: string;
+}): Promise<{ ok: boolean; status: HouseWelcomeConnectionStatus }> {
+  if (!isCloudSocialReady(params.uid)) {
+    return { ok: false, status: 'unverified' };
+  }
+
+  const cleanUid = sanitizeSocialId(params.uid);
+  const activeAuth = auth.currentUser;
+  if (!activeAuth || activeAuth.uid !== cleanUid || !activeAuth.emailVerified) {
+    return { ok: false, status: 'unverified' };
+  }
+
+  if (hasCompletedMimigawdWelcome(cleanUid)) {
+    clearPendingMimigawdWelcome(cleanUid);
+    return { ok: true, status: 'already_completed' };
+  }
+
+  if (normalizeHandleForLookup(params.handle) === HOUSE_WELCOME_HANDLE) {
+    markCompletedMimigawdWelcome(cleanUid);
+    return { ok: true, status: 'skipped_self' };
+  }
+
+  const existingPromise = inFlightHouseWelcomeByUid.get(cleanUid);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const run = (async (): Promise<{ ok: boolean; status: HouseWelcomeConnectionStatus }> => {
+    try {
+      const lookup = await lookupCuratorByHandle(HOUSE_WELCOME_HANDLE);
+      if (!lookup.found || !lookup.uid || lookup.source !== 'firestore') {
+        return { ok: false, status: 'target_not_found' };
+      }
+
+      const mimigawdUid = sanitizeSocialId(lookup.uid);
+      if (mimigawdUid === cleanUid) {
+        markCompletedMimigawdWelcome(cleanUid);
+        return { ok: true, status: 'skipped_self' };
+      }
+
+      // Respect user block if present
+      try {
+        const blockSnap = await getDoc(doc(db, 'users', cleanUid, 'blocks', mimigawdUid));
+        if (blockSnap.exists()) {
+          markCompletedMimigawdWelcome(cleanUid);
+          return { ok: true, status: 'blocked' };
+        }
+      } catch {
+        // Proceed if block check fails on missing doc
+      }
+
+      const payload = buildHouseWelcomeFriendshipPayload({
+        newUserUid: cleanUid,
+        newUserHandle: params.handle,
+        newUserDisplayName: params.displayName,
+        newUserAvatarUrl: params.avatarUrl,
+        mimigawdUid,
+        mimigawdDisplayName: lookup.displayName || '@mimigawd',
+        mimigawdAvatarUrl: lookup.avatarUrl || '',
+      });
+
+      // Check if friendship already exists (missing doc throws permission-denied on get; safe to proceed)
+      let alreadyFriends = false;
+      try {
+        const existingSnap = await getDoc(doc(db, 'friendships_v2', payload.pairId));
+        if (existingSnap.exists()) {
+          alreadyFriends = true;
+        }
+      } catch {
+        alreadyFriends = false;
+      }
+
+      if (!alreadyFriends) {
+        await setDoc(doc(db, 'friendships_v2', payload.pairId), {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      // Also follow @mimigawd's zine collection (best-effort)
+      await followCuratorCollection(cleanUid, {
+        uid: mimigawdUid,
+        handle: HOUSE_WELCOME_HANDLE,
+        displayName: lookup.displayName || '@mimigawd',
+        avatarUrl: lookup.avatarUrl || '',
+      }).catch(() => {});
+
+      markCompletedMimigawdWelcome(cleanUid);
+      return {
+        ok: true,
+        status: alreadyFriends ? 'already_connected' : 'connected',
+      };
+    } catch {
+      return { ok: false, status: 'error' };
+    } finally {
+      inFlightHouseWelcomeByUid.delete(cleanUid);
+    }
+  })();
+
+  inFlightHouseWelcomeByUid.set(cleanUid, run);
+  return run;
+}
+

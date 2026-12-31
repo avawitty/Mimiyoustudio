@@ -95,66 +95,47 @@ service cloud.firestore {
       return surface.matches('^(continuum|cover|poster_monograph|cultural_atlas|screenwriter|act_1|act_2|act_3|act_4|semiotics|celestial|conclusion|carousel_plate)$');
     }
 
-    // Single-read resource inspection helpers (let bindings prevent macro re-evaluation of get()/getAfter())
-    function isRevokedAdminResource(rawAdminRes) {
-      let adminRes = rawAdminRes;
-      return adminRes != null && (
-        adminRes.data.get('active', false) == false ||
-        adminRes.data.get('status', 'active') == 'revoked'
-      );
-    }
-
-    function isActiveAdminResource(rawAdminRes, uid) {
-      let adminRes = rawAdminRes;
-      return adminRes != null &&
-        adminRes.data.get('uid', '') == uid &&
-        adminRes.data.get('active', false) == true &&
-        adminRes.data.get('status', '') == 'active' &&
-        adminRes.data.get('role', '') in ['super_admin', 'admin', 'curator_admin'];
-    }
-
-    function isSuperAdminResource(rawAdminRes, uid) {
-      let adminRes = rawAdminRes;
-      return isActiveAdminResource(adminRes, uid) &&
-        adminRes.data.get('role', '') == 'super_admin';
-    }
-
     function hasVerifiedAdminClaim() {
       return request.auth.token.get('admin', false) == true ||
         request.auth.token.get('role', '') in ['super_admin', 'admin', 'curator_admin'];
     }
 
-    function evaluateIsAdmin(rawAdminRes, uid) {
-      let adminRes = rawAdminRes;
-      return !isRevokedAdminResource(adminRes) &&
-        (isActiveAdminResource(adminRes, uid) || hasVerifiedAdminClaim());
-    }
-
-    function evaluateIsSuperAdmin(rawAdminRes, uid) {
-      let adminRes = rawAdminRes;
-      return !isRevokedAdminResource(adminRes) && (
-        isSuperAdminResource(adminRes, uid) ||
-        ('role' in request.auth.token && request.auth.token.role == 'super_admin')
-      );
-    }
-
-    // Synchronous revocation kill-switch: if /admins/{uid} exists and is inactive or revoked,
+    // Single-read resource inspection helpers (let bindings prevent macro re-evaluation of get())
+    // Synchronous revocation kill-switch: if /admins/{uid} exists with active != true or status == 'revoked',
     // administrative access is denied immediately even if a 1-hour JWT still carries admin claims.
-    function isAdmin() {
-      return isVerified() &&
-        evaluateIsAdmin(
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)),
-          request.auth.uid
+    function evaluateIsAdmin(adminRes, uid) {
+      let d = adminRes.data;
+      return d.get('active', false) == true &&
+        d.get('status', 'active') != 'revoked' && (
+          (d.get('uid', uid) == uid && d.get('role', '') in ['super_admin', 'admin', 'curator_admin']) ||
+          hasVerifiedAdminClaim()
         );
+    }
+
+    function evaluateIsSuperAdmin(adminRes, uid) {
+      let d = adminRes.data;
+      return d.get('active', false) == true &&
+        d.get('status', 'active') != 'revoked' && (
+          (d.get('uid', uid) == uid && d.get('role', '') == 'super_admin') ||
+          request.auth.token.get('role', '') == 'super_admin'
+        );
+    }
+
+    function isAdmin() {
+      let hasDoc = exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isVerified() && (
+        (hasDoc && evaluateIsAdmin(get(/databases/$(database)/documents/admins/$(request.auth.uid)), request.auth.uid)) ||
+        (!hasDoc && hasVerifiedAdminClaim())
+      );
     }
 
     // Only out-of-band IAM-bootstrapped super_admin can grant or revoke subordinate admin records.
     function isSuperAdmin() {
-      return isVerified() &&
-        evaluateIsSuperAdmin(
-          get(/databases/$(database)/documents/admins/$(request.auth.uid)),
-          request.auth.uid
-        );
+      let hasDoc = exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isVerified() && (
+        (hasDoc && evaluateIsSuperAdmin(get(/databases/$(database)/documents/admins/$(request.auth.uid)), request.auth.uid)) ||
+        (!hasDoc && request.auth.token.get('role', '') == 'super_admin')
+      );
     }
 
     function isZineOwnerResource(rawZineRes, uid) {
@@ -1160,7 +1141,7 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isVerified()
         && isValidHandleFormat(handleKey)
-        && (existing().uid == request.auth.uid || isFounderCurator() || isAdmin());
+        && (existing().uid == request.auth.uid || isAdmin());
     }
 
     // Complete authored account/Tailor state. Legacy /users documents remain compatible.
@@ -1594,7 +1575,7 @@ service cloud.firestore {
 
     match /foundational_overrides/{editionId} {
       allow get: if isValidId(editionId) && existing().editionId is string && existing().editionId.size() >= 1;
-      allow list: if resource.data.editionId is string && resource.data.editionId.size() >= 1;
+      allow list: if resource.data.featured in [true, false];
       allow create: if (isFounderCurator() || isAdmin()) && isValidId(editionId) && isValidFoundationalOverride(incoming(), editionId)
         && incoming().updatedAt == request.time;
       allow update: if (isFounderCurator() || isAdmin()) && isValidId(editionId) && isValidFoundationalOverride(incoming(), editionId)
@@ -2746,6 +2727,29 @@ service cloud.firestore {
         );
     }
 
+    function isOfficialHouseWelcomeTarget(rawUsernameRes, pairData, callerUid) {
+      let u = rawUsernameRes;
+      return u != null
+        && u.data.uid is string
+        && isValidId(u.data.uid)
+        && u.data.uid != callerUid
+        && !exists(/databases/$(database)/documents/users/$(u.data.uid)/blocks/$(callerUid))
+        && (
+          (pairData.userA == callerUid && pairData.userB == u.data.uid && pairData.handleB == 'mimigawd') ||
+          (pairData.userB == callerUid && pairData.userA == u.data.uid && pairData.handleA == 'mimigawd')
+        );
+    }
+
+    function isOfficialHouseWelcomeFriendship(pairData, callerUid) {
+      return pairData.sourceRequestId == 'house_welcome_mimigawd'
+        && exists(/databases/$(database)/documents/usernames/mimigawd)
+        && isOfficialHouseWelcomeTarget(
+          get(/databases/$(database)/documents/usernames/mimigawd),
+          pairData,
+          callerUid
+        );
+    }
+
     match /public_curators/{userId} {
       allow get: if isSignedIn() && isValidId(userId)
         && (existing().discoverable == true || existing().uid == request.auth.uid || isAdmin());
@@ -2868,10 +2872,13 @@ service cloud.firestore {
         && isValidFriendship(incoming(), pairId)
         && (incoming().userA == request.auth.uid || incoming().userB == request.auth.uid)
         && incoming().createdAt == request.time
-        && isAcceptedRequestMatchingPair(
-          getAfter(/databases/$(database)/documents/friend_requests_v2/$(incoming().sourceRequestId)),
-          incoming(),
-          request.auth.uid
+        && (
+          isOfficialHouseWelcomeFriendship(incoming(), request.auth.uid) ||
+          isAcceptedRequestMatchingPair(
+            getAfter(/databases/$(database)/documents/friend_requests_v2/$(incoming().sourceRequestId)),
+            incoming(),
+            request.auth.uid
+          )
         );
       allow update: if false;
       allow delete: if isVerified() && isValidId(pairId)
@@ -3377,7 +3384,7 @@ service cloud.firestore {
 
     match /stage_curations/{editionId} {
       allow get: if isValidId(editionId) && existing().editionId is string;
-      allow list: if resource.data.editionId is string;
+      allow list: if resource.data.action in ['spotlight', 'hidden'];
       allow create, update: if isValidId(editionId) && isAdmin()
         && isValidStageCuration(incoming(), editionId)
         && incoming().curatorUid == request.auth.uid
@@ -3387,7 +3394,7 @@ service cloud.firestore {
 
     match /curator_tier_grants/{targetUid} {
       allow get: if isSignedIn() && isValidId(targetUid) && (request.auth.uid == targetUid || isAdmin());
-      allow list: if isAdmin() && resource.data.targetUid is string;
+      allow list: if isAdmin() && resource.data.status in ['active', 'revoked'];
       allow create, update: if isValidId(targetUid) && isAdmin()
         && isValidTierGrant(incoming(), targetUid)
         && incoming().updatedAt == request.time

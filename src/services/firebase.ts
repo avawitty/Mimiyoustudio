@@ -1573,7 +1573,13 @@ export const fetchFoundationalOverridesFromCloud = async (): Promise<
 > => {
   const local = getFoundationalOverrides();
   try {
-    const snap = await getDocs(query(collection(db, 'foundational_overrides'), limit(12)));
+    const snap = await getDocs(
+      query(
+        collection(db, 'foundational_overrides'),
+        where('featured', 'in', [true, false]),
+        limit(12)
+      )
+    );
     snap.docs.forEach((d) => {
       const data = d.data();
       if (data?.editionId) {

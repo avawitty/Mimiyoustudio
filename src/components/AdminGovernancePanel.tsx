@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Shield, ShieldCheck, UserPlus, Sparkles, Loader2, RefreshCw, Ban, Search } from 'lucide-react';
+import { Shield, ShieldCheck, UserPlus, Sparkles, Loader2, RefreshCw, Ban, Search, Copy, Check } from 'lucide-react';
 import { useUser } from '../contexts/UserContext';
 import { lookupCuratorByHandle } from '../services/socialGraphService';
 import {
@@ -48,8 +48,10 @@ export const AdminGovernancePanel: React.FC = () => {
     getLocalManagedCurators()
   );
 
+  const [copiedUid, setCopiedUid] = useState(false);
+
   const loadGrants = useCallback(async () => {
-    if (!isAdminCurator) return;
+    if (!isAdminCurator || !adminRole) return;
     setIsLoadingGrants(true);
     try {
       const list = await listTierGrantsFromCloud();
@@ -59,17 +61,27 @@ export const AdminGovernancePanel: React.FC = () => {
     } finally {
       setIsLoadingGrants(false);
     }
-  }, [isAdminCurator]);
+  }, [isAdminCurator, adminRole]);
 
   useEffect(() => {
-    if (isAdminCurator && subTab === 'grants') {
+    if (isAdminCurator && adminRole && subTab === 'grants') {
       void loadGrants();
     }
-  }, [isAdminCurator, subTab, loadGrants]);
+  }, [isAdminCurator, adminRole, subTab, loadGrants]);
 
   if (!isAdminCurator || !user || user.isAnonymous) {
     return null;
   }
+
+  const handleCopyAdminUid = async () => {
+    try {
+      await navigator.clipboard.writeText(user.uid);
+      setCopiedUid(true);
+      window.setTimeout(() => setCopiedUid(false), 1800);
+    } catch {
+      // Ignore clipboard restrictions
+    }
+  };
 
   const resolveInputToUid = async (raw: string): Promise<{ uid: string; handle: string } | null> => {
     const trimmed = raw.trim();
@@ -288,6 +300,37 @@ export const AdminGovernancePanel: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {!adminRole && (
+        <div
+          role="status"
+          className="p-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 space-y-2 leading-relaxed"
+        >
+          <p className="font-medium">
+            {!user.emailVerified
+              ? 'Email verification required for Firestore admin access.'
+              : 'Firestore admin record not detected for this account.'}
+          </p>
+          <p>
+            {!user.emailVerified
+              ? 'Verify your account email and reload so Firestore Security Rules can authorize admin reads and writes.'
+              : 'Your session is recognized as admin, but Firestore rules require an active /admins/{uid} document in the memeindex database (with active: true, status: "active", and role: "super_admin") or a verified Firebase admin claim.'}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <code className="px-2 py-1 rounded bg-black/5 dark:bg-white/10 font-mono text-[10.5px]">
+              /admins/{user.uid}
+            </code>
+            <button
+              type="button"
+              onClick={() => void handleCopyAdminUid()}
+              className="px-2.5 py-1 rounded-lg border border-amber-600/35 font-mono text-[10px] uppercase tracking-wider inline-flex items-center gap-1 hover:bg-amber-500/15 cursor-pointer"
+            >
+              {copiedUid ? <Check size={11} /> : <Copy size={11} />}
+              <span>{copiedUid ? 'Copied UID' : 'Copy UID'}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div

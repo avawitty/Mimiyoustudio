@@ -237,7 +237,7 @@ export async function getServerAdminRole(uid?: string | null): Promise<ServerAdm
           return null;
         }
         const docRole = typeof data?.role === 'string' ? data.role : '';
-        if (data?.active === true && data?.status === 'active') {
+        if (data?.active === true && data?.status !== 'revoked') {
           if (docRole === 'super_admin') return 'super_admin';
           if (docRole === 'admin') return claimSuperAdmin ? 'super_admin' : 'admin';
           if (docRole === 'curator_admin') {
@@ -387,7 +387,11 @@ function saveCachedStageCurations(map: Record<string, StageCurationRecord>): voi
 export async function fetchStageCurationsFromCloud(): Promise<Record<string, StageCurationRecord>> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'stage_curations'), orderBy('updatedAt', 'desc'), limit(200))
+      query(
+        collection(db, 'stage_curations'),
+        where('action', 'in', ['spotlight', 'hidden']),
+        limit(200)
+      )
     );
     const next: Record<string, StageCurationRecord> = {};
     snap.forEach((docSnap) => {
@@ -498,7 +502,11 @@ export async function fetchMyActiveTierGrant(uid: string): Promise<CuratorTierGr
 
 export async function listTierGrantsFromCloud(): Promise<CuratorTierGrantRecord[]> {
   const snap = await getDocs(
-    query(collection(db, 'curator_tier_grants'), orderBy('updatedAt', 'desc'), limit(100))
+    query(
+      collection(db, 'curator_tier_grants'),
+      where('status', 'in', ['active', 'revoked']),
+      limit(100)
+    )
   );
   const rows: CuratorTierGrantRecord[] = [];
   snap.forEach((docSnap) => {
@@ -619,7 +627,7 @@ export async function fetchEditorialDispatchesFromCloud(
     const colRef = collection(db, 'editorial_dispatches');
     const q = includeArchived
       ? query(colRef, orderBy('updatedAt', 'desc'), limit(50))
-      : query(colRef, where('status', '==', 'published'), orderBy('updatedAt', 'desc'), limit(50));
+      : query(colRef, where('status', '==', 'published'), limit(50));
     const snap = await getDocs(q);
     const items: EditorialDispatchRecord[] = [];
     snap.forEach((docSnap) => {

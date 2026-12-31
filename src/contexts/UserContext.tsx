@@ -61,6 +61,11 @@ import {
 } from '../utils/founderAndTierDiscernment';
 import { clearByokSessionKey, hydrateAccountByokVault } from '../utils/byokVault';
 import { isConstrainedMobileBrowser, isSafeBootMode } from '../utils/mobileRuntime';
+import {
+  ensureDefaultMimigawdConnection,
+  hasPendingMimigawdWelcome,
+  markPendingMimigawdWelcome,
+} from '../services/socialGraphService';
 
 export interface CheckoutStatusBanner {
   tone: 'success' | 'info' | 'warning' | 'error';
@@ -322,6 +327,8 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await migrateLocalArchivesToAccount(previousGuest.uid, fbUser.uid).catch(() => {});
           }
         } else {
+          // Brand-new cloud signup (Google or Email): queue one-time @mimigawd house welcome connection
+          markPendingMimigawdWelcome(fbUser.uid);
           next = sameAccount || {
             ...(previousGuest || createDefaultGhostProfile()), uid: fbUser.uid,
             handle: coerceSafeFallbackUsername(
@@ -483,6 +490,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const registerWithEmail = async (email: string, password: string) => {
     const guest = profileRef.current;
     const result = await signUpWithEmail(email, password);
+    markPendingMimigawdWelcome(result.user.uid);
     if (guest?.uid.startsWith('ghost_')) {
       await migrateTailorIdentity(guest.uid, result.user.uid).catch(() => {});
       await migrateWorkspaceIdentity(guest.uid, result.user.uid).catch(() => {});
@@ -526,6 +534,7 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const linkAccount = async () => {
     const guest = profileRef.current;
     const result = await linkGoogleAccount();
+    markPendingMimigawdWelcome(result.user.uid);
     setUser({
       uid: result.user.uid,
       email: result.user.email || undefined,
@@ -564,6 +573,19 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     },
     [user?.uid, updateProfile]
   );
+
+  // One-time auto-add of @mimigawd for newly signed-up verified accounts
+  useEffect(() => {
+    if (!isSignedInCloudAccount || !user?.uid || !user?.emailVerified || !profile?.handle) return;
+    if (!hasPendingMimigawdWelcome(user.uid)) return;
+
+    void ensureDefaultMimigawdConnection({
+      uid: user.uid,
+      handle: profile.handle,
+      displayName: profile.handle ? `@${profile.handle}` : 'Curator',
+      avatarUrl: profile.photoURL,
+    });
+  }, [isSignedInCloudAccount, user?.uid, user?.emailVerified, profile?.handle, profile?.photoURL]);
 
   // Automatic local-archive cloud push + cross-device refresh when switching between phone & desktop
   useEffect(() => {
