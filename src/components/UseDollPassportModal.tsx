@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Loader2,
   RotateCcw,
+  Share2,
   Sparkles,
   Upload,
   UserCheck,
@@ -16,11 +17,69 @@ import {
   attachUploadedImageToDollPassport,
   registerDollManifestationAndStamp,
 } from '../utils/dollPassport';
+import {
+  dataUrlToBlob,
+  renderDollPassportShareCardDataUrl,
+} from '../utils/dollPassportShareCard';
 import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import {
   imageUrlToBase64,
   translateVisualAssetWithProvider,
 } from '../services/geminiService';
+
+const PRIVATE_CAST_STORAGE_PREFIX = 'mimi_private_passport_casts_v1_';
+
+export function loadPrivatePassportCastOverrides(uid: string): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(`${PRIVATE_CAST_STORAGE_PREFIX}${uid || 'guest'}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function savePrivatePassportCastOverride(
+  uid: string,
+  plateKey: string,
+  imageUrl: string
+): Record<string, string> {
+  const current = loadPrivatePassportCastOverrides(uid);
+  const next = { ...current, [plateKey]: imageUrl };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        `${PRIVATE_CAST_STORAGE_PREFIX}${uid || 'guest'}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // ignore storage quota limits cleanly
+    }
+  }
+  return next;
+}
+
+export function removePrivatePassportCastOverride(
+  uid: string,
+  plateKey: string
+): Record<string, string> {
+  const current = loadPrivatePassportCastOverrides(uid);
+  const next = { ...current };
+  delete next[plateKey];
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        `${PRIVATE_CAST_STORAGE_PREFIX}${uid || 'guest'}`,
+        JSON.stringify(next)
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return next;
+}
 
 export interface DollPassportPlateTarget {
   /** Unique identifier for this plate (e.g. plateCode, plate id, or ref id). */
@@ -160,6 +219,7 @@ interface UseDollPassportModalProps {
   isOpen: boolean;
   target: DollPassportPlateTarget | null;
   uid: string;
+  creatorHandle?: string;
   currentOverrideUrl?: string;
   onClose: () => void;
   onApplyToPlate?: (imageUrl: string) => void;
@@ -171,6 +231,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
   isOpen,
   target,
   uid,
+  creatorHandle,
   currentOverrideUrl,
   onClose,
   onApplyToPlate,
@@ -192,6 +253,8 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
   const [savedToPassport, setSavedToPassport] = useState(false);
   const [appliedToPlate, setAppliedToPlate] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [shareCardUrl, setShareCardUrl] = useState<string | null>(null);
+  const [isBuildingShareCard, setIsBuildingShareCard] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -205,6 +268,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     setShowOriginal(false);
     setCustomDirection('');
     setLocalUploadUrl(null);
+    setShareCardUrl(null);
   }, [isOpen, target?.plateKey, currentOverrideUrl]);
 
   useEffect(() => {
@@ -439,6 +503,63 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     document.body.removeChild(link);
   };
 
+  const handleBuildShareCard = async () => {
+    if (!generatedUrl || isBuildingShareCard) return;
+    setIsBuildingShareCard(true);
+    setGenerationError(null);
+    try {
+      const cardDataUrl = await renderDollPassportShareCardDataUrl({
+        imageUrl: generatedUrl,
+        headline: target.headline,
+        editionTitle: target.editionTitle,
+        plateCode: target.plateCode,
+        creatorHandle,
+        dollName: selectedDoll?.name,
+        dollTag: selectedDoll?.starTag,
+      });
+      setShareCardUrl(cardDataUrl);
+    } catch {
+      setGenerationError('Could not render the share card right now. Try downloading the image directly.');
+    } finally {
+      setIsBuildingShareCard(false);
+    }
+  };
+
+  const handleDownloadShareCard = () => {
+    if (!shareCardUrl) return;
+    const link = document.createElement('a');
+    link.href = shareCardUrl;
+    const safeName = (target.plateCode || target.headline || 'mimi-passport')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 48);
+    link.download = `${safeName}-mimi-share-card.png`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleNativeShareCard = async () => {
+    if (!shareCardUrl) return;
+    try {
+      const blob = dataUrlToBlob(shareCardUrl);
+      const file = new File([blob], 'mimi-doll-passport-card.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `${target.headline} · Mimi Doll Passport`,
+          text: creatorHandle
+            ? `Cast inside the Omni Loop on Mimi (@${creatorHandle.replace(/^@+/, '')})`
+            : 'Cast inside the Omni Loop on Mimi',
+        });
+        return;
+      }
+    } catch {
+      // fall through to clean download
+    }
+    handleDownloadShareCard();
+  };
+
   return (
     <div
       role="dialog"
@@ -511,28 +632,77 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
             </div>
 
             {generatedUrl && (
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDownload}
+                    className="flex-1 min-h-[36px] px-3 rounded-full border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Download size={12} />
+                    <span>Download</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSavingManifestation || savedToPassport || !uid}
+                    onClick={() => void handleSaveToPassport()}
+                    className="flex-1 min-h-[36px] px-3 rounded-full border border-[#0D7A53] bg-[#0D7A53]/10 hover:bg-[#0D7A53] hover:text-white text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                  >
+                    {isSavingManifestation ? (
+                      <Loader2 size={12} className="animate-spin" />
+                    ) : (
+                      <Check size={12} />
+                    )}
+                    <span>{savedToPassport ? 'Saved' : 'Save to Passport'}</span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={handleDownload}
-                  className="flex-1 min-h-[36px] px-3 rounded-full border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  data-testid="create-passport-share-card-btn"
+                  disabled={isBuildingShareCard}
+                  onClick={() => void handleBuildShareCard()}
+                  className="w-full min-h-[38px] px-3.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#0D7A53] text-[#141413] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
                 >
-                  <Download size={12} />
-                  <span>Download</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isSavingManifestation || savedToPassport || !uid}
-                  onClick={() => void handleSaveToPassport()}
-                  className="flex-1 min-h-[36px] px-3 rounded-full border border-[#0D7A53] bg-[#0D7A53]/10 hover:bg-[#0D7A53] hover:text-white text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
-                >
-                  {isSavingManifestation ? (
+                  {isBuildingShareCard ? (
                     <Loader2 size={12} className="animate-spin" />
                   ) : (
-                    <Check size={12} />
+                    <Share2 size={12} className="text-[#0D7A53]" />
                   )}
-                  <span>{savedToPassport ? 'Saved' : 'Save to Passport'}</span>
+                  <span>{shareCardUrl ? 'Refresh Share Card' : 'Create Optional Share Card (4:5)'}</span>
                 </button>
+
+                {shareCardUrl && (
+                  <div className="rounded-[14px] border border-[#E5E0D8] bg-[#FAF8F5] p-3 space-y-2.5">
+                    <div className="flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.14em] text-[#6E6A63]">
+                      <span>Share Card Preview</span>
+                      <span>Private until you share</span>
+                    </div>
+                    <img
+                      src={shareCardUrl}
+                      alt="Doll Passport Share Card preview"
+                      className="w-full rounded-[10px] border border-[#E5E0D8] shadow-xs"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDownloadShareCard}
+                        className="flex-1 min-h-[34px] px-3 rounded-full bg-[#141413] text-white font-mono text-[9px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Download size={11} />
+                        <span>Download Card</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleNativeShareCard()}
+                        className="flex-1 min-h-[34px] px-3 rounded-full bg-[#0D7A53] text-white font-mono text-[9px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 size={11} />
+                        <span>Share</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

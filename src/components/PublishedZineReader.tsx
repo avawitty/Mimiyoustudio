@@ -23,6 +23,9 @@ import {
   UseDollPassportModal,
   UseDollPassportTag,
   isOmniLoopZine,
+  loadPrivatePassportCastOverrides,
+  removePrivatePassportCastOverride,
+  savePrivatePassportCastOverride,
 } from './UseDollPassportModal';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
@@ -520,6 +523,21 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [showQrModal, setShowQrModal] = useState(false);
   const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
   const [dollPassportPlateOverrides, setDollPassportPlateOverrides] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    const editionPrefix = `${zine?.slug || zine?.id || 'omni'}-plate-`;
+    const saved = loadPrivatePassportCastOverrides(uid);
+    const matched: Record<number, string> = {};
+    for (const [key, url] of Object.entries(saved)) {
+      if (key.startsWith(editionPrefix)) {
+        const idx = Number(key.slice(editionPrefix.length));
+        if (Number.isInteger(idx) && idx >= 0 && typeof url === 'string' && url) {
+          matched[idx] = url;
+        }
+      }
+    }
+    setDollPassportPlateOverrides(matched);
+  }, [uid, zine?.slug, zine?.id]);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
   const [spreadTransitionStyle, setSpreadTransitionStyle] = useState<SpreadTransitionStyle>(() => {
@@ -3305,7 +3323,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     >
                       {activePlate.imageUrl ? (
                         <figure className="space-y-2.5 my-auto">
-                          <div className="relative overflow-hidden border border-neutral-200 bg-neutral-950">
+                          <div className="relative overflow-hidden rounded-[14px] border border-[#E5E0D8] bg-neutral-950">
                             <OracleManifestImage
                               src={dollPassportPlateOverrides[boundedPlateIdx] || activePlate.imageUrl}
                               alt={activePlate.headline}
@@ -5158,6 +5176,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         isOpen={Boolean(dollPassportTarget)}
         target={dollPassportTarget}
         uid={uid}
+        creatorHandle={profile?.handle}
         currentOverrideUrl={
           dollPassportTarget?.plateIndex !== undefined
             ? dollPassportPlateOverrides[dollPassportTarget.plateIndex]
@@ -5166,6 +5185,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         onClose={() => setDollPassportTarget(null)}
         onApplyToPlate={(imageUrl) => {
           if (dollPassportTarget?.plateIndex !== undefined) {
+            savePrivatePassportCastOverride(uid, dollPassportTarget.plateKey, imageUrl);
             setDollPassportPlateOverrides((prev) => ({
               ...prev,
               [dollPassportTarget.plateIndex!]: imageUrl,
@@ -5174,6 +5194,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         }}
         onResetPlate={() => {
           if (dollPassportTarget?.plateIndex !== undefined) {
+            removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
             setDollPassportPlateOverrides((prev) => {
               const next = { ...prev };
               delete next[dollPassportTarget.plateIndex!];

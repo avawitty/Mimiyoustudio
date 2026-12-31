@@ -3959,7 +3959,7 @@ export const UserProfileView: React.FC = () => {
                       setFeedbackMessage('MCP client configuration copied to clipboard.');
                       setTimeout(() => setCopiedMcpConfig(false), 2000);
                     }}
-                    className="px-2.5 py-1 border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-full border border-nous-border bg-nous-surface hover:border-[#0D7A53] font-mono text-[10px] uppercase tracking-wider text-nous-text inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {copiedMcpConfig ? <Check size={11} className="text-[#0D7A53]" /> : <Copy size={11} />}
                     <span>{copiedMcpConfig ? 'Copied Config' : 'Copy MCP Config'}</span>
@@ -3975,7 +3975,7 @@ export const UserProfileView: React.FC = () => {
                       {mcpSyncState.scribeDrafts.slice(0, 8).map((draft) => (
                         <div
                           key={draft.id}
-                          className="px-3 py-2 border border-nous-border/70 bg-nous-surface flex items-start justify-between gap-2 text-xs"
+                          className="px-3.5 py-2.5 rounded-[12px] border border-nous-border/70 bg-nous-surface flex items-start justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
                             <div className="font-serif text-nous-text truncate">{draft.title}</div>

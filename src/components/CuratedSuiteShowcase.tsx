@@ -52,7 +52,11 @@ import {
   UseDollPassportModal,
   UseDollPassportTag,
   isOmniLoopZine,
+  loadPrivatePassportCastOverrides,
+  removePrivatePassportCastOverride,
+  savePrivatePassportCastOverride,
 } from './UseDollPassportModal';
+import { FirstTimeDollPassportPrompt } from './FirstTimeDollPassportPrompt';
 
 interface CuratedSuiteShowcaseProps {
   collection: CuratedCollectionManifest;
@@ -77,6 +81,7 @@ interface CuratedSuiteShowcaseProps {
   }) => void;
   onCanonMintSuccess?: (record: MimiCanonMintRecord) => void;
   onBridgeToDarkroom?: (recipe: TreatmentRecipe) => void;
+  onOpenDollPassport?: () => void;
   fallbackCoverSvg: (title: string, tone: string) => string;
 }
 
@@ -98,6 +103,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   onSendCanonSpinOffToStudio,
   onCanonMintSuccess,
   onBridgeToDarkroom,
+  onOpenDollPassport,
   fallbackCoverSvg,
 }) => {
   const [isAcquiring, setIsAcquiring] = useState(false);
@@ -109,7 +115,9 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
   const [suiteFramingMode, setSuiteFramingMode] = useState<SuiteFramingMode>('slot_native');
   const [suiteFrameFit, setSuiteFrameFit] = useState<ProsceniumFrameFit>('cover');
   const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
-  const [passportCoverOverrides, setPassportCoverOverrides] = useState<Record<string, string>>({});
+  const [passportCoverOverrides, setPassportCoverOverrides] = useState<Record<string, string>>(() =>
+    loadPrivatePassportCastOverrides(uid)
+  );
   const [slotFramingOverrides, setSlotFramingOverrides] = useState<
     Record<string, ProsceniumFramingId>
   >({});
@@ -188,17 +196,17 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
       <article
         id={`suite-${collection.slug}`}
         data-testid={`curated-series-card-${collection.slug}`}
-        className={`border bg-nous-surface text-nous-text transition-colors ${
+        className={`rounded-[22px] border bg-white text-[#141413] shadow-[0_12px_36px_-24px_rgba(20,20,19,0.16)] overflow-hidden transition-colors ${
           isHighlighted
             ? 'border-[#109E6C] ring-1 ring-[#109E6C]/30'
-            : 'border-nous-border'
+            : 'border-[#E5E0D8]'
         }`}
       >
         {/* Suite Masthead */}
-        <div className="p-6 sm:p-8 lg:p-10 border-b border-nous-border space-y-6">
+        <div className="p-6 sm:p-8 lg:p-10 border-b border-[#ECE7DF] space-y-6 bg-[#FFFFFF]">
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
             <div className="flex items-start gap-4 max-w-3xl">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 border border-nous-border bg-nous-base flex items-center justify-center shrink-0">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-[14px] border border-[#E5E0D8] bg-[#FAF8F5] flex items-center justify-center shrink-0">
                 <EditorialEmblemMark
                   symbolKind="geometric_seal"
                   symbolKey={collection.emblemSymbolKey || 'house_press_aperture'}
@@ -258,7 +266,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                   data-testid={`acquire-suite-enclosure-${collection.slug}`}
                   disabled={isSuiteAcquired || isAcquiring}
                   onClick={handleAcquire}
-                  className={`min-h-[42px] px-5 py-2.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[42px] px-5 py-2.5 rounded-full font-mono text-[10px] font-semibold uppercase tracking-[0.16em] flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                     isSuiteAcquired
                       ? 'bg-[#0D7A53] text-white'
                       : 'bg-[#109E6C] hover:bg-[#0D7A53] text-white'
@@ -281,7 +289,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     type="button"
                     data-testid={`suite-reference-films-btn-${collection.slug}`}
                     onClick={() => setIsFilmDrawerOpen((prev) => !prev)}
-                    className="min-h-[40px] px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-4 py-2 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Film size={12} />
                     <span>Reference Films</span>
@@ -293,7 +301,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                   type="button"
                   data-testid={`suite-brand-space-btn-${collection.slug}`}
                   onClick={() => setIsBrandDrawerOpen(true)}
-                  className="min-h-[40px] px-3.5 py-2 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[40px] px-4 py-2 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.15em] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Explore Brand Space</span>
                   <ArrowRight size={11} />
@@ -520,8 +528,18 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
           </div>
         )}
 
+        {/* Guided first-time Doll Passport setup prompt */}
+        {hasCanonSlots && (
+          <div className="px-6 sm:px-8 lg:px-10 pt-6 bg-[#FAF8F5]/60">
+            <FirstTimeDollPassportPrompt
+              uid={uid}
+              onOpenDollPassport={onOpenDollPassport}
+            />
+          </div>
+        )}
+
         {/* Three-Column Edition Gallery */}
-        <div className="p-6 sm:p-8 lg:p-10 grid md:grid-cols-3 gap-6">
+        <div className="p-6 sm:p-8 lg:p-10 grid md:grid-cols-3 gap-6 bg-[#FAF8F5]/60">
           {editions.map((ed, index) => {
             const edEnclosure = buildMonographEnclosureManifest(ed);
             const emblem = ed.content?.editorialEmblem;
@@ -542,7 +560,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
               <div
                 key={ed.id}
                 data-testid={`curated-edition-card-${ed.slug || ed.id}`}
-                className="border border-nous-border bg-nous-base flex flex-col justify-between overflow-hidden"
+                className="rounded-[18px] border border-[#E5E0D8] bg-white shadow-[0_8px_24px_-18px_rgba(20,20,19,0.16)] flex flex-col justify-between overflow-hidden"
               >
                 <div>
                   {/* Proscenium-Framed Monograph Cover / Active Reference Frame */}
@@ -641,10 +659,10 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                                   [ed.slug!]: plate.id,
                                 }));
                               }}
-                              className={`w-11 h-11 shrink-0 overflow-hidden border transition-all cursor-pointer bg-[#141413] ${
+                              className={`w-11 h-11 rounded-[10px] shrink-0 overflow-hidden border transition-all cursor-pointer bg-[#141413] ${
                                 isSelected
                                   ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]'
-                                  : 'border-nous-border opacity-75 hover:opacity-100 hover:border-nous-text'
+                                  : 'border-[#E5E0D8] opacity-75 hover:opacity-100 hover:border-[#141413]'
                               }`}
                             >
                               {resolveCdnMediaUrl(plate.assetUrl, { width: 240, quality: 76 }) && (
@@ -737,12 +755,12 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                 </div>
 
                 {/* Distinct Edition Actions (Read · Build & Mint · Reinterpret · Fork) */}
-                <div className="px-5 py-4 border-t border-nous-border/70 flex flex-wrap items-center gap-2">
+                <div className="px-5 py-4 border-t border-[#ECE7DF] flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     data-testid={`open-curated-edition-${ed.slug || ed.id}`}
                     onClick={() => onOpenEdition(ed)}
-                    className="min-h-[38px] px-3 py-2 bg-nous-text text-nous-base font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                    className="min-h-[36px] px-3.5 py-2 rounded-full bg-[#141413] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   >
                     <BookOpen size={11} />
                     <span>Read Edition</span>
@@ -761,7 +779,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                           initialTab: 'build',
                         })
                       }
-                      className="min-h-[38px] px-3 py-2 bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[36px] px-3.5 py-2 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Award size={11} />
                       <span>Build &amp; Mint</span>
@@ -772,7 +790,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                     type="button"
                     data-testid={`reinterpret-curated-edition-${ed.slug || ed.id}`}
                     onClick={() => onReinterpretEdition(ed)}
-                    className="min-h-[38px] px-3 py-2 border border-[#109E6C] text-[#0D7A53] dark:text-emerald-300 hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[36px] px-3.5 py-2 rounded-full border border-[#109E6C] text-[#0D7A53] hover:bg-[#109E6C] hover:text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <Sparkles size={11} />
                     <span>Reinterpret</span>
@@ -783,7 +801,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
                       type="button"
                       data-testid={`fork-curated-edition-${ed.slug || ed.id}`}
                       onClick={() => onForkEdition(ed)}
-                      className="min-h-[38px] px-2.5 py-2 border border-nous-border text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[9.5px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[36px] px-3 py-2 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] text-[#524E48] hover:text-[#141413] hover:border-[#141413] font-mono text-[9.5px] uppercase tracking-[0.14em] flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                       title="Clone editable structural cadence into a private Studio draft"
                     >
                       <GitFork size={11} />
@@ -872,6 +890,7 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
         isOpen={Boolean(dollPassportTarget)}
         target={dollPassportTarget}
         uid={uid}
+        creatorHandle={creatorHandle}
         currentOverrideUrl={
           dollPassportTarget?.plateKey
             ? passportCoverOverrides[dollPassportTarget.plateKey]
@@ -880,21 +899,19 @@ export const CuratedSuiteShowcase: React.FC<CuratedSuiteShowcaseProps> = ({
         onClose={() => setDollPassportTarget(null)}
         onApplyToPlate={(url) => {
           if (dollPassportTarget?.plateKey) {
-            setPassportCoverOverrides((prev) => ({
-              ...prev,
-              [dollPassportTarget.plateKey]: url,
-            }));
+            setPassportCoverOverrides(
+              savePrivatePassportCastOverride(uid, dollPassportTarget.plateKey, url)
+            );
           }
         }}
         onResetPlate={() => {
           if (dollPassportTarget?.plateKey) {
-            setPassportCoverOverrides((prev) => {
-              const next = { ...prev };
-              delete next[dollPassportTarget.plateKey];
-              return next;
-            });
+            setPassportCoverOverrides(
+              removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey)
+            );
           }
         }}
+        onOpenDollPassport={onOpenDollPassport}
       />
     </>
   );

@@ -45,6 +45,9 @@ import {
   UseDollPassportModal,
   UseDollPassportTag,
   isOmniLoopZine,
+  loadPrivatePassportCastOverrides,
+  removePrivatePassportCastOverride,
+  savePrivatePassportCastOverride,
 } from './UseDollPassportModal';
 
 /**
@@ -625,7 +628,10 @@ const StandardDollPassportCastingPlateCard: React.FC<{
   const [passportFeedback, setPassportFeedback] = useState<string | null>(null);
   const [isSyncingPassport, setIsSyncingPassport] = useState<boolean>(false);
   const [isFaceModalOpen, setIsFaceModalOpen] = useState<boolean>(false);
-  const [castOverrideUrl, setCastOverrideUrl] = useState<string | null>(null);
+  const [castOverrideUrl, setCastOverrideUrl] = useState<string | null>(() => {
+    const saved = loadPrivatePassportCastOverrides(uid)[`casting-${plate.plateCode}`];
+    return saved || null;
+  });
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -887,9 +893,9 @@ const StandardDollPassportCastingPlateCard: React.FC<{
     <section
       id="doll-passport-casting-plate"
       data-testid="reader-doll-casting-plate"
-      className="rounded-[15px] border border-[#141413] bg-white overflow-hidden scroll-mt-24"
+      className="rounded-[20px] border border-[#E5E0D8] bg-white shadow-[0_10px_30px_-20px_rgba(20,20,19,0.16)] overflow-hidden scroll-mt-24"
     >
-      <div className="px-6 sm:px-8 py-4 bg-[#FAF8F5] border-b border-[#D8D3CA] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
+      <div className="px-6 sm:px-8 py-4 bg-[#FAF8F5] border-b border-[#ECE7DF] flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] uppercase tracking-[0.22em]">
         <span className="text-[#0D7A53] font-semibold">{plate.plateCode}</span>
         {plate.accountMotifTag && (
           <span className="text-[#524E48]">{plate.accountMotifTag}</span>
@@ -1102,7 +1108,7 @@ const StandardDollPassportCastingPlateCard: React.FC<{
               type="button"
               data-testid="reader-cast-in-studio-btn"
               onClick={handleCastInStudio}
-              className="px-4 py-2.5 bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-4 py-2.5 rounded-full bg-[#109E6C] hover:bg-[#0D7A53] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Sparkles size={13} />
               <span>{stagedNotice ? 'Opening Studio…' : 'Cast in Studio'}</span>
@@ -1111,7 +1117,7 @@ const StandardDollPassportCastingPlateCard: React.FC<{
             <button
               type="button"
               onClick={() => void handleCopyPrompt()}
-              className="px-4 py-2.5 border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.16em] flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               {copied ? <Check size={12} className="text-[#0D7A53]" /> : <Copy size={12} />}
               <span>{copied ? 'Prompt Copied' : 'Copy Casting Prompt'}</span>
@@ -1120,7 +1126,7 @@ const StandardDollPassportCastingPlateCard: React.FC<{
             <button
               type="button"
               onClick={onOpenDollPassport}
-              className="px-4 py-2.5 border border-[#D8D3CA] bg-[#FAF8F5] hover:border-[#141413] text-[#3E3B36] font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer"
+              className="px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#3E3B36] font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer"
             >
               {dolls.length > 0 ? 'Manage Doll Passport' : 'Set Up Doll Passport'}
             </button>
@@ -1148,8 +1154,14 @@ const StandardDollPassportCastingPlateCard: React.FC<{
         uid={uid}
         currentOverrideUrl={castOverrideUrl || undefined}
         onClose={() => setIsFaceModalOpen(false)}
-        onApplyToPlate={(url) => setCastOverrideUrl(url)}
-        onResetPlate={() => setCastOverrideUrl(null)}
+        onApplyToPlate={(url) => {
+          savePrivatePassportCastOverride(uid, `casting-${plate.plateCode}`, url);
+          setCastOverrideUrl(url);
+        }}
+        onResetPlate={() => {
+          removePrivatePassportCastOverride(uid, `casting-${plate.plateCode}`);
+          setCastOverrideUrl(null);
+        }}
         onOpenDollPassport={onOpenDollPassport}
       />
     </section>
@@ -1190,7 +1202,7 @@ export const ContinuumGossipDispatchesSection: React.FC<{
           <article
             key={item.id}
             data-testid={`continuum-dispatch-${item.slug}`}
-            className="border border-[#D8D3CA] bg-white p-6 flex flex-col justify-between gap-5 hover:border-[#141413] transition-colors"
+            className="rounded-[18px] border border-[#E5E0D8] bg-white shadow-[0_8px_24px_-18px_rgba(20,20,19,0.12)] p-6 flex flex-col justify-between gap-5 hover:border-[#141413] transition-colors"
           >
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[9.5px] uppercase tracking-[0.2em]">

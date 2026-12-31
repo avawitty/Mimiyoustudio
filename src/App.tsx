@@ -2165,6 +2165,15 @@ const MainApp: React.FC<MainAppProps> = ({
                   setAppState(AppState.IDLE);
                 }}
                 onBridgeToScry={handleLaunchScryWithSeed}
+                onOpenDollPassport={() => {
+                  setViewMode('profile');
+                  setAppState(AppState.IDLE);
+                  window.setTimeout(() => {
+                    window.dispatchEvent(
+                      new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
+                    );
+                  }, 120);
+                }}
               />
             )}
             {viewMode === 'archive' && (

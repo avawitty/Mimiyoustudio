@@ -175,6 +175,7 @@ interface ProsceniumViewProps {
   onBridgeToStudio?: (payload: SeasonalStudioBridgePayload, mode: 'studio' | 'zine') => void;
   onBridgeToDarkroom?: (recipe: TreatmentRecipe) => void;
   onBridgeToScry?: (seedQuery: string) => void;
+  onOpenDollPassport?: () => void;
 }
 
 export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
@@ -184,6 +185,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
   onBridgeToStudio,
   onBridgeToDarkroom,
   onBridgeToScry,
+  onOpenDollPassport,
 }) => {
   const { user, profile, isAdminCurator } = useUser();
   const uid = user?.uid || profile?.uid || 'ghost_user';
@@ -2335,6 +2337,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       isHighlighted={focusedSuiteSlug === collection.slug}
                       uid={uid}
                       creatorHandle={handle}
+                      onOpenDollPassport={onOpenDollPassport}
                       onAcquireCompleteEnclosure={async () => {
                         for (const recipe of packRecipes) {
                           await saveCompleteTreatmentRecipe(uid, recipe);

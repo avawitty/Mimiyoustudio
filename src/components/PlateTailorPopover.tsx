@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  Upload,
   UserRound,
   X,
 } from 'lucide-react';
@@ -20,11 +21,16 @@ import {
   DollRecord,
   PlatePromptVersion,
   PlateReference,
+  PlateReferenceStrength,
+  PlateReferenceUsage,
+  SpecimenKind,
   SpecimenRecord,
   ToneTag,
   TreatmentRecipe,
+  VisualReferenceRole,
 } from '../types';
 import { getLocalDolls, getLocalSpecimens } from '../services/localArchive';
+import { createFirestoreSafeImageDataUrl } from '../utils/imageNormalization';
 import {
   buildPlateReferenceFromDoll,
   buildPlateReferenceFromSpecimen,
@@ -32,6 +38,180 @@ import {
   RefinementSuggestionSource,
 } from '../utils/plateRefinementSuggestions';
 import { PromptVersionHistoryDropdown } from './PromptVersionHistoryDropdown';
+
+interface ReferenceTypeOption {
+  role: VisualReferenceRole;
+  label: string;
+  shortLabel: string;
+  kind: SpecimenKind;
+  usage: PlateReferenceUsage[];
+  strength: PlateReferenceStrength;
+  preserveDirective: string;
+  excludeDirective?: string;
+}
+
+const REFERENCE_IMAGE_TYPE_OPTIONS: ReadonlyArray<ReferenceTypeOption> = [
+  {
+    role: 'image',
+    label: 'Image Ref',
+    shortLabel: 'IMG',
+    kind: 'object',
+    usage: ['image'],
+    strength: 'balanced',
+    preserveDirective: 'reference visual details, framing, and mood from this image',
+  },
+  {
+    role: 'object',
+    label: 'Object Ref',
+    shortLabel: 'OBJ',
+    kind: 'object',
+    usage: ['image'],
+    strength: 'strong',
+    preserveDirective: 'preserve the exact recognizable form, silhouette, and details of this object',
+  },
+  {
+    role: 'character',
+    label: 'Character Ref',
+    shortLabel: 'CHAR',
+    kind: 'character',
+    usage: ['image', 'text'],
+    strength: 'strong',
+    preserveDirective: 'preserve facial likeness, hair, and character identity from this portrait',
+  },
+  {
+    role: 'garment',
+    label: 'Wardrobe Ref',
+    shortLabel: 'WARD',
+    kind: 'garment',
+    usage: ['image', 'style'],
+    strength: 'strong',
+    preserveDirective: 'preserve garment silhouette, tailoring, fabric drape, and styling details',
+  },
+  {
+    role: 'style',
+    label: 'Inspiration',
+    shortLabel: 'INSP',
+    kind: 'concept',
+    usage: ['style'],
+    strength: 'balanced',
+    preserveDirective: 'draw visual inspiration from mood, lighting, atmosphere, and visual language',
+    excludeDirective: 'do not copy literal people, objects, or exact scenery from this inspiration image',
+  },
+  {
+    role: 'material',
+    label: 'Material Ref',
+    shortLabel: 'MAT',
+    kind: 'texture',
+    usage: ['image', 'style'],
+    strength: 'balanced',
+    preserveDirective: 'transfer surface texture, weave, finish, and tactile materiality',
+  },
+  {
+    role: 'composition',
+    label: 'Composition / Scene',
+    shortLabel: 'SCENE',
+    kind: 'place',
+    usage: ['image'],
+    strength: 'balanced',
+    preserveDirective: 'follow the camera framing, spatial layout, perspective, and environmental setting',
+  },
+  {
+    role: 'palette',
+    label: 'Palette Ref',
+    shortLabel: 'PAL',
+    kind: 'palette',
+    usage: ['style'],
+    strength: 'balanced',
+    preserveDirective: 'match the color harmony, contrast range, and chromatic mood',
+  },
+  {
+    role: 'brand',
+    label: 'Brand Ref',
+    shortLabel: 'BRAND',
+    kind: 'artwork',
+    usage: ['image', 'style'],
+    strength: 'balanced',
+    preserveDirective: 'preserve graphic motifs, emblem language, and house visual cues',
+  },
+  {
+    role: 'editorial',
+    label: 'Editorial Ref',
+    shortLabel: 'EDIT',
+    kind: 'artwork',
+    usage: ['style'],
+    strength: 'balanced',
+    preserveDirective: 'echo the editorial art direction, tonal poise, and publication polish',
+  },
+];
+
+function getReferenceTypeOption(role?: VisualReferenceRole): ReferenceTypeOption {
+  return (
+    REFERENCE_IMAGE_TYPE_OPTIONS.find((opt) => opt.role === role) ||
+    REFERENCE_IMAGE_TYPE_OPTIONS[0]
+  );
+}
+
+function buildHandleFromFileName(fileName: string, role: VisualReferenceRole): string {
+  const baseName = fileName.replace(/\.[^/.]+$/, '').trim() || 'reference';
+  const slug =
+    baseName
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'reference';
+  return role === 'character' ? `@${slug}` : `*${slug}`;
+}
+
+function buildUploadedPlateReference(params: {
+  dataUrl: string;
+  fileName: string;
+  role: VisualReferenceRole;
+}): PlateReference {
+  const meta = getReferenceTypeOption(params.role);
+  const displayName =
+    params.fileName.replace(/\.[^/.]+$/, '').replace(/[-_]+/g, ' ').trim() ||
+    `Uploaded ${meta.label}`;
+  const uniqueId = `upload_ref_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  return {
+    specimenId: uniqueId,
+    handle: buildHandleFromFileName(params.fileName, params.role),
+    displayName,
+    kind: meta.kind,
+    sourceChamber: 'upload',
+    sourceCollection: 'uploaded_reference',
+    thumbnailUrl: params.dataUrl,
+    usage: [...meta.usage],
+    strength: meta.strength,
+    translationRole: meta.role,
+    roleAssignmentOrigin: 'explicit',
+    activeForGeneration: true,
+    preserveDirectives: [meta.preserveDirective],
+    ...(meta.excludeDirective ? { excludeDirectives: [meta.excludeDirective] } : {}),
+    allowGeneration: true,
+    allowPublication: false,
+    visibility: 'private',
+  };
+}
+
+function applyReferenceType(ref: PlateReference, role: VisualReferenceRole): PlateReference {
+  const meta = getReferenceTypeOption(role);
+  const isUploaded = ref.sourceChamber === 'upload';
+  const bareHandle = ref.handle.replace(/^[*@]+/, '');
+  const nextHandle = isUploaded
+    ? `${role === 'character' ? '@' : '*'}${bareHandle}`
+    : ref.handle;
+  return {
+    ...ref,
+    handle: nextHandle,
+    kind: meta.kind,
+    usage: [...meta.usage],
+    strength: meta.strength,
+    translationRole: meta.role,
+    roleAssignmentOrigin: 'explicit',
+    preserveDirectives: [meta.preserveDirective],
+    excludeDirectives: meta.excludeDirective ? [meta.excludeDirective] : undefined,
+  };
+}
 
 export interface PlateWriteUpDraft {
   headline?: string;
@@ -140,6 +320,7 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
   onClose,
 }) => {
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'prompt' | 'references' | 'writeup'>('prompt');
   const [refSubTab, setRefSubTab] = useState<'specimens' | 'dolls' | 'treatments'>('specimens');
   const [refSearch, setRefSearch] = useState('');
@@ -151,6 +332,10 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
   const [bodyCopy, setBodyCopy] = useState(writeUp?.bodyCopy || '');
   const [savedFeedback, setSavedFeedback] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
+  const [uploadDefaultRole, setUploadDefaultRole] = useState<VisualReferenceRole>('image');
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   useEffect(() => {
     setHeadline(writeUp?.headline || '');
@@ -163,6 +348,8 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
       setActiveTab('prompt');
       setRefSearch('');
       setSavedFeedback(false);
+      setUploadError(null);
+      setIsDragOver(false);
       return;
     }
     try {
@@ -368,6 +555,59 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
     onReferencesChange(references.filter((r) => r.specimenId !== specimenId));
   };
 
+  const handleChangeReferenceType = (specimenId: string, nextRole: VisualReferenceRole) => {
+    if (!onReferencesChange) return;
+    onReferencesChange(
+      references.map((r) => (r.specimenId === specimenId ? applyReferenceType(r, nextRole) : r))
+    );
+  };
+
+  const handleUploadFiles = async (fileList: FileList | File[] | null) => {
+    if (!onReferencesChange || !fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    setUploadError(null);
+    setIsUploading(true);
+    try {
+      const created: PlateReference[] = [];
+      for (const file of files) {
+        const isHeic = /\.(heic|heif)$/i.test(file.name || '');
+        if (!file.type.startsWith('image/') && !isHeic) {
+          throw new Error(`"${file.name}" is not a supported image file.`);
+        }
+        const safe = await createFirestoreSafeImageDataUrl(file, {
+          maxEdge: 1200,
+          maxDataUrlChars: 350_000,
+        });
+        created.push(
+          buildUploadedPlateReference({
+            dataUrl: safe.dataUrl,
+            fileName: file.name || 'uploaded-reference.jpg',
+            role: uploadDefaultRole,
+          })
+        );
+      }
+      if (created.length > 0) {
+        onReferencesChange([...references, ...created]);
+        setActiveTab('references');
+      }
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not process the selected image.'
+      );
+    } finally {
+      setIsUploading(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const triggerFilePicker = () => {
+    if (!onReferencesChange || isUploading) return;
+    setUploadError(null);
+    fileInputRef.current?.click();
+  };
+
   const handleSelectVersion = (version: PlatePromptVersion, includeWriteUp: boolean) => {
     if (includeWriteUp) {
       if (version.headline !== undefined) setHeadline(version.headline);
@@ -417,8 +657,18 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
         left: position?.left ?? 24,
         width: 'min(540px, calc(100vw - 24px))',
       }}
-      className="no-print z-[70] rounded-2xl border border-black/15 dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-[#141413] dark:text-zinc-100 shadow-2xl overflow-visible animate-in fade-in zoom-in-95 duration-150"
+      className="no-print z-[70] rounded-[20px] border border-[#E5E0D8] dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 text-[#141413] dark:text-zinc-100 shadow-2xl overflow-visible animate-in fade-in zoom-in-95 duration-150"
     >
+      {/* Hidden multi-file uploader for direct image references */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        multiple
+        onChange={(e) => void handleUploadFiles(e.target.files)}
+        className="hidden"
+        data-testid={`plate-tailor-upload-input-${plateTestKey}`}
+      />
       {/* Header */}
       <div className="flex items-start justify-between gap-3 px-4 pt-3.5 pb-3 border-b border-black/10 dark:border-white/10">
         <div className="min-w-0 space-y-0.5">
@@ -547,47 +797,91 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
               />
             </div>
 
-            {/* Active Linked Reference Tags (quick handle insertion) */}
+            {/* Active Linked Reference Tags (quick handle insertion + image type selector) */}
             {references.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-sans text-zinc-500 dark:text-zinc-400">
-                    Linked references (click to cite in prompt)
+                    Linked references (click handle to cite in prompt)
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('references')}
-                    className="text-[11px] font-sans text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer"
-                  >
-                    Manage
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {references.map((ref) => (
-                    <span
-                      key={ref.specimenId}
-                      className="inline-flex items-center gap-1 rounded-md border border-black/12 dark:border-white/12 bg-white dark:bg-zinc-900 pl-2 pr-1 py-0.5 text-[11px] font-mono text-zinc-800 dark:text-zinc-200"
-                    >
+                  <div className="flex items-center gap-2">
+                    {onReferencesChange && (
                       <button
                         type="button"
-                        onClick={() => handleInsertHandle(ref.handle)}
-                        title={`Insert ${ref.handle} into prompt`}
-                        className="hover:text-[#0D7A53] dark:hover:text-emerald-400 cursor-pointer"
+                        onClick={triggerFilePicker}
+                        disabled={isUploading}
+                        data-testid={`plate-tailor-prompt-upload-btn-${plateTestKey}`}
+                        className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
                       >
-                        {ref.handle}
+                        {isUploading ? <Loader2 size={11} className="animate-spin" /> : <Upload size={11} />}
+                        <span>Upload</span>
                       </button>
-                      {onReferencesChange && (
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('references')}
+                      className="text-[11px] font-sans text-zinc-600 dark:text-zinc-300 hover:text-[#0D7A53] hover:underline cursor-pointer"
+                    >
+                      Manage
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {references.map((ref) => {
+                    const thumb = ref.thumbnailUrl?.trim() ? ref.thumbnailUrl.trim() : null;
+                    const activeRole = ref.translationRole || 'image';
+                    return (
+                      <span
+                        key={ref.specimenId}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E0D8] dark:border-white/15 bg-white dark:bg-zinc-900 pl-1 pr-1.5 py-0.5 text-[11px] text-zinc-800 dark:text-zinc-200 shadow-2xs"
+                      >
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={ref.displayName || ref.handle}
+                            className="w-4 h-4 rounded-full object-cover shrink-0 border border-black/10"
+                          />
+                        )}
                         <button
                           type="button"
-                          onClick={() => handleRemoveReference(ref.specimenId)}
-                          aria-label={`Remove ${ref.displayName || ref.handle}`}
-                          className="p-0.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                          onClick={() => handleInsertHandle(ref.handle)}
+                          title={`Insert ${ref.handle} into prompt`}
+                          className="font-mono hover:text-[#0D7A53] dark:hover:text-emerald-400 cursor-pointer truncate max-w-[110px]"
                         >
-                          <X size={10} />
+                          {ref.handle}
                         </button>
-                      )}
-                    </span>
-                  ))}
+                        {onReferencesChange && (
+                          <select
+                            aria-label={`Reference type for ${ref.displayName || ref.handle}`}
+                            value={activeRole}
+                            onChange={(e) =>
+                              handleChangeReferenceType(
+                                ref.specimenId,
+                                e.target.value as VisualReferenceRole
+                              )
+                            }
+                            className="rounded-full border border-[#0D7A53]/25 bg-[#E6F7F0]/70 dark:bg-[#0D7A53]/20 px-1.5 py-0.5 text-[9.5px] font-sans font-medium text-[#0D7A53] dark:text-emerald-300 focus:outline-none focus:border-[#0D7A53] cursor-pointer"
+                          >
+                            {REFERENCE_IMAGE_TYPE_OPTIONS.map((opt) => (
+                              <option key={opt.role} value={opt.role}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        {onReferencesChange && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveReference(ref.specimenId)}
+                            aria-label={`Remove ${ref.displayName || ref.handle}`}
+                            className="p-0.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                          >
+                            <X size={10} />
+                          </button>
+                        )}
+                      </span>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -639,10 +933,25 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
               </div>
             </div>
 
-            {/* Subtle inline link to attach assets if none linked yet */}
+            {/* Subtle inline link to upload or attach assets if none linked yet */}
             {references.length === 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] font-sans text-zinc-500 dark:text-zinc-400">
                 <span>Anchor this plate with:</span>
+                {onReferencesChange && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={triggerFilePicker}
+                      disabled={isUploading}
+                      data-testid={`plate-tailor-prompt-upload-empty-btn-${plateTestKey}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E6F7F0] dark:bg-[#0D7A53]/25 border border-[#0D7A53]/30 px-2.5 py-0.5 text-[#0D7A53] dark:text-emerald-300 font-medium hover:bg-[#0D7A53] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {isUploading ? <Loader2 size={10} className="animate-spin" /> : <Upload size={10} />}
+                      <span>Upload Image</span>
+                    </button>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -677,62 +986,186 @@ export const PlateTailorPopover: React.FC<PlateTailorPopoverProps> = ({
                 </button>
               </div>
             )}
+            {uploadError && (
+              <p role="alert" className="text-[11px] font-sans text-rose-600 dark:text-rose-400">
+                {uploadError}
+              </p>
+            )}
           </>
         )}
 
         {activeTab === 'references' && (
           <div className="space-y-3">
-            {/* Active bound references strip */}
+            {/* Direct Image Reference Upload Dropzone */}
+            {onReferencesChange && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(true);
+                }}
+                onDragLeave={() => setIsDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragOver(false);
+                  void handleUploadFiles(e.dataTransfer.files);
+                }}
+                data-testid={`plate-tailor-upload-dropzone-${plateTestKey}`}
+                className={`rounded-[16px] border border-dashed p-3 transition-colors ${
+                  isDragOver
+                    ? 'border-[#0D7A53] bg-[#E6F7F0]/60 dark:bg-[#0D7A53]/15'
+                    : 'border-[#D8D1C6] dark:border-white/20 bg-white dark:bg-zinc-900'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-[#E6F7F0] dark:bg-[#0D7A53]/20 text-[#0D7A53] dark:text-emerald-300 flex items-center justify-center shrink-0">
+                      {isUploading ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-sans font-semibold text-[#141413] dark:text-zinc-100 leading-tight">
+                        {isUploading ? 'Processing image...' : 'Upload reference image'}
+                      </p>
+                      <p className="text-[10.5px] font-sans text-zinc-500 dark:text-zinc-400 truncate">
+                        JPG, PNG, WebP, HEIC · tag type directly on each photo
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      aria-label="Default type for uploaded reference image"
+                      data-testid={`plate-tailor-upload-default-type-${plateTestKey}`}
+                      value={uploadDefaultRole}
+                      onChange={(e) =>
+                        setUploadDefaultRole(e.target.value as VisualReferenceRole)
+                      }
+                      className="rounded-full border border-[#E5E0D8] dark:border-white/15 bg-[#FAF8F5] dark:bg-zinc-950 px-2.5 py-1.5 text-[11px] font-sans text-[#141413] dark:text-zinc-100 focus:outline-none focus:border-[#0D7A53] cursor-pointer"
+                    >
+                      {REFERENCE_IMAGE_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.role} value={opt.role}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={isUploading}
+                      onClick={triggerFilePicker}
+                      data-testid={`plate-tailor-upload-btn-${plateTestKey}`}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A53] hover:bg-[#0A6243] text-white px-3 py-1.5 text-[11px] font-sans font-semibold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Upload size={11} />
+                      <span>Upload</span>
+                    </button>
+                  </div>
+                </div>
+                {uploadError && (
+                  <p role="alert" className="mt-2 text-[11px] font-sans text-rose-600 dark:text-rose-400">
+                    {uploadError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Active bound references with per-image type selector */}
             {references.length > 0 && (
-              <div className="space-y-1.5 pb-2.5 border-b border-black/10 dark:border-white/10">
+              <div className="space-y-2 pb-2.5 border-b border-black/10 dark:border-white/10">
                 <span className="block text-[11px] font-sans font-medium text-zinc-600 dark:text-zinc-300">
                   Attached to this plate ({references.length})
                 </span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-1 gap-2">
                   {references.map((ref) => {
                     const thumb = ref.thumbnailUrl?.trim() ? ref.thumbnailUrl.trim() : null;
+                    const activeRole = ref.translationRole || 'image';
+                    const roleMeta = getReferenceTypeOption(activeRole);
                     return (
                       <div
                         key={ref.specimenId}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#0D7A53]/35 bg-[#E6F7F0]/60 dark:bg-[#0D7A53]/15 pl-1 pr-1.5 py-1 text-[11px] max-w-full"
+                        data-testid={`plate-tailor-attached-ref-${ref.specimenId}`}
+                        className="flex items-center justify-between gap-2.5 rounded-[16px] border border-[#E5E0D8] dark:border-white/12 bg-white dark:bg-zinc-900 p-2 shadow-2xs"
                       >
-                        {thumb ? (
-                          <img
-                            src={thumb}
-                            alt={ref.displayName || ref.handle}
-                            className="w-5 h-5 rounded object-cover shrink-0 border border-black/10"
-                          />
-                        ) : (
-                          <span className="w-5 h-5 rounded bg-black/5 dark:bg-white/10 flex items-center justify-center shrink-0">
-                            {ref.kind === 'character' ? (
-                              <UserRound size={11} className="text-[#0D7A53]" />
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="relative w-12 h-12 shrink-0">
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt={ref.displayName || ref.handle}
+                                className="w-12 h-12 rounded-[12px] object-cover border border-black/10"
+                              />
                             ) : (
-                              <Archive size={11} className="text-[#0D7A53]" />
+                              <div className="w-12 h-12 rounded-[12px] bg-[#FAF8F5] dark:bg-white/10 flex items-center justify-center border border-black/10">
+                                {ref.kind === 'character' ? (
+                                  <UserRound size={16} className="text-[#0D7A53]" />
+                                ) : (
+                                  <Archive size={16} className="text-[#0D7A53]" />
+                                )}
+                              </div>
                             )}
-                          </span>
-                        )}
-                        <span className="font-sans font-medium text-[#141413] dark:text-zinc-100 truncate max-w-[120px]">
-                          {ref.displayName || ref.handle}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            handleInsertHandle(ref.handle);
-                            setActiveTab('prompt');
-                          }}
-                          title={`Insert ${ref.handle} into prompt`}
-                          className="font-mono text-[10px] text-[#0D7A53] dark:text-emerald-400 hover:underline cursor-pointer shrink-0"
-                        >
-                          +{ref.handle}
-                        </button>
+                            <span className="absolute bottom-0.5 left-0.5 right-0.5 rounded-[6px] bg-black/70 text-white text-[8px] font-mono uppercase tracking-wider text-center leading-tight py-0.5 pointer-events-none">
+                              {roleMeta.shortLabel}
+                            </span>
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-xs font-serif font-medium text-[#141413] dark:text-zinc-100 truncate">
+                                {ref.displayName || ref.handle}
+                              </span>
+                              {ref.sourceChamber === 'upload' && (
+                                <span className="rounded-full bg-[#FAF8F5] dark:bg-white/10 border border-[#E5E0D8] dark:border-white/10 px-1.5 py-0.5 text-[9px] font-sans text-zinc-500 dark:text-zinc-400 shrink-0">
+                                  Uploaded
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {onReferencesChange ? (
+                                <select
+                                  aria-label={`Image type for ${ref.displayName || ref.handle}`}
+                                  data-testid={`plate-tailor-ref-type-${ref.specimenId}`}
+                                  value={activeRole}
+                                  onChange={(e) =>
+                                    handleChangeReferenceType(
+                                      ref.specimenId,
+                                      e.target.value as VisualReferenceRole
+                                    )
+                                  }
+                                  className="rounded-full border border-[#0D7A53]/30 bg-[#E6F7F0]/75 dark:bg-[#0D7A53]/20 px-2.5 py-0.5 text-[10.5px] font-sans font-medium text-[#0D7A53] dark:text-emerald-300 focus:outline-none focus:border-[#0D7A53] cursor-pointer"
+                                >
+                                  {REFERENCE_IMAGE_TYPE_OPTIONS.map((opt) => (
+                                    <option key={opt.role} value={opt.role}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <span className="rounded-full border border-[#0D7A53]/30 bg-[#E6F7F0]/75 px-2 py-0.5 text-[10px] font-sans font-medium text-[#0D7A53]">
+                                  {roleMeta.label}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleInsertHandle(ref.handle);
+                                  setActiveTab('prompt');
+                                }}
+                                title={`Insert ${ref.handle} into prompt`}
+                                className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400 hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer shrink-0"
+                              >
+                                +{ref.handle}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
                         {onReferencesChange && (
                           <button
                             type="button"
                             onClick={() => handleRemoveReference(ref.specimenId)}
                             aria-label={`Detach ${ref.displayName || ref.handle}`}
-                            className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer shrink-0"
+                            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-zinc-900 hover:bg-black/5 dark:hover:text-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
                           >
-                            <X size={11} />
+                            <X size={13} />
                           </button>
                         )}
                       </div>

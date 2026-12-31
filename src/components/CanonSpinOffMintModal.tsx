@@ -517,12 +517,12 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-6xl max-h-[94vh] bg-nous-surface text-nous-text border border-nous-border flex flex-col overflow-hidden my-auto">
+      <div className="w-full max-w-6xl max-h-[94vh] rounded-[22px] bg-white text-[#141413] border border-[#E5E0D8] shadow-2xl flex flex-col overflow-hidden my-auto">
         {/* Modal Masthead */}
-        <header className="px-5 sm:px-7 py-4 border-b border-nous-border flex flex-wrap items-center justify-between gap-4 bg-nous-base">
+        <header className="px-5 sm:px-7 py-4 border-b border-[#ECE7DF] flex flex-wrap items-center justify-between gap-4 bg-[#FAF8F5]">
           <div className="min-w-0 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tracking-[0.2em] text-nous-subtle tabular-nums">
-              <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
+            <div className="flex flex-wrap items-center gap-x-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#6E6A63] tabular-nums">
+              <span className="text-[#0D7A53] font-semibold">
                 {slot.slotCode}
               </span>
               <span aria-hidden="true">·</span>
@@ -530,21 +530,21 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
               <span aria-hidden="true">·</span>
               <span>{activeFraming.label} ({activeFraming.ratioLabel})</span>
             </div>
-            <h3 className="font-serif italic text-2xl sm:text-3xl text-nous-text leading-tight">
+            <h3 className="font-serif italic text-2xl sm:text-3xl text-[#141413] leading-tight">
               {slot.title}
             </h3>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="flex items-center border border-nous-border bg-nous-surface p-0.5">
+            <div className="flex items-center rounded-full border border-[#E5E0D8] bg-white p-1">
               <button
                 type="button"
                 data-testid="canon-modal-tab-build"
                 onClick={() => setActiveTab('build')}
-                className={`px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-full font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'build'
-                    ? 'bg-nous-text text-nous-base font-semibold'
-                    : 'text-nous-subtle hover:text-nous-text'
+                    ? 'bg-[#141413] text-white font-semibold'
+                    : 'text-[#6E6A63] hover:text-[#141413]'
                 }`}
               >
                 Build &amp; Spin Off
@@ -553,10 +553,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 type="button"
                 data-testid="canon-modal-tab-mint"
                 onClick={() => setActiveTab('mint')}
-                className={`px-3.5 py-2 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3.5 py-1.5 rounded-full font-mono text-[10px] uppercase tracking-[0.14em] transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'mint'
                     ? 'bg-[#0D7A53] text-white font-semibold'
-                    : 'text-nous-subtle hover:text-nous-text'
+                    : 'text-[#6E6A63] hover:text-[#141413]'
                 }`}
               >
                 Mint Your Part
@@ -567,7 +567,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close canon workshop"
-              className="w-10 h-10 border border-nous-border bg-nous-surface hover:border-nous-text flex items-center justify-center text-nous-text transition-colors cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full border border-[#E5E0D8] bg-white hover:border-[#141413] flex items-center justify-center text-[#141413] transition-colors cursor-pointer shrink-0"
             >
               <X size={16} />
             </button>
@@ -625,7 +625,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 </div>
               </div>
 
-              <div className="border border-nous-border overflow-hidden">
+              <div className="rounded-[14px] border border-[#E5E0D8] overflow-hidden shadow-xs">
                 <ProsceniumPlateFrame
                   framingId={framingId}
                   fit={frameFit}
@@ -680,10 +680,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         setUploadedImageUrl(null);
                         setHasManualPrompt(false);
                       }}
-                      className={`group text-left border transition-colors cursor-pointer overflow-hidden bg-nous-surface ${
+                      className={`group text-left rounded-[10px] border transition-colors cursor-pointer overflow-hidden bg-white ${
                         isActive
                           ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]'
-                          : 'border-nous-border hover:border-nous-text'
+                          : 'border-[#E5E0D8] hover:border-[#141413]'
                       }`}
                     >
                       <div className="aspect-square bg-[#141413] overflow-hidden">
@@ -726,7 +726,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 <button
                   type="button"
                   onClick={() => uploadInputRef.current?.click()}
-                  className="px-3.5 py-2.5 border border-nous-border bg-nous-surface hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.16em] text-nous-text inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  className="px-4 py-2 rounded-full border border-[#E5E0D8] bg-white hover:border-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] text-[#141413] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <Upload size={12} />
                   <span>Upload Your Own Plate / Ref</span>
@@ -834,10 +834,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                           type="button"
                           data-testid={`canon-framing-opt-${opt.id}`}
                           onClick={() => handleChangeFraming(opt.id)}
-                          className={`px-2.5 py-2.5 text-left border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
+                          className={`px-3 py-2.5 rounded-[12px] text-left border transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
                             selected
-                              ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-nous-text'
-                              : 'border-nous-border bg-nous-base text-nous-subtle hover:border-nous-text hover:text-nous-text'
+                              ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-[#141413]'
+                              : 'border-[#E5E0D8] bg-[#FAF8F5] text-[#6E6A63] hover:border-[#141413] hover:text-[#141413]'
                           }`}
                         >
                           <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] leading-tight">
@@ -941,10 +941,10 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                                 setSelections((prev) => ({ ...prev, [mod.id]: opt.id }));
                                 setHasManualPrompt(false);
                               }}
-                              className={`px-3 py-2.5 text-left border font-sans text-xs transition-colors cursor-pointer ${
+                              className={`px-3.5 py-2.5 rounded-[12px] text-left border font-sans text-xs transition-colors cursor-pointer ${
                                 selected
-                                  ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-nous-text font-medium'
-                                  : 'border-nous-border bg-nous-base text-nous-subtle hover:border-nous-text hover:text-nous-text'
+                                  ? 'border-[#0D7A53] bg-[#0D7A53]/10 text-[#141413] font-medium'
+                                  : 'border-[#E5E0D8] bg-[#FAF8F5] text-[#524E48] hover:border-[#141413] hover:text-[#141413]'
                               }`}
                             >
                               {opt.label}
@@ -1010,13 +1010,13 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 )}
 
                 {/* Primary Spin-Off Actions */}
-                <div className="pt-2 border-t border-nous-border flex flex-wrap items-center gap-2.5">
+                <div className="pt-3 border-t border-[#ECE7DF] flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     data-testid="canon-generate-spinoff-btn"
                     disabled={isGenerating}
                     onClick={() => void handleGenerateSpinOff()}
-                    className="min-h-[44px] px-4 py-2.5 bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="min-h-[42px] px-5 py-2.5 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     {isGenerating ? (
                       <Loader2 size={13} className="animate-spin" />
@@ -1034,7 +1034,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     type="button"
                     data-testid="canon-copy-prompt-btn"
                     onClick={() => void handleCopyPrompt()}
-                    className="min-h-[44px] px-4 py-2.5 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    className="min-h-[42px] px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {copiedPrompt ? (
                       <Check size={12} className="text-[#0D7A53]" />
@@ -1058,7 +1058,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         });
                         onClose();
                       }}
-                      className="min-h-[44px] px-4 py-2.5 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                      className="min-h-[42px] px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <span>Open in Studio</span>
                       <ArrowRight size={12} />
@@ -1069,7 +1069,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                     type="button"
                     data-testid="canon-proceed-to-mint-btn"
                     onClick={() => setActiveTab('mint')}
-                    className="min-h-[44px] px-4 py-2.5 bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap ml-auto"
+                    className="min-h-[42px] px-5 py-2.5 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap ml-auto"
                   >
                     <Award size={13} />
                     <span>Mint Your Part →</span>
@@ -1092,7 +1092,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 </div>
 
                 {/* Live Accession Proof Preview */}
-                <div className="p-5 border border-nous-border bg-nous-base space-y-4">
+                <div className="p-5 rounded-[16px] border border-[#E5E0D8] bg-[#FAF8F5] space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-nous-border font-mono text-[10px] uppercase tracking-[0.18em] tabular-nums">
                     <span className="text-[#0D7A53] dark:text-emerald-300 font-semibold">
                       {mintedRecord
@@ -1154,12 +1154,12 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         value={editionTitle}
                         onChange={(e) => setEditionTitle(e.target.value)}
                         placeholder={`${slot.title} — Your Study`}
-                        className="w-full min-h-[44px] px-3.5 py-2 border border-nous-border bg-nous-base text-sm font-serif italic text-nous-text focus:outline-none focus:border-[#0D7A53]"
+                        className="w-full min-h-[44px] px-3.5 py-2 rounded-[12px] border border-[#E5E0D8] bg-[#FAF8F5] text-sm font-serif italic text-[#141413] focus:outline-none focus:border-[#0D7A53]"
                       />
                     </label>
 
                     <label className="space-y-1.5 block">
-                      <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-nous-subtle block">
+                      <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#6E6A63] block">
                         Curator Inscription / Canon Note (Optional)
                       </span>
                       <textarea
@@ -1168,7 +1168,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         value={inscription}
                         onChange={(e) => setInscription(e.target.value)}
                         placeholder="Add a brief dedication or curatorial note sealed into your provenance certificate…"
-                        className="w-full p-3.5 border border-nous-border bg-nous-base text-xs font-sans text-nous-text leading-relaxed focus:outline-none focus:border-[#0D7A53]"
+                        className="w-full p-3.5 rounded-[12px] border border-[#E5E0D8] bg-[#FAF8F5] text-xs font-sans text-[#141413] leading-relaxed focus:outline-none focus:border-[#0D7A53]"
                       />
                     </label>
 
@@ -1178,7 +1178,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         data-testid="canon-confirm-mint-btn"
                         disabled={isMinting}
                         onClick={() => void handleMintCanonPart()}
-                        className="min-h-[44px] px-5 py-3 bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                        className="min-h-[44px] px-5 py-3 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
                       >
                         {isMinting ? (
                           <Loader2 size={13} className="animate-spin" />
@@ -1191,7 +1191,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setActiveTab('build')}
-                        className="min-h-[44px] px-4 py-2.5 border border-nous-border bg-nous-base hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] cursor-pointer whitespace-nowrap"
                       >
                         ← Back to Prompt Builder
                       </button>
@@ -1200,23 +1200,23 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                 ) : (
                   <div
                     data-testid="canon-mint-success-card"
-                    className="p-5 border border-[#0D7A53] bg-[#0D7A53]/5 space-y-4"
+                    className="p-5 rounded-[16px] border border-[#0D7A53] bg-[#0D7A53]/5 space-y-4"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-emerald-300 font-semibold inline-flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] font-semibold inline-flex items-center gap-1.5">
                         <Check size={13} />
                         <span>Minted &amp; Archived to Pocket</span>
                       </span>
-                      <span className="font-mono text-[10px] text-nous-subtle tabular-nums">
+                      <span className="font-mono text-[10px] text-[#6E6A63] tabular-nums">
                         {mintedRecord.accessionCode}
                       </span>
                     </div>
 
                     <div className="space-y-1">
-                      <div className="font-serif italic text-xl text-nous-text">
+                      <div className="font-serif italic text-xl text-[#141413]">
                         {mintedRecord.title}
                       </div>
-                      <div className="font-mono text-[10px] text-nous-subtle">
+                      <div className="font-mono text-[10px] text-[#6E6A63]">
                         {mintedRecord.framingLabel} ({mintedRecord.aspectRatio}) · SHA-256: {mintedRecord.provenanceHash}
                       </div>
                     </div>
@@ -1226,7 +1226,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                         type="button"
                         data-testid="canon-download-cert-btn"
                         onClick={() => handleDownloadCertificate(mintedRecord)}
-                        className="min-h-[44px] px-4 py-2.5 bg-nous-text text-nous-base font-mono text-[10px] font-semibold uppercase tracking-[0.16em] inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] px-4 py-2.5 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                       >
                         <Download size={12} />
                         <span>Download Certificate (SVG)</span>
@@ -1235,7 +1235,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleCopyProvenanceReceipt(mintedRecord)}
-                        className="min-h-[44px] px-4 py-2.5 border border-nous-border bg-nous-surface hover:border-nous-text text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                       >
                         {copiedReceipt ? (
                           <Check size={12} className="text-[#0D7A53]" />
@@ -1251,7 +1251,7 @@ export const CanonSpinOffMintModal: React.FC<CanonSpinOffMintModalProps> = ({
                           setMintedRecord(null);
                           setActiveTab('build');
                         }}
-                        className="min-h-[44px] px-4 py-2.5 border border-nous-border bg-nous-base hover:border-nous-text text-nous-subtle hover:text-nous-text font-mono text-[10px] uppercase tracking-[0.16em] cursor-pointer whitespace-nowrap"
+                        className="min-h-[44px] px-4 py-2.5 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] text-[#6E6A63] hover:text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] cursor-pointer whitespace-nowrap"
                       >
                         Create Another Spin-Off
                       </button>
