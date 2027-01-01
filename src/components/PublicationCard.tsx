@@ -28,7 +28,7 @@ import { useUser } from '../contexts/UserContext';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 import { formatBridgedVersionLabel, resolveZineContinuumBridge } from '../utils/continuumBridge';
-import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl, resolveZineCoverUrl } from '../services/mediaCdn';
 import {
   buildPublicCompiledPromptBlock,
   extractZineDossierSummary,
@@ -134,10 +134,11 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     }
   };
 
-  const coverUrl =
-    zine.coverImageUrl?.trim() ||
-    zine.content?.pages?.[0]?.originalMediaUrl?.trim() ||
-    createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial');
+  const coverFallbackSvg = useMemo(
+    () => createEditorialSvgDataUri(zine.title || 'Untitled Publication', zine.tone || 'Editorial'),
+    [zine.title, zine.tone]
+  );
+  const coverUrl = resolveZineCoverUrl(zine) || coverFallbackSvg;
   const displayCoverUrl =
     resolveCdnMediaUrl(coverUrl, {
       width: isFeatured ? 960 : 640,
@@ -153,10 +154,15 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
     ) {
       img.dataset.cdnFallbackApplied = '1';
       img.src = directCoverFallback;
+      return;
+    }
+    if (img.dataset.svgFallbackApplied !== '1' && img.src !== coverFallbackSvg) {
+      img.dataset.svgFallbackApplied = '1';
+      img.src = coverFallbackSvg;
     }
   };
   const hasLivingCover = Boolean(
-    zine.mediaBindings?.livingCoverEnabled &&
+    zine.mediaBindings?.livingCoverEnabled !== false &&
       isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl)
   );
   const forkLineage = resolveZineContinuumBridge(zine);
@@ -459,7 +465,7 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
                 </span>
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent lg:hidden" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent lg:hidden" />
             <div className="absolute top-5 left-5 flex flex-wrap items-center gap-2">
               <span className={`px-3 py-1 rounded-full font-mono text-[9px] uppercase tracking-[0.2em] flex items-center gap-1.5 backdrop-blur-md ${audienceBadge.bg}`}>
                 <AudienceIcon size={11} />
@@ -849,7 +855,7 @@ export const PublicationCard: React.FC<PublicationCardProps> = ({
               </span>
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/20" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/10" />
           <div className="absolute top-3.5 left-3.5 flex flex-wrap items-center gap-1.5">
             <span className={`px-2.5 py-0.5 rounded-full font-mono text-[8.5px] uppercase tracking-wider backdrop-blur-md ${audienceBadge.bg}`}>
               {audienceBadge.label}

@@ -16200,7 +16200,34 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(parseCliFlag(cliArgs, "port") || process.env.PORT || 3000);
   const host = parseCliFlag(cliArgs, "host") || "0.0.0.0";
   const server = await createMimiServer({ serveFrontend: true });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Mimi Server] Received ${signal}, closing server on ${host}:${port}...`);
+    server.close(() => {
+      process.exit(0);
+    });
+    if (typeof (server as { closeAllConnections?: () => void }).closeAllConnections === "function") {
+      (server as { closeAllConnections: () => void }).closeAllConnections();
+    }
+    setTimeout(() => process.exit(0), 1500).unref();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`[Mimi Server] Port ${host}:${port} is already in use; exiting duplicate process.`);
+      process.exit(1);
+    }
+    console.error("[Mimi Server] HTTP server error:", err);
+    process.exit(1);
+  });
+
   server.listen(port, host, () => {
     console.log(`mimi.you server listening on http://localhost:${port}`);
   });
 }
+

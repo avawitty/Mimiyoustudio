@@ -1094,6 +1094,7 @@ export const OMNI_LOOP_DRAFT_EDITIONS: ZineMetadata[] = [
           'Soft north-window daylight, mineral shadows, faded burgundy ink, and delicate silver-gelatin grain',
         accountMotifTag: 'Manifestation · Accession · Construction · Symbolism',
         recommendedRecipeId: 'omni_biopraxis_origin',
+        castingRepertoireKey: 'biofragment_merge',
         promptTemplate:
           'Translate {{DOLL_TAG}} (Doll Passport reference for {{DOLL_NAME}}) into a finely crafted ball-jointed doll (BJD) belonging to the fictional Omni Loop universe.\n\nPreserve the subject\'s recognizable facial features, complexion, hair characteristics, expression, and individual likeness. Reinterpret these through the material vocabulary of unglazed bisque porcelain, subtly translucent cast resin, articulated joints, hand-painted faceup, and finely crafted glass eyes.\n\nPhotograph the doll wearing a minimalist ivory atelier garment against a limestone studio backdrop. Use soft north-window daylight, mineral shadows, delicate silver-gelatin grain, and restrained museum-quality editorial composition.\n\nChoose a likeness direction (Portrait faithful / Sculptural reinterpretation / Imagined character), season (Blooming / Burning / Frozen / Rotting), and symbolic register (Ghost Mode · The Corps · White Swan · Black Swan).\n\nOutput policy: Collectible private Doll Passport manifestation. Account avatar stays unchanged.\n\nOMNI LOOP HOUSE PRESS · MIMI-IGIN · BLOOMING SEASON.',
       },

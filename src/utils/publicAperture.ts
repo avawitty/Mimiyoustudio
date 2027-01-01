@@ -1130,6 +1130,65 @@ export function projectPublicAperture(
     typeof zineAny.slug === 'string' ? zineAny.slug : undefined
   );
 
+  const sanitizePublicMediaUrl = (raw: unknown, allowVideoData = false): string | undefined => {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (trimmed.startsWith('blob:') || /^javascript:/i.test(trimmed)) return undefined;
+    if (
+      /^https?:\/\//i.test(trimmed) ||
+      trimmed.startsWith('/assets/') ||
+      trimmed.startsWith('/images/') ||
+      /^\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(trimmed) ||
+      trimmed.startsWith('data:image/') ||
+      (allowVideoData && trimmed.startsWith('data:video/'))
+    ) {
+      return trimmed;
+    }
+    return undefined;
+  };
+  const rawBindings = zineAny.mediaBindings;
+  const publicMediaBindings =
+    rawBindings && typeof rawBindings === 'object'
+      ? (() => {
+          const coverPlateUrl = sanitizePublicMediaUrl(rawBindings.coverPlateUrl);
+          const specimenStillUrl = sanitizePublicMediaUrl(rawBindings.specimenStillUrl);
+          const trailerOrAudioUrl = sanitizePublicMediaUrl(rawBindings.trailerOrAudioUrl, true);
+          const audioEmbedUrl =
+            typeof rawBindings.audioEmbedUrl === 'string' &&
+            /^https?:\/\//i.test(rawBindings.audioEmbedUrl.trim())
+              ? rawBindings.audioEmbedUrl.trim()
+              : undefined;
+          const posterAspectRatio =
+            typeof rawBindings.posterAspectRatio === 'string' &&
+            rawBindings.posterAspectRatio.trim()
+              ? rawBindings.posterAspectRatio.trim().slice(0, 32)
+              : undefined;
+          const livingCoverEnabled =
+            typeof rawBindings.livingCoverEnabled === 'boolean'
+              ? rawBindings.livingCoverEnabled
+              : undefined;
+          if (
+            !coverPlateUrl &&
+            !specimenStillUrl &&
+            !trailerOrAudioUrl &&
+            !audioEmbedUrl &&
+            !posterAspectRatio &&
+            livingCoverEnabled === undefined
+          ) {
+            return undefined;
+          }
+          return {
+            ...(coverPlateUrl ? { coverPlateUrl } : {}),
+            ...(specimenStillUrl ? { specimenStillUrl } : {}),
+            ...(trailerOrAudioUrl ? { trailerOrAudioUrl } : {}),
+            ...(audioEmbedUrl ? { audioEmbedUrl } : {}),
+            ...(posterAspectRatio ? { posterAspectRatio } : {}),
+            ...(livingCoverEnabled !== undefined ? { livingCoverEnabled } : {}),
+          };
+        })()
+      : undefined;
+
   // Strict allowlist top-level ZineMetadata (owner UID/email/private workspace fields omitted)
   const projectedZine: ZineMetadata = {
     id: String(zineAny.id || `pub_${slug}`),
@@ -1148,6 +1207,7 @@ export function projectPublicAperture(
     likes: typeof zineAny.likes === 'number' ? zineAny.likes : 0,
     ...(zineAny.edition ? { edition: zineAny.edition } : {}),
     ...(zineAny.coverImageUrl ? { coverImageUrl: String(zineAny.coverImageUrl) } : {}),
+    ...(publicMediaBindings ? { mediaBindings: publicMediaBindings } : {}),
     ...(Array.isArray(zineAny.disciplines) && !isEmbed
       ? { disciplines: zineAny.disciplines.map(String) }
       : {}),

@@ -29,6 +29,7 @@ import {
   type CastingSymbolicRegisterId,
 } from '../data/biofragmentCastingRepertoire';
 import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import { DOLL_CABINET_UPDATED_EVENT } from '../services/localArchive';
 import {
   attachUploadedImageToDollPassport,
   buildAutoDollRecordFromMention,
@@ -40,6 +41,13 @@ import {
 import { normalizeUploadedImageFile } from '../utils/imageNormalization';
 import { buildEnclosureHandoffPayload } from '../utils/monographEnclosure';
 import { createUniversalReference } from '../utils/universalReferenceCompiler';
+import {
+  UseDollPassportModal,
+  UseDollPassportTag,
+  loadPrivatePassportCastOverrides,
+  removePrivatePassportCastOverride,
+  savePrivatePassportCastOverride,
+} from './UseDollPassportModal';
 
 interface BiofragmentCastingOfficeProps {
   plate: DollPassportCastingPlate;
@@ -89,33 +97,50 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
   const [passportFeedback, setPassportFeedback] = useState<string | null>(null);
   const [isSyncingPassport, setIsSyncingPassport] = useState<boolean>(false);
   const [showRoadmap, setShowRoadmap] = useState<boolean>(false);
+  const [isFaceModalOpen, setIsFaceModalOpen] = useState<boolean>(false);
+  const [castOverrides, setCastOverrides] = useState<Record<string, string>>(() =>
+    loadPrivatePassportCastOverrides(uid)
+  );
 
   const createNewDollInputRef = useRef<HTMLInputElement | null>(null);
   const attachToExistingInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    setCastOverrides(loadPrivatePassportCastOverrides(uid));
+  }, [uid]);
+
+  useEffect(() => {
     let cancelled = false;
-    void fetchCompleteDolls(uid)
-      .then((records) => {
-        if (cancelled) return;
-        setDolls(records);
-        if (records.length > 0) {
-          const primary = records[0];
-          const activeManif = primary.activeManifestationId
-            ? getApprovedManifestations(primary).find(
-                (m) => m.id === primary.activeManifestationId
-              )
-            : undefined;
-          setSelectedChoiceKey(
-            activeManif ? `${primary.id}::${activeManif.id}` : primary.id
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setDolls([]);
-      });
+    const loadDolls = () => {
+      void fetchCompleteDolls(uid)
+        .then((records) => {
+          if (cancelled) return;
+          setDolls(records);
+          if (records.length > 0) {
+            setSelectedChoiceKey((prev) => {
+              if (prev && prev !== 'new_doll') {
+                const dollIdPart = prev.split('::')[0];
+                if (records.some((r) => r.id === dollIdPart)) return prev;
+              }
+              const primary = records[0];
+              const activeManif = primary.activeManifestationId
+                ? getApprovedManifestations(primary).find(
+                    (m) => m.id === primary.activeManifestationId
+                  )
+                : undefined;
+              return activeManif ? `${primary.id}::${activeManif.id}` : primary.id;
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setDolls([]);
+        });
+    };
+    loadDolls();
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
     return () => {
       cancelled = true;
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
     };
   }, [uid]);
 
@@ -325,13 +350,20 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
     if (!file || isSyncingPassport) return;
     setIsSyncingPassport(true);
     setPassportFeedback(null);
+    let normalized: Awaited<ReturnType<typeof normalizeUploadedImageFile>>;
     try {
-      const normalized = await normalizeUploadedImageFile(file, {
+      normalized = await normalizeUploadedImageFile(file, {
         maxEdge: 1280,
         quality: 0.86,
         maxBytes: 420_000,
       });
+    } catch {
+      setPassportFeedback('Could not read that portrait. Try JPG, PNG, WebP, or HEIC.');
+      setIsSyncingPassport(false);
+      return;
+    }
 
+    try {
       const cleanCustom = customTag.trim().replace(/^[*@]+/, '');
       const useCustomMention =
         !activeOption &&
@@ -371,8 +403,12 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
       setPassportFeedback(
         `New private Doll "${stampedDoll.name}" created from your portrait & casting selection.`
       );
-    } catch {
-      setPassportFeedback('Could not read that portrait. Try JPG, PNG, WebP, or HEIC.');
+    } catch (saveErr) {
+      setPassportFeedback(
+        saveErr instanceof Error && saveErr.message
+          ? saveErr.message
+          : 'Could not save that Doll to your Passport right now.'
+      );
     } finally {
       setIsSyncingPassport(false);
     }
@@ -387,12 +423,20 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
     if (!file || !activeOption || isSyncingPassport) return;
     setIsSyncingPassport(true);
     setPassportFeedback(null);
+    let normalized: Awaited<ReturnType<typeof normalizeUploadedImageFile>>;
     try {
-      const normalized = await normalizeUploadedImageFile(file, {
+      normalized = await normalizeUploadedImageFile(file, {
         maxEdge: 1280,
         quality: 0.86,
         maxBytes: 420_000,
       });
+    } catch {
+      setPassportFeedback('Could not read that portrait. Try JPG, PNG, WebP, or HEIC.');
+      setIsSyncingPassport(false);
+      return;
+    }
+
+    try {
       const attached = attachUploadedImageToDollPassport({
         dataUrl: normalized.dataUrl,
         fileName: normalized.fileName || file.name,
@@ -409,8 +453,12 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
       setPassportFeedback(
         `Portrait added as a private manifestation on ${attached.doll.name}.`
       );
-    } catch {
-      setPassportFeedback('Could not read that portrait. Try JPG, PNG, WebP, or HEIC.');
+    } catch (saveErr) {
+      setPassportFeedback(
+        saveErr instanceof Error && saveErr.message
+          ? saveErr.message
+          : 'Could not save that study to your Doll Passport right now.'
+      );
     } finally {
       setIsSyncingPassport(false);
     }
@@ -623,11 +671,16 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
         <div className="lg:col-span-5 space-y-5">
           <div className="overflow-hidden rounded-2xl border border-black/10 bg-[#F4EFEA] aspect-[4/5] relative">
             <img
-              src={activePlate.referenceImageUrl}
+              src={castOverrides[`biofragment-${activePlate.id}`] || activePlate.referenceImageUrl}
               alt={activePlate.title}
               className="w-full h-full object-cover object-center"
             />
-            <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#141413]/70 via-[#141413]/25 to-transparent text-white">
+            <UseDollPassportTag
+              hasOverride={Boolean(castOverrides[`biofragment-${activePlate.id}`])}
+              onClick={() => setIsFaceModalOpen(true)}
+              className="absolute top-3 left-3 z-10"
+            />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-[#141413]/70 via-[#141413]/25 to-transparent text-white">
               <div className="font-mono text-[9px] uppercase tracking-[0.2em] text-white/85">
                 {activePlate.code} · {activePlate.seasonLabel}
               </div>
@@ -1036,6 +1089,16 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="button"
+              data-testid="casting-generate-passport-face-btn"
+              onClick={() => setIsFaceModalOpen(true)}
+              className="px-5 py-2.5 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <UserCheck size={13} />
+              <span>Cast With My Face</span>
+            </button>
+
+            <button
+              type="button"
               data-testid="reader-cast-in-studio-btn"
               onClick={handleCastInStudio}
               className="px-5 py-2.5 rounded-full bg-[#141413] hover:bg-[#7B3F4F] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.18em] flex items-center gap-2 transition-colors cursor-pointer"
@@ -1135,6 +1198,40 @@ export const BiofragmentCastingOffice: React.FC<BiofragmentCastingOfficeProps> =
           </div>
         )}
       </div>
+
+      <UseDollPassportModal
+        isOpen={isFaceModalOpen}
+        target={{
+          plateKey: `biofragment-${activePlate.id}`,
+          plateCode: activePlate.code,
+          headline: activePlate.title,
+          subhead: activePlate.tagline,
+          imagePrompt: livePrompt,
+          baseImageUrl: activePlate.referenceImageUrl,
+          aspectRatio: '3:4',
+          editionSlug: sourceZine?.slug || 'omni-loop-001-origin-fragment',
+          editionTitle: sourceZine?.title || 'The Biofragment Merge',
+        }}
+        uid={uid}
+        currentOverrideUrl={castOverrides[`biofragment-${activePlate.id}`]}
+        onClose={() => setIsFaceModalOpen(false)}
+        onApplyToPlate={(url) => {
+          const next = savePrivatePassportCastOverride(
+            uid,
+            `biofragment-${activePlate.id}`,
+            url
+          );
+          setCastOverrides(next);
+        }}
+        onResetPlate={() => {
+          const next = removePrivatePassportCastOverride(
+            uid,
+            `biofragment-${activePlate.id}`
+          );
+          setCastOverrides(next);
+        }}
+        onOpenDollPassport={onOpenDollPassport}
+      />
     </section>
   );
 };

@@ -9,7 +9,7 @@ import {
 } from '../utils/zineLogic';
 import { DestinationControls } from './DestinationControls';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
-import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl, resolveZineCoverUrl } from '../services/mediaCdn';
 import {
   buildPublicCompiledPromptBlock,
   extractZineDossierSummary,
@@ -46,19 +46,22 @@ export const ZineCard: React.FC<ZineCardProps> = ({
     };
   }, []);
 
+  const coverFallbackSvg = useMemo(
+    () =>
+      createEditorialSvgDataUri(
+        zine.title,
+        `Tone ${zine.tone}`,
+        '#F4F0EA',
+        '#1C1917',
+        '#78350F'
+      ),
+    [zine.title, zine.tone]
+  );
+
   const coverSrc = useMemo(() => {
-    if (zine.coverImageUrl?.trim()) return zine.coverImageUrl.trim();
-    if (zine.content.pages?.[0]?.originalMediaUrl?.trim()) {
-      return zine.content.pages[0].originalMediaUrl.trim();
-    }
-    return createEditorialSvgDataUri(
-      zine.title,
-      `Tone ${zine.tone}`,
-      '#F4F0EA',
-      '#1C1917',
-      '#78350F'
-    );
-  }, [zine]);
+    const resolved = resolveZineCoverUrl(zine);
+    return resolved || coverFallbackSvg;
+  }, [zine, coverFallbackSvg]);
 
   const displayCoverSrc = useMemo(
     () =>
@@ -119,10 +122,10 @@ export const ZineCard: React.FC<ZineCardProps> = ({
         }`}
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-nous-base border border-nous-border/80">
-          {zine.mediaBindings?.livingCoverEnabled &&
+          {zine.mediaBindings?.livingCoverEnabled !== false &&
           isMotionVideoUrl(zine.mediaBindings?.trailerOrAudioUrl) ? (
             <LivingMotionCover
-              videoUrl={zine.mediaBindings.trailerOrAudioUrl}
+              videoUrl={zine.mediaBindings?.trailerOrAudioUrl}
               posterUrl={coverSrc}
               alt={zine.title}
               enabled={true}
@@ -147,6 +150,11 @@ export const ZineCard: React.FC<ZineCardProps> = ({
                 ) {
                   img.dataset.cdnFallbackApplied = '1';
                   img.src = directCoverFallback;
+                  return;
+                }
+                if (img.dataset.svgFallbackApplied !== '1' && img.src !== coverFallbackSvg) {
+                  img.dataset.svgFallbackApplied = '1';
+                  img.src = coverFallbackSvg;
                 }
               }}
               className={`w-full h-full object-cover transition-[filter,transform] duration-500 motion-reduce:transition-none group-hover:scale-[1.02] ${

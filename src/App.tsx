@@ -2166,13 +2166,23 @@ const MainApp: React.FC<MainAppProps> = ({
                 }}
                 onBridgeToScry={handleLaunchScryWithSeed}
                 onOpenDollPassport={() => {
+                  try {
+                    sessionStorage.setItem(
+                      'mimi_pending_vault_focus',
+                      JSON.stringify({ tab: 'account', sectionId: 'vault-doll-passport' })
+                    );
+                  } catch {
+                    // ignore storage errors
+                  }
                   setViewMode('profile');
                   setAppState(AppState.IDLE);
                   window.setTimeout(() => {
                     window.dispatchEvent(
-                      new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
+                      new CustomEvent('mimi:open-vault-focus', {
+                        detail: { tab: 'account', sectionId: 'vault-doll-passport' },
+                      })
                     );
-                  }, 120);
+                  }, 150);
                 }}
               />
             )}
@@ -3134,11 +3144,21 @@ const AppRoutes: React.FC = () => {
               setHashRoute('');
               window.dispatchEvent(new PopStateEvent('popstate'));
               if (action === 'open_doll_passport') {
+                try {
+                  sessionStorage.setItem(
+                    'mimi_pending_vault_focus',
+                    JSON.stringify({ tab: 'account', sectionId: 'vault-doll-passport' })
+                  );
+                } catch {
+                  // ignore storage errors
+                }
                 window.setTimeout(() => {
                   window.dispatchEvent(
-                    new CustomEvent('mimi:open-vault-focus', { detail: 'identity' })
+                    new CustomEvent('mimi:open-vault-focus', {
+                      detail: { tab: 'account', sectionId: 'vault-doll-passport' },
+                    })
                   );
-                }, 120);
+                }, 150);
               }
             }
           }}

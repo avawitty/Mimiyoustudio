@@ -61,14 +61,24 @@ export const ProsceniumPlateFrame: React.FC<ProsceniumPlateFrameProps> = ({
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !resolvedVideoUrl || typeof IntersectionObserver === 'undefined') return;
+    el.defaultMuted = true;
+    el.muted = true;
+    el.playsInline = true;
+    el.setAttribute('webkit-playsinline', 'true');
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        if (entry && !entry.isIntersecting && !el.paused) {
+        if (!entry) return;
+        if (!entry.isIntersecting && !el.paused) {
           el.pause();
+        } else if (entry.isIntersecting && !prefersReduced && el.paused) {
+          void el.play().catch(() => {});
         }
       },
-      { threshold: 0.05 }
+      { threshold: 0.1 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -93,15 +103,24 @@ export const ProsceniumPlateFrame: React.FC<ProsceniumPlateFrameProps> = ({
     if (resolvedVideoUrl) {
       return (
         <video
-          ref={videoRef}
+          ref={(node) => {
+            videoRef.current = node;
+            if (node) {
+              node.defaultMuted = true;
+              node.muted = true;
+              node.playsInline = true;
+              node.setAttribute('webkit-playsinline', 'true');
+            }
+          }}
           key={resolvedVideoUrl}
           src={resolvedVideoUrl}
+          poster={resolvedImageUrl || undefined}
           controls
           playsInline
           muted
           loop
-          autoPlay={!mobileConstrained}
-          preload={mobileConstrained ? 'none' : 'metadata'}
+          autoPlay
+          preload="metadata"
           className={`w-full h-full ${fit === 'contain' ? 'object-contain' : 'object-cover'} ${bgClass}`}
         />
       );

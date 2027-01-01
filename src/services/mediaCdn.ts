@@ -195,3 +195,62 @@ export function getDirectFallbackMediaUrl(rawUrl?: string | null): string {
   }
   return trimmed;
 }
+
+/**
+ * Resolves the best available still cover image URL from a ZineMetadata-like object,
+ * checking top-level, content, mediaBindings, plate pages, candidates, and editorial plates.
+ */
+export function resolveZineCoverUrl(zine?: {
+  coverImageUrl?: string | null;
+  mediaBindings?: {
+    coverPlateUrl?: string | null;
+    specimenStillUrl?: string | null;
+  } | null;
+  content?: {
+    coverMediaUrl?: string | null;
+    pages?: Array<{
+      originalMediaUrl?: string | null;
+      imageCandidates?: Array<{ imageUrl?: string | null } | null> | null;
+    } | null> | null;
+    screenwritePlate?: { imageUrl?: string | null } | null;
+    conclusionPlate?: { imageUrl?: string | null } | null;
+  } | null;
+} | null): string {
+  if (!zine) return '';
+  const isSafe = (val: unknown): val is string => {
+    if (typeof val !== 'string') return false;
+    const trimmed = val.trim();
+    return Boolean(trimmed) && !/^javascript:/i.test(trimmed);
+  };
+
+  if (isSafe(zine.coverImageUrl)) return zine.coverImageUrl.trim();
+  if (isSafe(zine.content?.coverMediaUrl)) return zine.content!.coverMediaUrl!.trim();
+  if (isSafe(zine.mediaBindings?.coverPlateUrl)) return zine.mediaBindings!.coverPlateUrl!.trim();
+  if (isSafe(zine.mediaBindings?.specimenStillUrl)) {
+    return zine.mediaBindings!.specimenStillUrl!.trim();
+  }
+
+  const pages = zine.content?.pages;
+  if (Array.isArray(pages)) {
+    for (const page of pages) {
+      if (isSafe(page?.originalMediaUrl)) return page!.originalMediaUrl!.trim();
+    }
+    for (const page of pages) {
+      if (Array.isArray(page?.imageCandidates)) {
+        for (const cand of page.imageCandidates) {
+          if (isSafe(cand?.imageUrl)) return cand!.imageUrl!.trim();
+        }
+      }
+    }
+  }
+
+  if (isSafe(zine.content?.screenwritePlate?.imageUrl)) {
+    return zine.content!.screenwritePlate!.imageUrl!.trim();
+  }
+  if (isSafe(zine.content?.conclusionPlate?.imageUrl)) {
+    return zine.content!.conclusionPlate!.imageUrl!.trim();
+  }
+
+  return '';
+}
+

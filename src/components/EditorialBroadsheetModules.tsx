@@ -25,6 +25,7 @@ import type {
   ZineTombstone,
 } from '../types';
 import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import { DOLL_CABINET_UPDATED_EVENT } from '../services/localArchive';
 import {
   attachUploadedImageToDollPassport,
   buildAutoDollRecordFromMention,
@@ -604,7 +605,10 @@ export const DollPassportCastingPlateCard: React.FC<{
   onCastInStudio: () => void;
   onOpenDollPassport: () => void;
 }> = (props) => {
-  if (props.plate.castingRepertoireKey === 'biofragment_merge') {
+  if (
+    props.plate.castingRepertoireKey === 'biofragment_merge' ||
+    props.sourceZine?.slug === 'omni-loop-001-origin-fragment'
+  ) {
     return <BiofragmentCastingOffice {...props} />;
   }
   return <StandardDollPassportCastingPlateCard {...props} />;
@@ -636,27 +640,36 @@ const StandardDollPassportCastingPlateCard: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
-    void fetchCompleteDolls(uid)
-      .then((records) => {
-        if (cancelled) return;
-        setDolls(records);
-        if (records.length > 0) {
-          const primary = records[0];
-          const activeManif = primary.activeManifestationId
-            ? getApprovedManifestations(primary).find(
-                (m) => m.id === primary.activeManifestationId
-              )
-            : undefined;
-          setSelectedChoiceKey(
-            activeManif ? `${primary.id}::${activeManif.id}` : primary.id
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setDolls([]);
-      });
+    const loadDolls = () => {
+      void fetchCompleteDolls(uid)
+        .then((records) => {
+          if (cancelled) return;
+          setDolls(records);
+          if (records.length > 0) {
+            setSelectedChoiceKey((prev) => {
+              if (prev && prev !== 'custom') {
+                const dollIdPart = prev.split('::')[0];
+                if (records.some((r) => r.id === dollIdPart)) return prev;
+              }
+              const primary = records[0];
+              const activeManif = primary.activeManifestationId
+                ? getApprovedManifestations(primary).find(
+                    (m) => m.id === primary.activeManifestationId
+                  )
+                : undefined;
+              return activeManif ? `${primary.id}::${activeManif.id}` : primary.id;
+            });
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setDolls([]);
+        });
+    };
+    loadDolls();
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
     return () => {
       cancelled = true;
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
     };
   }, [uid]);
 
@@ -773,12 +786,20 @@ const StandardDollPassportCastingPlateCard: React.FC<{
     if (!file || isSyncingPassport) return;
     setIsSyncingPassport(true);
     setPassportFeedback(null);
+    let normalized: Awaited<ReturnType<typeof normalizeUploadedImageFile>>;
     try {
-      const normalized = await normalizeUploadedImageFile(file, {
+      normalized = await normalizeUploadedImageFile(file, {
         maxEdge: 1280,
         quality: 0.86,
         maxBytes: 420_000,
       });
+    } catch {
+      setPassportFeedback('Could not read that image. Try JPG, PNG, WebP, or HEIC.');
+      setIsSyncingPassport(false);
+      return;
+    }
+
+    try {
       const cleanCustom = customTag.trim().replace(/^[*@]+/, '');
       const autoMention = canMintAutoDollFromCustomTag
         ? {
@@ -808,8 +829,12 @@ const StandardDollPassportCastingPlateCard: React.FC<{
           ? `Auto-Doll "${attached.doll.name}" created from upload & added to Passport.`
           : `Uploaded portrait added to ${attached.doll.name} Doll Passport.`
       );
-    } catch {
-      setPassportFeedback('Could not read that image. Try JPG, PNG, WebP, or HEIC.');
+    } catch (saveErr) {
+      setPassportFeedback(
+        saveErr instanceof Error && saveErr.message
+          ? saveErr.message
+          : 'Could not save that portrait to your Doll Passport right now.'
+      );
     } finally {
       setIsSyncingPassport(false);
     }

@@ -3,6 +3,7 @@ import type { FriendDigest, FriendRequest, FriendUser } from '../services/friend
 import type { CirculatedPublicationSnapshot } from '../services/publication';
 import type { DirectShareRecord } from '../services/socialGraphService';
 import { buildCanonicalZineUrl } from '../services/localArchive';
+import { resolveZineCoverUrl } from '../services/mediaCdn';
 
 export type CanonicalProsceniumTab = 'field-guide' | 'stage' | 'circulation';
 export type LegacyOrCanonicalProsceniumTab = CanonicalProsceniumTab | 'clique';
@@ -302,9 +303,7 @@ export function buildAndFilterCirculationFeed(
       allowAnnotations: pub.allowAnnotations,
       likes: 0,
       plateOrItemCount: pub.contentSnapshot?.pages?.length || 5,
-      coverUrl:
-        pub.contentSnapshot?.coverMediaUrl ||
-        pub.contentSnapshot?.pages?.[0]?.originalMediaUrl,
+      coverUrl: resolveZineCoverUrl({ content: pub.contentSnapshot }) || undefined,
       isOwn,
       isFriendAuthor,
       sourcePublication: pub,
@@ -387,7 +386,7 @@ export function buildAndFilterCirculationFeed(
       shareSlug: zine.slug,
       likes: zine.likes || 0,
       plateOrItemCount: zine.content?.pages?.length || 5,
-      coverUrl: zine.coverImageUrl || zine.content?.pages?.[0]?.originalMediaUrl,
+      coverUrl: resolveZineCoverUrl(zine) || undefined,
       isOwn,
       isFriendAuthor,
       isFollowedAuthor,

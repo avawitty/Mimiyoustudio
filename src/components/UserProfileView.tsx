@@ -58,6 +58,7 @@ import {
 } from '../services/workspaceRecords';
 import type { DollRecord, TreatmentRecipe } from '../types';
 import { isMimiExampleDoll } from '../utils/dollSafety';
+import { DOLL_CABINET_UPDATED_EVENT } from '../services/localArchive';
 import {
   getActivePassportStamps,
   getApprovedManifestations,
@@ -252,18 +253,29 @@ export const UserProfileView: React.FC = () => {
 
   // Listen for deep-link focus events from IdentityShareModal / Header
   useEffect(() => {
-    const applyFocus = (detail?: { tab?: VaultTabId; authMode?: AccountAuthMode }) => {
-      if (!detail) return;
+    const applyFocus = (
+      rawDetail?:
+        | string
+        | { tab?: VaultTabId; authMode?: AccountAuthMode; sectionId?: string }
+    ) => {
+      if (!rawDetail) return;
+      const detail =
+        typeof rawDetail === 'string'
+          ? rawDetail === 'identity' || rawDetail === 'doll_passport'
+            ? { tab: 'account' as VaultTabId, sectionId: 'vault-doll-passport' }
+            : { tab: 'account' as VaultTabId }
+          : rawDetail;
       if (detail.tab) {
         setActiveTab(detail.tab);
       }
       if (detail.authMode) {
         setFocusedAuthMode(detail.authMode);
       }
+      const targetId = detail.sectionId || 'vault-account-access';
       window.setTimeout(() => {
-        const el = document.getElementById('vault-account-access');
+        const el = document.getElementById(targetId) || document.getElementById('vault-account-access');
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 90);
+      }, 120);
     };
 
     try {
@@ -276,7 +288,11 @@ export const UserProfileView: React.FC = () => {
 
     const handleVaultFocus = (e: Event) => {
       applyFocus(
-        (e as CustomEvent<{ tab?: VaultTabId; authMode?: AccountAuthMode }>).detail
+        (
+          e as CustomEvent<
+            string | { tab?: VaultTabId; authMode?: AccountAuthMode; sectionId?: string }
+          >
+        ).detail
       );
     };
     window.addEventListener('mimi:open-vault-focus', handleVaultFocus);
@@ -347,9 +363,11 @@ export const UserProfileView: React.FC = () => {
         .catch(() => {});
     };
     loadDolls();
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
     window.addEventListener('mimi:doll-cabinet-updated', loadDolls);
     return () => {
       cancelled = true;
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, loadDolls);
       window.removeEventListener('mimi:doll-cabinet-updated', loadDolls);
     };
   }, [uid]);
@@ -2521,7 +2539,10 @@ export const UserProfileView: React.FC = () => {
           </section>
 
           {/* Character Anchor & Taste DNA */}
-          <section className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs">
+          <section
+            id="vault-doll-passport"
+            className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card p-6 sm:p-8 space-y-6 shadow-xs scroll-mt-24"
+          >
             <div className="border-b border-nous-border/60 pb-4 space-y-1">
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#0D7A53] dark:text-[#109E6C]">
                 Taste &amp; Character Anchor

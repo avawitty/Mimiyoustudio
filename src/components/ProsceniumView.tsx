@@ -36,7 +36,8 @@ import {
   getStoredStableShareToken,
   revokeSharedPublicationAsAdmin,
 } from '../services/sharedPublicationStore';
-import { resolveCdnMediaUrl } from '../services/mediaCdn';
+import { getDirectFallbackMediaUrl, resolveCdnMediaUrl, resolveZineCoverUrl } from '../services/mediaCdn';
+import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
 import {
   getFieldGuideCollection,
   getFoundationalOverrides,
@@ -847,8 +848,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       discoverable: isDiscoverable,
       publicZineCount: myPublicZines.length,
       featuredZineTitle: featured?.title || '',
-      featuredZineCoverUrl:
-        featured?.coverImageUrl || featured?.content?.pages?.[0]?.originalMediaUrl || '',
+      featuredZineCoverUrl: resolveZineCoverUrl(featured) || '',
     });
   }, [
     cloudSocialActive,
@@ -1123,7 +1123,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       id: zine.id,
       title: zine.title || 'Untitled Monograph',
       summary: zine.abstract || zine.content?.oracular_mirror || '',
-      coverUrl: zine.coverImageUrl || zine.content?.pages?.[0]?.originalMediaUrl || '',
+      coverUrl: resolveZineCoverUrl(zine) || '',
       shareUrl: isPublic ? buildCanonicalZineUrl(zine) : '',
       audience: isPublic ? 'proscenium' : 'clique',
       canEmbed: isPublic,
@@ -1156,6 +1156,7 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
       title: pub.title,
       tone: 'Editorial',
       userHandle: pub.authorHandle,
+      coverImageUrl: resolveZineCoverUrl({ content: pub.contentSnapshot }) || undefined,
       content: pub.contentSnapshot,
       timestamp: pub.publishedAt,
       likes: 0,
@@ -1653,11 +1654,9 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 (zine.isPublic && zine.visibility !== 'unlisted' && zine.visibility !== 'private');
               const isUnlistedNow = zine.visibility === 'unlisted';
               const isPublishingThis = quickPublishingId === zine.id;
-              const coverThumb =
-                zine.coverImageUrl ||
-                zine.content?.coverMediaUrl ||
-                zine.content?.pages?.[0]?.originalMediaUrl ||
-                null;
+              const coverThumb = resolveZineCoverUrl(zine) || null;
+              const coverSvg = createEditorialSvgDataUri(zine.title || 'Untitled', zine.tone || 'Editorial');
+              const directCoverFallback = coverThumb ? getDirectFallbackMediaUrl(coverThumb) : '';
               const zineSlug = buildZineSlug(zine.title, zine.id, zine.slug);
 
               return (
@@ -1672,20 +1671,34 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     className="w-14 h-18 rounded-lg overflow-hidden border border-nous-border/70 bg-nous-surface shrink-0 cursor-pointer"
                     title={`Open "${zine.title}"`}
                   >
-                    {coverThumb ? (
-                      <img
-                        src={resolveCdnMediaUrl(coverThumb, { width: 160, quality: 78 })}
-                        alt={zine.title}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center font-serif italic text-xs text-nous-subtle">
-                        Z
-                      </div>
-                    )}
+                    <img
+                      src={
+                        coverThumb
+                          ? resolveCdnMediaUrl(coverThumb, { width: 160, quality: 78 }) || coverThumb
+                          : coverSvg
+                      }
+                      alt={zine.title}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (
+                          directCoverFallback &&
+                          img.dataset.cdnFallbackApplied !== '1' &&
+                          img.src !== directCoverFallback
+                        ) {
+                          img.dataset.cdnFallbackApplied = '1';
+                          img.src = directCoverFallback;
+                          return;
+                        }
+                        if (img.dataset.svgFallbackApplied !== '1' && img.src !== coverSvg) {
+                          img.dataset.svgFallbackApplied = '1';
+                          img.src = coverSvg;
+                        }
+                      }}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
 
                   <div className="min-w-0 flex-1 space-y-2">
@@ -1862,20 +1875,53 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
           {featuredFoundational && (
             <article className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-md overflow-hidden grid lg:grid-cols-12">
               <div className="lg:col-span-5 relative bg-[#121214] min-h-[340px] lg:min-h-[480px] overflow-hidden">
-                {featuredFoundational.coverImageUrl?.trim() ? (
-                  <img
-                    src={resolveCdnMediaUrl(featuredFoundational.coverImageUrl, { width: 960, quality: 82 }) || undefined}
-                    alt={featuredFoundational.title}
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-center"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center p-8 text-white/70 font-serif italic text-2xl">
-                    {featuredFoundational.title}
-                  </div>
-                )}
-                <div className="absolute top-4 left-4 rounded-lg bg-black/80 text-white px-3 py-1 font-mono text-[9px] uppercase tracking-[0.24em]">
+                {(() => {
+                  const rawCover = resolveZineCoverUrl(featuredFoundational);
+                  const fallbackSvg = createEditorialSvgDataUri(
+                    featuredFoundational.title,
+                    featuredFoundational.tone || 'Foundational'
+                  );
+                  const coverToUse = rawCover || fallbackSvg;
+                  const directFallback = rawCover ? getDirectFallbackMediaUrl(rawCover) : '';
+                  const hasMotion = Boolean(
+                    featuredFoundational.mediaBindings?.livingCoverEnabled !== false &&
+                      isMotionVideoUrl(featuredFoundational.mediaBindings?.trailerOrAudioUrl)
+                  );
+                  return hasMotion ? (
+                    <LivingMotionCover
+                      videoUrl={featuredFoundational.mediaBindings?.trailerOrAudioUrl}
+                      posterUrl={coverToUse}
+                      alt={featuredFoundational.title}
+                      enabled={true}
+                      imgClassName="w-full h-full object-cover object-center"
+                    />
+                  ) : (
+                    <img
+                      src={resolveCdnMediaUrl(coverToUse, { width: 960, quality: 82 }) || coverToUse}
+                      alt={featuredFoundational.title}
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (
+                          directFallback &&
+                          img.dataset.cdnFallbackApplied !== '1' &&
+                          img.src !== directFallback
+                        ) {
+                          img.dataset.cdnFallbackApplied = '1';
+                          img.src = directFallback;
+                          return;
+                        }
+                        if (img.dataset.svgFallbackApplied !== '1' && img.src !== fallbackSvg) {
+                          img.dataset.svgFallbackApplied = '1';
+                          img.src = fallbackSvg;
+                        }
+                      }}
+                      className="w-full h-full object-cover object-center"
+                    />
+                  );
+                })()}
+                <div className="pointer-events-none absolute top-4 left-4 rounded-lg bg-black/80 text-white px-3 py-1 font-mono text-[9px] uppercase tracking-[0.24em]">
                   FLAGSHIP FOUNDATIONAL EDITION
                 </div>
               </div>
@@ -2024,21 +2070,56 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                 >
                   <div>
                     <div className="relative aspect-[16/10] bg-[#121214] overflow-hidden border-b border-nous-border/80">
-                      {edition.coverImageUrl?.trim() ? (
-                        <img
-                          src={resolveCdnMediaUrl(edition.coverImageUrl, { width: 640, quality: 80 }) || undefined}
-                          alt={edition.title}
-                          loading="lazy"
-                          decoding="async"
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover object-center hover:scale-[1.02] transition-transform duration-500"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center p-6 text-white/70 font-serif italic text-xl">
-                          {edition.title}
-                        </div>
-                      )}
-                      <div className="absolute top-3 left-3 rounded-lg bg-black/80 text-white px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.2em]">
+                      {(() => {
+                        const rawCover = resolveZineCoverUrl(edition);
+                        const fallbackSvg = createEditorialSvgDataUri(
+                          edition.title,
+                          edition.tone || 'Foundational'
+                        );
+                        const coverToUse = rawCover || fallbackSvg;
+                        const directFallback = rawCover ? getDirectFallbackMediaUrl(rawCover) : '';
+                        const hasMotion = Boolean(
+                          edition.mediaBindings?.livingCoverEnabled !== false &&
+                            isMotionVideoUrl(edition.mediaBindings?.trailerOrAudioUrl)
+                        );
+                        return hasMotion ? (
+                          <LivingMotionCover
+                            videoUrl={edition.mediaBindings?.trailerOrAudioUrl}
+                            posterUrl={coverToUse}
+                            alt={edition.title}
+                            enabled={true}
+                            compact={true}
+                            controlPosition="bottom-right"
+                            imgClassName="w-full h-full object-cover object-center hover:scale-[1.02] transition-transform duration-500"
+                          />
+                        ) : (
+                          <img
+                            src={resolveCdnMediaUrl(coverToUse, { width: 640, quality: 80 }) || coverToUse}
+                            alt={edition.title}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (
+                                directFallback &&
+                                img.dataset.cdnFallbackApplied !== '1' &&
+                                img.src !== directFallback
+                              ) {
+                                img.dataset.cdnFallbackApplied = '1';
+                                img.src = directFallback;
+                                return;
+                              }
+                              if (img.dataset.svgFallbackApplied !== '1' && img.src !== fallbackSvg) {
+                                img.dataset.svgFallbackApplied = '1';
+                                img.src = fallbackSvg;
+                              }
+                            }}
+                            className="w-full h-full object-cover object-center hover:scale-[1.02] transition-transform duration-500"
+                          />
+                        );
+                      })()}
+                      <div className="pointer-events-none absolute top-3 left-3 rounded-lg bg-black/80 text-white px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.2em]">
                         {edition.content?.tombstone?.accession_note || 'FOUNDATIONAL EDITION'}
                       </div>
                     </div>
@@ -2197,20 +2278,55 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
 
               <div className="rounded-3xl border border-nous-border/80 bg-nous-surface paper-card shadow-xs p-6 sm:p-8 grid md:grid-cols-12 gap-6 items-center">
                 <div className="md:col-span-3 aspect-[4/3] rounded-2xl bg-[#121214] overflow-hidden border border-nous-border/80">
-                  {fieldGuide.stapleReference.coverImageUrl?.trim() ? (
-                    <img
-                      src={resolveCdnMediaUrl(fieldGuide.stapleReference.coverImageUrl, { width: 480, quality: 80 }) || undefined}
-                      alt={fieldGuide.stapleReference.title}
-                      loading="lazy"
-                      decoding="async"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center p-4 font-serif italic text-white/80">
-                      {fieldGuide.stapleReference.title}
-                    </div>
-                  )}
+                  {(() => {
+                    const staple = fieldGuide.stapleReference;
+                    const rawCover = resolveZineCoverUrl(staple);
+                    const fallbackSvg = createEditorialSvgDataUri(
+                      staple.title,
+                      staple.tone || 'Editorial'
+                    );
+                    const coverToUse = rawCover || fallbackSvg;
+                    const directFallback = rawCover ? getDirectFallbackMediaUrl(rawCover) : '';
+                    const hasMotion = Boolean(
+                      staple.mediaBindings?.livingCoverEnabled !== false &&
+                        isMotionVideoUrl(staple.mediaBindings?.trailerOrAudioUrl)
+                    );
+                    return hasMotion ? (
+                      <LivingMotionCover
+                        videoUrl={staple.mediaBindings?.trailerOrAudioUrl}
+                        posterUrl={coverToUse}
+                        alt={staple.title}
+                        enabled={true}
+                        compact={true}
+                        imgClassName="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={resolveCdnMediaUrl(coverToUse, { width: 480, quality: 80 }) || coverToUse}
+                        alt={staple.title}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (
+                            directFallback &&
+                            img.dataset.cdnFallbackApplied !== '1' &&
+                            img.src !== directFallback
+                          ) {
+                            img.dataset.cdnFallbackApplied = '1';
+                            img.src = directFallback;
+                            return;
+                          }
+                          if (img.dataset.svgFallbackApplied !== '1' && img.src !== fallbackSvg) {
+                            img.dataset.svgFallbackApplied = '1';
+                            img.src = fallbackSvg;
+                          }
+                        }}
+                        className="w-full h-full object-cover"
+                      />
+                    );
+                  })()}
                 </div>
 
                 <div className="md:col-span-6 space-y-2">
@@ -3697,23 +3813,63 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                         </span>
                       </div>
 
-                      {entry.coverUrl && (
-                        <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-[#121214] border border-nous-border/60">
-                          <img
-                            src={resolveCdnMediaUrl(entry.coverUrl, { width: 720, quality: 80 })}
-                            alt={entry.title}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              const target = e.currentTarget;
-                              target.onerror = null;
-                              target.src = createEditorialSvgDataUri(entry.title, 'Editorial');
-                            }}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                      )}
+                      {(() => {
+                        const rawCover =
+                          entry.coverUrl?.trim() ||
+                          resolveZineCoverUrl(entry.sourceZine) ||
+                          resolveZineCoverUrl({ content: entry.sourcePublication?.contentSnapshot });
+                        const fallbackSvg = createEditorialSvgDataUri(
+                          entry.title || 'Editorial',
+                          entry.sourceZine?.tone || 'Editorial'
+                        );
+                        const coverToUse = rawCover || fallbackSvg;
+                        const directFallback = rawCover ? getDirectFallbackMediaUrl(rawCover) : '';
+                        const livingVideoUrl = entry.sourceZine?.mediaBindings?.trailerOrAudioUrl;
+                        const hasMotion = Boolean(
+                          entry.sourceZine?.mediaBindings?.livingCoverEnabled !== false &&
+                            isMotionVideoUrl(livingVideoUrl)
+                        );
+                        return (
+                          <div className="aspect-[16/10] rounded-2xl overflow-hidden bg-[#121214] border border-nous-border/60">
+                            {hasMotion ? (
+                              <LivingMotionCover
+                                videoUrl={livingVideoUrl}
+                                posterUrl={coverToUse}
+                                alt={entry.title}
+                                enabled={true}
+                                compact={true}
+                                controlPosition="bottom-right"
+                                imgClassName="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <img
+                                src={resolveCdnMediaUrl(coverToUse, { width: 720, quality: 80 }) || coverToUse}
+                                alt={entry.title}
+                                loading="lazy"
+                                decoding="async"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (
+                                    directFallback &&
+                                    img.dataset.cdnFallbackApplied !== '1' &&
+                                    img.src !== directFallback
+                                  ) {
+                                    img.dataset.cdnFallbackApplied = '1';
+                                    img.src = directFallback;
+                                    return;
+                                  }
+                                  if (img.dataset.svgFallbackApplied !== '1' && img.src !== fallbackSvg) {
+                                    img.dataset.svgFallbackApplied = '1';
+                                    img.src = fallbackSvg;
+                                  }
+                                }}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+                          </div>
+                        );
+                      })()}
 
                       <div className="space-y-1">
                         <h3 className="font-serif italic text-2xl text-nous-text leading-snug">

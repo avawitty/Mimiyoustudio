@@ -141,6 +141,9 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
     zine.mediaBindings?.livingCoverEnabled ?? true
   );
   const [savedCutId, setSavedCutId] = useState<string | null>(null);
+  const [isDownloadingMp4, setIsDownloadingMp4] = useState<boolean>(false);
+  const [mp4SaveNotice, setMp4SaveNotice] = useState<string | null>(null);
+  const [shareReadyCutId, setShareReadyCutId] = useState<string | null>(null);
 
   // Multi-turn directorial refinement & extension
   const [continuityNote, setContinuityNote] = useState<string>('');
@@ -150,6 +153,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   const pollTimerRef = useRef<number | null>(null);
   const elapsedTimerRef = useRef<number | null>(null);
   const blobUrlsRef = useRef<Set<string>>(new Set());
+  const cutFilesRef = useRef<Map<string, File>>(new Map());
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const editionTitle = (zine.title || zine.content?.title || 'Untitled Edition').trim();
@@ -233,6 +237,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
       clearTimers();
       blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
       blobUrlsRef.current.clear();
+      cutFilesRef.current.clear();
     };
   }, [clearTimers]);
 
@@ -295,13 +300,48 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
         blobUrlsRef.current.add(playableUrl);
       }
 
+      const cutId = `cut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const normalizedMime = params.mimeType && /^video\//i.test(params.mimeType)
+        ? params.mimeType
+        : 'video/mp4';
+
+      // Pre-cache a typed File synchronously in memory so mobile Save MP4 can invoke
+      // navigator.share({ files }) inside the original tap gesture without an async fetch.
+      try {
+        const blobResp = await fetch(playableUrl);
+        if (blobResp.ok) {
+          const rawBlob = await blobResp.blob();
+          const typedBlob =
+            rawBlob.type === normalizedMime
+              ? rawBlob
+              : new Blob([rawBlob], { type: normalizedMime });
+          const filename = `${slugifyFilename(editionTitle)}-${params.modeLabel
+            .toLowerCase()
+            .replace(/\s+/g, '-')}.mp4`;
+          if (typeof File !== 'undefined') {
+            cutFilesRef.current.set(
+              cutId,
+              new File([typedBlob], filename, { type: normalizedMime })
+            );
+          }
+        }
+      } catch {
+        // Non-fatal: download handler can still fetch or fall back to direct anchor download
+      }
+
+      if (cancelledRef.current) {
+        cutFilesRef.current.delete(cutId);
+        if (isBlobUrl) URL.revokeObjectURL(playableUrl);
+        return;
+      }
+
       const nextCut: RenderedTrailerCut = {
-        id: `cut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        id: cutId,
         interactionId: params.interactionId,
         label: params.modeLabel,
         playableUrl,
         rawVideoUrl: params.rawVideoUrl,
-        mimeType: params.mimeType || 'video/mp4',
+        mimeType: normalizedMime,
         aspectRatio: params.cutAspectRatio,
         duration: params.cutDuration,
         resolution: params.cutResolution,
@@ -314,12 +354,14 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
 
       setCuts((prev) => [nextCut, ...prev]);
       setActiveCutId(nextCut.id);
+      setShareReadyCutId(null);
+      setMp4SaveNotice(null);
       setPlaybackError(null);
       setRenderPhase('idle');
       setRenderStageNote('');
       clearTimers();
     },
-    [clearTimers, presetId]
+    [clearTimers, editionTitle, presetId]
   );
 
   const runTrailerProduction = useCallback(
@@ -520,37 +562,120 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
     setRenderStageNote('');
   };
 
-  const handleDownloadActiveCut = async () => {
-    if (!activeCut) return;
+  const triggerAnchorDownload = useCallback((url: string, filename: string) => {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
+    anchor.target = '_self';
+    document.body.appendChild(anchor);
+    anchor.click();
+    window.setTimeout(() => {
+      if (anchor.parentNode) anchor.parentNode.removeChild(anchor);
+    }, 250);
+  }, []);
+
+  const flashMp4Notice = useCallback((msg: string) => {
+    setMp4SaveNotice(msg);
+    window.setTimeout(() => {
+      setMp4SaveNotice((prev) => (prev === msg ? null : prev));
+    }, 3600);
+  }, []);
+
+  const canShareVideoFile = useCallback((file: File): boolean => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
+      return false;
+    }
+    if (typeof navigator.canShare !== 'function') {
+      return true;
+    }
+    try {
+      return navigator.canShare({ files: [file] });
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const handleDownloadActiveCut = () => {
+    if (!activeCut || isDownloadingMp4) return;
     const filename = `${slugifyFilename(editionTitle)}-${activeCut.label
       .toLowerCase()
       .replace(/\s+/g, '-')}.mp4`;
-    // On mobile Safari/Android, prefer Web Share sheet when available for MP4 blobs
-    if (
-      isConstrainedMobileBrowser() &&
-      typeof navigator !== 'undefined' &&
-      typeof navigator.share === 'function' &&
-      typeof File !== 'undefined'
-    ) {
+    const normalizedMime = activeCut.mimeType && /^video\//i.test(activeCut.mimeType)
+      ? activeCut.mimeType
+      : 'video/mp4';
+    const mobile = isConstrainedMobileBrowser();
+    const cachedFile = cutFilesRef.current.get(activeCut.id) || null;
+
+    // 1. Synchronous native mobile Share Sheet ("Save Video" / "Save to Files") while tap gesture is active
+    if (mobile && cachedFile && canShareVideoFile(cachedFile)) {
+      setShareReadyCutId(null);
+      navigator
+        .share({ files: [cachedFile] })
+        .then(() => {
+          flashMp4Notice('MP4 ready in share sheet.');
+        })
+        .catch((err: any) => {
+          if (err?.name === 'AbortError') return;
+          // If Web Share is blocked (e.g. iframe policy), fall back to direct blob download
+          triggerAnchorDownload(activeCut.playableUrl, filename);
+          flashMp4Notice('Started MP4 download.');
+        });
+      return;
+    }
+
+    // 2. Desktop / non-share browsers with an existing local blob URL
+    if (!mobile && activeCut.isBlobUrl) {
+      triggerAnchorDownload(activeCut.playableUrl, filename);
+      flashMp4Notice('Saved MP4 download.');
+      return;
+    }
+
+    // 3. Fallback when file isn't cached yet (prepare typed File first, then download or prompt one-tap share)
+    setIsDownloadingMp4(true);
+    setErrorMessage(null);
+    void (async () => {
       try {
         const res = await fetch(activeCut.playableUrl);
-        const blob = await res.blob();
-        const file = new File([blob], filename, { type: activeCut.mimeType || 'video/mp4' });
-        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: editionTitle });
-          return;
+        if (!res.ok) {
+          throw new Error('Could not prepare the MP4 file for saving.');
         }
+        const rawBlob = await res.blob();
+        const typedBlob =
+          rawBlob.type === normalizedMime
+            ? rawBlob
+            : new Blob([rawBlob], { type: normalizedMime });
+
+        if (typeof File !== 'undefined') {
+          const preparedFile = new File([typedBlob], filename, { type: normalizedMime });
+          cutFilesRef.current.set(activeCut.id, preparedFile);
+          if (mobile && canShareVideoFile(preparedFile)) {
+            // Preserve the user gesture by asking for one fresh tap so iOS Safari opens Save Video reliably
+            setShareReadyCutId(activeCut.id);
+            flashMp4Notice('MP4 ready — tap Share MP4 to save to Photos or Files.');
+            return;
+          }
+        }
+
+        const freshUrl = URL.createObjectURL(typedBlob);
+        blobUrlsRef.current.add(freshUrl);
+        triggerAnchorDownload(freshUrl, filename);
+        flashMp4Notice('Started MP4 download.');
+        // Delay revocation so iOS Safari / Android Chrome finish reading the blob
+        window.setTimeout(() => {
+          if (blobUrlsRef.current.has(freshUrl)) {
+            URL.revokeObjectURL(freshUrl);
+            blobUrlsRef.current.delete(freshUrl);
+          }
+        }, 60_000);
       } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+        setErrorMessage(
+          err?.message || 'Could not save the MP4 trailer on this device. Please try again.'
+        );
+      } finally {
+        setIsDownloadingMp4(false);
       }
-    }
-    const anchor = document.createElement('a');
-    anchor.href = activeCut.playableUrl;
-    anchor.download = filename;
-    anchor.rel = 'noopener';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
+    })();
   };
 
   const handleSaveActiveCut = () => {
@@ -658,13 +783,30 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
             {activeCut && (
               <button
                 type="button"
+                disabled={isDownloadingMp4}
                 onClick={handleDownloadActiveCut}
-                className="min-h-[40px] px-3 sm:px-3.5 py-2 bg-[#FAF8F5] hover:bg-white text-[#141413] font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-3 sm:px-3.5 py-2 bg-[#FAF8F5] hover:bg-white disabled:opacity-65 text-[#141413] font-mono text-[10px] uppercase tracking-[0.16em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
                 data-testid="trailer-download-btn"
               >
-                <Download size={13} />
-                <span className="hidden sm:inline">Download .mp4</span>
-                <span className="sm:hidden">MP4</span>
+                {isDownloadingMp4 ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Download size={13} />
+                )}
+                <span className="hidden sm:inline">
+                  {isDownloadingMp4
+                    ? 'Preparing…'
+                    : shareReadyCutId === activeCut.id
+                    ? 'Share MP4'
+                    : 'Download .mp4'}
+                </span>
+                <span className="sm:hidden">
+                  {isDownloadingMp4
+                    ? 'Saving…'
+                    : shareReadyCutId === activeCut.id
+                    ? 'Share MP4'
+                    : 'Save MP4'}
+                </span>
               </button>
             )}
             <button
@@ -735,11 +877,22 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                         </p>
                         <button
                           type="button"
-                          onClick={() => void handleDownloadActiveCut()}
-                          className="min-h-[40px] px-4 py-2 bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
+                          disabled={isDownloadingMp4}
+                          onClick={handleDownloadActiveCut}
+                          className="min-h-[40px] px-4 py-2 bg-[#FAF8F5] disabled:opacity-65 text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
                         >
-                          <Download size={13} />
-                          <span>Save MP4</span>
+                          {isDownloadingMp4 ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Download size={13} />
+                          )}
+                          <span>
+                            {isDownloadingMp4
+                              ? 'Preparing…'
+                              : shareReadyCutId === activeCut.id
+                              ? 'Share MP4'
+                              : 'Save MP4'}
+                          </span>
                         </button>
                       </div>
                     )}
@@ -900,6 +1053,26 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={isDownloadingMp4}
+                      onClick={handleDownloadActiveCut}
+                      data-testid="trailer-controls-save-mp4-btn"
+                      className="sm:hidden min-h-[40px] px-3.5 py-2 border border-white/25 bg-[#FAF8F5] text-[#141413] disabled:opacity-65 font-mono text-[9.5px] font-semibold uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      {isDownloadingMp4 ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : (
+                        <Download size={13} />
+                      )}
+                      <span>
+                        {isDownloadingMp4
+                          ? 'Preparing…'
+                          : shareReadyCutId === activeCut.id
+                          ? 'Share MP4'
+                          : 'Save MP4'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setIsMuted((prev) => {
                         const next = !prev;
                         if (videoRef.current) {
@@ -974,6 +1147,15 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                       </>
                     )}
                   </div>
+                  {mp4SaveNotice && (
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className="text-[11px] font-mono text-emerald-300/95 tracking-[0.04em]"
+                    >
+                      {mp4SaveNotice}
+                    </p>
+                  )}
                 </div>
               )}
 

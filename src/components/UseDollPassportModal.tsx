@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { AspectRatio, DollRecord } from '../types';
 import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
+import { DOLL_CABINET_UPDATED_EVENT } from '../services/localArchive';
 import {
   attachUploadedImageToDollPassport,
   registerDollManifestationAndStamp,
@@ -116,6 +117,10 @@ export function isOmniLoopZine(zine?: {
     collectionSlug?: string | null;
     suiteSlug?: string | null;
     enclosure?: { collectionSlug?: string | null; urn?: string | null } | null;
+    dollCastingPlate?: {
+      castingRepertoireKey?: string | null;
+      recommendedRecipeId?: string | null;
+    } | null;
   } | null;
 } | null): boolean {
   if (!zine) return false;
@@ -123,7 +128,9 @@ export function isOmniLoopZine(zine?: {
   if (OMNI_LOOP_SLUGS.has(slug) || slug.startsWith('omni-loop-')) return true;
 
   const id = String(zine.id || '').trim().toLowerCase();
-  if (id.startsWith('omni-loop-') || id.startsWith('edition-omni-loop-')) return true;
+  if (id.startsWith('omni-loop-') || id.startsWith('edition-omni-loop-') || id.startsWith('edition_omni_loop_')) {
+    return true;
+  }
 
   const colSlug = String(
     zine.content?.collectionSlug ||
@@ -138,7 +145,66 @@ export function isOmniLoopZine(zine?: {
   const urn = String(zine.content?.enclosure?.urn || '').toLowerCase();
   if (urn.includes('omni-loop')) return true;
 
+  const title = String(zine.title || '');
+  if (/biofragment\s*merge/i.test(title)) return true;
+
+  if (zine.content?.dollCastingPlate?.castingRepertoireKey === 'biofragment_merge') {
+    return true;
+  }
+  const recipeId = String(zine.content?.dollCastingPlate?.recommendedRecipeId || '').toLowerCase();
+  if (
+    recipeId === 'omni_biopraxis_origin' ||
+    recipeId === 'omni_haute_simulation' ||
+    recipeId === 'omni_biofragment_merge'
+  ) {
+    return true;
+  }
+
   return false;
+}
+
+async function resolveImageForProvider(url: string): Promise<string> {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) throw new Error('Image reference is missing.');
+  if (trimmed.startsWith('data:')) return trimmed;
+  if (trimmed.startsWith('/assets/')) {
+    // Strip query string so the server resolves the local asset directly without a redundant base64 upload.
+    return trimmed.split('?')[0];
+  }
+  try {
+    return await imageUrlToBase64(trimmed);
+  } catch {
+    if (typeof Image !== 'undefined' && typeof document !== 'undefined') {
+      return await new Promise<string>((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          try {
+            const maxEdge = 1280;
+            const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+            canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('Canvas unavailable for image conversion.'));
+              return;
+            }
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL('image/jpeg', 0.9));
+          } catch (canvasErr) {
+            reject(canvasErr);
+          }
+        };
+        img.onerror = () =>
+          reject(new Error('Could not load saved portrait image. Please re-upload it below.'));
+        img.src = trimmed;
+      });
+    }
+    throw new Error('Could not load saved portrait image. Please re-upload it below.');
+  }
 }
 
 /**
@@ -274,23 +340,32 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-    setIsLoadingDolls(true);
-    fetchCompleteDolls(uid)
-      .then((list) => {
-        if (cancelled) return;
-        setDolls(list);
-        const firstWithPhoto =
-          list.find((d) => Boolean(resolvePrivateFaceReferenceUrl(d))) || list[0];
-        setSelectedDollId(firstWithPhoto?.id || '');
-      })
-      .catch(() => {
-        if (!cancelled) setDolls([]);
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoadingDolls(false);
-      });
+    const load = (showSpinner: boolean) => {
+      if (showSpinner) setIsLoadingDolls(true);
+      fetchCompleteDolls(uid)
+        .then((list) => {
+          if (cancelled) return;
+          setDolls(list);
+          setSelectedDollId((prev) => {
+            if (prev && list.some((d) => d.id === prev)) return prev;
+            const firstWithPhoto =
+              list.find((d) => Boolean(resolvePrivateFaceReferenceUrl(d))) || list[0];
+            return firstWithPhoto?.id || '';
+          });
+        })
+        .catch(() => {
+          if (!cancelled && showSpinner) setDolls([]);
+        })
+        .finally(() => {
+          if (!cancelled && showSpinner) setIsLoadingDolls(false);
+        });
+    };
+    load(true);
+    const onUpdated = () => load(false);
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, onUpdated);
     return () => {
       cancelled = true;
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, onUpdated);
     };
   }, [isOpen, uid]);
 
@@ -324,19 +399,28 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     setUploadNotice(null);
     setGenerationError(null);
 
+    let dataUrl = '';
+    let normalizedFileName = file.name;
     try {
       const normalized = await normalizeUploadedImageFile(file, {
         maxEdge: 1280,
         quality: 0.88,
         maxBytes: 420_000,
       });
-      const dataUrl = normalized.dataUrl;
+      dataUrl = normalized.dataUrl;
+      normalizedFileName = normalized.fileName || file.name;
       setLocalUploadUrl(dataUrl);
+    } catch {
+      setGenerationError('Could not read that image. Try a clear JPG, PNG, or WebP portrait.');
+      setIsUploading(false);
+      return;
+    }
 
+    try {
       if (uid) {
         const attached = attachUploadedImageToDollPassport({
           dataUrl,
-          fileName: normalized.fileName || file.name,
+          fileName: normalizedFileName,
           uid,
           targetDoll: selectedDoll || dolls[0] || null,
           slotLabel: target.headline || target.plateCode || 'Omni Loop Base Portrait',
@@ -349,9 +433,31 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
           characterMeta: attached.doll.characterMeta
             ? {
                 ...attached.doll.characterMeta,
-                userPhotoUrl: attached.doll.characterMeta.userPhotoUrl || dataUrl,
+                // Always point userPhotoUrl at the newly uploaded portrait so replacing a photo works.
+                userPhotoUrl: dataUrl,
               }
-            : undefined,
+            : {
+                id: attached.doll.id,
+                userId: uid,
+                handle: (attached.doll.starTag || attached.doll.name || 'doll')
+                  .replace(/^[*@#]+/, '')
+                  .toLowerCase()
+                  .replace(/[^a-z0-9_]+/g, '_'),
+                displayName: attached.doll.name || 'Doll Passport',
+                profileImageUrl: attached.doll.canonicalPortraitUrl || dataUrl,
+                baseImageUrl: attached.doll.canonicalPortraitUrl || dataUrl,
+                codeImageUrl: attached.doll.canonicalPortraitUrl || dataUrl,
+                userPhotoUrl: dataUrl,
+                style: {
+                  finish: 'porcelain',
+                  clothingTone: 'ivory',
+                  simulationIntensity: 'balanced',
+                },
+                tier: 'swan',
+                characterVersion: 1,
+                promptVersion: 'doll_passport_upload_v1',
+                createdAt: new Date().toISOString(),
+              },
           visibility: 'private',
         };
         const updated = await saveCompleteDoll(uid, dollWithPrivatePhoto);
@@ -365,8 +471,12 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
       } else {
         setUploadNotice('Portrait ready for this preview. Sign in to save it to your Doll Passport.');
       }
-    } catch {
-      setGenerationError('Could not read that image. Try a clear JPG, PNG, or WebP portrait.');
+    } catch (saveErr) {
+      const msg =
+        saveErr instanceof Error && saveErr.message
+          ? saveErr.message
+          : 'Portrait loaded for this cast, but saving to your Doll Passport failed.';
+      setUploadNotice(msg);
     } finally {
       setIsUploading(false);
     }
@@ -381,13 +491,8 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     setShowOriginal(false);
 
     try {
-      const baseRefDataUrl = target.baseImageUrl.startsWith('data:')
-        ? target.baseImageUrl
-        : await imageUrlToBase64(target.baseImageUrl);
-
-      const faceRefDataUrl = activeFaceUrl.startsWith('data:')
-        ? activeFaceUrl
-        : await imageUrlToBase64(activeFaceUrl);
+      const baseRefDataUrl = await resolveImageForProvider(target.baseImageUrl);
+      const faceRefDataUrl = await resolveImageForProvider(activeFaceUrl);
 
       const compiledPrompt = buildFaceOntoBjdPrompt({
         target,
@@ -482,8 +587,12 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
       setSelectedDollId(registered.doll.id);
       setSavedToPassport(true);
       setUploadNotice(`Saved privately to "${registered.doll.name}" Doll Passport.`);
-    } catch {
-      setGenerationError('Could not save this generated plate to your Doll Passport.');
+    } catch (saveErr) {
+      setGenerationError(
+        saveErr instanceof Error && saveErr.message
+          ? saveErr.message
+          : 'Could not save this generated plate to your Doll Passport.'
+      );
     } finally {
       setIsSavingManifestation(false);
     }

@@ -37,6 +37,7 @@ import {
 } from '../utils/publicationManifestCodec';
 import { extractDiscoveryKeywords } from '../utils/unlistedDiscoveryIndex';
 import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
+import { resolveZineCoverUrl } from './mediaCdn';
 import type { PublicationVisibility, ZineMetadata } from '../types';
 
 export const SHARED_PUBLICATIONS_COLLECTION = 'shared_publications';
@@ -676,6 +677,20 @@ function stripUnsafeDataUrlsForPayload(
 
   if (cloned.coverImageUrl) {
     cloned.coverImageUrl = cleanImageUrl(cloned.coverImageUrl) || undefined;
+  }
+  if (cloned.mediaBindings) {
+    cloned.mediaBindings = {
+      ...cloned.mediaBindings,
+      ...(cloned.mediaBindings.coverPlateUrl
+        ? { coverPlateUrl: cleanImageUrl(cloned.mediaBindings.coverPlateUrl) }
+        : {}),
+      ...(cloned.mediaBindings.specimenStillUrl
+        ? { specimenStillUrl: cleanImageUrl(cloned.mediaBindings.specimenStillUrl) }
+        : {}),
+      ...(cloned.mediaBindings.trailerOrAudioUrl
+        ? { trailerOrAudioUrl: cleanAudioUrl(cloned.mediaBindings.trailerOrAudioUrl) }
+        : {}),
+    };
   }
   if (cloned.content) {
     if (cloned.content.coverMediaUrl) {
@@ -2009,7 +2024,7 @@ function hydrateSharedPublicationSummary(
       title: rec.title || sourceZine.title || 'Untitled Edition',
       subtitle: rec.subtitle || sourceZine.subtitle || undefined,
       tone: (rec.tone || sourceZine.tone || 'Academic') as any,
-      coverImageUrl: sourceZine.coverImageUrl || rec.coverImageUrl || undefined,
+      coverImageUrl: resolveZineCoverUrl(sourceZine) || rec.coverImageUrl || undefined,
       timestamp: rec.publishedAtMs || sourceZine.timestamp || Date.now(),
       visibility: 'public',
       isPublic: true,

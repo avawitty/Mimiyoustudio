@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Film, Pause, Play } from 'lucide-react';
 import { resolvePlayableTrailerUrl } from '../services/geminiService';
 import { getDirectFallbackMediaUrl, resolveCdnMediaUrl } from '../services/mediaCdn';
-import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 
 export function isMotionVideoUrl(url?: string | null): boolean {
   if (!url) return false;
@@ -48,20 +47,21 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const userPausedRef = useRef(false);
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [isLoadingStream, setIsLoadingStream] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [videoFailed, setVideoFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
-  const mobileConstrained = useMemo(() => isConstrainedMobileBrowser(), []);
+  const [isNearViewport, setIsNearViewport] = useState(true);
   const [isPaused, setIsPaused] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    if (isConstrainedMobileBrowser()) return true;
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   });
 
   const canPlayVideo = Boolean(enabled && isMotionVideoUrl(videoUrl) && !videoFailed);
-  const shouldActivateDecoder = canPlayVideo && (!mobileConstrained || !isPaused);
+  const shouldActivateDecoder = canPlayVideo && isNearViewport;
 
   const optimizedPosterUrl = useMemo(() => {
     if (!posterUrl) return '';
@@ -80,31 +80,43 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
     setPosterFailed(false);
   }, [posterUrl]);
 
-  // Auto-pause offscreen videos to prevent simultaneous hardware decoder exhaustion
+  // Pre-warm covers shortly before entering viewport and auto-pause offscreen to keep mobile decoders healthy
   useEffect(() => {
     const node = containerRef.current;
     if (!node || typeof IntersectionObserver === 'undefined' || !canPlayVideo) return;
-    const observer = new IntersectionObserver(
+
+    const preloadObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
         if (!entry) return;
-        const nextVisible = entry.isIntersecting;
-        setIsVisible(nextVisible);
-        if (!nextVisible && mobileConstrained) {
-          setIsPaused(true);
-        }
+        setIsNearViewport(entry.isIntersecting);
+      },
+      { rootMargin: '240px 0px', threshold: 0.01 }
+    );
+
+    const visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setIsVisible(entry.isIntersecting);
       },
       { threshold: 0.1 }
     );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [canPlayVideo, mobileConstrained]);
+
+    preloadObserver.observe(node);
+    visibilityObserver.observe(node);
+    return () => {
+      preloadObserver.disconnect();
+      visibilityObserver.disconnect();
+    };
+  }, [canPlayVideo]);
 
   useEffect(() => {
     setVideoReady(false);
     setVideoFailed(false);
 
     if (!shouldActivateDecoder || !videoUrl || !isMotionVideoUrl(videoUrl)) {
+      setIsLoadingStream(false);
       setResolvedSrc(null);
       return;
     }
@@ -113,14 +125,19 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
     let createdBlobUrl: string | null = null;
 
     const loadStream = async () => {
-      try {
-        if (
-          videoUrl.startsWith('blob:') ||
-          (/^https?:\/\//i.test(videoUrl) && !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(videoUrl))
-        ) {
-          if (!cancelled) setResolvedSrc(videoUrl);
-          return;
+      const isDirectStream =
+        videoUrl.startsWith('blob:') ||
+        (/^https?:\/\//i.test(videoUrl) && !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(videoUrl));
+      if (isDirectStream) {
+        if (!cancelled) {
+          setIsLoadingStream(false);
+          setResolvedSrc(videoUrl);
         }
+        return;
+      }
+
+      if (!cancelled) setIsLoadingStream(true);
+      try {
         const playable = await resolvePlayableTrailerUrl(videoUrl);
         if (cancelled) {
           if (playable.startsWith('blob:')) URL.revokeObjectURL(playable);
@@ -135,6 +152,8 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
           setVideoFailed(true);
           setResolvedSrc(null);
         }
+      } finally {
+        if (!cancelled) setIsLoadingStream(false);
       }
     };
 
@@ -153,14 +172,21 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
     if (!el || !resolvedSrc || !canPlayVideo) return;
     el.defaultMuted = true;
     el.muted = true;
+    el.playsInline = true;
     el.setAttribute('webkit-playsinline', 'true');
     if (isPaused || !isVisible) {
       el.pause();
     } else {
-      el.play().catch(() => {
-        // Browser autoplay policy blocked playback; keep stream warm so next tap plays immediately
-        setIsPaused(true);
-      });
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch((err: unknown) => {
+          const name = (err as { name?: string } | null)?.name || '';
+          // Only flip back to paused when autoplay policy actually blocks playback; ignore transient AbortError while loading
+          if (name === 'NotAllowedError') {
+            setIsPaused(true);
+          }
+        });
+      }
     }
   }, [isPaused, isVisible, resolvedSrc, canPlayVideo, videoReady]);
 
@@ -168,13 +194,18 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
     e.stopPropagation();
     e.preventDefault();
     const el = videoRef.current;
-    if (isPaused && el && resolvedSrc) {
+    const nextPaused = !isPaused;
+    userPausedRef.current = nextPaused;
+    if (!nextPaused && el && resolvedSrc) {
       el.defaultMuted = true;
       el.muted = true;
+      el.playsInline = true;
       el.setAttribute('webkit-playsinline', 'true');
       void el.play().catch(() => {});
+    } else if (nextPaused && el) {
+      el.pause();
     }
-    setIsPaused((prev) => !prev);
+    setIsPaused(nextPaused);
   };
 
   const handlePosterImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
@@ -194,6 +225,7 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
 
   const controlPositionClass =
     controlPosition === 'bottom-right' ? 'bottom-3 right-3' : 'bottom-3 left-3';
+  const showBuffering = !isPaused && isVisible && canPlayVideo && (isLoadingStream || !videoReady);
 
   return (
     <div ref={containerRef} className={`relative w-full h-full overflow-hidden ${className}`}>
@@ -216,7 +248,7 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
         </div>
       )}
 
-      {/* Calm Muted Looping Living Cover Video Layer (lazily mounted on mobile to avoid OOM) */}
+      {/* Calm Muted Looping Living Cover Video Layer (warmed near viewport, paused offscreen) */}
       {shouldActivateDecoder && resolvedSrc && (
         <video
           ref={(node) => {
@@ -224,6 +256,7 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
             if (node) {
               node.defaultMuted = true;
               node.muted = true;
+              node.playsInline = true;
               node.setAttribute('webkit-playsinline', 'true');
             }
           }}
@@ -233,19 +266,29 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
           loop
           playsInline
           autoPlay={!isPaused && isVisible}
-          preload="metadata"
+          preload={!isPaused && isVisible ? 'auto' : 'metadata'}
           aria-label={`Living motion cover for ${alt}`}
           data-testid="living-motion-cover-video"
-          onCanPlay={() => setVideoReady(true)}
+          onLoadedData={() => setVideoReady(true)}
+          onCanPlay={() => {
+            setVideoReady(true);
+            const el = videoRef.current;
+            if (el && !userPausedRef.current && !isPaused && isVisible && el.paused) {
+              el.defaultMuted = true;
+              el.muted = true;
+              void el.play().catch(() => {});
+            }
+          }}
+          onPlaying={() => setVideoReady(true)}
           onError={() => setVideoFailed(true)}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
             videoReady && !isPaused ? 'opacity-100' : 'opacity-0 pointer-events-none'
           } ${videoClassName || ''}`}
         />
       )}
 
       {/* Subtle Measured Play/Pause Affordance */}
-      {canPlayVideo && (mobileConstrained || resolvedSrc) && (
+      {canPlayVideo && (
         <button
           type="button"
           onClick={handleTogglePlayback}
@@ -260,6 +303,14 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
             <>
               <Play size={compact ? 11 : 12} className="fill-current" />
               <span>{compact ? 'Motion' : 'Play cover'}</span>
+            </>
+          ) : showBuffering ? (
+            <>
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rounded-full border border-white/40 border-t-white animate-spin"
+              />
+              <span>{compact ? 'Loading' : 'Loading…'}</span>
             </>
           ) : (
             <>

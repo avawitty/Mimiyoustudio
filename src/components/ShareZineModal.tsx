@@ -854,7 +854,19 @@ export const ShareZineModal: React.FC<ShareZineModalProps> = ({
 
   const handleOpenIdentityVault = () => {
     onClose();
-    window.dispatchEvent(new CustomEvent('mimi:open-vault-focus', { detail: 'identity' }));
+    try {
+      sessionStorage.setItem(
+        'mimi_pending_vault_focus',
+        JSON.stringify({ tab: 'account', sectionId: 'vault-doll-passport' })
+      );
+    } catch {
+      // ignore storage errors
+    }
+    window.dispatchEvent(
+      new CustomEvent('mimi:open-vault-focus', {
+        detail: { tab: 'account', sectionId: 'vault-doll-passport' },
+      })
+    );
   };
 
   const toggleFriendSelection = (friendUid: string) => {
