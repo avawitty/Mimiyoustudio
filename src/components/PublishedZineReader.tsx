@@ -523,6 +523,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
   const [showQrModal, setShowQrModal] = useState(false);
   const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
   const [dollPassportPlateOverrides, setDollPassportPlateOverrides] = useState<Record<number, string>>({});
+  const [dollPassportKeyOverrides, setDollPassportKeyOverrides] = useState<Record<string, string>>({});
 
   useEffect(() => {
     const editionPrefix = `${zine?.slug || zine?.id || 'omni'}-plate-`;
@@ -537,6 +538,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
       }
     }
     setDollPassportPlateOverrides(matched);
+    setDollPassportKeyOverrides(saved);
   }, [uid, zine?.slug, zine?.id]);
   const [spreadDirection, setSpreadDirection] = useState<1 | -1>(1);
   const [spreadBoundaryPulse, setSpreadBoundaryPulse] = useState(0);
@@ -3649,6 +3651,10 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                   const heroCoverImage =
                     customCoverUrl || manifest.coverMediaUrl || zine.coverImageUrl || null;
                   if (!heroCoverImage) return null;
+                  const coverPassportKey = `${zine?.slug || zine?.id || 'omni'}-cover`;
+                  const coverOverrideUrl = isOmniLoopZine(zine)
+                    ? dollPassportKeyOverrides[coverPassportKey]
+                    : undefined;
                   return (
                     <figure
                       data-testid="monograph-cover-hero"
@@ -3656,11 +3662,33 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     >
                       <div className="relative overflow-hidden rounded-xl sm:rounded-2xl border border-neutral-200 bg-neutral-950 aspect-[5/4] sm:aspect-[3/4]">
                         <img
-                          src={heroCoverImage}
+                          src={coverOverrideUrl || heroCoverImage}
                           alt={`${zine.title} cover plate`}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover object-top"
                         />
+                        {isOmniLoopZine(zine) && (
+                          <UseDollPassportTag
+                            hasOverride={Boolean(coverOverrideUrl)}
+                            onClick={() =>
+                              setDollPassportTarget({
+                                plateKey: coverPassportKey,
+                                plateCode: 'COVER',
+                                headline: `${manifest.title} · Cover Plate`,
+                                subhead: manifest.provenanceCode,
+                                imagePrompt:
+                                  zine.coverImagePrompt ||
+                                  manifest.plates?.[0]?.imagePrompt ||
+                                  manifest.title,
+                                baseImageUrl: heroCoverImage,
+                                aspectRatio: '3:4',
+                                editionSlug: zine?.slug || zine?.id,
+                                editionTitle: manifest.title,
+                              })
+                            }
+                            className="absolute bottom-3 left-3 z-20"
+                          />
+                        )}
                       </div>
                       <figcaption className="flex items-center justify-between gap-3 px-0.5 font-mono text-[9.5px] uppercase tracking-[0.18em] text-neutral-500">
                         <span className="truncate">
@@ -3849,16 +3877,44 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                     {sanitizeEditorialCopy(screenwritePlate.setting)}
                   </p>
                 )}
-                {screenwritePlate.imageUrl && (
-                  <div className="overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
-                    <OracleManifestImage
-                      src={screenwritePlate.imageUrl}
-                      alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
-                      manifestKey={`reader-screenwrite-${zine.id}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
+                {screenwritePlate.imageUrl && (() => {
+                  const swPassportKey = `${zine?.slug || zine?.id || 'omni'}-screenwrite`;
+                  const swOverrideUrl = isOmniLoopZine(zine)
+                    ? dollPassportKeyOverrides[swPassportKey]
+                    : undefined;
+                  return (
+                    <div className="relative overflow-hidden rounded-[12px] border border-[#E5E0D8] bg-[#121214] aspect-[16/10]">
+                      <OracleManifestImage
+                        src={swOverrideUrl || screenwritePlate.imageUrl}
+                        alt={screenwritePlate.sceneHeading || 'Screenwrite plate'}
+                        manifestKey={`reader-screenwrite-${zine.id}`}
+                        className="w-full h-full object-cover"
+                      />
+                      {isOmniLoopZine(zine) && (
+                        <UseDollPassportTag
+                          hasOverride={Boolean(swOverrideUrl)}
+                          onClick={() =>
+                            setDollPassportTarget({
+                              plateKey: swPassportKey,
+                              plateCode: 'SCREENWRITE',
+                              headline: `Screenwrite · ${screenwritePlate.sceneHeading || manifest.title}`,
+                              subhead: screenwritePlate.setting || undefined,
+                              imagePrompt:
+                                screenwritePlate.visualPrompt ||
+                                screenwritePlate.action ||
+                                screenwritePlate.sceneHeading,
+                              baseImageUrl: screenwritePlate.imageUrl!,
+                              aspectRatio: '16:9',
+                              editionSlug: zine?.slug || zine?.id,
+                              editionTitle: manifest.title,
+                            })
+                          }
+                          className="absolute bottom-3 left-3 z-20"
+                        />
+                      )}
+                    </div>
+                  );
+                })()}
                 {screenwritePlate.action && (
                   <p className="font-serif text-base sm:text-[17px] text-[#262523] leading-[1.85] whitespace-pre-wrap max-w-3xl">
                     {sanitizeEditorialCopy(screenwritePlate.action)}
@@ -5180,26 +5236,38 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         currentOverrideUrl={
           dollPassportTarget?.plateIndex !== undefined
             ? dollPassportPlateOverrides[dollPassportTarget.plateIndex]
+            : dollPassportTarget?.plateKey
+            ? dollPassportKeyOverrides[dollPassportTarget.plateKey]
             : undefined
         }
         onClose={() => setDollPassportTarget(null)}
         onApplyToPlate={(imageUrl) => {
-          if (dollPassportTarget?.plateIndex !== undefined) {
-            savePrivatePassportCastOverride(uid, dollPassportTarget.plateKey, imageUrl);
-            setDollPassportPlateOverrides((prev) => ({
-              ...prev,
-              [dollPassportTarget.plateIndex!]: imageUrl,
-            }));
+          if (dollPassportTarget) {
+            const nextKeys = savePrivatePassportCastOverride(
+              uid,
+              dollPassportTarget.plateKey,
+              imageUrl
+            );
+            setDollPassportKeyOverrides(nextKeys);
+            if (dollPassportTarget.plateIndex !== undefined) {
+              setDollPassportPlateOverrides((prev) => ({
+                ...prev,
+                [dollPassportTarget.plateIndex!]: imageUrl,
+              }));
+            }
           }
         }}
         onResetPlate={() => {
-          if (dollPassportTarget?.plateIndex !== undefined) {
-            removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
-            setDollPassportPlateOverrides((prev) => {
-              const next = { ...prev };
-              delete next[dollPassportTarget.plateIndex!];
-              return next;
-            });
+          if (dollPassportTarget) {
+            const nextKeys = removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
+            setDollPassportKeyOverrides(nextKeys);
+            if (dollPassportTarget.plateIndex !== undefined) {
+              setDollPassportPlateOverrides((prev) => {
+                const next = { ...prev };
+                delete next[dollPassportTarget.plateIndex!];
+                return next;
+              });
+            }
           }
         }}
         onOpenDollPassport={() =>

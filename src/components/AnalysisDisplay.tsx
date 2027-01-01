@@ -111,6 +111,15 @@ import {
 } from '../services/localArchive';
 import { EditionReferenceColophonStrip } from './InlineStarTagText';
 import { SpecimenReferenceInspectorModal } from './SpecimenReferenceInspectorModal';
+import {
+  type DollPassportPlateTarget,
+  UseDollPassportModal,
+  UseDollPassportTag,
+  isOmniLoopZine,
+  loadPrivatePassportCastOverrides,
+  removePrivatePassportCastOverride,
+  savePrivatePassportCastOverride,
+} from './UseDollPassportModal';
 import type { InlineReferenceVisibility, ZineReferenceSnapshot } from '../types';
 import {
   AlertCircle,
@@ -414,6 +423,10 @@ const ActSpread: React.FC<{
   fallbackStarCatalog?: StarTagCatalogItem[];
   isAuthorView?: boolean;
   onInspectReference?: (snapshot: ZineReferenceSnapshot) => void;
+  isOmniLoop?: boolean;
+  dollPassportOverrides?: Record<string, string>;
+  onUseDollPassport?: (target: DollPassportPlateTarget) => void;
+  editionSlug?: string;
 }> = ({
   page,
   index,
@@ -454,6 +467,10 @@ const ActSpread: React.FC<{
   fallbackStarCatalog,
   isAuthorView = false,
   onInspectReference,
+  isOmniLoop = false,
+  dollPassportOverrides,
+  onUseDollPassport,
+  editionSlug,
 }) => {
   const romanNumerals = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
   const actRoman = romanNumerals[index] || String(index + 1);
@@ -499,56 +516,95 @@ const ActSpread: React.FC<{
       <div className="grid md:grid-cols-12 gap-8 lg:gap-12 items-start">
         {/* Framed Editorial Visual Plate */}
         <div className={`${mediaColClass} space-y-3`}>
-          <div className="w-full overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
-            <Visualizer
-              prompt={page.imagePrompt}
-              initialImageUrl={page.originalMediaUrl}
-              defaultAspectRatio={plateGrid.mediaAspectRatio}
-              zineId={zineId}
-              zineTitle={zineTitle}
-              zineTone={zineTone}
-              plateNumber={page.pageNumber || index + 1}
-              plateHeadline={cleanHeadline}
-              plateLayout={page.layoutType}
-              saveAsType="saved_plate"
-              readerModeCollapsed={true}
-              canUpscale4K={canUpscale4K}
-              onSavePlate={onSavePlateToPocket ? () => onSavePlateToPocket(page, index) : undefined}
-              isPlateSaved={isPlateSaved}
-              isBatchGenerating={isBatchGenerating}
-              onEditPlateText={() => onEdit(index)}
-              onOpenPlateStudio={() => onEdit(index)}
-              plateCaptionFooter={plateCaptionFooter}
-              treatmentPresentation={treatmentPresentation}
-              treatment={treatment}
-              accountDefaultTreatment={accountDefaultTreatment}
-              plateTreatmentOverride={page.treatmentOverride}
-              initialImageTreatmentOverride={page.imageTreatmentOverride}
-              treatmentIntensity={treatmentIntensity}
-              treatmentExecutionMode={treatmentExecutionMode}
-              treatmentScope={treatmentScope}
-              treatmentSelectedPlates={treatmentSelectedPlates}
-              plateReferences={page.references}
-              sourceAssetRef={page.sourceAssetRef}
-              translationMode={page.translationMode}
-              derivativeLineage={page.derivativeLineage}
-              onOpenPlateTranslation={() => onEdit(index)}
-              plateKey={`plate_${page.pageNumber || index + 1}`}
-              plateWriteUp={{
-                headline: page.headline || '',
-                subhead: page.subhead || '',
-                bodyCopy: page.bodyCopy || '',
-                bodyCopyLabel: 'Plate Write-Up',
-              }}
-              promptHistory={page.promptHistory}
-              onSavePlateTailor={(updates) => onSavePlateTailor?.(index, updates)}
-              onPromptChange={(nextPrompt) => onPromptChange?.(index, nextPrompt)}
-              onImageChange={(url) => onImageChange?.(index, url)}
-              onProvenanceRecorded={(rec, url, imgOverride) =>
-                onProvenanceRecorded?.(index, rec, url, imgOverride)
-              }
-            />
-          </div>
+          {(() => {
+            const platePassportKey = `${editionSlug || zineId || 'omni'}-plate-${index}`;
+            const plateOverrideUrl = isOmniLoop
+              ? dollPassportOverrides?.[platePassportKey]
+              : undefined;
+            const canCastPassport = Boolean(isOmniLoop && page.originalMediaUrl && onUseDollPassport);
+            return (
+              <div className="relative w-full overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
+                {plateOverrideUrl ? (
+                  <div className="relative w-full bg-neutral-950">
+                    <img
+                      src={plateOverrideUrl}
+                      alt={`${cleanHeadline || `Plate ${index + 1}`} — Doll Passport Collectible`}
+                      className="w-full h-auto object-cover object-top block"
+                    />
+                  </div>
+                ) : (
+                  <Visualizer
+                    prompt={page.imagePrompt}
+                    initialImageUrl={page.originalMediaUrl}
+                    defaultAspectRatio={plateGrid.mediaAspectRatio}
+                    zineId={zineId}
+                    zineTitle={zineTitle}
+                    zineTone={zineTone}
+                    plateNumber={page.pageNumber || index + 1}
+                    plateHeadline={cleanHeadline}
+                    plateLayout={page.layoutType}
+                    saveAsType="saved_plate"
+                    readerModeCollapsed={true}
+                    canUpscale4K={canUpscale4K}
+                    onSavePlate={onSavePlateToPocket ? () => onSavePlateToPocket(page, index) : undefined}
+                    isPlateSaved={isPlateSaved}
+                    isBatchGenerating={isBatchGenerating}
+                    onEditPlateText={() => onEdit(index)}
+                    onOpenPlateStudio={() => onEdit(index)}
+                    plateCaptionFooter={plateCaptionFooter}
+                    treatmentPresentation={treatmentPresentation}
+                    treatment={treatment}
+                    accountDefaultTreatment={accountDefaultTreatment}
+                    plateTreatmentOverride={page.treatmentOverride}
+                    initialImageTreatmentOverride={page.imageTreatmentOverride}
+                    treatmentIntensity={treatmentIntensity}
+                    treatmentExecutionMode={treatmentExecutionMode}
+                    treatmentScope={treatmentScope}
+                    treatmentSelectedPlates={treatmentSelectedPlates}
+                    plateReferences={page.references}
+                    sourceAssetRef={page.sourceAssetRef}
+                    translationMode={page.translationMode}
+                    derivativeLineage={page.derivativeLineage}
+                    onOpenPlateTranslation={() => onEdit(index)}
+                    plateKey={`plate_${page.pageNumber || index + 1}`}
+                    plateWriteUp={{
+                      headline: page.headline || '',
+                      subhead: page.subhead || '',
+                      bodyCopy: page.bodyCopy || '',
+                      bodyCopyLabel: 'Plate Write-Up',
+                    }}
+                    promptHistory={page.promptHistory}
+                    onSavePlateTailor={(updates) => onSavePlateTailor?.(index, updates)}
+                    onPromptChange={(nextPrompt) => onPromptChange?.(index, nextPrompt)}
+                    onImageChange={(url) => onImageChange?.(index, url)}
+                    onProvenanceRecorded={(rec, url, imgOverride) =>
+                      onProvenanceRecorded?.(index, rec, url, imgOverride)
+                    }
+                  />
+                )}
+                {canCastPassport && (
+                  <UseDollPassportTag
+                    hasOverride={Boolean(plateOverrideUrl)}
+                    className="no-print absolute bottom-3 left-3 z-20"
+                    onClick={() =>
+                      onUseDollPassport?.({
+                        plateKey: platePassportKey,
+                        plateIndex: index,
+                        plateCode: `PLATE ${String(page.pageNumber || index + 1).padStart(2, '0')}`,
+                        headline: cleanHeadline || `Plate ${index + 1}`,
+                        subhead: cleanSubhead || undefined,
+                        imagePrompt: page.imagePrompt,
+                        baseImageUrl: page.originalMediaUrl!,
+                        aspectRatio: plateGrid.mediaAspectRatio || '3:4',
+                        editionSlug: editionSlug || zineId,
+                        editionTitle: zineTitle,
+                      })
+                    }
+                  />
+                )}
+              </div>
+            );
+          })()}
 
           {/* Inline Media Sticky Tray (only shown if annotations exist or studio non-reading mode) */}
           {!isReadingMode && annotations.some((a) => a.mediaAnchorId === `act-${index}-media`) && (
@@ -938,6 +994,29 @@ export const AnalysisDisplay: React.FC<{
   const [showOutputsSheet, setShowOutputsSheet] = useState(false);
   const [isExecutiveSummaryOpen, setIsExecutiveSummaryOpen] = useState(false);
   const [showTrailerModal, setShowTrailerModal] = useState(false);
+  const [dollPassportTarget, setDollPassportTarget] = useState<DollPassportPlateTarget | null>(null);
+  const [dollPassportOverrides, setDollPassportOverrides] = useState<Record<string, string>>(() =>
+    loadPrivatePassportCastOverrides(uid)
+  );
+  const isOmniLoop = useMemo(() => isOmniLoopZine(metadata), [metadata]);
+  const openVaultDollPassport = () => {
+    try {
+      sessionStorage.setItem(
+        'mimi_pending_vault_focus',
+        JSON.stringify({ tab: 'account', sectionId: 'vault-doll-passport' })
+      );
+      window.dispatchEvent(
+        new CustomEvent('mimi:open-vault-focus', {
+          detail: { tab: 'account', sectionId: 'vault-doll-passport' },
+        })
+      );
+    } catch {
+      // ignore storage failures
+    }
+  };
+  useEffect(() => {
+    setDollPassportOverrides(loadPrivatePassportCastOverrides(uid));
+  }, [uid, metadata.id, metadata.slug]);
   const zineContainerRef = useRef<HTMLDivElement | null>(null);
   const [annotations, setAnnotations] = useState<ZineAnnotation[]>(() =>
     getAnnotationsForZine(initialMetadata.id)
@@ -5833,15 +5912,20 @@ export const AnalysisDisplay: React.FC<{
                       activePlate.roleTitle || activePlate.carouselRole || activePlate.role || 'THRESHOLD'
                     ).toUpperCase();
                     const plateMediaUrl = activePlate.imageUrl || activePlate.mediaUrl;
+                    const carouselPassportKey = `${metadata.slug || metadata.id || 'omni'}-carousel-${activeCarouselIdx}`;
+                    const carouselOverrideUrl = isOmniLoop
+                      ? dollPassportOverrides[carouselPassportKey]
+                      : undefined;
+                    const displayedCarouselMediaUrl = carouselOverrideUrl || plateMediaUrl;
                     const plateAuthorship = activePlate.authorshipOrigin || activePlate.authorship || 'user';
                     const plateBody = activePlate.bodyCopy || activePlate.body || '';
                     return (
                       <div className="grid md:grid-cols-12 gap-6 items-center p-4 sm:p-5 rounded-2xl bg-nous-base/50 border border-nous-border">
                         <div className="md:col-span-5">
-                          {plateMediaUrl ? (
+                          {displayedCarouselMediaUrl ? (
                             <div className="relative overflow-hidden rounded-xl border border-nous-border">
                               <img
-                                src={plateMediaUrl}
+                                src={displayedCarouselMediaUrl}
                                 alt={activePlate.headline || plateRoleLabel}
                                 style={
                                   activeTreatmentPresentation?.cssFilter
@@ -5854,6 +5938,25 @@ export const AnalysisDisplay: React.FC<{
                                     : ''
                                 }`}
                               />
+                              {isOmniLoop && plateMediaUrl && (
+                                <UseDollPassportTag
+                                  hasOverride={Boolean(carouselOverrideUrl)}
+                                  className="no-print absolute bottom-3 left-3 z-20"
+                                  onClick={() =>
+                                    setDollPassportTarget({
+                                      plateKey: carouselPassportKey,
+                                      plateCode: `CAROUSEL ${String(plateOrder).padStart(2, '0')}`,
+                                      headline: activePlate.headline || plateRoleLabel,
+                                      subhead: activePlate.subhead || plateRoleLabel,
+                                      imagePrompt: activePlate.imagePrompt || plateBody,
+                                      baseImageUrl: plateMediaUrl,
+                                      aspectRatio: '3:4',
+                                      editionSlug: metadata.slug || metadata.id,
+                                      editionTitle: sanitizeEditorialCopy(metadata.title),
+                                    })
+                                  }
+                                />
+                              )}
                               {activeTreatmentPresentation && (
                                 <>
                                   <div
@@ -6598,91 +6701,127 @@ export const AnalysisDisplay: React.FC<{
 
               <div className="grid lg:grid-cols-12 gap-8 lg:gap-12 items-center">
                 <div className="lg:col-span-5 space-y-2">
-                  <div className="overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
-                    {hasAttachedLivingCover ? (
-                      <div className="aspect-[3/4] w-full bg-black">
-                        <LivingMotionCover
-                          videoUrl={metadata.mediaBindings?.trailerOrAudioUrl}
-                          posterUrl={
-                            metadata.coverImageUrl ||
-                            metadata.content.coverMediaUrl ||
-                            metadata.content.pages[0]?.originalMediaUrl
-                          }
-                          alt={sanitizeEditorialCopy(metadata.title)}
-                          enabled={true}
-                          imgClassName="w-full h-full object-cover"
-                        />
+                  {(() => {
+                    const coverBaseUrl =
+                      metadata.coverImageUrl ||
+                      metadata.content.coverMediaUrl ||
+                      metadata.content.pages[0]?.originalMediaUrl;
+                    const coverPassportKey = `${metadata.slug || metadata.id || 'omni'}-cover`;
+                    const coverOverrideUrl = isOmniLoop
+                      ? dollPassportOverrides[coverPassportKey]
+                      : undefined;
+                    return (
+                      <div className="relative overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-sm">
+                        {coverOverrideUrl ? (
+                          <div className="aspect-[3/4] w-full bg-neutral-950">
+                            <img
+                              src={coverOverrideUrl}
+                              alt={`${sanitizeEditorialCopy(metadata.title)} — Doll Passport Cover Collectible`}
+                              className="w-full h-full object-cover object-top block"
+                            />
+                          </div>
+                        ) : hasAttachedLivingCover ? (
+                          <div className="aspect-[3/4] w-full bg-black">
+                            <LivingMotionCover
+                              videoUrl={metadata.mediaBindings?.trailerOrAudioUrl}
+                              posterUrl={coverBaseUrl}
+                              alt={sanitizeEditorialCopy(metadata.title)}
+                              enabled={true}
+                              imgClassName="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <Visualizer
+                            prompt={metadata.coverImagePrompt || metadata.content.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
+                            initialImageUrl={coverBaseUrl}
+                            defaultAspectRatio="3:4"
+                            zineId={metadata.id}
+                            zineTitle={sanitizeEditorialCopy(metadata.title)}
+                            zineTone={metadata.tone}
+                            plateHeadline={`${sanitizeEditorialCopy(metadata.title)} · Cover Plate`}
+                            saveAsType="saved_plate"
+                            readerModeCollapsed={true}
+                            canUpscale4K={entitlements.canUpscale4K}
+                            isBatchGenerating={batchActiveKeys.has('cover')}
+                            isPlateSaved={savedPlateKeys.has('cover_image')}
+                            onSavePlate={() =>
+                              handleSaveAnyPlate('cover_image', {
+                                type: 'saved_plate',
+                                label: 'Cover Plate',
+                                data: {
+                                  plateNumber: 0,
+                                  plateHeadline: `${sanitizeEditorialCopy(metadata.title)} · Cover`,
+                                  aspectRatio: '3:4',
+                                  imageUrl: coverBaseUrl,
+                                  prompt:
+                                    metadata.coverImagePrompt ||
+                                    metadata.content.coverImagePrompt ||
+                                    metadata.content.pages[0]?.imagePrompt ||
+                                    metadata.title,
+                                  colors: metadata.content.analysis?.visualPalette || [],
+                                },
+                              })
+                            }
+                            plateCaptionFooter={`Cover Plate · ${String(metadata.tone || 'Editorial')}`}
+                            treatmentPresentation={activeTreatmentPresentation}
+                            treatment={metadata.content.activeTreatment}
+                            accountDefaultTreatment={accountDefaultTreatment}
+                            treatmentIntensity={metadata.content.treatmentIntensity}
+                            plateReferences={metadata.content.coverConditioningReferences}
+                            translationMode={
+                              metadata.content.coverConditioningReferences &&
+                              metadata.content.coverConditioningReferences.length > 0
+                                ? 'translation'
+                                : undefined
+                            }
+                            treatmentExecutionMode={metadata.content.treatmentExecutionMode}
+                            treatmentScope={metadata.content.treatmentScope}
+                            treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                            plateKey="cover"
+                            plateWriteUp={{
+                              headline: metadata.title,
+                              subhead: metadata.content.oracular_mirror || '',
+                              bodyCopy: metadata.content.expanded_reflection || '',
+                              bodyCopyLabel: 'Cover Reflection / Lead Write-Up',
+                            }}
+                            promptHistory={metadata.content.coverPromptHistory}
+                            onSavePlateTailor={(updates) => handlePlateTailorUpdated('cover', updates)}
+                            onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
+                            onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
+                            onEditPlateText={() => setStructuredEditingTarget('cover')}
+                            onPromptChange={(nextPrompt) => handlePlatePromptUpdated('cover', nextPrompt)}
+                            onImageChange={(url) => handlePlateImageUpdated('cover', url)}
+                            onProvenanceRecorded={(rec, url, imgOverride) =>
+                              handleRecordAssetProvenance('cover', rec, url, imgOverride)
+                            }
+                          />
+                        )}
+                        {isOmniLoop && coverBaseUrl && (
+                          <UseDollPassportTag
+                            hasOverride={Boolean(coverOverrideUrl)}
+                            className="no-print absolute bottom-3 left-3 z-20"
+                            onClick={() =>
+                              setDollPassportTarget({
+                                plateKey: coverPassportKey,
+                                plateCode: 'COVER',
+                                headline: `${sanitizeEditorialCopy(metadata.title)} · Cover Plate`,
+                                subhead: metadata.content.oracular_mirror || undefined,
+                                imagePrompt:
+                                  metadata.coverImagePrompt ||
+                                  metadata.content.coverImagePrompt ||
+                                  metadata.content.pages[0]?.imagePrompt ||
+                                  metadata.title,
+                                baseImageUrl: coverBaseUrl,
+                                aspectRatio: '3:4',
+                                editionSlug: metadata.slug || metadata.id,
+                                editionTitle: sanitizeEditorialCopy(metadata.title),
+                              })
+                            }
+                          />
+                        )}
                       </div>
-                    ) : (
-                      <Visualizer
-                        prompt={metadata.coverImagePrompt || metadata.content.coverImagePrompt || metadata.content.pages[0]?.imagePrompt || metadata.title}
-                        initialImageUrl={metadata.coverImageUrl || metadata.content.coverMediaUrl || metadata.content.pages[0]?.originalMediaUrl}
-                        defaultAspectRatio="3:4"
-                        zineId={metadata.id}
-                        zineTitle={sanitizeEditorialCopy(metadata.title)}
-                        zineTone={metadata.tone}
-                        plateHeadline={`${sanitizeEditorialCopy(metadata.title)} · Cover Plate`}
-                        saveAsType="saved_plate"
-                        readerModeCollapsed={true}
-                        canUpscale4K={entitlements.canUpscale4K}
-                        isBatchGenerating={batchActiveKeys.has('cover')}
-                        isPlateSaved={savedPlateKeys.has('cover_image')}
-                        onSavePlate={() =>
-                          handleSaveAnyPlate('cover_image', {
-                            type: 'saved_plate',
-                            label: 'Cover Plate',
-                            data: {
-                              plateNumber: 0,
-                              plateHeadline: `${sanitizeEditorialCopy(metadata.title)} · Cover`,
-                              aspectRatio: '3:4',
-                              imageUrl:
-                                metadata.coverImageUrl ||
-                                metadata.content.coverMediaUrl ||
-                                metadata.content.pages[0]?.originalMediaUrl,
-                              prompt:
-                                metadata.coverImagePrompt ||
-                                metadata.content.coverImagePrompt ||
-                                metadata.content.pages[0]?.imagePrompt ||
-                                metadata.title,
-                              colors: metadata.content.analysis?.visualPalette || [],
-                            },
-                          })
-                        }
-                        plateCaptionFooter={`Cover Plate · ${String(metadata.tone || 'Editorial')}`}
-                        treatmentPresentation={activeTreatmentPresentation}
-                        treatment={metadata.content.activeTreatment}
-                        accountDefaultTreatment={accountDefaultTreatment}
-                        treatmentIntensity={metadata.content.treatmentIntensity}
-                        plateReferences={metadata.content.coverConditioningReferences}
-                        translationMode={
-                          metadata.content.coverConditioningReferences &&
-                          metadata.content.coverConditioningReferences.length > 0
-                            ? 'translation'
-                            : undefined
-                        }
-                        treatmentExecutionMode={metadata.content.treatmentExecutionMode}
-                        treatmentScope={metadata.content.treatmentScope}
-                        treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
-                        plateKey="cover"
-                        plateWriteUp={{
-                          headline: metadata.title,
-                          subhead: metadata.content.oracular_mirror || '',
-                          bodyCopy: metadata.content.expanded_reflection || '',
-                          bodyCopyLabel: 'Cover Reflection / Lead Write-Up',
-                        }}
-                        promptHistory={metadata.content.coverPromptHistory}
-                        onSavePlateTailor={(updates) => handlePlateTailorUpdated('cover', updates)}
-                        onOpenPlateStudio={() => setStructuredEditingTarget('cover')}
-                        onOpenPlateTranslation={() => setStructuredEditingTarget('cover')}
-                        onEditPlateText={() => setStructuredEditingTarget('cover')}
-                        onPromptChange={(nextPrompt) => handlePlatePromptUpdated('cover', nextPrompt)}
-                        onImageChange={(url) => handlePlateImageUpdated('cover', url)}
-                        onProvenanceRecorded={(rec, url, imgOverride) =>
-                          handleRecordAssetProvenance('cover', rec, url, imgOverride)
-                        }
-                      />
-                    )}
-                  </div>
+                    );
+                  })()}
                 </div>
 
                 {/* ELEVATED THE REFRACTION (ZINE SUMMARY) IMMEDIATELY ALONGSIDE HERO COVER */}
@@ -7052,61 +7191,98 @@ export const AnalysisDisplay: React.FC<{
             </div>
 
             <div className="grid lg:grid-cols-12 gap-8 items-start">
-              <div className="lg:col-span-5 overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
-                <Visualizer
-                  prompt={screenwritePlate.visualPrompt || screenwritePlate.sceneHeading}
-                  initialImageUrl={screenwritePlate.imageUrl}
-                  defaultAspectRatio="4:3"
-                  saveAsType="saved_plate"
-                  plateHeadline={`Screenwrite · ${screenwritePlate.sceneHeading}`}
-                  readerModeCollapsed={true}
-                  canUpscale4K={entitlements.canUpscale4K}
-                  isBatchGenerating={batchActiveKeys.has('screenwrite')}
-                  isPlateSaved={savedPlateKeys.has('screenwrite_image')}
-                  onSavePlate={() =>
-                    handleSaveAnyPlate('screenwrite_image', {
-                      type: 'saved_plate',
-                      label: 'Screenwrite Image Plate',
-                      data: {
-                        plateHeadline: `Screenwrite · ${screenwritePlate.sceneHeading}`,
-                        aspectRatio: '4:3',
-                        imageUrl: screenwritePlate.imageUrl,
-                        prompt: screenwritePlate.visualPrompt || screenwritePlate.sceneHeading,
-                      },
-                    })
-                  }
-                  plateCaptionFooter="Screenwrite Frame · Dramatic Treatment"
-                  zineId={metadata.id}
-                  zineTitle={metadata.title}
-                  zineTone={metadata.tone}
-                  treatmentPresentation={activeTreatmentPresentation}
-                  treatment={metadata.content.activeTreatment}
-                  accountDefaultTreatment={accountDefaultTreatment}
-                  treatmentIntensity={metadata.content.treatmentIntensity}
-                  treatmentExecutionMode={metadata.content.treatmentExecutionMode}
-                  treatmentScope={metadata.content.treatmentScope}
-                  treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
-                  plateReferences={screenwritePlate.references}
-                  translationMode={screenwritePlate.translationMode}
-                  plateKey="screenwrite"
-                  plateWriteUp={{
-                    headline: screenwritePlate.sceneHeading,
-                    subhead: screenwritePlate.setting || '',
-                    bodyCopy: screenwritePlate.action || '',
-                    bodyCopyLabel: 'Stage Action & Blocking',
-                  }}
-                  promptHistory={screenwritePlate.promptHistory}
-                  onSavePlateTailor={(updates) => handlePlateTailorUpdated('screenwrite', updates)}
-                  onOpenPlateStudio={() => setStructuredEditingTarget('screenwrite')}
-                  onOpenPlateTranslation={() => setStructuredEditingTarget('screenwrite')}
-                  onEditPlateText={() => setStructuredEditingTarget('screenwrite')}
-                  onPromptChange={(nextPrompt) => handlePlatePromptUpdated('screenwrite', nextPrompt)}
-                  onImageChange={(url) => handlePlateImageUpdated('screenwrite', url)}
-                  onProvenanceRecorded={(rec, url, imgOverride) =>
-                    handleRecordAssetProvenance('screenwrite', rec, url, imgOverride)
-                  }
-                />
-              </div>
+              {(() => {
+                const screenwritePassportKey = `${metadata.slug || metadata.id || 'omni'}-screenwrite`;
+                const screenwriteOverrideUrl = isOmniLoop
+                  ? dollPassportOverrides[screenwritePassportKey]
+                  : undefined;
+                return (
+                  <div className="relative lg:col-span-5 overflow-hidden rounded-[15px] border border-nous-border bg-white dark:bg-zinc-900 shadow-xs">
+                    {screenwriteOverrideUrl ? (
+                      <div className="aspect-[4/3] w-full bg-neutral-950">
+                        <img
+                          src={screenwriteOverrideUrl}
+                          alt={`Screenwrite · ${screenwritePlate.sceneHeading} — Doll Passport Collectible`}
+                          className="w-full h-full object-cover object-top block"
+                        />
+                      </div>
+                    ) : (
+                      <Visualizer
+                        prompt={screenwritePlate.visualPrompt || screenwritePlate.sceneHeading}
+                        initialImageUrl={screenwritePlate.imageUrl}
+                        defaultAspectRatio="4:3"
+                        saveAsType="saved_plate"
+                        plateHeadline={`Screenwrite · ${screenwritePlate.sceneHeading}`}
+                        readerModeCollapsed={true}
+                        canUpscale4K={entitlements.canUpscale4K}
+                        isBatchGenerating={batchActiveKeys.has('screenwrite')}
+                        isPlateSaved={savedPlateKeys.has('screenwrite_image')}
+                        onSavePlate={() =>
+                          handleSaveAnyPlate('screenwrite_image', {
+                            type: 'saved_plate',
+                            label: 'Screenwrite Image Plate',
+                            data: {
+                              plateHeadline: `Screenwrite · ${screenwritePlate.sceneHeading}`,
+                              aspectRatio: '4:3',
+                              imageUrl: screenwritePlate.imageUrl,
+                              prompt: screenwritePlate.visualPrompt || screenwritePlate.sceneHeading,
+                            },
+                          })
+                        }
+                        plateCaptionFooter="Screenwrite Frame · Dramatic Treatment"
+                        zineId={metadata.id}
+                        zineTitle={metadata.title}
+                        zineTone={metadata.tone}
+                        treatmentPresentation={activeTreatmentPresentation}
+                        treatment={metadata.content.activeTreatment}
+                        accountDefaultTreatment={accountDefaultTreatment}
+                        treatmentIntensity={metadata.content.treatmentIntensity}
+                        treatmentExecutionMode={metadata.content.treatmentExecutionMode}
+                        treatmentScope={metadata.content.treatmentScope}
+                        treatmentSelectedPlates={metadata.content.treatmentSelectedPlates}
+                        plateReferences={screenwritePlate.references}
+                        translationMode={screenwritePlate.translationMode}
+                        plateKey="screenwrite"
+                        plateWriteUp={{
+                          headline: screenwritePlate.sceneHeading,
+                          subhead: screenwritePlate.setting || '',
+                          bodyCopy: screenwritePlate.action || '',
+                          bodyCopyLabel: 'Stage Action & Blocking',
+                        }}
+                        promptHistory={screenwritePlate.promptHistory}
+                        onSavePlateTailor={(updates) => handlePlateTailorUpdated('screenwrite', updates)}
+                        onOpenPlateStudio={() => setStructuredEditingTarget('screenwrite')}
+                        onOpenPlateTranslation={() => setStructuredEditingTarget('screenwrite')}
+                        onEditPlateText={() => setStructuredEditingTarget('screenwrite')}
+                        onPromptChange={(nextPrompt) => handlePlatePromptUpdated('screenwrite', nextPrompt)}
+                        onImageChange={(url) => handlePlateImageUpdated('screenwrite', url)}
+                        onProvenanceRecorded={(rec, url, imgOverride) =>
+                          handleRecordAssetProvenance('screenwrite', rec, url, imgOverride)
+                        }
+                      />
+                    )}
+                    {isOmniLoop && screenwritePlate.imageUrl && (
+                      <UseDollPassportTag
+                        hasOverride={Boolean(screenwriteOverrideUrl)}
+                        className="no-print absolute bottom-3 left-3 z-20"
+                        onClick={() =>
+                          setDollPassportTarget({
+                            plateKey: screenwritePassportKey,
+                            plateCode: 'SCREENWRITE',
+                            headline: `Screenwrite · ${screenwritePlate.sceneHeading}`,
+                            subhead: screenwritePlate.setting || undefined,
+                            imagePrompt: screenwritePlate.visualPrompt || screenwritePlate.action || screenwritePlate.sceneHeading,
+                            baseImageUrl: screenwritePlate.imageUrl!,
+                            aspectRatio: '4:3',
+                            editionSlug: metadata.slug || metadata.id,
+                            editionTitle: sanitizeEditorialCopy(metadata.title),
+                          })
+                        }
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="lg:col-span-7 p-6 sm:p-8 rounded-[15px] border border-nous-border bg-[#F4F0E8]/80 dark:bg-white/[0.02] space-y-6 font-mono">
                 <div className="space-y-2">
@@ -7272,6 +7448,10 @@ export const AnalysisDisplay: React.FC<{
                   onSaveFootnoteToPocket={handleSaveFootnoteToPocket}
                   onSaveFootnoteToScry={handleSaveFootnoteToScry}
                   onJumpToPlate={(target) => setReaderTab(target)}
+                  isOmniLoop={isOmniLoop}
+                  dollPassportOverrides={dollPassportOverrides}
+                  onUseDollPassport={(target) => setDollPassportTarget(target)}
+                  editionSlug={metadata.slug || metadata.id}
                 />
               </AnimatedSpreadStage>
             )}
@@ -7331,6 +7511,10 @@ export const AnalysisDisplay: React.FC<{
                     fallbackStarCatalog={localFallbackStarCatalog}
                     isAuthorView={metadata.userId === uid}
                     onInspectReference={(snap) => setInspectedInlineRef(snap)}
+                    isOmniLoop={isOmniLoop}
+                    dollPassportOverrides={dollPassportOverrides}
+                    onUseDollPassport={(target) => setDollPassportTarget(target)}
+                    editionSlug={metadata.slug || metadata.id}
                   />
                 </ScrollRevealPlate>
               );
@@ -8671,6 +8855,34 @@ export const AnalysisDisplay: React.FC<{
             setReaderTab('celestial');
           }
         }}
+      />
+      {/* Omni Loop Doll Passport Collectible Modal */}
+      <UseDollPassportModal
+        isOpen={Boolean(dollPassportTarget)}
+        target={dollPassportTarget}
+        uid={uid}
+        creatorHandle={profile?.handle}
+        currentOverrideUrl={
+          dollPassportTarget ? dollPassportOverrides[dollPassportTarget.plateKey] : undefined
+        }
+        onClose={() => setDollPassportTarget(null)}
+        onApplyToPlate={(imageUrl) => {
+          if (dollPassportTarget) {
+            const next = savePrivatePassportCastOverride(
+              uid,
+              dollPassportTarget.plateKey,
+              imageUrl
+            );
+            setDollPassportOverrides(next);
+          }
+        }}
+        onResetPlate={() => {
+          if (dollPassportTarget) {
+            const next = removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
+            setDollPassportOverrides(next);
+          }
+        }}
+        onOpenDollPassport={openVaultDollPassport}
       />
     </div>
   );

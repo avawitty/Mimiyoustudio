@@ -19,6 +19,7 @@ import {
   LexiconAdoptionState,
   SavedSemioticSlip,
   ZineMetadata,
+  DollRecord,
 } from '../types';
 import { useUser } from '../contexts/UserContext';
 import {
@@ -33,6 +34,7 @@ import {
   getLocalSavedEdits,
   getLocalTreatmentRecipes,
   getLocalScryFindings,
+  DOLL_CABINET_UPDATED_EVENT,
 } from '../services/localArchive';
 import {
   compileAestheticSignature,
@@ -56,11 +58,20 @@ import {
   appendApprovedDirectiveToSignature,
 } from '../services/idiolectService';
 import {
+  fetchCompleteDolls,
   fetchCompleteIdiolect,
   fetchCompleteIssues,
   fetchCompleteTreatmentRecipes,
+  saveCompleteDoll,
   saveCompleteIdiolect,
 } from '../services/workspaceRecords';
+import {
+  getActivePassportStamps,
+  getApprovedManifestations,
+  revokeDollManifestation,
+  selectActiveManifestation,
+} from '../utils/dollPassport';
+import { isMimiExampleDoll } from '../utils/dollSafety';
 import {
   fetchCompleteSemioticSlips,
   getLocalSemioticSlips,
@@ -125,6 +136,7 @@ import {
   ArrowUpRight,
   Quote,
   Loader2,
+  UserCheck,
 } from 'lucide-react';
 
 interface AestheticDossierProps {
@@ -168,6 +180,90 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     getLocalSemioticSlips(uid)
   );
   const [treatmentsVersion, setTreatmentsVersion] = useState(0);
+  const [passportDolls, setPassportDolls] = useState<DollRecord[]>([]);
+
+  const userPassportDolls = useMemo(
+    () => passportDolls.filter((d) => !isMimiExampleDoll(d)),
+    [passportDolls]
+  );
+
+  const collectedPassportItems = useMemo(() => {
+    const items: Array<{
+      doll: DollRecord;
+      manifestation: ReturnType<typeof getApprovedManifestations>[number];
+    }> = [];
+    for (const doll of userPassportDolls) {
+      for (const manifestation of getApprovedManifestations(doll)) {
+        items.push({ doll, manifestation });
+      }
+    }
+    return items.sort((a, b) =>
+      String(b.manifestation.createdAt || '').localeCompare(String(a.manifestation.createdAt || ''))
+    );
+  }, [userPassportDolls]);
+
+  const collectedPassportStamps = useMemo(() => {
+    const stamps: Array<{
+      doll: DollRecord;
+      stamp: ReturnType<typeof getActivePassportStamps>[number];
+    }> = [];
+    for (const doll of userPassportDolls) {
+      for (const stamp of getActivePassportStamps(doll)) {
+        stamps.push({ doll, stamp });
+      }
+    }
+    return stamps.sort((a, b) =>
+      String(b.stamp.stampedAt || '').localeCompare(String(a.stamp.stampedAt || ''))
+    );
+  }, [userPassportDolls]);
+
+  const handleDossierSelectManifestation = async (
+    doll: DollRecord,
+    manifestationId: string | null
+  ) => {
+    try {
+      const updated = selectActiveManifestation(doll, manifestationId);
+      const next = await saveCompleteDoll(uid, updated);
+      setPassportDolls(next);
+      triggerToast(
+        manifestationId
+          ? 'Set as active Doll Passport reference.'
+          : 'Reverted active reference to canonical Doll portrait.'
+      );
+    } catch {
+      triggerToast('Could not update active Doll Passport reference.');
+    }
+  };
+
+  const handleDossierRevokeManifestation = async (
+    doll: DollRecord,
+    manifestationId: string
+  ) => {
+    try {
+      const updated = revokeDollManifestation(doll, manifestationId);
+      const next = await saveCompleteDoll(uid, updated);
+      setPassportDolls(next);
+      triggerToast('Removed collectible from Doll Passport.');
+    } catch {
+      triggerToast('Could not remove collectible right now.');
+    }
+  };
+
+  const openProfileDollPassport = () => {
+    try {
+      sessionStorage.setItem(
+        'mimi_pending_vault_focus',
+        JSON.stringify({ tab: 'account', sectionId: 'vault-doll-passport' })
+      );
+      window.dispatchEvent(
+        new CustomEvent('mimi:open-vault-focus', {
+          detail: { tab: 'account', sectionId: 'vault-doll-passport' },
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const savedSlipsCounts = useMemo(() => {
     const active = savedSlips.filter((s) => s.status !== 'archived');
@@ -380,6 +476,15 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
       })
       .catch(() => {});
 
+    const loadPassportDolls = () => {
+      fetchCompleteDolls(uid)
+        .then((dolls) => {
+          if (active && Array.isArray(dolls)) setPassportDolls(dolls);
+        })
+        .catch(() => {});
+    };
+    loadPassportDolls();
+
     // Hydrate current-build chambers (Foundry presets/motifs & Tailor Custom Chromatic Themes)
     Promise.allSettled([
       fetchCompleteFoundryPresets(uid),
@@ -423,6 +528,8 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
     window.addEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onCurrentBuildChamberUpdated);
     window.addEventListener('mimi:loom-updated', onCurrentBuildChamberUpdated);
     window.addEventListener('mimi:open-dossier-tab', onOpenDossierTab);
+    window.addEventListener(DOLL_CABINET_UPDATED_EVENT, loadPassportDolls);
+    window.addEventListener('mimi:doll-cabinet-updated', loadPassportDolls);
     return () => {
       active = false;
       window.removeEventListener('mimi:semiotic-slips-changed', onSlipsChanged);
@@ -431,6 +538,8 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
       window.removeEventListener(MIMI_CHROMATIC_THEMES_UPDATED_EVENT, onCurrentBuildChamberUpdated);
       window.removeEventListener('mimi:loom-updated', onCurrentBuildChamberUpdated);
       window.removeEventListener('mimi:open-dossier-tab', onOpenDossierTab);
+      window.removeEventListener(DOLL_CABINET_UPDATED_EVENT, loadPassportDolls);
+      window.removeEventListener('mimi:doll-cabinet-updated', loadPassportDolls);
     };
   }, [uid, profile, user?.email]);
 
@@ -1527,6 +1636,123 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                 : undefined
             }
           />
+
+          {/* 03B · Doll Passport Collectibles & Provenance Stamps */}
+          <section
+            data-testid="dossier-doll-passport-collectibles"
+            className="p-6 sm:p-8 rounded-3xl border border-nous-border bg-nous-surface space-y-5"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-nous-border pb-4">
+              <div className="space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#0D7A53] font-semibold inline-flex items-center gap-1.5">
+                  <UserCheck size={12} />
+                  <span>Doll Passport · Omni Loop Collectibles</span>
+                </span>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Collected Redepictions &amp; Provenance Stamps
+                </h3>
+                <p className="text-xs text-nous-subtle max-w-2xl">
+                  Private collectibles created by redepicting Omni Loop zine concepts with your Doll Passport portrait as character reference.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
+                  {collectedPassportItems.length} collectible{collectedPassportItems.length === 1 ? '' : 's'} · {collectedPassportStamps.length} stamp{collectedPassportStamps.length === 1 ? '' : 's'}
+                </span>
+                <button
+                  type="button"
+                  onClick={openProfileDollPassport}
+                  className="px-3 py-1.5 rounded-full border border-nous-border hover:border-[#0D7A53] hover:text-[#0D7A53] font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <span>Open in Profile</span>
+                  <ArrowUpRight size={11} />
+                </button>
+              </div>
+            </div>
+
+            {collectedPassportItems.length > 0 ? (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {collectedPassportItems.map(({ doll, manifestation }) => {
+                  const isActive = doll.activeManifestationId === manifestation.id;
+                  return (
+                    <div
+                      key={`${doll.id}-${manifestation.id}`}
+                      className={`rounded-2xl border overflow-hidden flex flex-col bg-nous-base/60 ${
+                        isActive ? 'border-[#0D7A53]' : 'border-nous-border'
+                      }`}
+                    >
+                      {manifestation.derivativeAssetUrl?.trim() && (
+                        <div className="relative aspect-[3/4] w-full bg-neutral-950 overflow-hidden">
+                          <img
+                            src={manifestation.derivativeAssetUrl.trim()}
+                            alt={manifestation.label}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top block"
+                          />
+                          {isActive && (
+                            <span className="absolute top-2.5 left-2.5 rounded-full bg-[#0D7A53] text-white px-2 py-0.5 font-mono text-[8.5px] uppercase tracking-[0.14em]">
+                              Active Ref
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="p-3.5 space-y-2.5 flex-1 flex flex-col justify-between">
+                        <div className="space-y-0.5">
+                          <p className="font-serif italic text-sm text-nous-text leading-snug line-clamp-2">
+                            {manifestation.label}
+                          </p>
+                          <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-nous-subtle">
+                            {doll.name} · Private · {String(manifestation.createdAt || '').slice(0, 10)}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDossierSelectManifestation(
+                                doll,
+                                isActive ? null : manifestation.id
+                              )
+                            }
+                            className="px-2.5 py-1 rounded border border-nous-border font-mono text-[9px] uppercase text-nous-text hover:border-[#0D7A53] cursor-pointer"
+                          >
+                            {isActive ? 'Use Canonical' : 'Set Active Ref'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDossierRevokeManifestation(doll, manifestation.id)
+                            }
+                            className="px-2.5 py-1 rounded border border-nous-border font-mono text-[9px] uppercase text-nous-subtle hover:text-rose-500 hover:border-rose-500/40 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-nous-border bg-nous-base/40 p-5 text-xs text-nous-subtle leading-relaxed">
+                No Doll Passport collectibles yet. Open any Omni Loop zine and tap <strong className="font-mono uppercase text-[10.5px] text-[#0D7A53]">Use Doll Passport</strong> on a plate to redepict the concept with your Doll and collect its provenance stamp here.
+              </div>
+            )}
+
+            {collectedPassportStamps.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-nous-border/60">
+                {collectedPassportStamps.map(({ doll, stamp }) => (
+                  <span
+                    key={`${doll.id}-${stamp.id}`}
+                    title={stamp.provenanceNote}
+                    className="px-2.5 py-1 rounded border border-nous-border bg-nous-base font-mono text-[9px] uppercase tracking-wider text-nous-subtle"
+                  >
+                    {stamp.label} · {String(stamp.stampedAt || '').slice(0, 10)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* 04 · 6-Dimension Compiled Aesthetic Signature (The Concordance) */}
           <section

@@ -222,26 +222,26 @@ function resolvePrivateFaceReferenceUrl(doll?: DollRecord | null): string | unde
   );
 }
 
-function buildFaceOntoBjdPrompt(params: {
+function buildConceptRedepictionPrompt(params: {
   target: DollPassportPlateTarget;
   doll?: DollRecord | null;
   customDirection?: string;
 }): string {
   const { target, doll, customDirection } = params;
-  const subjectName = doll?.name?.trim() || 'the user';
+  const subjectName = doll?.name?.trim() || 'the character';
   const sceneContext = [target.headline, target.subhead].filter(Boolean).join(' — ');
   const promptDetail = (target.imagePrompt || '').trim();
   const extra = (customDirection || '').trim();
 
   return [
-    `EDITORIAL BJD LIKENESS PORTRAIT — PLACE ${subjectName.toUpperCase()}'S FACE ONTO THE BALL-JOINTED DOLL.`,
-    `Reference Image 1 is the base Omni Loop editorial scene plate ("${sceneContext || target.plateCode || 'Omni Loop Plate'}").`,
-    `Reference Image 2 is the user's Doll Passport base portrait photo.`,
-    `Preserve Reference Image 1's exact composition, camera framing, environment, architectural backdrop, wardrobe, color palette, lighting atmosphere, and sculptural ball-jointed doll (BJD) body silhouette with visible delicate porcelain neck/shoulder/wrist joints.`,
-    `Map the authentic facial identity of the person in Reference Image 2 — their exact eye shape, nose bridge, lips, brows, cheekbones, jawline, facial proportions, skin undertone adapted smoothly into luminous semi-translucent porcelain-bisque finish, and calm editorial expression — seamlessly onto the ball-jointed doll's sculpted head so this person is unmistakably depicted inside the scene as the doll.`,
-    promptDetail ? `Scene & material styling notes: ${promptDetail}` : '',
+    `ORIGINAL EDITORIAL REDEPICTION — STARRING ${subjectName.toUpperCase()} AS THE PRIMARY CHARACTER.`,
+    `Do NOT paste, cut, overlay, swap, or composite a face onto an existing figure or body. Instead, re-illustrate and re-photograph the entire scene from the ground up as a cohesive, newly composed fine-art fashion photograph.`,
+    `Concept & Aesthetic Reference (scene mood, world, lighting, color palette, environment, wardrobe language, and sculptural ball-jointed doll / porcelain editorial sensibility): "${sceneContext || target.plateCode || 'Omni Loop Plate'}".`,
+    `Primary Character Reference: depict the person in the character reference naturally and holistically — their authentic facial structure, eye shape, brows, nose, lips, skin tone, hair silhouette and texture, neck, shoulders, posture, head angle, gaze, and body proportions seamlessly rendered inside this scene.`,
+    `Integrate sculptural couture / delicate porcelain-bisque editorial art direction organically into the character's styling, wardrobe, lighting highlights, and environment so the figure feels fully alive, anatomically cohesive, and native to the frame.`,
+    promptDetail ? `Concept & art direction notes: ${promptDetail}` : '',
     extra ? `Additional direction: ${extra}` : '',
-    `Maintain fine-art fashion photography realism, crisp optical detail, and respectful natural likeness integration. No text overlays, watermarks, split frames, or collage borders.`,
+    `Shoot on medium-format editorial optics with unified directional lighting, realistic shadows, harmonious skin-to-environment color bounce, and museum-grade composition. No pasted heads, mismatched lighting, double faces, text overlays, watermarks, split frames, or collage borders.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -255,7 +255,7 @@ interface UseDollPassportTagProps {
 }
 
 /**
- * Compact emerald badge placed directly on Omni Loop image gen plates.
+ * Compact emerald badge placed directly on Omni Loop image plates.
  */
 export const UseDollPassportTag: React.FC<UseDollPassportTagProps> = ({
   onClick,
@@ -273,7 +273,7 @@ export const UseDollPassportTag: React.FC<UseDollPassportTagProps> = ({
         onClick(e);
       }}
       className={`inline-flex items-center gap-1.5 rounded-full bg-[#0D7A53]/95 hover:bg-[#0A6242] text-white px-2.5 py-1 border border-white/25 shadow-sm backdrop-blur-xs font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] leading-none transition-colors cursor-pointer whitespace-nowrap ${className}`}
-      title="Regenerate this scene with your Doll Passport face on the ball-jointed doll"
+      title="Redepict this Omni Loop concept with your Doll Passport as a collectible"
     >
       <UserCheck size={11} className="shrink-0" />
       <span>{label || (hasOverride ? 'Passport Applied' : 'Use Doll Passport')}</span>
@@ -482,81 +482,14 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     }
   };
 
-  const handleRegenerate = async () => {
-    if (isGenerating || !activeFaceUrl) return;
-    setIsGenerating(true);
-    setGenerationError(null);
-    setSavedToPassport(false);
-    setAppliedToPlate(false);
-    setShowOriginal(false);
-
-    try {
-      const baseRefDataUrl = await resolveImageForProvider(target.baseImageUrl);
-      const faceRefDataUrl = await resolveImageForProvider(activeFaceUrl);
-
-      const compiledPrompt = buildFaceOntoBjdPrompt({
-        target,
-        doll: selectedDoll,
-        customDirection,
-      });
-
-      const result = await translateVisualAssetWithProvider({
-        prompt: compiledPrompt,
-        aspectRatio: target.aspectRatio || '3:4',
-        size: '1K',
-        translationMode: 'translation',
-        allowFallbackToInterpretation: false,
-        referenceImages: [
-          {
-            objectId: target.plateKey,
-            handle: target.plateCode || 'omni-loop-plate',
-            title: target.headline,
-            role: 'scene_and_bjd_composition_reference',
-            imageInput: baseRefDataUrl,
-            allowGeneration: true,
-            preserveDirectives: [
-              'Preserve exact scene composition, background architecture, lighting, wardrobe, and ball-jointed doll body silhouette.',
-            ],
-          },
-          {
-            objectId: selectedDoll?.id || 'doll-passport-face',
-            handle: selectedDoll?.starTag || '*UserPassport',
-            title: `${selectedDoll?.name || 'User'} Doll Passport Face Portrait`,
-            role: 'user_face_likeness_reference',
-            imageInput: faceRefDataUrl,
-            allowGeneration: true,
-            preserveDirectives: [
-              'Transfer the authentic facial identity and features onto the porcelain ball-jointed doll head.',
-            ],
-          },
-        ],
-      });
-
-      setGeneratedUrl(result.imageUrl);
-      if (onApplyToPlate) {
-        onApplyToPlate(result.imageUrl);
-        setAppliedToPlate(true);
-      }
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Could not regenerate this plate with your face right now.';
-      setGenerationError(message);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleSaveToPassport = async () => {
-    if (!generatedUrl || isSavingManifestation || !uid) return;
+  const collectGeneratedPlateInPassport = async (imageUrl: string): Promise<boolean> => {
+    if (!uid) return false;
     setIsSavingManifestation(true);
-    setGenerationError(null);
     try {
       let baseDoll = selectedDoll || dolls[0] || null;
       if (!baseDoll) {
         const attached = attachUploadedImageToDollPassport({
-          dataUrl: activeFaceUrl || generatedUrl,
+          dataUrl: activeFaceUrl || imageUrl,
           fileName: `${target.plateCode || 'omni-loop'}-passport.jpg`,
           uid,
           targetDoll: null,
@@ -570,10 +503,10 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
       const registered = registerDollManifestationAndStamp(baseDoll, {
         label: `${target.editionTitle || 'Omni Loop'} · ${target.headline}`,
         role: target.editionSlug?.includes('supermodel') ? 'haute_editorial' : 'treated_derivative',
-        derivativeAssetUrl: generatedUrl,
+        derivativeAssetUrl: imageUrl,
         sourceAssetRef: target.baseImageUrl,
-        recipeId: 'doll_passport_bjd_cast',
-        recipeName: `Doll Passport Cast · ${target.plateCode || target.headline}`,
+        recipeId: 'doll_passport_collectible',
+        recipeName: `Omni Loop Collectible · ${target.plateCode || target.headline}`,
         editionSlug: target.editionSlug,
         mode: 'cloud_ai',
         model: 'gemini-image',
@@ -586,16 +519,113 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
       setDolls(updated);
       setSelectedDollId(registered.doll.id);
       setSavedToPassport(true);
-      setUploadNotice(`Saved privately to "${registered.doll.name}" Doll Passport.`);
+      setUploadNotice(
+        `Collected privately in "${registered.doll.name}" Doll Passport (visible in Dossier & Profile).`
+      );
+      return true;
     } catch (saveErr) {
       setGenerationError(
         saveErr instanceof Error && saveErr.message
           ? saveErr.message
-          : 'Could not save this generated plate to your Doll Passport.'
+          : 'Generated preview is ready, but saving the collectible to your Doll Passport failed.'
       );
+      return false;
     } finally {
       setIsSavingManifestation(false);
     }
+  };
+
+  const handleRegenerate = async () => {
+    if (isGenerating || !activeFaceUrl) return;
+    setIsGenerating(true);
+    setGenerationError(null);
+    setSavedToPassport(false);
+    setAppliedToPlate(false);
+    setShowOriginal(false);
+
+    try {
+      const faceRefDataUrl = await resolveImageForProvider(activeFaceUrl);
+      let conceptRefDataUrl: string | null = null;
+      if (target.baseImageUrl) {
+        try {
+          conceptRefDataUrl = await resolveImageForProvider(target.baseImageUrl);
+        } catch {
+          conceptRefDataUrl = null;
+        }
+      }
+
+      const compiledPrompt = buildConceptRedepictionPrompt({
+        target,
+        doll: selectedDoll,
+        customDirection,
+      });
+
+      const referenceImages = [
+        ...(conceptRefDataUrl
+          ? [
+              {
+                objectId: target.plateKey,
+                handle: target.plateCode || 'omni-loop-concept',
+                title: target.headline,
+                role: 'composition' as const,
+                imageInput: conceptRefDataUrl,
+                allowGeneration: true,
+                preserveDirectives: [
+                  'Draw inspiration only from the overall concept, mood, lighting palette, environment, and sculptural fashion sensibility.',
+                ],
+                excludeDirectives: [
+                  'Do not paste, overlay, or face-swap onto the original figure head or body; re-render a brand-new cohesive portrait.',
+                ],
+              },
+            ]
+          : []),
+        {
+          objectId: selectedDoll?.id || 'doll-passport-character',
+          handle: selectedDoll?.starTag || '*UserPassport',
+          title: `${selectedDoll?.name || 'User'} Doll Passport Character Reference`,
+          role: 'character' as const,
+          imageInput: faceRefDataUrl,
+          allowGeneration: true,
+          preserveDirectives: [
+            'Use as primary character reference for natural facial likeness, hair, neck, shoulders, proportions, and organic pose inside the redepicted scene.',
+          ],
+        },
+      ];
+
+      const result = await translateVisualAssetWithProvider({
+        prompt: compiledPrompt,
+        aspectRatio: target.aspectRatio || '3:4',
+        size: '1K',
+        translationMode: 'translation',
+        allowFallbackToInterpretation: true,
+        referenceImages,
+      });
+
+      setGeneratedUrl(result.imageUrl);
+      if (onApplyToPlate) {
+        onApplyToPlate(result.imageUrl);
+        setAppliedToPlate(true);
+      }
+
+      // Automatically record Omni Loop redepictions as private collectibles on the user's Doll Passport.
+      if (uid) {
+        await collectGeneratedPlateInPassport(result.imageUrl);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not redepict this concept with your Doll Passport right now.';
+      setGenerationError(message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleSaveToPassport = async () => {
+    if (!generatedUrl || isSavingManifestation || !uid) return;
+    setGenerationError(null);
+    await collectGeneratedPlateInPassport(generatedUrl);
   };
 
   const handleDownload = () => {
@@ -725,7 +755,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
                 <div className="absolute inset-0 bg-black/55 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2.5 text-white p-4 text-center">
                   <Loader2 size={24} className="animate-spin text-emerald-400" />
                   <span className="font-mono text-[10px] uppercase tracking-[0.18em]">
-                    Casting Your Face Into Scene…
+                    Redepicting Concept With Your Doll…
                   </span>
                 </div>
               )}
@@ -735,7 +765,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
                   onClick={() => setShowOriginal((prev) => !prev)}
                   className="absolute bottom-3 left-3 rounded-full bg-black/70 hover:bg-black/85 text-white px-3 py-1 font-mono text-[9.5px] uppercase tracking-[0.14em] border border-white/20 cursor-pointer transition-colors"
                 >
-                  {showOriginal ? 'Show Your Cast' : 'View Base Plate'}
+                  {showOriginal ? 'Show Your Collectible' : 'View Base Plate'}
                 </button>
               )}
             </div>
@@ -762,7 +792,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
                     ) : (
                       <Check size={12} />
                     )}
-                    <span>{savedToPassport ? 'Saved' : 'Save to Passport'}</span>
+                    <span>{savedToPassport ? 'Collected in Passport' : 'Collect in Passport'}</span>
                   </button>
                 </div>
 
@@ -835,10 +865,10 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
           <div className="md:col-span-7 space-y-5">
             <div className="space-y-1.5">
               <h4 className="font-serif text-xl text-[#141413] leading-snug">
-                Step inside the ball-jointed doll
+                Redepict this concept with your Doll
               </h4>
               <p className="font-sans text-xs sm:text-sm text-[#524E48] leading-relaxed">
-                This regenerates the base Omni Loop plate while placing your face onto the sculpted porcelain doll so you appear directly in the scene. Your base portrait is saved privately inside your Doll Passport.
+                Your Doll Passport portrait guides a ground-up editorial redepiction of this plate's concept, mood, and styling—never a pasted face swap. Each generation is collected privately in your Doll Passport and shown in your Dossier and Profile.
               </p>
             </div>
 
@@ -997,14 +1027,14 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
                   <Sparkles size={13} />
                 )}
                 <span>
-                  {isGenerating ? 'Regenerating Scene…' : 'Regenerate With My Face'}
+                  {isGenerating ? 'Redepicting Concept…' : 'Redepict With Doll Passport'}
                 </span>
               </button>
 
               {appliedToPlate && (
                 <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#0D7A53] inline-flex items-center gap-1">
                   <Check size={12} />
-                  Applied to plate
+                  {savedToPassport ? 'Applied & collected privately' : 'Applied to plate'}
                 </span>
               )}
             </div>

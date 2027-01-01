@@ -386,6 +386,38 @@ export const UserProfileView: React.FC = () => {
     return userDolls.find((d) => (d.manifestations || []).length > 0) || userDolls[0];
   }, [passportDolls, profile?.mimiCharacter?.id]);
 
+  const allPassportCollectibles = useMemo(() => {
+    const userDolls = passportDolls.filter((d) => !isMimiExampleDoll(d));
+    const items: Array<{
+      doll: DollRecord;
+      manifestation: ReturnType<typeof getApprovedManifestations>[number];
+    }> = [];
+    for (const doll of userDolls) {
+      for (const manifestation of getApprovedManifestations(doll)) {
+        items.push({ doll, manifestation });
+      }
+    }
+    return items.sort((a, b) =>
+      String(b.manifestation.createdAt || '').localeCompare(String(a.manifestation.createdAt || ''))
+    );
+  }, [passportDolls]);
+
+  const allPassportStamps = useMemo(() => {
+    const userDolls = passportDolls.filter((d) => !isMimiExampleDoll(d));
+    const stamps: Array<{
+      doll: DollRecord;
+      stamp: ReturnType<typeof getActivePassportStamps>[number];
+    }> = [];
+    for (const doll of userDolls) {
+      for (const stamp of getActivePassportStamps(doll)) {
+        stamps.push({ doll, stamp });
+      }
+    }
+    return stamps.sort((a, b) =>
+      String(b.stamp.stampedAt || '').localeCompare(String(a.stamp.stampedAt || ''))
+    );
+  }, [passportDolls]);
+
   const handleSelectDollManifestation = async (
     doll: DollRecord,
     manifestationId: string | null
@@ -2633,20 +2665,20 @@ export const UserProfileView: React.FC = () => {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-nous-subtle">
-                      Doll Passport · {getApprovedManifestations(primaryPassportDoll).length} Manifestation{getApprovedManifestations(primaryPassportDoll).length === 1 ? '' : 's'} · {getActivePassportStamps(primaryPassportDoll).length} Provenance Stamp{getActivePassportStamps(primaryPassportDoll).length === 1 ? '' : 's'}
+                      Doll Passport · {allPassportCollectibles.length} Collectible{allPassportCollectibles.length === 1 ? '' : 's'} · {allPassportStamps.length} Provenance Stamp{allPassportStamps.length === 1 ? '' : 's'}
                     </span>
                     <span className="font-sans text-[11px] text-nous-subtle/80">
                       Durable subject ledger · Account avatar stays independent
                     </span>
                   </div>
 
-                  {getApprovedManifestations(primaryPassportDoll).length > 0 ? (
+                  {allPassportCollectibles.length > 0 ? (
                     <div className="grid sm:grid-cols-2 gap-2.5">
-                      {getApprovedManifestations(primaryPassportDoll).map((manif) => {
-                        const isActive = primaryPassportDoll.activeManifestationId === manif.id;
+                      {allPassportCollectibles.map(({ doll, manifestation: manif }) => {
+                        const isActive = doll.activeManifestationId === manif.id;
                         return (
                           <div
-                            key={manif.id}
+                            key={`${doll.id}-${manif.id}`}
                             className={`flex items-center gap-3 p-2.5 rounded-xl border ${
                               isActive
                                 ? 'border-[#109E6C] bg-[#109E6C]/5'
@@ -2658,7 +2690,7 @@ export const UserProfileView: React.FC = () => {
                                 src={manif.derivativeAssetUrl.trim()}
                                 alt={manif.label}
                                 referrerPolicy="no-referrer"
-                                className="w-11 h-11 rounded-lg object-cover border border-nous-border shrink-0"
+                                className="w-11 h-11 rounded-lg object-cover object-top border border-nous-border shrink-0"
                               />
                             )}
                             <div className="min-w-0 flex-1 space-y-1">
@@ -2673,11 +2705,14 @@ export const UserProfileView: React.FC = () => {
                                 )}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[8.5px] uppercase text-nous-subtle">
+                                  {doll.name} · Private
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() =>
                                     handleSelectDollManifestation(
-                                      primaryPassportDoll,
+                                      doll,
                                       isActive ? null : manif.id
                                     )
                                   }
@@ -2688,7 +2723,7 @@ export const UserProfileView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    handleRevokeDollManifestation(primaryPassportDoll, manif.id)
+                                    handleRevokeDollManifestation(doll, manif.id)
                                   }
                                   className="px-2 py-0.5 rounded border border-nous-border font-mono text-[9px] uppercase text-nous-subtle hover:text-rose-500 hover:border-rose-500/40 cursor-pointer"
                                 >
@@ -2702,19 +2737,19 @@ export const UserProfileView: React.FC = () => {
                     </div>
                   ) : (
                     <p className="font-sans text-xs text-nous-subtle">
-                      Save an approved treated image from Darkroom to register a Passport manifestation and factual artifact stamp here.
+                      Use Doll Passport on any Omni Loop zine plate or save an approved Darkroom image to collect a private redepiction and factual provenance stamp here.
                     </p>
                   )}
 
-                  {getActivePassportStamps(primaryPassportDoll).length > 0 && (
+                  {allPassportStamps.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {getActivePassportStamps(primaryPassportDoll).map((stamp) => (
+                      {allPassportStamps.map(({ doll, stamp }) => (
                         <span
-                          key={stamp.id}
+                          key={`${doll.id}-${stamp.id}`}
                           title={stamp.provenanceNote}
                           className="px-2 py-0.5 rounded border border-nous-border bg-nous-base font-mono text-[9px] uppercase tracking-wider text-nous-subtle"
                         >
-                          {stamp.label} · {stamp.stampedAt.slice(0, 10)}
+                          {stamp.label} · {String(stamp.stampedAt || '').slice(0, 10)}
                         </span>
                       ))}
                     </div>
