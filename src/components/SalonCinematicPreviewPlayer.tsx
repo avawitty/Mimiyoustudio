@@ -173,6 +173,7 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
   // Video playhead
   const [videoTimeSec, setVideoTimeSec] = useState(0);
   const [videoDurationSec, setVideoDurationSec] = useState(0);
+  const [videoPlaybackError, setVideoPlaybackError] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -264,6 +265,7 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
   useEffect(() => {
     setVideoTimeSec(0);
     setVideoDurationSec(0);
+    setVideoPlaybackError(null);
     setIsPlaying(false);
   }, [videoUrl]);
 
@@ -331,8 +333,10 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
     const el = videoRef.current;
     if (!el) return;
     el.playbackRate = playbackRate;
+    el.defaultMuted = isMuted;
     el.muted = isMuted;
     el.loop = isLooping;
+    el.setAttribute('webkit-playsinline', 'true');
   }, [playbackRate, isMuted, isLooping, sourceMode, videoUrl]);
 
   // Track fullscreen status changes
@@ -411,17 +415,26 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
 
   const handleToggleFullscreen = useCallback(async () => {
     const node = containerRef.current;
+    const videoEl = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
     if (!node || typeof document === 'undefined') return;
     try {
       if (document.fullscreenElement === node) {
         await document.exitFullscreen();
       } else if (typeof node.requestFullscreen === 'function') {
         await node.requestFullscreen();
+      } else if (sourceMode === 'video' && typeof videoEl?.webkitEnterFullscreen === 'function') {
+        videoEl.webkitEnterFullscreen();
       }
     } catch {
-      // Non-fatal in constrained iframe environments
+      if (sourceMode === 'video' && typeof videoEl?.webkitEnterFullscreen === 'function') {
+        try {
+          videoEl.webkitEnterFullscreen();
+        } catch {
+          // Non-fatal in constrained iframe environments
+        }
+      }
     }
-  }, []);
+  }, [sourceMode]);
 
   const handleSwitchSource = useCallback(
     (next: PreviewPlaybackSource) => {
@@ -831,7 +844,14 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
           {sourceMode === 'video' && hasVideo && videoUrl ? (
             <>
               <video
-                ref={videoRef}
+                ref={(node) => {
+                  videoRef.current = node;
+                  if (node) {
+                    node.defaultMuted = isMuted;
+                    node.muted = isMuted;
+                    node.setAttribute('webkit-playsinline', 'true');
+                  }
+                }}
                 key={videoUrl}
                 src={videoUrl}
                 playsInline
@@ -844,6 +864,7 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
                 onLoadedMetadata={(e) => {
                   const dur = e.currentTarget.duration;
                   if (Number.isFinite(dur) && dur > 0) setVideoDurationSec(dur);
+                  setVideoPlaybackError(null);
                 }}
                 onTimeUpdate={(e) => {
                   setVideoTimeSec(e.currentTarget.currentTime);
@@ -853,11 +874,23 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
                 onEnded={() => {
                   if (!isLooping) setIsPlaying(false);
                 }}
+                onError={() => {
+                  setIsPlaying(false);
+                  setVideoPlaybackError(
+                    'This mobile browser could not play the trailer stream. Try opening the storyboard or directing a fresh cut.'
+                  );
+                }}
                 className={`w-full h-full bg-black cursor-pointer ${
                   cropToFill ? 'object-cover' : 'object-contain'
                 }`}
               />
-              {!isPlaying && (
+              {videoPlaybackError ? (
+                <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-5 text-center gap-2 z-20">
+                  <p className="text-xs text-amber-200 max-w-xs leading-relaxed">
+                    {videoPlaybackError}
+                  </p>
+                </div>
+              ) : !isPlaying ? (
                 <button
                   type="button"
                   onClick={handleTogglePlay}
@@ -868,7 +901,7 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
                     <Play size={22} className="fill-current ml-0.5" />
                   </span>
                 </button>
-              )}
+              ) : null}
             </>
           ) : isLoadingVideo && sourceMode === 'video' ? (
             /* CASE 2: Resolving Authenticated Trailer Stream */

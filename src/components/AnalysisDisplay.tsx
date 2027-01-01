@@ -8452,9 +8452,10 @@ export const AnalysisDisplay: React.FC<{
             ...prev,
             mediaBindings: {
               ...prev.mediaBindings,
-              trailerOrAudioUrl: cut.rawVideoUrl.startsWith('data:')
-                ? cut.playableUrl
-                : cut.rawVideoUrl,
+              trailerOrAudioUrl:
+                cut.rawVideoUrl.startsWith('data:') && cut.interactionId
+                  ? `/api/gemini/zine-trailer/${encodeURIComponent(cut.interactionId)}/media`
+                  : cut.rawVideoUrl,
               posterAspectRatio: cut.aspectRatio,
               livingCoverEnabled,
             },

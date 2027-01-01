@@ -116,8 +116,7 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
       try {
         if (
           videoUrl.startsWith('blob:') ||
-          videoUrl.startsWith('data:') ||
-          /^https?:\/\//i.test(videoUrl)
+          (/^https?:\/\//i.test(videoUrl) && !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(videoUrl))
         ) {
           if (!cancelled) setResolvedSrc(videoUrl);
           return;
@@ -152,11 +151,14 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
   useEffect(() => {
     const el = videoRef.current;
     if (!el || !resolvedSrc || !canPlayVideo) return;
+    el.defaultMuted = true;
+    el.muted = true;
+    el.setAttribute('webkit-playsinline', 'true');
     if (isPaused || !isVisible) {
       el.pause();
     } else {
       el.play().catch(() => {
-        // Browser autoplay policy blocked playback; cleanly fall back to paused still
+        // Browser autoplay policy blocked playback; keep stream warm so next tap plays immediately
         setIsPaused(true);
       });
     }
@@ -165,6 +167,13 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
   const handleTogglePlayback = (e: React.MouseEvent) => {
     e.stopPropagation();
     e.preventDefault();
+    const el = videoRef.current;
+    if (isPaused && el && resolvedSrc) {
+      el.defaultMuted = true;
+      el.muted = true;
+      el.setAttribute('webkit-playsinline', 'true');
+      void el.play().catch(() => {});
+    }
     setIsPaused((prev) => !prev);
   };
 
@@ -210,14 +219,21 @@ export const LivingMotionCover: React.FC<LivingMotionCoverProps> = ({
       {/* Calm Muted Looping Living Cover Video Layer (lazily mounted on mobile to avoid OOM) */}
       {shouldActivateDecoder && resolvedSrc && (
         <video
-          ref={videoRef}
+          ref={(node) => {
+            videoRef.current = node;
+            if (node) {
+              node.defaultMuted = true;
+              node.muted = true;
+              node.setAttribute('webkit-playsinline', 'true');
+            }
+          }}
           src={resolvedSrc}
           poster={optimizedPosterUrl || undefined}
           muted
           loop
           playsInline
           autoPlay={!isPaused && isVisible}
-          preload={isPaused ? 'none' : 'metadata'}
+          preload="metadata"
           aria-label={`Living motion cover for ${alt}`}
           data-testid="living-motion-cover-video"
           onCanPlay={() => setVideoReady(true)}

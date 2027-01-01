@@ -2148,13 +2148,37 @@ export const pollZineTrailerStatus = async (
 };
 
 /**
- * Fetches an authenticated trailer media stream endpoint and returns a browser-playable Blob URL.
- * If the provided videoUrl is already a data: or blob: URL, returns it directly.
+ * Converts data:video URLs or fetches an authenticated trailer media stream endpoint
+ * and returns a browser-playable Blob URL with an explicit video MIME type (required by iOS Safari).
  */
 export const resolvePlayableTrailerUrl = async (videoUrl: string): Promise<string> => {
   if (!videoUrl) return '';
-  if (videoUrl.startsWith('data:') || videoUrl.startsWith('blob:')) {
+  if (videoUrl.startsWith('blob:')) {
     return videoUrl;
+  }
+  if (videoUrl.startsWith('data:')) {
+    try {
+      const match = /^data:([^;,]+)?(?:;base64)?,(.*)$/s.exec(videoUrl);
+      if (match) {
+        const mimeType =
+          match[1] && /^video\//i.test(match[1]) ? match[1] : 'video/mp4';
+        const isBase64 = /;base64,/i.test(videoUrl.slice(0, match[0].indexOf(',') + 1));
+        if (isBase64) {
+          const binary = atob(match[2]);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          return URL.createObjectURL(new Blob([bytes], { type: mimeType }));
+        }
+      }
+      const res = await fetch(videoUrl);
+      const rawBlob = await res.blob();
+      const mimeType = rawBlob.type && /^video\//i.test(rawBlob.type) ? rawBlob.type : 'video/mp4';
+      return URL.createObjectURL(new Blob([rawBlob], { type: mimeType }));
+    } catch {
+      return videoUrl;
+    }
   }
   const customApiKey = readIsolatedGeminiByokKey();
   let response = await fetch(videoUrl, {
@@ -2170,8 +2194,18 @@ export const resolvePlayableTrailerUrl = async (videoUrl: string): Promise<strin
   if (!response.ok) {
     throw new Error('Could not load rendered trailer video stream.');
   }
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  const headerMime = (response.headers.get('content-type') || '').split(';')[0].trim();
+  const rawBlob = await response.blob();
+  const normalizedMime = /^video\//i.test(headerMime)
+    ? headerMime
+    : rawBlob.type && /^video\//i.test(rawBlob.type)
+    ? rawBlob.type
+    : 'video/mp4';
+  const typedBlob =
+    rawBlob.type === normalizedMime
+      ? rawBlob
+      : new Blob([rawBlob], { type: normalizedMime });
+  return URL.createObjectURL(typedBlob);
 };
 
 const triggerBrowserSpeechFallback = (text: string): string | null => {

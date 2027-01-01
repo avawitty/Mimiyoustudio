@@ -221,8 +221,8 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
 
     if (
       activeTrailerRawUrl.startsWith('blob:') ||
-      activeTrailerRawUrl.startsWith('data:') ||
-      !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(activeTrailerRawUrl)
+      (!activeTrailerRawUrl.startsWith('data:') &&
+        !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(activeTrailerRawUrl))
     ) {
       setResolvedVideoUrl(activeTrailerRawUrl);
       setVideoResolveError(null);
@@ -283,6 +283,40 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
   const [activePreviewShotIdx, setActivePreviewShotIdx] = useState<number>(0);
   const [seekToShotSignal, setSeekToShotSignal] = useState<{ shotIndex: number; nonce: number } | null>(null);
   const uploadShotInputRef = useRef<HTMLInputElement | null>(null);
+  const [resolvedBoardVideoUrl, setResolvedBoardVideoUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const raw = draftBoard.trailerUrl;
+    let cancelled = false;
+    let ownedBlobUrl: string | null = null;
+    if (!raw || !isMotionVideoUrl(raw)) {
+      setResolvedBoardVideoUrl(null);
+      return;
+    }
+    if (
+      raw.startsWith('blob:') ||
+      (!raw.startsWith('data:') && !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(raw))
+    ) {
+      setResolvedBoardVideoUrl(raw);
+      return;
+    }
+    void resolvePlayableTrailerUrl(raw)
+      .then((playable) => {
+        if (cancelled) {
+          if (playable.startsWith('blob:')) URL.revokeObjectURL(playable);
+          return;
+        }
+        if (playable.startsWith('blob:')) ownedBlobUrl = playable;
+        setResolvedBoardVideoUrl(playable);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedBoardVideoUrl(null);
+      });
+    return () => {
+      cancelled = true;
+      if (ownedBlobUrl) URL.revokeObjectURL(ownedBlobUrl);
+    };
+  }, [draftBoard.trailerUrl]);
 
   // Sync draft when storyboards hydrate for the first time and user hasn't started editing
   useEffect(() => {
@@ -998,13 +1032,7 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
         title={draftBoard.title || 'Untitled Storyboard'}
         subtitle={draftBoard.logline || undefined}
         aspectRatio={draftBoard.aspectRatio}
-        videoUrl={
-          draftBoard.trailerUrl &&
-          isMotionVideoUrl(draftBoard.trailerUrl) &&
-          !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(draftBoard.trailerUrl)
-            ? draftBoard.trailerUrl
-            : null
-        }
+        videoUrl={resolvedBoardVideoUrl}
         posterUrl={draftBoard.shots[0]?.url || (linkedZineObj ? getZineCoverThumb(linkedZineObj) : null)}
         storyboardShots={draftBoard.shots}
         storyboardLabel={draftBoard.title || 'Storyboard Animatic'}

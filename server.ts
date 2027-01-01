@@ -9069,10 +9069,10 @@ ${channelDescriptions}`;
 
       const immediateVideo = extractTrailerVideoFromInteraction(interaction);
       if (immediateVideo) {
-        const videoUrl = immediateVideo.data
-          ? `data:${immediateVideo.mimeType};base64,${immediateVideo.data}`
-          : interactionId
+        const videoUrl = interactionId
           ? `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}/media`
+          : immediateVideo.data
+          ? `data:${immediateVideo.mimeType};base64,${immediateVideo.data}`
           : "";
         aiCtx?.finalize("completed", { model: modelName });
         return res.json({
@@ -9176,9 +9176,11 @@ ${channelDescriptions}`;
             model: modelName,
           });
         }
-        const videoUrl = video.data
+        const videoUrl = interactionId
+          ? `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}/media`
+          : video.data
           ? `data:${video.mimeType};base64,${video.data}`
-          : `/api/gemini/zine-trailer/${encodeURIComponent(interactionId)}/media`;
+          : "";
 
         aiCtx?.finalize("completed", { model: modelName });
         return res.json({
@@ -9243,13 +9245,55 @@ ${channelDescriptions}`;
         return res.status(404).json({ error: "Rendered trailer video is not available yet." });
       }
 
+      const sendTrailerBuffer = (buf: Buffer, contentType: string) => {
+        const total = buf.byteLength;
+        res.setHeader("Content-Type", contentType || "video/mp4");
+        res.setHeader("Accept-Ranges", "bytes");
+        res.setHeader("Content-Disposition", "inline");
+        res.setHeader("Cache-Control", "private, max-age=3600");
+
+        const rangeHeader = req.headers.range;
+        if (typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
+          const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+          if (!match) {
+            res.setHeader("Content-Range", `bytes */${total}`);
+            return res.status(416).end();
+          }
+          const rawStart = match[1];
+          const rawEnd = match[2];
+          let start = rawStart ? Number.parseInt(rawStart, 10) : 0;
+          let end = rawEnd ? Number.parseInt(rawEnd, 10) : total - 1;
+          if (!rawStart && rawEnd) {
+            const suffixLength = Number.parseInt(rawEnd, 10);
+            start = Math.max(0, total - suffixLength);
+            end = total - 1;
+          }
+          if (
+            !Number.isFinite(start) ||
+            !Number.isFinite(end) ||
+            start < 0 ||
+            start >= total ||
+            end < start
+          ) {
+            res.setHeader("Content-Range", `bytes */${total}`);
+            return res.status(416).end();
+          }
+          end = Math.min(end, total - 1);
+          const chunk = buf.subarray(start, end + 1);
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${total}`);
+          res.setHeader("Content-Length", String(chunk.byteLength));
+          return res.send(chunk);
+        }
+
+        res.setHeader("Content-Length", String(total));
+        return res.send(buf);
+      };
+
       if (video.data) {
         const buf = Buffer.from(video.data, "base64");
-        res.setHeader("Content-Type", video.mimeType || "video/mp4");
-        res.setHeader("Content-Length", String(buf.byteLength));
-        res.setHeader("Cache-Control", "private, max-age=3600");
         aiCtx?.finalize("completed", { model: modelName });
-        return res.send(buf);
+        return sendTrailerBuffer(buf, video.mimeType || "video/mp4");
       }
 
       if (video.uri) {
@@ -9279,11 +9323,11 @@ ${channelDescriptions}`;
           return res.status(502).json({ error: "Failed to fetch rendered trailer stream from Gemini." });
         }
         const buf = Buffer.from(await upstream.arrayBuffer());
-        res.setHeader("Content-Type", upstream.headers.get("content-type") || video.mimeType || "video/mp4");
-        res.setHeader("Content-Length", String(buf.byteLength));
-        res.setHeader("Cache-Control", "private, max-age=3600");
         aiCtx?.finalize("completed", { model: modelName });
-        return res.send(buf);
+        return sendTrailerBuffer(
+          buf,
+          upstream.headers.get("content-type") || video.mimeType || "video/mp4"
+        );
       }
 
       return res.status(404).json({ error: "Rendered trailer media not found." });

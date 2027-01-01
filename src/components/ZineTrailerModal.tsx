@@ -13,9 +13,12 @@ import {
   RotateCcw,
   Sparkles,
   Subtitles,
+  Volume2,
+  VolumeX,
   Wand2,
   X,
 } from 'lucide-react';
+import { isConstrainedMobileBrowser } from '../utils/mobileRuntime';
 import { ZineMetadata } from '../types';
 import {
   compileZineTrailerPrompt,
@@ -132,6 +135,8 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   const [cuts, setCuts] = useState<RenderedTrailerCut[]>([]);
   const [activeCutId, setActiveCutId] = useState<string | null>(null);
   const [showTitleOverlay, setShowTitleOverlay] = useState<boolean>(true);
+  const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [enableLivingCover, setEnableLivingCover] = useState<boolean>(
     zine.mediaBindings?.livingCoverEnabled ?? true
   );
@@ -309,6 +314,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
 
       setCuts((prev) => [nextCut, ...prev]);
       setActiveCutId(nextCut.id);
+      setPlaybackError(null);
       setRenderPhase('idle');
       setRenderStageNote('');
       clearTimers();
@@ -353,9 +359,16 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
       try {
         let preparedRefs: Array<{ dataUrl?: string; url?: string; label?: string }> = [];
         if (opts.mode === 'generate' && selectedFrames.length > 0) {
-          const results = await Promise.all(
-            selectedFrames.slice(0, 6).map((frame) => prepareFrameForTrailerUpload(frame))
-          );
+          const cappedFrames = selectedFrames.slice(0, 6);
+          const batchSize = isConstrainedMobileBrowser() ? 2 : 6;
+          const results: Array<{ dataUrl?: string; url?: string; label: string } | null> = [];
+          for (let i = 0; i < cappedFrames.length; i += batchSize) {
+            if (cancelledRef.current) return;
+            const batch = await Promise.all(
+              cappedFrames.slice(i, i + batchSize).map((frame) => prepareFrameForTrailerUpload(frame))
+            );
+            results.push(...batch);
+          }
           preparedRefs = results.filter(
             (item): item is { dataUrl?: string; url?: string; label: string } => Boolean(item)
           );
@@ -507,13 +520,34 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
     setRenderStageNote('');
   };
 
-  const handleDownloadActiveCut = () => {
+  const handleDownloadActiveCut = async () => {
     if (!activeCut) return;
-    const anchor = document.createElement('a');
-    anchor.href = activeCut.playableUrl;
-    anchor.download = `${slugifyFilename(editionTitle)}-${activeCut.label
+    const filename = `${slugifyFilename(editionTitle)}-${activeCut.label
       .toLowerCase()
       .replace(/\s+/g, '-')}.mp4`;
+    // On mobile Safari/Android, prefer Web Share sheet when available for MP4 blobs
+    if (
+      isConstrainedMobileBrowser() &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof File !== 'undefined'
+    ) {
+      try {
+        const res = await fetch(activeCut.playableUrl);
+        const blob = await res.blob();
+        const file = new File([blob], filename, { type: activeCut.mimeType || 'video/mp4' });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: editionTitle });
+          return;
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    const anchor = document.createElement('a');
+    anchor.href = activeCut.playableUrl;
+    anchor.download = filename;
+    anchor.rel = 'noopener';
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -667,16 +701,48 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                 {activeCut?.playableUrl?.trim() && !isBusy ? (
                   <>
                     <video
-                      ref={videoRef}
+                      ref={(node) => {
+                        videoRef.current = node;
+                        if (node) {
+                          node.defaultMuted = isMuted;
+                          node.muted = isMuted;
+                          node.setAttribute('webkit-playsinline', 'true');
+                        }
+                      }}
                       key={activeCut.id}
                       src={activeCut.playableUrl.trim()}
+                      poster={coverPreviewUrl || undefined}
                       controls
                       playsInline
+                      muted={isMuted}
                       loop
                       autoPlay
+                      preload="metadata"
+                      onError={() =>
+                        setPlaybackError(
+                          'This mobile browser could not decode the trailer stream. Tap Download/MP4 to save or play it directly.'
+                        )
+                      }
+                      onCanPlay={() => setPlaybackError(null)}
                       className="w-full h-full object-contain bg-black"
                       data-testid="zine-trailer-video"
                     />
+                    {playbackError && (
+                      <div className="absolute inset-0 bg-black/85 flex flex-col items-center justify-center p-5 text-center gap-3 z-20">
+                        <AlertCircle size={20} className="text-amber-300" />
+                        <p className="text-xs text-white/85 max-w-xs leading-relaxed">
+                          {playbackError}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadActiveCut()}
+                          className="min-h-[40px] px-4 py-2 bg-[#FAF8F5] text-[#141413] font-mono text-[10px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download size={13} />
+                          <span>Save MP4</span>
+                        </button>
+                      </div>
+                    )}
                     {showTitleOverlay && (
                       <div className="pointer-events-none absolute inset-x-0 top-0 p-4 sm:p-5 bg-gradient-to-b from-black/80 via-black/35 to-transparent flex items-start justify-between gap-3">
                         <div className="min-w-0">
@@ -832,6 +898,28 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                     }`,
                   })}
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted((prev) => {
+                        const next = !prev;
+                        if (videoRef.current) {
+                          videoRef.current.defaultMuted = next;
+                          videoRef.current.muted = next;
+                          if (!next) void videoRef.current.play().catch(() => {});
+                        }
+                        return next;
+                      })}
+                      data-testid="trailer-mute-toggle"
+                      className={`min-h-[40px] px-3.5 py-2 border font-mono text-[9.5px] uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                        !isMuted
+                          ? 'border-[#D5A3C5]/60 bg-[#5C3A52]/30 text-[#F4E6F0]'
+                          : 'border-white/15 text-white/70 hover:text-white'
+                      }`}
+                    >
+                      {isMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                      <span>{isMuted ? 'Sound Off' : 'Sound On'}</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={() => setShowTitleOverlay((v) => !v)}

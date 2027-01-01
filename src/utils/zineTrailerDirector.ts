@@ -1,4 +1,5 @@
 import { ZineMetadata } from '../types';
+import { isConstrainedMobileBrowser, releaseCanvasMemory } from './mobileRuntime';
 
 export type TrailerDirectorPresetId =
   | 'archival_monograph'
@@ -179,11 +180,14 @@ export async function prepareFrameForTrailerUpload(
 ): Promise<{ dataUrl?: string; url?: string; label: string } | null> {
   const raw = frame.url.trim();
   if (!raw) return null;
+  const mobile = isConstrainedMobileBrowser();
+  const maxDim = mobile ? 768 : 1024;
+  const jpegQuality = mobile ? 0.78 : 0.85;
 
   if (/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(raw)) {
     // Downscale oversized data URLs on canvas so 6 storyboard plates fit comfortably in JSON payload
-    if (raw.length > 700_000) {
-      const resized = await downscaleImageToJpegDataUrl(raw, 1024, 0.85);
+    if (raw.length > (mobile ? 350_000 : 700_000)) {
+      const resized = await downscaleImageToJpegDataUrl(raw, maxDim, jpegQuality);
       if (resized) return { dataUrl: resized, label: frame.label };
     }
     return { dataUrl: raw, label: frame.label };
@@ -191,14 +195,14 @@ export async function prepareFrameForTrailerUpload(
 
   // Relative same-origin or blob URLs must be converted client-side into base64 raster
   if (raw.startsWith('/') || raw.startsWith('blob:')) {
-    const dataUrl = await downscaleImageToJpegDataUrl(raw, 1024, 0.86);
+    const dataUrl = await downscaleImageToJpegDataUrl(raw, maxDim, jpegQuality);
     if (dataUrl) return { dataUrl, label: frame.label };
     return null;
   }
 
   if (/^https:\/\//i.test(raw)) {
     // Try client-side CORS-clean conversion first (handles any CORS-enabled CDN)
-    const converted = await downscaleImageToJpegDataUrl(raw, 1024, 0.85);
+    const converted = await downscaleImageToJpegDataUrl(raw, maxDim, jpegQuality);
     if (converted) return { dataUrl: converted, label: frame.label };
     // Fall back to server-side allowlisted HTTPS fetch
     return { url: raw, label: frame.label };
@@ -223,6 +227,7 @@ function downscaleImageToJpegDataUrl(
 
     img.onload = () => {
       window.clearTimeout(timer);
+      const canvas = document.createElement('canvas');
       try {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
@@ -233,7 +238,6 @@ function downscaleImageToJpegDataUrl(
         const scale = Math.min(1, maxDimension / Math.max(w, h));
         const targetW = Math.max(1, Math.round(w * scale));
         const targetH = Math.max(1, Math.round(h * scale));
-        const canvas = document.createElement('canvas');
         canvas.width = targetW;
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
@@ -247,6 +251,8 @@ function downscaleImageToJpegDataUrl(
       } catch {
         // Canvas tainted by CORS — let caller fall back to server allowlist fetch
         resolve(null);
+      } finally {
+        releaseCanvasMemory(canvas);
       }
     };
 
