@@ -12,10 +12,12 @@ import {
   sanitizeSafeHttpUrl,
   summarizeZineForStand,
   type PublicStandEditionSummary,
+  type PublicStandHandshakeCard,
   type PublicStandSnapshot,
   type UserStandConfig,
 } from '../utils/standConfig';
 import { getLocalZines } from './localArchive';
+import { sanitizeTasteReadingForStand } from '../utils/tasteReading';
 
 const LOCAL_STAND_KEY_PREFIX = 'mimi_stand_config_v1:';
 const STAND_UPDATED_EVENT = 'mimi:stand-config-updated';
@@ -150,6 +152,46 @@ export function sanitizeStandConfigPayload(
   };
 }
 
+function buildPublicStandHandshakeCard(
+  profile: UserProfile | null | undefined,
+  cleanHandle: string,
+  options?: { includeSvg?: boolean }
+): PublicStandHandshakeCard | null {
+  if (!profile?.tasteReadingProfile) return null;
+  const sanitizedReading = sanitizeTasteReadingForStand(profile.tasteReadingProfile, options);
+  if (!sanitizedReading) return null;
+  if (sanitizedReading.showOnHandshakeCard === false && sanitizedReading.showOnStand !== true) {
+    return null;
+  }
+
+  const safeAvatarUrl = sanitizeSafeHttpUrl(profile.photoURL || '') || undefined;
+  const celestial = profile.celestialProfile;
+  const celestialLine = celestial
+    ? [
+        celestial.sunSign ? `${celestial.sunSign} Sun` : null,
+        celestial.moonSign ? `${celestial.moonSign} Moon` : null,
+        celestial.risingSign ? `${celestial.risingSign} Rising` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
+
+  return {
+    enabled: true,
+    displayName: String(
+      sanitizedReading.displayName || profile.displayName || `@${cleanHandle}`
+    ).slice(0, 80),
+    handle: cleanHandle,
+    ...(safeAvatarUrl ? { avatarUrl: safeAvatarUrl } : {}),
+    ...(profile.isSwan ? { isSwan: true } : {}),
+    ...(celestialLine ? { celestialLine: celestialLine.slice(0, 100) } : {}),
+    tasteReading: {
+      ...sanitizedReading,
+      curatorHandle: cleanHandle,
+    },
+  };
+}
+
 export function buildPublicStandSnapshot(
   config: UserStandConfig,
   profile?: UserProfile | null,
@@ -157,6 +199,9 @@ export function buildPublicStandSnapshot(
 ): PublicStandSnapshot {
   const resolvedTheme = resolveActiveStandTheme(config, profile, calibration);
   const cleanHandle = normalizeStandHandle(config.handle || profile?.handle || 'curator') || 'curator';
+  const handshakeCard = profile
+    ? buildPublicStandHandshakeCard(profile, cleanHandle, { includeSvg: true })
+    : null;
   return {
     ownerId: config.ownerId,
     handle: cleanHandle,
@@ -174,6 +219,7 @@ export function buildPublicStandSnapshot(
         }
       : null,
     ogConfig: config.ogConfig,
+    ...(handshakeCard !== null ? { handshakeCard } : { handshakeCard: null }),
     updatedAt: config.updatedAt,
   };
 }
@@ -239,13 +285,25 @@ export async function saveUserStandConfig(
   );
   writeLocalStandConfig(uid, sanitized);
 
-  const snapshot = buildPublicStandSnapshot(
+  let snapshot = buildPublicStandSnapshot(
     sanitized,
     options?.profile,
     options?.calibration
   );
+  let serializedSnapshot = JSON.stringify(snapshot);
+  // Keep public_stands.payload safely under Firestore's 40,000-byte validation limit
+  if (serializedSnapshot.length > 39000 && snapshot.handshakeCard?.tasteReading?.foundryPlate?.previewSvgDataUri) {
+    const compactCard = options?.profile
+      ? buildPublicStandHandshakeCard(options.profile, snapshot.handle, { includeSvg: false })
+      : null;
+    snapshot = {
+      ...snapshot,
+      handshakeCard: compactCard,
+    };
+    serializedSnapshot = JSON.stringify(snapshot);
+  }
   const serializedConfig = JSON.stringify(sanitized).slice(0, 39500);
-  const serializedSnapshot = JSON.stringify(snapshot).slice(0, 39500);
+  serializedSnapshot = serializedSnapshot.slice(0, 39500);
 
   const signedInUid = auth?.currentUser?.uid;
   if (db && signedInUid && signedInUid === uid && !uid.startsWith('ghost_')) {
@@ -354,6 +412,24 @@ export async function saveUserStandConfig(
   }
 
   return sanitized;
+}
+
+/**
+ * Syncs the creator's opted-in Taste Reading & Handshake profile card onto their public Stand
+ * (`/@handle`) immediately whenever preferences change in Profile or Tailor.
+ */
+export async function syncProfileTasteCardToStand(
+  uid: string,
+  profile: UserProfile,
+  calibration?: TailorCalibrationInput | null
+): Promise<void> {
+  const effectiveUid = uid || profile?.uid || 'ghost_user';
+  const cfg = await loadUserStandConfig(effectiveUid, profile, calibration);
+  const nextHandle = normalizeStandHandle(profile.handle || cfg.handle) || cfg.handle;
+  await saveUserStandConfig(
+    { ...cfg, ownerId: effectiveUid, handle: nextHandle },
+    { profile, calibration }
+  );
 }
 
 export interface DnsVerificationResponse {

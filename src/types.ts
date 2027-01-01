@@ -1081,6 +1081,8 @@ export interface TasteReadingProfile {
   includeAsZinePlateByDefault: boolean;
   /** Whether to include the Taste Reading vertical card on the Profile Handshake share card. */
   showOnHandshakeCard: boolean;
+  /** Whether to display the Taste Reading & Handshake profile card on the creator's public Stand (/@handle). Defaults to true when enabled. */
+  showOnStand?: boolean;
   /** Issue-level visibility override when attached to a zine. */
   includedInPublication?: boolean;
   /** Concise editorial profile on the creator's taste. */

@@ -883,11 +883,44 @@ export function registerStandApiAndFeedRoutes(
             }))
         : standCacheByHandle.get(handle)?.editions || [];
 
+      const rawHandshake = snapshot.handshakeCard;
+      const safeHandshakeCard =
+        rawHandshake &&
+        typeof rawHandshake === 'object' &&
+        rawHandshake.enabled === true &&
+        rawHandshake.tasteReading &&
+        typeof rawHandshake.tasteReading === 'object' &&
+        rawHandshake.tasteReading.enabled === true &&
+        rawHandshake.tasteReading.showOnStand !== false
+          ? {
+              enabled: true,
+              displayName: String(rawHandshake.displayName || `@${handle}`).slice(0, 80),
+              handle,
+              ...(sanitizeSafeHttpUrl(rawHandshake.avatarUrl || '')
+                ? { avatarUrl: sanitizeSafeHttpUrl(rawHandshake.avatarUrl || '') }
+                : {}),
+              ...(rawHandshake.isSwan ? { isSwan: true } : {}),
+              ...(rawHandshake.celestialLine
+                ? { celestialLine: String(rawHandshake.celestialLine).slice(0, 100) }
+                : {}),
+              tasteReading: {
+                ...rawHandshake.tasteReading,
+                enabled: true,
+                curatorHandle: handle,
+                ...(rawHandshake.tasteReading.includePromptBlock === true &&
+                typeof rawHandshake.tasteReading.tailorPromptBlock === 'string'
+                  ? { tailorPromptBlock: rawHandshake.tasteReading.tailorPromptBlock.slice(0, 1800) }
+                  : { tailorPromptBlock: undefined }),
+              },
+            }
+          : null;
+
       standCacheByHandle.set(handle, {
         stand: {
           ...snapshot,
           handle,
           issnSerial: formatIssnSerial(handle),
+          handshakeCard: safeHandshakeCard,
           outboundLinks: Array.isArray(snapshot.outboundLinks)
             ? snapshot.outboundLinks
                 .map((l) => ({

@@ -154,6 +154,7 @@ import {
   normalizeUploadedImageFile,
 } from '../utils/imageNormalization';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
+import { syncProfileTasteCardToStand } from '../services/standService';
 import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
 import { TasteReadingCard } from './TasteReadingCard';
 import {
@@ -1230,7 +1231,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     [uid, profile, effectiveCalibration]
   );
 
-  const handleUpdateTasteReadingPrefs = (
+  const [isSavingTasteReading, setIsSavingTasteReading] = useState(false);
+  const [tasteReadingFeedback, setTasteReadingFeedback] = useState<{
+    kind: 'saved' | 'error';
+    message: string;
+  } | null>(null);
+
+  const handleUpdateTasteReadingPrefs = async (
     patch: Partial<NonNullable<NonNullable<typeof profile>['tasteReadingProfile']>>
   ) => {
     const nextSnapshot = buildTasteReadingSnapshot({
@@ -1242,12 +1249,35 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         ...patch,
       },
     });
-    void updateProfile({ tasteReadingProfile: nextSnapshot });
-    setStatusBanner(
-      patch?.enabled === false
-        ? 'Taste Reading turned off for zines and your handshake card.'
-        : 'Taste Reading preferences saved to your profile.'
-    );
+    setIsSavingTasteReading(true);
+    setTasteReadingFeedback(null);
+    try {
+      await updateProfile({ tasteReadingProfile: nextSnapshot });
+      if (profile) {
+        await syncProfileTasteCardToStand(
+          uid,
+          { ...profile, tasteReadingProfile: nextSnapshot },
+          effectiveCalibration
+        ).catch(() => {});
+      }
+      const message =
+        patch?.enabled === false
+          ? 'Taste Reading turned off for zines, your handshake card, and your Stand.'
+          : nextSnapshot.showOnStand === false
+            ? 'Taste Reading saved. Hidden from your public Stand.'
+            : 'Taste Reading saved to your profile and synced to your Stand.';
+      setTasteReadingFeedback({ kind: 'saved', message });
+      setStatusBanner(message);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Could not save Taste Reading preferences. Please retry.';
+      setTasteReadingFeedback({ kind: 'error', message });
+      setStatusBanner(message);
+    } finally {
+      setIsSavingTasteReading(false);
+    }
   };
 
   const [recentZines, setRecentZines] = useState<ZineMetadata[]>(() => {
@@ -5098,31 +5128,50 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
 
                 <button
                   type="button"
+                  disabled={isSavingTasteReading}
                   aria-pressed={activeTasteReading.enabled}
                   onClick={() =>
-                    handleUpdateTasteReadingPrefs({
+                    void handleUpdateTasteReadingPrefs({
                       enabled: !activeTasteReading.enabled,
                     })
                   }
-                  className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                  className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
                     activeTasteReading.enabled
                       ? 'border-[#109E6C]/50 bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#109E6C]'
                       : 'border-nous-border bg-nous-surface text-nous-subtle hover:text-nous-text'
                   }`}
                 >
-                  {activeTasteReading.enabled ? 'Enabled' : 'Enable'}
+                  {isSavingTasteReading
+                    ? 'Saving…'
+                    : activeTasteReading.enabled
+                      ? 'Enabled'
+                      : 'Enable'}
                 </button>
               </div>
 
+              {tasteReadingFeedback && (
+                <p
+                  role={tasteReadingFeedback.kind === 'error' ? 'alert' : 'status'}
+                  className={`text-xs font-sans ${
+                    tasteReadingFeedback.kind === 'error'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-[#0D7A53] dark:text-[#109E6C]'
+                  }`}
+                >
+                  {tasteReadingFeedback.message}
+                </p>
+              )}
+
               {activeTasteReading.enabled && (
                 <div className="space-y-4">
-                  <div className="grid sm:grid-cols-3 gap-2.5">
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
                       <input
                         type="checkbox"
+                        disabled={isSavingTasteReading}
                         checked={activeTasteReading.includeAsZinePlateByDefault}
                         onChange={(e) =>
-                          handleUpdateTasteReadingPrefs({
+                          void handleUpdateTasteReadingPrefs({
                             includeAsZinePlateByDefault: e.target.checked,
                           })
                         }
@@ -5139,9 +5188,10 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
                       <input
                         type="checkbox"
+                        disabled={isSavingTasteReading}
                         checked={activeTasteReading.showOnHandshakeCard}
                         onChange={(e) =>
-                          handleUpdateTasteReadingPrefs({
+                          void handleUpdateTasteReadingPrefs({
                             showOnHandshakeCard: e.target.checked,
                           })
                         }
@@ -5158,9 +5208,30 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                     <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
                       <input
                         type="checkbox"
+                        disabled={isSavingTasteReading}
+                        checked={activeTasteReading.showOnStand !== false}
+                        onChange={(e) =>
+                          void handleUpdateTasteReadingPrefs({
+                            showOnStand: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                      />
+                      <span className="space-y-0.5 text-xs">
+                        <span className="block font-medium text-nous-text">Show on Stand</span>
+                        <span className="block text-[11px] text-nous-subtle">
+                          Show as a profile card on your public /@handle Stand.
+                        </span>
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2.5 rounded-xl border border-nous-border bg-nous-surface p-3 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={isSavingTasteReading}
                         checked={activeTasteReading.includePromptBlock}
                         onChange={(e) =>
-                          handleUpdateTasteReadingPrefs({
+                          void handleUpdateTasteReadingPrefs({
                             includePromptBlock: e.target.checked,
                           })
                         }

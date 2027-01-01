@@ -33,6 +33,7 @@ import { hasConfiguredCelestialProfile } from '../utils/celestialReadingEngine';
 import { CosmicCoordinatesEditor } from './CosmicCoordinatesEditor';
 import { TasteReadingCard } from './TasteReadingCard';
 import { buildTasteReadingSnapshot } from '../utils/tasteReading';
+import { syncProfileTasteCardToStand } from '../services/standService';
 import { describeHexAsPlainColor } from '../utils/tailorHouseStyle';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
@@ -791,6 +792,11 @@ export const UserProfileView: React.FC = () => {
   const [tasteReadingDraft, setTasteReadingDraft] = useState<UserProfile['tasteReadingProfile']>(
     null
   );
+  const [isSavingTasteReading, setIsSavingTasteReading] = useState(false);
+  const [tasteReadingFeedback, setTasteReadingFeedback] = useState<{
+    kind: 'saved' | 'error';
+    message: string;
+  } | null>(null);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
 
   // Connections & Privacy (persisted per UID)
@@ -891,6 +897,20 @@ export const UserProfileView: React.FC = () => {
       setTasteReadingDraft(profile.tasteReadingProfile || null);
     }
   }, [profile?.uid, profile?.lastSyncedAt]);
+
+  // Keep taste reading opt-in synchronized when updated from Tailor or another tab
+  // without resetting unrelated unsaved profile form drafts.
+  useEffect(() => {
+    if (!profile?.tasteReadingProfile) return;
+    setTasteReadingDraft(profile.tasteReadingProfile);
+  }, [
+    profile?.tasteReadingProfile?.updatedAt,
+    profile?.tasteReadingProfile?.enabled,
+    profile?.tasteReadingProfile?.showOnStand,
+    profile?.tasteReadingProfile?.showOnHandshakeCard,
+    profile?.tasteReadingProfile?.includePromptBlock,
+    profile?.tasteReadingProfile?.includeAsZinePlateByDefault,
+  ]);
 
   // Load friends, invites, followed collections, and blocks (real-time Firestore for signed-in users)
   const cloudSocialActive = isCloudSocialReady(profile?.uid || user?.uid);
@@ -1149,11 +1169,15 @@ export const UserProfileView: React.FC = () => {
         frequencyProfile,
         aestheticFrequency: frequencyProfile,
         celestialProfile: celestial,
-        tasteReadingProfile: tasteReadingDraft
+        tasteReadingProfile: (tasteReadingDraft ?? profile.tasteReadingProfile)
           ? buildTasteReadingSnapshot({
               uid,
-              profile: { ...profile, handle: validation.normalized, displayName: displayName.trim() || `@${validation.normalized}` },
-              existing: tasteReadingDraft,
+              profile: {
+                ...profile,
+                handle: validation.normalized,
+                displayName: displayName.trim() || `@${validation.normalized}`,
+              },
+              existing: tasteReadingDraft ?? profile.tasteReadingProfile,
             })
           : null,
         transmissions,
@@ -2857,25 +2881,55 @@ export const UserProfileView: React.FC = () => {
                   },
                   existing: tasteReadingDraft,
                 });
-                const updateTasteDraft = (
+                const updateTasteDraft = async (
                   patch: Partial<NonNullable<UserProfile['tasteReadingProfile']>>
                 ) => {
+                  const previous = tasteReadingDraft;
+                  const nextProfileBase: UserProfile = {
+                    ...profile,
+                    handle: handle || profile.handle,
+                    displayName: displayName || profile.displayName,
+                    tasteProfile: {
+                      ...profile.tasteProfile,
+                      inspirations,
+                      keywords,
+                    },
+                  };
                   const next = buildTasteReadingSnapshot({
                     uid,
-                    profile: {
-                      ...profile,
-                      handle: handle || profile.handle,
-                      displayName: displayName || profile.displayName,
-                      tasteProfile: {
-                        ...profile.tasteProfile,
-                        inspirations,
-                        keywords,
-                      },
-                    },
+                    profile: nextProfileBase,
                     existing: { ...liveTaste, ...patch },
                   });
                   setTasteReadingDraft(next);
-                  void updateProfile({ tasteReadingProfile: next });
+                  setIsSavingTasteReading(true);
+                  setTasteReadingFeedback(null);
+                  try {
+                    await updateProfile({ tasteReadingProfile: next });
+                    await syncProfileTasteCardToStand(uid, {
+                      ...nextProfileBase,
+                      tasteReadingProfile: next,
+                    }).catch(() => {});
+                    setTasteReadingFeedback({
+                      kind: 'saved',
+                      message:
+                        next.enabled === false
+                          ? 'Taste Reading turned off and removed from your Stand.'
+                          : next.showOnStand === false
+                            ? 'Saved. Hidden from your public Stand.'
+                            : `Saved and synced to your Stand (/@${(handle || profile.handle || 'curator').replace(/^@+/, '')}).`,
+                    });
+                  } catch (error) {
+                    setTasteReadingDraft(previous);
+                    setTasteReadingFeedback({
+                      kind: 'error',
+                      message:
+                        error instanceof Error
+                          ? error.message
+                          : 'Could not save Taste Reading preferences. Please retry.',
+                    });
+                  } finally {
+                    setIsSavingTasteReading(false);
+                  }
                 };
                 return (
                   <>
@@ -2891,27 +2945,44 @@ export const UserProfileView: React.FC = () => {
 
                       <button
                         type="button"
+                        disabled={isSavingTasteReading}
                         aria-pressed={liveTaste.enabled}
-                        onClick={() => updateTasteDraft({ enabled: !liveTaste.enabled })}
-                        className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                        onClick={() => void updateTasteDraft({ enabled: !liveTaste.enabled })}
+                        className={`px-3 py-1.5 rounded-xl font-sans text-xs font-medium border transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
                           liveTaste.enabled
                             ? 'border-[#109E6C]/50 bg-[#109E6C]/12 text-[#0D7A53] dark:text-[#109E6C]'
                             : 'border-nous-border bg-nous-base text-nous-subtle hover:text-nous-text'
                         }`}
                       >
-                        {liveTaste.enabled ? 'Enabled' : 'Enable'}
+                        {isSavingTasteReading ? 'Saving…' : liveTaste.enabled ? 'Enabled' : 'Enable'}
                       </button>
                     </div>
 
+                    {tasteReadingFeedback && (
+                      <p
+                        role={tasteReadingFeedback.kind === 'error' ? 'alert' : 'status'}
+                        className={`text-xs font-sans ${
+                          tasteReadingFeedback.kind === 'error'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-[#0D7A53] dark:text-[#109E6C]'
+                        }`}
+                      >
+                        {tasteReadingFeedback.message}
+                      </p>
+                    )}
+
                     {liveTaste.enabled && (
                       <div className="space-y-3">
-                        <div className="grid sm:grid-cols-3 gap-2.5">
+                        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                           <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
                             <input
                               type="checkbox"
+                              disabled={isSavingTasteReading}
                               checked={liveTaste.includeAsZinePlateByDefault}
                               onChange={(e) =>
-                                updateTasteDraft({ includeAsZinePlateByDefault: e.target.checked })
+                                void updateTasteDraft({
+                                  includeAsZinePlateByDefault: e.target.checked,
+                                })
                               }
                               className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
                             />
@@ -2920,9 +2991,10 @@ export const UserProfileView: React.FC = () => {
                           <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
                             <input
                               type="checkbox"
+                              disabled={isSavingTasteReading}
                               checked={liveTaste.showOnHandshakeCard}
                               onChange={(e) =>
-                                updateTasteDraft({ showOnHandshakeCard: e.target.checked })
+                                void updateTasteDraft({ showOnHandshakeCard: e.target.checked })
                               }
                               className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
                             />
@@ -2931,9 +3003,24 @@ export const UserProfileView: React.FC = () => {
                           <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
                             <input
                               type="checkbox"
+                              disabled={isSavingTasteReading}
+                              checked={liveTaste.showOnStand !== false}
+                              onChange={(e) =>
+                                void updateTasteDraft({ showOnStand: e.target.checked })
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
+                            />
+                            <span className="text-xs text-nous-text">
+                              Show on Stand (/@{(handle || profile.handle || 'subject_01').replace(/^@+/, '')})
+                            </span>
+                          </label>
+                          <label className="flex items-start gap-2 rounded-xl border border-nous-border bg-nous-base p-2.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              disabled={isSavingTasteReading}
                               checked={liveTaste.includePromptBlock}
                               onChange={(e) =>
-                                updateTasteDraft({ includePromptBlock: e.target.checked })
+                                void updateTasteDraft({ includePromptBlock: e.target.checked })
                               }
                               className="mt-0.5 h-3.5 w-3.5 accent-[#109E6C]"
                             />
@@ -3145,6 +3232,13 @@ export const UserProfileView: React.FC = () => {
                       <Share2 size={13} />
                       <span>Share</span>
                     </button>
+
+                    <a
+                      href={`/@${encodeURIComponent((handle || profile.handle || 'subject_01').replace(/^@+/, ''))}`}
+                      className="px-3 py-2.5 rounded-xl border border-nous-border/80 bg-nous-base text-nous-subtle hover:text-nous-text hover:border-nous-text font-mono text-[10px] uppercase tracking-[0.12em] inline-flex items-center gap-1 transition-colors"
+                    >
+                      <span>View on Stand →</span>
+                    </a>
                   </div>
                 );
 

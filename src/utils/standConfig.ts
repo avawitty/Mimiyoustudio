@@ -1,4 +1,9 @@
-import type { TailorCalibrationInput, UserProfile, ZineMetadata } from '../types';
+import type {
+  TailorCalibrationInput,
+  TasteReadingProfile,
+  UserProfile,
+  ZineMetadata,
+} from '../types';
 import { resolveZineContinuumBridge } from './continuumBridge';
 
 export type StandLayoutMode = 'broadsheet' | 'archive_index' | 'gallery_table';
@@ -85,6 +90,16 @@ export interface PublicStandEditionSummary {
   };
 }
 
+export interface PublicStandHandshakeCard {
+  enabled: boolean;
+  displayName: string;
+  handle: string;
+  avatarUrl?: string;
+  isSwan?: boolean;
+  celestialLine?: string;
+  tasteReading: TasteReadingProfile;
+}
+
 export interface PublicStandSnapshot {
   ownerId: string;
   handle: string;
@@ -100,6 +115,7 @@ export interface PublicStandSnapshot {
     status: CustomDomainStatus;
   } | null;
   ogConfig: StandOgConfig;
+  handshakeCard?: PublicStandHandshakeCard | null;
   updatedAt: string;
 }
 

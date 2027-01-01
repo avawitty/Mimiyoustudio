@@ -3028,6 +3028,18 @@ const AppRoutes: React.FC = () => {
     }
   }
 
+  if (hashRoute.startsWith('#handshake/')) {
+    const rawHandshake = hashRoute.slice('#handshake/'.length).split('?')[0].split('/')[0] || '';
+    const handshakeHandle = decodeURIComponent(rawHandshake).replace(/^@+/, '').trim();
+    if (handshakeHandle) {
+      return (
+        <Suspense fallback={<ChamberLoadingFallback />}>
+          <UserStandView handle={handshakeHandle} />
+        </Suspense>
+      );
+    }
+  }
+
   const customDomainStandBoot =
     typeof window !== 'undefined'
       ? (window as unknown as {

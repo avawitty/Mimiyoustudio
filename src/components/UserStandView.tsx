@@ -16,6 +16,8 @@ import {
   X,
 } from 'lucide-react';
 import { AccountAccessPanel } from './AccountAccessPanel';
+import { TasteReadingCard } from './TasteReadingCard';
+import { createEditorialSvgDataUri } from '../utils/zineLogic';
 import { resolveCdnMediaUrl } from '../services/mediaCdn';
 import {
   buildStandEmbedSnippets,
@@ -478,6 +480,87 @@ export const UserStandView: React.FC<UserStandViewProps> = ({
             </div>
           </div>
         </header>
+
+        {/* OPTED-IN TASTE READING & HANDSHAKE PROFILE CARD */}
+        {stand.handshakeCard?.enabled &&
+          stand.handshakeCard.tasteReading?.enabled &&
+          stand.handshakeCard.tasteReading.showOnStand !== false && (
+            <section
+              data-testid="stand-handshake-profile-card"
+              aria-label={`Curator profile card for @${stand.handle}`}
+              className="border-b py-8 sm:py-10"
+              style={{ borderColor: theme.borderColor }}
+            >
+              <div className="mx-auto max-w-2xl">
+                <TasteReadingCard
+                  reading={stand.handshakeCard.tasteReading}
+                  variant="handshake"
+                  isReadingMode
+                  avatarUrl={
+                    stand.handshakeCard.avatarUrl ||
+                    createEditorialSvgDataUri(stand.handle, 'Editorial')
+                  }
+                  celestialLine={stand.handshakeCard.celestialLine}
+                  roleLine={`Stand Curator · @${stand.handle}`}
+                  isSwan={Boolean(stand.handshakeCard.isSwan)}
+                  footerSlot={
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopy(
+                            'handshake',
+                            `${origin}/#handshake/@${encodeURIComponent(stand.handle)}`
+                          )
+                        }
+                        className={`flex-1 py-2 px-3.5 font-sans text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-opacity hover:opacity-90 cursor-pointer ${radiusClass}`}
+                        style={{
+                          backgroundColor: theme.accentColor,
+                          color: theme.paperTint,
+                        }}
+                      >
+                        {copiedKey === 'handshake' ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {copiedKey === 'handshake'
+                            ? 'Handshake Link Copied'
+                            : 'Copy Handshake Link'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const shareUrl = `${origin}/#handshake/@${encodeURIComponent(stand.handle)}`;
+                          if (typeof navigator !== 'undefined' && navigator.share) {
+                            void navigator
+                              .share({
+                                title: `${stand.handshakeCard?.displayName || `@${stand.handle}`} · mimi.you`,
+                                text: `View @${stand.handle}'s taste reading and Stand on mimi.you`,
+                                url: shareUrl,
+                              })
+                              .catch(() => {});
+                          } else {
+                            void handleCopy('handshake', shareUrl);
+                          }
+                        }}
+                        className={`px-3.5 py-2 border font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-opacity hover:opacity-80 cursor-pointer ${radiusClass}`}
+                        style={{
+                          borderColor: theme.borderColor,
+                          color: theme.inkColor,
+                        }}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Share</span>
+                      </button>
+                    </div>
+                  }
+                />
+              </div>
+            </section>
+          )}
 
         {/* MAIN EDITION CATALOG */}
         <main className="py-10 sm:py-14">

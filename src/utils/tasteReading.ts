@@ -159,6 +159,7 @@ export function buildTasteReadingDefaults(): TasteReadingProfile {
     includePromptBlock: false,
     includeAsZinePlateByDefault: false,
     showOnHandshakeCard: true,
+    showOnStand: true,
     includedInPublication: true,
     houseSwatches: [
       { hex: '#FAF8F4', label: 'warm off-white' },
@@ -224,6 +225,8 @@ export function buildTasteReadingSnapshot(params: {
     false;
   const showOnHandshakeCard =
     existing?.showOnHandshakeCard ?? profile?.tasteReadingProfile?.showOnHandshakeCard ?? true;
+  const showOnStand =
+    existing?.showOnStand ?? profile?.tasteReadingProfile?.showOnStand ?? true;
 
   const rawColors = (calibration?.chromatics?.favoriteColors || []).filter(isValidHex);
   const swatchSource =
@@ -289,6 +292,7 @@ export function buildTasteReadingSnapshot(params: {
     includePromptBlock,
     includeAsZinePlateByDefault,
     showOnHandshakeCard,
+    showOnStand,
     includedInPublication: existing?.includedInPublication ?? true,
     tasteSummary,
     registerLabel,
@@ -356,6 +360,7 @@ export function sanitizeTasteReadingForPublication(
     includePromptBlock: allowPromptBlock,
     includeAsZinePlateByDefault: Boolean(plate.includeAsZinePlateByDefault),
     showOnHandshakeCard: plate.showOnHandshakeCard !== false,
+    showOnStand: plate.showOnStand !== false,
     includedInPublication: true,
     ...(plate.tasteSummary ? { tasteSummary: String(plate.tasteSummary).trim().slice(0, 280) } : {}),
     ...(plate.registerLabel ? { registerLabel: String(plate.registerLabel).trim().slice(0, 80) } : {}),
@@ -368,6 +373,36 @@ export function sanitizeTasteReadingForPublication(
     foundryPlate: sanitizedFoundry,
     ...(typeof plate.updatedAt === 'number' ? { updatedAt: plate.updatedAt } : {}),
   };
+}
+
+/**
+ * Compact, privacy-safe sanitizer for publishing the opted-in Taste Reading & Handshake card
+ * onto a creator's public Stand (`public_stands/{handleKey}`, 40KB Firestore payload limit).
+ */
+export function sanitizeTasteReadingForStand(
+  raw: unknown,
+  options?: { includeSvg?: boolean }
+): TasteReadingProfile | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const plate = raw as Partial<TasteReadingProfile>;
+  if (plate.enabled !== true) return undefined;
+  if (plate.showOnStand === false) return undefined;
+
+  const base = sanitizeTasteReadingForPublication({
+    ...plate,
+    includedInPublication: true,
+  });
+  if (!base) return undefined;
+
+  const includeSvg = options?.includeSvg !== false;
+  if (base.foundryPlate && (!includeSvg || (base.foundryPlate.previewSvgDataUri?.length || 0) > 20_000)) {
+    const { previewSvgDataUri: _omitted, ...compactFoundry } = base.foundryPlate;
+    return {
+      ...base,
+      foundryPlate: compactFoundry,
+    };
+  }
+  return base;
 }
 
 export function isPublishableTasteReadingPlate(
