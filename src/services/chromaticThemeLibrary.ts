@@ -298,18 +298,32 @@ export async function deriveChromaticThemeDraftFromImage(
     return fallbackDraft;
   }
 
+  let dataUrl = '';
+  try {
+    const { normalizeUploadedImageFile } = await import('../utils/imageNormalization');
+    const normalized = await normalizeUploadedImageFile(file, {
+      maxEdge: 640,
+      quality: 0.82,
+      maxBytes: 400_000,
+    });
+    dataUrl = normalized.dataUrl;
+  } catch {
+    dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onerror = () => resolve('');
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (!dataUrl) {
+    return fallbackDraft;
+  }
+
   return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onerror = () => resolve(fallbackDraft);
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) {
-        resolve(fallbackDraft);
-        return;
-      }
-      const img = new Image();
-      img.onerror = () => resolve(fallbackDraft);
-      img.onload = () => {
+    const img = new Image();
+    img.onerror = () => resolve(fallbackDraft);
+    img.onload = () => {
         try {
           const size = 48;
           const canvas = document.createElement('canvas');
@@ -433,8 +447,6 @@ export async function deriveChromaticThemeDraftFromImage(
         }
       };
       img.src = dataUrl;
-    };
-    reader.readAsDataURL(file);
   });
 }
 

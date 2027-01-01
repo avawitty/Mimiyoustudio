@@ -1282,7 +1282,7 @@ export const ChromaticThemeBuilder: React.FC<ChromaticThemeBuilderProps> = ({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
+                  accept="image/*,.heic,.heif,.webp,.avif,.png,.jpg,.jpeg"
                   onChange={handleReferenceImageUpload}
                   className="hidden"
                 />

@@ -1656,24 +1656,40 @@ export const analyzeCommencerGrid = async (
   try {
     const customApiKey = readIsolatedGeminiByokKey();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 16000);
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
     let response: Response;
     try {
+      const preparedSlots = populated.map((s) => {
+        let inlineData = s.data;
+        let inlineMime = s.mimeType;
+        if (!inlineData && typeof s.imageUrl === 'string' && s.imageUrl.startsWith('data:image/')) {
+          const commaIdx = s.imageUrl.indexOf(',');
+          if (commaIdx > 0) {
+            const header = s.imageUrl.slice(5, commaIdx);
+            const detectedMime = header.split(';')[0]?.trim().toLowerCase() || 'image/jpeg';
+            if (detectedMime !== 'image/svg+xml' && header.toLowerCase().includes(';base64')) {
+              inlineData = s.imageUrl.slice(commaIdx + 1);
+              inlineMime = detectedMime;
+            }
+          }
+        }
+        return {
+          slotIndex: s.slotIndex,
+          roleTag: s.roleTag,
+          fileName: s.fileName,
+          dominantHex: s.dominantHex,
+          visionNote: s.visionNote,
+          justification: s.justification,
+          data: inlineMime === 'image/svg+xml' ? undefined : inlineData,
+          mimeType: inlineMime === 'image/svg+xml' ? undefined : inlineMime,
+        };
+      });
       response = await fetch('/api/gemini/tailor-commencer', {
         method: 'POST',
         headers: await buildAiRequestHeaders(customApiKey),
         signal: controller.signal,
         body: JSON.stringify({
-          slots: populated.map((s) => ({
-            slotIndex: s.slotIndex,
-            roleTag: s.roleTag,
-            fileName: s.fileName,
-            dominantHex: s.dominantHex,
-            visionNote: s.visionNote,
-            justification: s.justification,
-            data: s.data,
-            mimeType: s.mimeType,
-          })),
+          slots: preparedSlots,
           currentCalibration,
           customApiKey,
         }),

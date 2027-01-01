@@ -82,6 +82,7 @@ import {
   StyleDNA,
   TailorAestheticDetailing,
   TailorCalibrationInput,
+  TailorObservation,
   TasteProfileVersion,
   ToneTag,
   VisualDirective,
@@ -144,9 +145,14 @@ import {
   buildDefaultReferenceNotes,
   compileHouseStyleLanes,
   computeUploadTargetIndices,
+  deriveEvidenceObservations,
   isSampleCommencerSlot,
   moveRejectedColorsToUsuallyAvoid,
 } from '../utils/tailorHouseStyle';
+import {
+  createFirestoreSafeImageDataUrl,
+  normalizeUploadedImageFile,
+} from '../utils/imageNormalization';
 import { TailorStandAndOgPanel } from './TailorStandAndOgPanel';
 import { listCustomChromaticThemes } from '../services/chromaticThemeLibrary';
 import { TasteReadingCard } from './TasteReadingCard';
@@ -323,11 +329,87 @@ function isGenericCommencerRoleTag(tag?: string): boolean {
   return GENERIC_COMMENCER_ROLE_TAGS.has((tag || '').trim().toLowerCase());
 }
 
+const IMAGE_FILE_EXTENSIONS = /\.(heic|heif|jpg|jpeg|png|webp|avif|gif|bmp|tif|tiff)$/i;
+
+function isImageFileCandidate(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if (IMAGE_FILE_EXTENSIONS.test(file.name || '')) return true;
+  // Many mobile/desktop browsers report empty or octet-stream MIME for valid photos
+  if (!mime || mime === 'application/octet-stream') return true;
+  return false;
+}
+
+function buildTailorObservationsFromReading(
+  slots: CommencerGridSlot[],
+  result: CommencerAnalysisResult,
+  existingObservations: TailorObservation[] | undefined,
+  calibration: TailorCalibrationInput
+): TailorObservation[] {
+  const existingList = Array.isArray(existingObservations) ? existingObservations : [];
+  const keptById = new Map(
+    existingList.filter((o) => o.status === 'kept').map((o) => [o.id, o])
+  );
+  const next: TailorObservation[] = [];
+
+  for (const reading of result.slotReadings || []) {
+    const slot = slots.find((s) => s.slotIndex === reading.slotIndex) || slots[reading.slotIndex];
+    if (!slot?.imageUrl?.trim()) continue;
+    const code = `0${slot.slotIndex + 1}A`;
+    const id = `obs-frame-${code}`;
+    const source: 'user' | 'sample' = isSampleCommencerSlot(slot) ? 'sample' : 'user';
+    const text = (reading.observation || reading.suggestedJustification || '').trim();
+    if (!text) continue;
+    const priorKept = keptById.get(id);
+    next.push(
+      priorKept
+        ? { ...priorKept, evidenceFrames: [code], source }
+        : {
+            id,
+            text,
+            evidenceFrames: [code],
+            source,
+            status: 'pending',
+          }
+    );
+  }
+
+  // Add tonal / temperature observations from the refreshed board
+  const derived = deriveEvidenceObservations(slots, calibration);
+  for (const obs of derived) {
+    if (next.length >= 6) break;
+    if (next.some((item) => item.id === obs.id || item.text.toLowerCase() === obs.text.toLowerCase())) {
+      continue;
+    }
+    const priorKept = keptById.get(obs.id);
+    next.push(priorKept || obs);
+  }
+
+  // Preserve any user-kept custom observations that weren't regenerated
+  for (const kept of keptById.values()) {
+    if (!next.some((item) => item.id === kept.id)) {
+      next.push(kept);
+    }
+  }
+
+  return next.slice(0, 8);
+}
+
 function createInitialCommencerSlots(saved?: CommencerGridSlot[]): CommencerGridSlot[] {
   if (saved && saved.some((s) => Boolean(s.imageUrl))) {
     return Array.from({ length: 9 }, (_, idx) => {
       const existing = saved.find((s) => s.slotIndex === idx);
-      if (existing) return existing;
+      if (existing) {
+        // Drop redundant base64 copy when imageUrl already holds a data URI to keep drafts compact
+        if (
+          existing.data &&
+          typeof existing.imageUrl === 'string' &&
+          existing.imageUrl.startsWith('data:image/')
+        ) {
+          return { ...existing, data: undefined };
+        }
+        return existing;
+      }
       const defaultSpec = FILM_FRAME_SPECS[idx];
       return {
         slotIndex: idx,
@@ -469,10 +551,20 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     })())
   );
   const [isAnalyzingCommencer, setIsAnalyzingCommencer] = useState(false);
+  const [isUploadingCommencer, setIsUploadingCommencer] = useState(false);
   const [draftingCommencerSlotIndex, setDraftingCommencerSlotIndex] = useState<number | null>(null);
   const [specCategoryFilter, setSpecCategoryFilter] = useState<TailorSpecCategory>('all');
   const [commencerResult, setCommencerResult] = useState<CommencerAnalysisResult | null>(null);
+  const [commencerFeedback, setCommencerFeedback] = useState<{
+    kind: 'error' | 'success' | 'info';
+    message: string;
+  } | null>(null);
+  const [preAnalysisSnapshot, setPreAnalysisSnapshot] = useState<{
+    calibration: TailorCalibrationInput;
+    slots: CommencerGridSlot[];
+  } | null>(null);
   const [activeSlotUploadIndex, setActiveSlotUploadIndex] = useState<number | null>(null);
+  const activeSlotUploadIndexRef = useRef<number | null>(null);
   const [selectedCommencerSlotIndex, setSelectedCommencerSlotIndex] = useState<number>(0);
   const [isDraggingOverGrid, setIsDraggingOverGrid] = useState(false);
   const commencerMultiInputRef = useRef<HTMLInputElement>(null);
@@ -677,17 +769,42 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
   const [scryBrandDirectives, setScryBrandDirectives] = useState<VisualDirective[] | null>(null);
   const [scryBrandFindings, setScryBrandFindings] = useState<ResearchFinding[] | null>(null);
 
-  const handleUploadLogoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUploadLogoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      const dataUrl = evt.target?.result as string;
+    try {
+      let dataUrl = '';
+      if ((file.type || '').toLowerCase() === 'image/svg+xml' || /\.svg$/i.test(file.name)) {
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Could not read SVG file.'));
+          reader.readAsDataURL(file);
+        });
+      } else {
+        const normalized = await normalizeUploadedImageFile(file, {
+          maxEdge: 640,
+          quality: 0.85,
+          maxBytes: 120_000,
+        });
+        dataUrl = normalized.dataUrl;
+      }
+      if (!dataUrl) throw new Error('Image data was empty.');
       setLogoUrl(dataUrl);
       setLogoType('upload');
       setStatusBanner(`Loaded brand insignia mark: ${file.name}`);
-    };
-    reader.readAsDataURL(file);
+      persistTailor
+        .save({
+          ...draft,
+          brand: { ...draft.brand, logoType: 'upload', logoUrl: dataUrl },
+        })
+        .catch(() => {});
+    } catch (err: any) {
+      setStatusBanner(
+        `Could not load brand mark "${file.name}". ${err?.message || 'Try a PNG, JPG, SVG, or WebP file.'}`
+      );
+    }
   };
 
   const handleCompileBrandDossier = async () => {
@@ -1364,8 +1481,41 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       onlyTouchpointIds,
     });
     if (result.addedCount > 0) {
-      setCalibration(result.nextCalibration);
+      let nextCal = result.nextCalibration;
+      const existingObs = nextCal.editorialStyle?.observations || [];
+      const journalObsId = 'obs-journal-intake';
+      const hasKeptJournalObs = existingObs.some((o) => o.id === journalObsId && o.status === 'kept');
+      if (!hasKeptJournalObs) {
+        const cues = [
+          ...(nextCal.visualVocabulary || []).slice(0, 3),
+          ...(nextCal.materiality || []).slice(0, 2),
+        ].filter(Boolean);
+        if (cues.length > 0) {
+          const nextObs: TailorObservation = {
+            id: journalObsId,
+            text: `Recent journals lean toward ${cues.join(', ')}.`,
+            evidenceFrames: [],
+            source: 'user',
+            status: 'pending',
+          };
+          nextCal = {
+            ...nextCal,
+            editorialStyle: {
+              ...nextCal.editorialStyle,
+              observations: [nextObs, ...existingObs.filter((o) => o.id !== journalObsId)].slice(0, 8),
+            },
+          };
+        }
+      }
+      if (!nextCal.editorialIntent?.trim() && nextCal.expressiveOntology?.aestheticAura?.emotionalAtmosphere) {
+        nextCal = {
+          ...nextCal,
+          editorialIntent: nextCal.expressiveOntology.aestheticAura.emotionalAtmosphere,
+        };
+      }
+      setCalibration(nextCal);
       setApprovalStatus('draft');
+      persistTailor.save({ ...draft, calibration: nextCal }).catch(() => {});
     }
     setStatusBanner(result.summary);
   };
@@ -1700,53 +1850,115 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     fileList: FileList | File[],
     targetSlotIndex: number | null = null
   ) => {
-    const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
-    if (files.length === 0) return;
+    const allFiles = Array.from(fileList);
+    if (allFiles.length === 0) return;
 
-    const readFileAsDataUrl = (file: File): Promise<string> =>
-      new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-      });
-
-    const nextSlots = [...commencerSlots];
-    const targetIndices = computeUploadTargetIndices(nextSlots, files.length, targetSlotIndex);
-    let assignedCount = 0;
-
-    for (let i = 0; i < targetIndices.length && i < files.length; i++) {
-      const resolvedIdx = targetIndices[i];
-      const file = files[i];
-      const dataUrl = await readFileAsDataUrl(file);
-      const dominantHex = await extractImageDominantHex(dataUrl);
-      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
-      nextSlots[resolvedIdx] = {
-        ...nextSlots[resolvedIdx],
-        imageUrl: dataUrl,
-        data: base64Data,
-        mimeType: file.type || 'image/jpeg',
-        fileName: file.name,
-        dominantHex,
-        source: 'user',
-      };
-      assignedCount += 1;
-    }
-
-    if (assignedCount === 0) {
-      setStatusBanner(
-        'All 9 frames hold your personal uploads. Clear a frame or drop directly onto one frame to replace it.'
-      );
+    const candidateFiles = allFiles.filter(isImageFileCandidate);
+    const skippedCount = allFiles.length - candidateFiles.length;
+    if (candidateFiles.length === 0) {
+      const msg = 'No supported image files found. Try JPG, PNG, WebP, GIF, or iPhone HEIC/HEIF photos.';
+      setCommencerFeedback({ kind: 'error', message: msg });
+      setStatusBanner(msg);
       return;
     }
 
-    setCommencerSlots(nextSlots);
-    setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
-    setApprovalStatus('draft');
-    if (files.length > assignedCount) {
-      setStatusBanner(
-        `Added ${assignedCount} photo${assignedCount === 1 ? '' : 's'} without overwriting your existing uploads.`
-      );
+    const nextSlots = [...commencerSlots];
+    const targetIndices = computeUploadTargetIndices(
+      nextSlots,
+      candidateFiles.length,
+      targetSlotIndex
+    );
+
+    if (targetIndices.length === 0) {
+      const msg =
+        'All 9 frames hold your personal uploads. Clear a frame or drop directly onto one frame to replace it.';
+      setCommencerFeedback({ kind: 'info', message: msg });
+      setStatusBanner(msg);
+      return;
+    }
+
+    setIsUploadingCommencer(true);
+    setCommencerFeedback({
+      kind: 'info',
+      message: `Processing ${Math.min(targetIndices.length, candidateFiles.length)} photo${
+        Math.min(targetIndices.length, candidateFiles.length) === 1 ? '' : 's'
+      } for your contact sheet…`,
+    });
+
+    let assignedCount = 0;
+    let firstAssignedIdx: number | null = null;
+    const failedNames: string[] = [];
+
+    try {
+      for (let i = 0; i < targetIndices.length && i < candidateFiles.length; i++) {
+        const resolvedIdx = targetIndices[i];
+        const file = candidateFiles[i];
+        try {
+          const normalized = await normalizeUploadedImageFile(file, {
+            maxEdge: 1024,
+            quality: 0.82,
+            maxBytes: 250_000,
+          });
+          // Compress for Firestore-safe persistence (9 frames fit cleanly under document limit)
+          const safe = await createFirestoreSafeImageDataUrl(normalized.blob, {
+            maxEdge: 760,
+            maxDataUrlChars: 65_000,
+          });
+          const dominantHex = await extractImageDominantHex(safe.dataUrl).catch(() => '#1C1917');
+          nextSlots[resolvedIdx] = {
+            ...nextSlots[resolvedIdx],
+            imageUrl: safe.dataUrl,
+            data: undefined,
+            mimeType: safe.mimeType || 'image/jpeg',
+            fileName: normalized.fileName || file.name,
+            dominantHex,
+            source: 'user',
+          };
+          assignedCount += 1;
+          if (firstAssignedIdx === null) firstAssignedIdx = resolvedIdx;
+        } catch (fileErr) {
+          console.warn('Commencer image upload failed for file:', file.name, fileErr);
+          failedNames.push(file.name || `image ${i + 1}`);
+        }
+      }
+
+      if (assignedCount === 0) {
+        const msg =
+          failedNames.length > 0
+            ? `Could not decode ${failedNames.join(', ')}. Try exporting as JPG or PNG and re-uploading.`
+            : 'No images were added. Please try again with a JPG, PNG, WebP, or HEIC photo.';
+        setCommencerFeedback({ kind: 'error', message: msg });
+        setStatusBanner(msg);
+        return;
+      }
+
+      const nextCalibration: TailorCalibrationInput = {
+        ...calibration,
+        commencerSlots: nextSlots,
+      };
+      setCommencerSlots(nextSlots);
+      setCalibration(nextCalibration);
+      if (firstAssignedIdx !== null) {
+        setSelectedCommencerSlotIndex(firstAssignedIdx);
+      }
+      setApprovalStatus('draft');
+      persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+
+      const notes: string[] = [];
+      if (failedNames.length > 0) {
+        notes.push(`Skipped unreadable: ${failedNames.join(', ')}`);
+      } else if (candidateFiles.length > assignedCount) {
+        notes.push('remaining frames kept your existing uploads');
+      } else if (skippedCount > 0) {
+        notes.push(`skipped ${skippedCount} non-image file${skippedCount === 1 ? '' : 's'}`);
+      }
+      const msg = `Uploaded ${assignedCount} photo${assignedCount === 1 ? '' : 's'} to your board${
+        notes.length > 0 ? ` (${notes.join(' · ')})` : ''
+      }. Click Formulate to read and refill your Tailor draft.`;
+      setCommencerFeedback({ kind: 'success', message: msg });
+      setStatusBanner(msg);
+    } finally {
+      setIsUploadingCommencer(false);
     }
   };
 
@@ -1755,30 +1967,65 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       ...slot,
       source: 'sample' as const,
     }));
+    const nextCalibration = { ...calibration, commencerSlots: populated };
     setCommencerSlots(populated);
-    setCalibration((prev) => ({ ...prev, commencerSlots: populated }));
-    setStatusBanner(
-      'Loaded the 3×3 sample board. Sample frames are labeled clearly so you can mix in your own uploads anytime.'
-    );
+    setCalibration(nextCalibration);
+    persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+    const msg =
+      'Loaded the 3×3 sample board. Sample frames are labeled clearly so you can mix in your own uploads anytime.';
+    setCommencerFeedback({ kind: 'info', message: msg });
+    setStatusBanner(msg);
+  };
+
+  const handleUndoCommencerRefill = () => {
+    if (!preAnalysisSnapshot) return;
+    setCalibration(preAnalysisSnapshot.calibration);
+    setCommencerSlots(preAnalysisSnapshot.slots);
+    setCommencerResult(null);
+    setPreAnalysisSnapshot(null);
+    setApprovalStatus('draft');
+    persistTailor
+      .save({ ...draft, calibration: preAnalysisSnapshot.calibration })
+      .catch(() => {});
+    const msg = 'Restored your Tailor draft and board to how they looked before the reading.';
+    setCommencerFeedback({ kind: 'info', message: msg });
+    setStatusBanner(msg);
   };
 
   const handleRunCommencerAnalysis = async () => {
     const populatedCount = commencerSlots.filter((s) => Boolean(s.imageUrl)).length;
     if (populatedCount === 0) {
-      setStatusBanner('Upload at least 1 reference image (or load the sample 3×3 film contact sheet) before running Contact Sheet vision analysis.');
+      const msg =
+        'Upload at least 1 reference image (or load the sample 3×3 film contact sheet) before running board reading.';
+      setCommencerFeedback({ kind: 'error', message: msg });
+      setStatusBanner(msg);
       return;
     }
     setIsAnalyzingCommencer(true);
+    setCommencerFeedback({
+      kind: 'info',
+      message: `Reading ${populatedCount} reference frame${populatedCount === 1 ? '' : 's'} and refilling your Tailor draft…`,
+    });
+
+    const snapshotCalibration = calibration;
+    const snapshotSlots = commencerSlots;
+
     try {
       const result = await analyzeCommencerGrid(commencerSlots, calibration);
+      setPreAnalysisSnapshot({
+        calibration: snapshotCalibration,
+        slots: snapshotSlots,
+      });
       setCommencerResult(result);
-      // Sync per-slot observations and auto-draft empty/generic intent & justification without overwriting user edits
+
+      // Refill per-slot tags, notes, swatches, and empty curatorial justifications
       let draftedCount = 0;
       const nextSlots = commencerSlots.map((slot) => {
         const reading = result.slotReadings.find((r) => r.slotIndex === slot.slotIndex);
         if (!reading) return slot;
         const shouldFillRole =
-          isGenericCommencerRoleTag(slot.roleTag) && Boolean(reading.suggestedRoleTag?.trim());
+          (!slot.roleTag?.trim() || isGenericCommencerRoleTag(slot.roleTag)) &&
+          Boolean(reading.suggestedRoleTag?.trim());
         const shouldFillJustification =
           !slot.justification?.trim() && Boolean(reading.suggestedJustification?.trim());
         if (shouldFillRole || shouldFillJustification) draftedCount += 1;
@@ -1792,11 +2039,100 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             : slot.justification,
         };
       });
-      setCommencerSlots(nextSlots);
-      setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
-      setStatusBanner(
-        `Contact Sheet analyzed ${result.slotCount} reference specimen${result.slotCount === 1 ? '' : 's'}${draftedCount > 0 ? ` and drafted intent & curatorial justification for ${draftedCount}` : ''}. Review the extracted profile diff below to Apply as Baseline or Merge.`
+
+      // Immediately refill the working Tailor calibration so Steps 01–04 and Fine-Tune populate for the user
+      const p = result.proposedCalibration;
+      const freq = result.proposedFrequency;
+      const proposedAura =
+        result.proposedAestheticAura || p.expressiveOntology?.aestheticAura;
+      const proposedWriteIns = result.proposedExpressiveWriteIns || {
+        sensoryLanguageWriteIn: p.expressiveOntology?.sensoryLanguageWriteIn,
+        perceptualGrammarWriteIn: p.expressiveOntology?.perceptualGrammarWriteIn,
+        narrativeIntelligenceWriteIn: p.expressiveOntology?.narrativeIntelligenceWriteIn,
+      };
+      const evidenceRefs = result.compiledAuraSignals?.sourceEvidenceRefs || [];
+
+      const nextExpressiveOntology = mergeExpressiveOntologyFromCommencer({
+        currentOntology: snapshotCalibration.expressiveOntology,
+        proposedAura,
+        proposedWriteIns,
+        evidenceRefs,
+        mode: 'replace',
+      });
+
+      const baseRefilledCalibration: TailorCalibrationInput = {
+        ...snapshotCalibration,
+        visualVocabulary: p.visualVocabulary?.length
+          ? p.visualVocabulary
+          : snapshotCalibration.visualVocabulary,
+        materiality: p.materiality?.length
+          ? p.materiality
+          : snapshotCalibration.materiality,
+        narrativeRegister: p.narrativeRegister?.length
+          ? (p.narrativeRegister as ToneTag[])
+          : snapshotCalibration.narrativeRegister,
+        culturalLineage: p.culturalLineage?.length
+          ? p.culturalLineage
+          : snapshotCalibration.culturalLineage,
+        chromatics: {
+          ...snapshotCalibration.chromatics,
+          ...(p.chromatics || {}),
+          favoriteColors: p.chromatics?.favoriteColors?.length
+            ? p.chromatics.favoriteColors
+            : snapshotCalibration.chromatics.favoriteColors,
+          rejectedColors: snapshotCalibration.chromatics.rejectedColors,
+        },
+        composition: {
+          ...snapshotCalibration.composition,
+          ...(p.composition || {}),
+        },
+        editorialIntent: p.editorialIntent || snapshotCalibration.editorialIntent,
+        detailing: p.detailing || snapshotCalibration.detailing || DEFAULT_TAILOR_DETAILING,
+        editorialFrequency: freq,
+        commencerSlots: nextSlots,
+        expressiveOntology: nextExpressiveOntology,
+      };
+
+      const nextObservations = buildTailorObservationsFromReading(
+        nextSlots,
+        result,
+        snapshotCalibration.editorialStyle?.observations,
+        baseRefilledCalibration
       );
+
+      const nextCalibration: TailorCalibrationInput = {
+        ...baseRefilledCalibration,
+        editorialStyle: {
+          ...snapshotCalibration.editorialStyle,
+          observations: nextObservations,
+        },
+      };
+
+      setCommencerSlots(nextSlots);
+      setCalibration(nextCalibration);
+      if (profile) {
+        updateProfile({
+          ...profile,
+          frequencyProfile: {
+            ...freq,
+            version: (profile.frequencyProfile?.version || 1) + 1,
+            updatedAt: Date.now(),
+          },
+        });
+      }
+      setApprovalStatus('draft');
+      persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+
+      const msg = `Read ${result.slotCount} frame${result.slotCount === 1 ? '' : 's'} and refilled your Tailor draft${
+        draftedCount > 0 ? ` (${draftedCount} frame card${draftedCount === 1 ? '' : 's'} updated)` : ''
+      } with ${nextObservations.length} observation${nextObservations.length === 1 ? '' : 's'}, palette, and Aura. Edit freely, merge with your previous draft, or Undo below.`;
+      setCommencerFeedback({ kind: 'success', message: msg });
+      setStatusBanner(msg);
+    } catch (err: any) {
+      console.warn('Commencer analysis failed:', err);
+      const msg = `Could not finish reading your board. ${err?.message || 'Please try again.'}`;
+      setCommencerFeedback({ kind: 'error', message: msg });
+      setStatusBanner(msg);
     } finally {
       setIsAnalyzingCommencer(false);
     }
@@ -1811,7 +2147,12 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       const reading =
         result.slotReadings.find((r) => r.slotIndex === targetSlot.slotIndex) ||
         result.slotReadings[0];
-      if (!reading) return;
+      if (!reading) {
+        const msg = 'No vision reading was returned for this frame. Try again in a moment.';
+        setCommencerFeedback({ kind: 'error', message: msg });
+        setStatusBanner(msg);
+        return;
+      }
       const nextSlots = commencerSlots.map((slot, i) => {
         if (i !== slotIdx) return slot;
         return {
@@ -1825,12 +2166,31 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             slot.justification,
         };
       });
+      const nextCalibration: TailorCalibrationInput = {
+        ...calibration,
+        commencerSlots: nextSlots,
+        editorialStyle: {
+          ...calibration.editorialStyle,
+          observations: buildTailorObservationsFromReading(
+            nextSlots,
+            result,
+            calibration.editorialStyle?.observations,
+            calibration
+          ),
+        },
+      };
       setCommencerSlots(nextSlots);
-      setCalibration((prev) => ({ ...prev, commencerSlots: nextSlots }));
+      setCalibration(nextCalibration);
+      setApprovalStatus('draft');
+      persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
       const frameLabel = FILM_FRAME_SPECS[slotIdx]?.frameCode || `0${slotIdx + 1}A`;
-      setStatusBanner(
-        `Drafted Specimen Intent & Curatorial Justification for Frame ${frameLabel} using vision analysis. Edit freely to make it yours.`
-      );
+      const msg = `Drafted Specimen Intent & Curatorial Justification for Frame ${frameLabel}. Edit freely to make it yours.`;
+      setCommencerFeedback({ kind: 'success', message: msg });
+      setStatusBanner(msg);
+    } catch (err: any) {
+      const msg = `Could not draft this frame with vision. ${err?.message || 'Please retry.'}`;
+      setCommencerFeedback({ kind: 'error', message: msg });
+      setStatusBanner(msg);
     } finally {
       setDraftingCommencerSlotIndex(null);
     }
@@ -1848,80 +2208,95 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       narrativeIntelligenceWriteIn: p.expressiveOntology?.narrativeIntelligenceWriteIn,
     };
     const evidenceRefs = commencerResult.compiledAuraSignals?.sourceEvidenceRefs || [];
-
-    setCalibration((prev) => {
-      const nextExpressiveOntology = mergeExpressiveOntologyFromCommencer({
-        currentOntology: prev.expressiveOntology,
-        proposedAura,
-        proposedWriteIns,
-        evidenceRefs,
-        mode,
-      });
-
-      if (mode === 'replace') {
-        return {
-          ...prev,
-          visualVocabulary: p.visualVocabulary || prev.visualVocabulary,
-          materiality: p.materiality || prev.materiality,
-          narrativeRegister: (p.narrativeRegister as ToneTag[]) || prev.narrativeRegister,
-          culturalLineage: p.culturalLineage || prev.culturalLineage,
-          chromatics: {
-            ...prev.chromatics,
-            ...(p.chromatics || {}),
-            favoriteColors: p.chromatics?.favoriteColors || prev.chromatics.favoriteColors,
-            rejectedColors: prev.chromatics.rejectedColors,
-          },
-          composition: {
-            ...prev.composition,
-            ...(p.composition || {}),
-          },
-          editorialIntent: p.editorialIntent || prev.editorialIntent,
-          detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
-          editorialFrequency: freq,
-          commencerSlots,
-          expressiveOntology: nextExpressiveOntology,
-        };
-      }
-
-      // Additive Merge mode
-      const currentFreq = prev.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
-      const mergedFreq = {
-        melancholy: Math.round((currentFreq.melancholy + freq.melancholy) / 2),
-        irony: Math.round((currentFreq.irony + freq.irony) / 2),
-        glamour: Math.round((currentFreq.glamour + freq.glamour) / 2),
-        grit: Math.round((currentFreq.grit + freq.grit) / 2),
-        esotericism: Math.round((currentFreq.esotericism + freq.esotericism) / 2),
-      };
-
-      return {
-        ...prev,
-        visualVocabulary: Array.from(
-          new Set([...prev.visualVocabulary, ...(p.visualVocabulary || [])])
-        ).slice(0, 12),
-        materiality: Array.from(
-          new Set([...prev.materiality, ...(p.materiality || [])])
-        ).slice(0, 10),
-        narrativeRegister: Array.from(
-          new Set([...prev.narrativeRegister, ...((p.narrativeRegister as ToneTag[]) || [])])
-        ).slice(0, 5),
-        culturalLineage: Array.from(
-          new Set([...prev.culturalLineage, ...(p.culturalLineage || [])])
-        ).slice(0, 10),
-        chromatics: {
-          ...prev.chromatics,
-          favoriteColors: Array.from(
-            new Set([
-              ...(p.chromatics?.favoriteColors || []),
-              ...prev.chromatics.favoriteColors,
-            ])
-          ).slice(0, 10),
-        },
-        detailing: p.detailing || prev.detailing || DEFAULT_TAILOR_DETAILING,
-        editorialFrequency: mergedFreq,
-        commencerSlots,
-        expressiveOntology: nextExpressiveOntology,
-      };
+    // When merging after auto-refill, merge against the pre-analysis snapshot so we preserve prior traits
+    const baseCal = mode === 'merge' && preAnalysisSnapshot ? preAnalysisSnapshot.calibration : calibration;
+    const nextExpressiveOntology = mergeExpressiveOntologyFromCommencer({
+      currentOntology: baseCal.expressiveOntology,
+      proposedAura,
+      proposedWriteIns,
+      evidenceRefs,
+      mode,
     });
+
+    const coreCalibration: TailorCalibrationInput =
+      mode === 'replace'
+        ? {
+            ...baseCal,
+            visualVocabulary: p.visualVocabulary || baseCal.visualVocabulary,
+            materiality: p.materiality || baseCal.materiality,
+            narrativeRegister: (p.narrativeRegister as ToneTag[]) || baseCal.narrativeRegister,
+            culturalLineage: p.culturalLineage || baseCal.culturalLineage,
+            chromatics: {
+              ...baseCal.chromatics,
+              ...(p.chromatics || {}),
+              favoriteColors: p.chromatics?.favoriteColors || baseCal.chromatics.favoriteColors,
+              rejectedColors: baseCal.chromatics.rejectedColors,
+            },
+            composition: {
+              ...baseCal.composition,
+              ...(p.composition || {}),
+            },
+            editorialIntent: p.editorialIntent || baseCal.editorialIntent,
+            detailing: p.detailing || baseCal.detailing || DEFAULT_TAILOR_DETAILING,
+            editorialFrequency: freq,
+            commencerSlots,
+            expressiveOntology: nextExpressiveOntology,
+          }
+        : (() => {
+            const currentFreq = baseCal.editorialFrequency || DEFAULT_TAILOR_FREQUENCY;
+            const mergedFreq = {
+              melancholy: Math.round((currentFreq.melancholy + freq.melancholy) / 2),
+              irony: Math.round((currentFreq.irony + freq.irony) / 2),
+              glamour: Math.round((currentFreq.glamour + freq.glamour) / 2),
+              grit: Math.round((currentFreq.grit + freq.grit) / 2),
+              esotericism: Math.round((currentFreq.esotericism + freq.esotericism) / 2),
+            };
+            return {
+              ...baseCal,
+              visualVocabulary: Array.from(
+                new Set([...baseCal.visualVocabulary, ...(p.visualVocabulary || [])])
+              ).slice(0, 12),
+              materiality: Array.from(
+                new Set([...baseCal.materiality, ...(p.materiality || [])])
+              ).slice(0, 10),
+              narrativeRegister: Array.from(
+                new Set([...baseCal.narrativeRegister, ...((p.narrativeRegister as ToneTag[]) || [])])
+              ).slice(0, 5),
+              culturalLineage: Array.from(
+                new Set([...baseCal.culturalLineage, ...(p.culturalLineage || [])])
+              ).slice(0, 10),
+              chromatics: {
+                ...baseCal.chromatics,
+                favoriteColors: Array.from(
+                  new Set([
+                    ...(p.chromatics?.favoriteColors || []),
+                    ...baseCal.chromatics.favoriteColors,
+                  ])
+                ).slice(0, 10),
+              },
+              editorialIntent: baseCal.editorialIntent || p.editorialIntent,
+              detailing: p.detailing || baseCal.detailing || DEFAULT_TAILOR_DETAILING,
+              editorialFrequency: mergedFreq,
+              commencerSlots,
+              expressiveOntology: nextExpressiveOntology,
+            };
+          })();
+
+    const nextCalibration: TailorCalibrationInput = {
+      ...coreCalibration,
+      editorialStyle: {
+        ...baseCal.editorialStyle,
+        observations: buildTailorObservationsFromReading(
+          commencerSlots,
+          commencerResult,
+          baseCal.editorialStyle?.observations,
+          coreCalibration
+        ),
+      },
+    };
+
+    setCalibration(nextCalibration);
+    persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
 
     if (profile) {
       updateProfile({
@@ -1935,12 +2310,14 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
     }
 
     setApprovalStatus('draft');
-    setStatusBanner(
+    const msg =
       mode === 'replace'
-        ? 'Applied Contact Sheet 3×3 vision synthesis & Aesthetic Aura as your new Tailor baseline. Review or click Approve Style DNA below.'
-        : 'Merged Contact Sheet 3×3 vision motifs, Aesthetic Aura, swatches, detailing, and frequencies into your active Tailor calibration.'
-    );
+        ? 'Applied Contact Sheet 3×3 vision synthesis & Aesthetic Aura as your new Tailor baseline.'
+        : 'Merged Contact Sheet 3×3 vision motifs, Aura, swatches, and observations with your previous Tailor draft.';
+    setCommencerFeedback({ kind: 'success', message: msg });
+    setStatusBanner(msg);
     setCommencerResult(null);
+    setPreAnalysisSnapshot(null);
   };
 
   const handleClearContactSheet = () => {
@@ -1955,19 +2332,27 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       visionNote: '',
       justification: '',
     }));
+    const nextCalibration = { ...calibration, commencerSlots: emptySlots };
     setCommencerSlots(emptySlots);
     setCommencerResult(null);
-    setCalibration((prev) => ({ ...prev, commencerSlots: emptySlots }));
+    setPreAnalysisSnapshot(null);
+    setCalibration(nextCalibration);
+    persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
     if (typeof window !== 'undefined') {
       localStorage.removeItem(`mimi_contact_sheet_saved_${uid}`);
     }
-    setStatusBanner('Cleared all contact sheet frames. Grid reset to minimalist + blank state.');
+    const msg = 'Cleared all contact sheet frames. Grid reset to blank state.';
+    setCommencerFeedback({ kind: 'info', message: msg });
+    setStatusBanner(msg);
   };
 
   const handleSaveContactSheet = () => {
     const nextCalibration = { ...calibration, commencerSlots };
     setCalibration(nextCalibration);
     persistTailor.save({ ...draft, calibration: nextCalibration }).catch(() => {});
+    const msg = 'Saved your concept board to your Tailor archive.';
+    setCommencerFeedback({ kind: 'success', message: msg });
+    setStatusBanner(msg);
   };
 
   const handleIngestReferenceLink = async (targetIdx?: number) => {
@@ -1989,7 +2374,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         );
       }
 
-      const resolvedSlotIdx =
+      const rawResolvedIdx =
         targetIdx !== undefined
           ? targetIdx
           : selectedCommencerSlotIndex !== null && !commencerSlots[selectedCommencerSlotIndex]?.imageUrl
@@ -1998,20 +2383,42 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
               const emptyIdx = commencerSlots.findIndex((s) => !s.imageUrl);
               return emptyIdx !== -1 ? emptyIdx : selectedCommencerSlotIndex;
             })();
+      const resolvedSlotIdx =
+        typeof rawResolvedIdx === 'number' &&
+        rawResolvedIdx >= 0 &&
+        rawResolvedIdx < commencerSlots.length
+          ? rawResolvedIdx
+          : 0;
 
-      const dominantHex = await extractImageDominantHex(scraped.imageUrl).catch(() => '#1C1917');
+      let finalImageUrl = scraped.imageUrl;
+      let finalMime = scraped.mimeType || 'image/jpeg';
+      if (finalImageUrl.startsWith('data:image/') && finalImageUrl.length > 90_000) {
+        try {
+          const compacted = await createFirestoreSafeImageDataUrl(finalImageUrl, {
+            maxEdge: 760,
+            maxDataUrlChars: 65_000,
+          });
+          finalImageUrl = compacted.dataUrl;
+          finalMime = compacted.mimeType;
+        } catch {
+          // Keep original data URL if browser couldn't re-encode
+        }
+      }
+
+      const dominantHex = await extractImageDominantHex(finalImageUrl).catch(() => '#1C1917');
       const nextSlots = [...commencerSlots];
       nextSlots[resolvedSlotIdx] = {
         ...nextSlots[resolvedSlotIdx],
-        imageUrl: scraped.imageUrl,
-        data: scraped.base64Data,
-        mimeType: scraped.mimeType || 'image/jpeg',
+        imageUrl: finalImageUrl,
+        data: undefined,
+        mimeType: finalMime,
         fileName: scraped.title || `Specimen ${FILM_FRAME_SPECS[resolvedSlotIdx]?.frameCode || resolvedSlotIdx + 1}`,
         dominantHex,
         visionNote: scraped.sourceUrl
           ? `Ingested from ${scraped.domain || 'web'}: ${scraped.resolvedUrl || scraped.sourceUrl}`
           : '',
         roleTag: nextSlots[resolvedSlotIdx]?.roleTag || 'Web Reference',
+        source: 'user',
       };
 
       const nextCalibration = { ...calibration, commencerSlots: nextSlots };
@@ -2024,11 +2431,13 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
       const frameLabel = FILM_FRAME_SPECS[resolvedSlotIdx]?.frameCode || `${resolvedSlotIdx + 1}`;
       const successMsg = `Ingested "${(scraped.title || scraped.domain || 'reference').slice(0, 60)}" into Frame ${frameLabel}.`;
       setLinkIngestFeedback({ kind: 'success', message: successMsg });
+      setCommencerFeedback({ kind: 'success', message: successMsg });
       setStatusBanner(successMsg);
     } catch (err: any) {
       console.warn('Link ingestion failed:', err);
       const errMsg = `${err?.message || 'Could not ingest link preview.'}`;
       setLinkIngestFeedback({ kind: 'error', message: errMsg });
+      setCommencerFeedback({ kind: 'error', message: `Link notice: ${errMsg}` });
       setStatusBanner(`Link notice: ${errMsg}`);
     } finally {
       setIsIngestingLink(false);
@@ -2697,6 +3106,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                       }}
                       onAnalyzeBoard={handleRunCommencerAnalysis}
                       isAnalyzingBoard={isAnalyzingCommencer}
+                      feedbackMessage={commencerFeedback?.message || null}
                       auraSummary={
                         normalizeExpressiveOntology(calibration.expressiveOntology).aestheticAura?.ambientIdentity
                       }
@@ -2941,26 +3351,34 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
         <input
           ref={commencerMultiInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif,.webp,.avif,.png,.jpg,.jpeg"
           multiple
           className="hidden"
           onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              ingestFilesIntoCommencerSlots(e.target.files, null);
-              e.target.value = '';
+            const files = e.target.files;
+            e.target.value = '';
+            if (files && files.length > 0) {
+              void ingestFilesIntoCommencerSlots(files, null);
             }
           }}
         />
         <input
           ref={commencerSingleInputRef}
           type="file"
-          accept="image/*"
+          accept="image/*,.heic,.heif,.webp,.avif,.png,.jpg,.jpeg"
           className="hidden"
           onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0 && activeSlotUploadIndex !== null) {
-              ingestFilesIntoCommencerSlots(e.target.files, activeSlotUploadIndex);
-              setActiveSlotUploadIndex(null);
-              e.target.value = '';
+            const files = e.target.files;
+            const targetIdx =
+              activeSlotUploadIndexRef.current ??
+              activeSlotUploadIndex ??
+              selectedCommencerSlotIndex ??
+              0;
+            activeSlotUploadIndexRef.current = null;
+            setActiveSlotUploadIndex(null);
+            e.target.value = '';
+            if (files && files.length > 0) {
+              void ingestFilesIntoCommencerSlots(files, targetIdx);
             }
           }}
         />
@@ -2998,11 +3416,16 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
+                disabled={isUploadingCommencer}
                 onClick={() => commencerMultiInputRef.current?.click()}
-                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer"
+                className="min-h-[38px] px-3.5 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-mono text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-60"
               >
-                <Upload size={12} />
-                <span>Upload (1–9)</span>
+                {isUploadingCommencer ? (
+                  <Loader2 size={12} className="animate-spin" />
+                ) : (
+                  <Upload size={12} />
+                )}
+                <span>{isUploadingCommencer ? 'Uploading…' : 'Upload (1–9)'}</span>
               </button>
 
               <button
@@ -3331,6 +3754,29 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
           )}
         </div>
 
+        {commencerFeedback && (
+          <div
+            role={commencerFeedback.kind === 'error' ? 'alert' : 'status'}
+            className={`px-3.5 py-2.5 rounded-xl border text-xs flex items-start justify-between gap-3 ${
+              commencerFeedback.kind === 'error'
+                ? 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
+                : commencerFeedback.kind === 'info'
+                ? 'bg-[#F7F4EE] dark:bg-zinc-800/70 border-nous-border text-nous-text'
+                : 'bg-[#E6F7F0] dark:bg-emerald-950/30 border-[#109E6C]/35 text-[#0D7A53] dark:text-emerald-300'
+            }`}
+          >
+            <span className="leading-relaxed">{commencerFeedback.message}</span>
+            <button
+              type="button"
+              aria-label="Dismiss board message"
+              onClick={() => setCommencerFeedback(null)}
+              className="shrink-0 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
         {/* 3×3 Photographic Film Proof Board (Theme Inversion: Lightbox in Dark Mode, Pitch Black in Light Mode) */}
         {(() => {
           const hasAnyPopulatedSlot = commencerSlots.some(
@@ -3414,6 +3860,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                 onClick={() => {
                   setSelectedCommencerSlotIndex(idx);
                   if (!hasImage) {
+                    activeSlotUploadIndexRef.current = idx;
                     setActiveSlotUploadIndex(idx);
                     commencerSingleInputRef.current?.click();
                   }
@@ -3794,6 +4241,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      activeSlotUploadIndexRef.current = activeIdx;
                       setActiveSlotUploadIndex(activeIdx);
                       commencerSingleInputRef.current?.click();
                     }}
@@ -3874,27 +4322,36 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-nous-border pb-4 min-w-0">
               <div className="min-w-0 flex-1 space-y-1">
                 <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.12em] sm:tracking-[0.24em] text-[#0D7A53] break-words">
-                  COMMENCER VISION SYNTHESIS · EXTRACTED PROFILE DIFF PREVIEW
+                  COMMENCER VISION SYNTHESIS · TAILOR DRAFT REFILLED
                 </span>
                 <h3 className="font-serif italic text-xl sm:text-2xl text-nous-text leading-snug break-words [text-wrap:balance]">
-                  Review Extracted Style DNA Before Applying
+                  Your Tailor Draft Has Been Refilled From This Board
                 </h3>
               </div>
 
               <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full sm:w-auto">
+                {preAnalysisSnapshot && (
+                  <button
+                    type="button"
+                    onClick={handleUndoCommencerRefill}
+                    className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-4 py-2 rounded-full bg-white dark:bg-zinc-900 text-nous-text border border-nous-border font-mono text-[10px] font-semibold uppercase tracking-wider hover:border-red-400 hover:text-red-600 transition-colors cursor-pointer text-center"
+                  >
+                    UNDO REFILL
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleApplyCommencerDiff('merge')}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-4 py-2 rounded-full bg-[#E6F7F0] text-[#0D7A53] border border-[#109E6C] font-mono text-[10px] font-semibold uppercase tracking-wider hover:bg-[#109E6C] hover:text-white transition-colors cursor-pointer text-center"
                 >
-                  MERGE INTO CURRENT PROFILE
+                  MERGE WITH PREVIOUS
                 </button>
                 <button
                   type="button"
                   onClick={() => handleApplyCommencerDiff('replace')}
                   className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] justify-center px-4 py-2 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold uppercase tracking-wider hover:opacity-90 transition-opacity cursor-pointer text-center"
                 >
-                  APPLY AS BASELINE
+                  KEEP AS BASELINE
                 </button>
                 <button
                   type="button"
@@ -5790,7 +6247,7 @@ export const TailorChamber: React.FC<TailorChamberProps> = ({
             <input
               ref={logoFileInputRef}
               type="file"
-              accept="image/svg+xml,image/png,image/jpeg"
+              accept="image/svg+xml,image/png,image/jpeg,image/webp,.heic,.heif,image/*"
               className="hidden"
               onChange={handleUploadLogoFile}
             />

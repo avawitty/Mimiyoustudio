@@ -16,6 +16,7 @@ interface TailorObservationsStepProps {
   auraSummary?: string;
   onBackToReferences: () => void;
   onContinue: () => void;
+  feedbackMessage?: string | null;
 }
 
 export const TailorObservationsStep: React.FC<TailorObservationsStepProps> = ({
@@ -27,6 +28,7 @@ export const TailorObservationsStep: React.FC<TailorObservationsStepProps> = ({
   auraSummary,
   onBackToReferences,
   onContinue,
+  feedbackMessage,
 }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState('');
@@ -107,6 +109,15 @@ export const TailorObservationsStep: React.FC<TailorObservationsStepProps> = ({
           <span>{isAnalyzingBoard ? 'Reading frames…' : 'Refresh reading'}</span>
         </button>
       </div>
+
+      {feedbackMessage && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#109E6C]/35 bg-[#E6F7F0]/65 dark:bg-emerald-950/35 px-3.5 py-2.5 text-xs text-[#0D7A53] dark:text-emerald-300"
+        >
+          {feedbackMessage}
+        </div>
+      )}
 
       {/* Reference Strip with explicit provenance */}
       {populatedSlots.length > 0 ? (
