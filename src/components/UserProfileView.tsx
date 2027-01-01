@@ -36,6 +36,7 @@ import { buildTasteReadingSnapshot } from '../utils/tasteReading';
 import { syncProfileTasteCardToStand } from '../services/standService';
 import { describeHexAsPlainColor } from '../utils/tailorHouseStyle';
 import { BioFragmentMergeModal } from './BioFragmentMergeModal';
+import { DollPassportEditorModal } from './DollPassportEditorModal';
 import { MembershipUpgradeModal } from './MembershipUpgradeModal';
 import { SovereignBenefitsDisplay } from './SovereignBenefitsDisplay';
 import { UsageInsightsDashboard } from './UsageInsightsDashboard';
@@ -798,6 +799,7 @@ export const UserProfileView: React.FC = () => {
     message: string;
   } | null>(null);
   const [isBioMergeOpen, setIsBioMergeOpen] = useState(false);
+  const [isPassportEditorOpen, setIsPassportEditorOpen] = useState(false);
 
   // Connections & Privacy (persisted per UID)
   const shareTasteStorageKey = `mimi_share_taste_nodes_${uid}`;
@@ -2656,13 +2658,26 @@ export const UserProfileView: React.FC = () => {
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setIsBioMergeOpen(true)}
-                  className="self-start sm:self-center px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  {profile.mimiCharacter ? 'Edit Doll Likeness' : 'Confirm Doll Likeness'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
+                  {primaryPassportDoll && (
+                    <button
+                      type="button"
+                      data-testid="profile-refine-likeness-btn"
+                      onClick={() => setIsPassportEditorOpen(true)}
+                      className="px-3.5 py-2.5 rounded-xl border border-nous-border bg-nous-base hover:border-[#0D7A53] text-nous-text hover:text-[#0D7A53] font-sans text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Sliders size={13} />
+                      <span>Refine Likeness</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsBioMergeOpen(true)}
+                    className="px-4 py-2.5 rounded-xl bg-[#109E6C] hover:bg-[#0D7A53] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {profile.mimiCharacter ? 'Edit Doll Likeness' : 'Confirm Doll Likeness'}
+                  </button>
+                </div>
               </div>
 
               {likenessNotice && (
@@ -3685,13 +3700,14 @@ export const UserProfileView: React.FC = () => {
                   ) : (
                     <button
                       type="button"
+                      data-testid="profile-join-membership-btn"
                       onClick={() => {
                         setMembershipModalTab('plans');
                         setIsMembershipModalOpen(true);
                       }}
-                      className="px-4 py-2.5 rounded-xl border border-nous-border/80 hover:border-nous-text text-nous-text font-sans text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                      className="px-4 py-2.5 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white font-sans text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      Explore Plans &amp; Spotlights
+                      Join Membership &amp; Plans
                     </button>
                   )}
                 </div>
@@ -4566,6 +4582,20 @@ export const UserProfileView: React.FC = () => {
         isOpen={isMembershipModalOpen}
         onClose={() => setIsMembershipModalOpen(false)}
         initialTab={membershipModalTab}
+      />
+
+      <DollPassportEditorModal
+        isOpen={isPassportEditorOpen}
+        uid={uid}
+        doll={primaryPassportDoll}
+        onClose={() => setIsPassportEditorOpen(false)}
+        onSaved={(updatedDoll, nextList) => {
+          setPassportDolls(nextList);
+          setLikenessNotice(
+            `Saved refined likeness characteristics for "${updatedDoll.name}".`
+          );
+          setIsPassportEditorOpen(false);
+        }}
       />
     </ChamberInterior>
   );

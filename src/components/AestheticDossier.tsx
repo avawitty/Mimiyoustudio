@@ -72,6 +72,7 @@ import {
   selectActiveManifestation,
 } from '../utils/dollPassport';
 import { isMimiExampleDoll } from '../utils/dollSafety';
+import { DollPassportEditorModal } from './DollPassportEditorModal';
 import {
   fetchCompleteSemioticSlips,
   getLocalSemioticSlips,
@@ -248,6 +249,8 @@ export const AestheticDossier: React.FC<AestheticDossierProps> = ({
       triggerToast('Could not remove collectible right now.');
     }
   };
+
+  const [isPassportEditorOpen, setIsPassportEditorOpen] = useState(false);
 
   const openProfileDollPassport = () => {
     try {
@@ -1655,10 +1658,20 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
                   Private collectibles created by redepicting Omni Loop zine concepts with your Doll Passport portrait as character reference.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="font-mono text-[10px] tabular-nums text-nous-subtle">
                   {collectedPassportItems.length} collectible{collectedPassportItems.length === 1 ? '' : 's'} · {collectedPassportStamps.length} stamp{collectedPassportStamps.length === 1 ? '' : 's'}
                 </span>
+                {userPassportDolls.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="dossier-refine-likeness-btn"
+                    onClick={() => setIsPassportEditorOpen(true)}
+                    className="px-3 py-1.5 rounded-full border border-[#0D7A53]/40 bg-[#0D7A53]/8 hover:bg-[#0D7A53] hover:text-white text-[#0D7A53] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <span>Refine Likeness</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={openProfileDollPassport}
@@ -3968,6 +3981,18 @@ STRICT EXCLUSIONS: ${strictExclusions || 'No fluorescent saturation'}`;
         exportedJsonLdText={exportedJsonLdText}
         onImportSources={handleImportJsonLdSources}
         onRemoveSource={handleRemoveJsonLdSource}
+      />
+
+      <DollPassportEditorModal
+        isOpen={isPassportEditorOpen}
+        uid={uid}
+        doll={userPassportDolls[0] || null}
+        onClose={() => setIsPassportEditorOpen(false)}
+        onSaved={(updatedDoll, nextList) => {
+          setPassportDolls(nextList);
+          triggerToast(`Saved refined likeness characteristics for "${updatedDoll.name}".`);
+          setIsPassportEditorOpen(false);
+        }}
       />
     </ChamberInterior>
   );

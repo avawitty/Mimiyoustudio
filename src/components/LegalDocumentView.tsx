@@ -167,6 +167,7 @@ const TOS_SECTIONS: readonly LegalSection[] = [
     paragraphs: [
       'Where optional paid patronage plans or direct commercial edition licenses are offered, pricing, billing cadence, and license scope are presented before checkout and processed via Stripe. Subscriptions renew according to the selected billing interval until canceled through the billing portal.',
       'Commercial edition licenses grant only the specific non-exclusive usage scope described at checkout and do not transfer underlying ownership unless explicitly stated in a separate signed agreement.',
+      'Any commercial use of outputs generated with third-party AI features remains subject to applicable law, third-party rights, and the relevant upstream provider terms (such as Google Gemini API terms). For multi-seat team or custom commercial licensing inquiries, contact corps@mimi.you.',
     ],
   },
   {

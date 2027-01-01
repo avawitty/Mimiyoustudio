@@ -27,6 +27,10 @@ import {
   removePrivatePassportCastOverride,
   savePrivatePassportCastOverride,
 } from './UseDollPassportModal';
+import {
+  saveDollPassportPlateToPersonalIssue,
+  stageOpenIssueInStudio,
+} from '../utils/dollPassportIssueSave';
 import { CoverCompositeMonograph } from './CoverCompositeMonograph';
 import { EditorialZineMasthead } from './EditorialZineMasthead';
 import { MarketResearchPlateComponent } from './MarketResearchPlateComponent';
@@ -3152,6 +3156,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                       if (!pl?.imageUrl) return;
                       setDollPassportTarget({
                         plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${activePlateIdx}`,
+                        plateKind: 'plate',
                         plateIndex: activePlateIdx,
                         plateCode: pl.plateCode,
                         headline: pl.headline,
@@ -3338,6 +3343,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                 onClick={() =>
                                   setDollPassportTarget({
                                     plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${boundedPlateIdx}`,
+                                    plateKind: 'plate',
                                     plateIndex: boundedPlateIdx,
                                     plateCode: activePlate.plateCode,
                                     headline: activePlate.headline,
@@ -3673,6 +3679,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                             onClick={() =>
                               setDollPassportTarget({
                                 plateKey: coverPassportKey,
+                                plateKind: 'cover',
                                 plateCode: 'COVER',
                                 headline: `${manifest.title} · Cover Plate`,
                                 subhead: manifest.provenanceCode,
@@ -3896,6 +3903,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                           onClick={() =>
                             setDollPassportTarget({
                               plateKey: swPassportKey,
+                              plateKind: 'screenwrite',
                               plateCode: 'SCREENWRITE',
                               headline: `Screenwrite · ${screenwritePlate.sceneHeading || manifest.title}`,
                               subhead: screenwritePlate.setting || undefined,
@@ -4048,6 +4056,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                 onClick={() =>
                                   setDollPassportTarget({
                                     plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${plateIdx}`,
+                                    plateKind: 'plate',
                                     plateIndex: plateIdx,
                                     plateCode: plate.plateCode,
                                     headline: plate.headline,
@@ -4141,6 +4150,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                                   onClick={() =>
                                     setDollPassportTarget({
                                       plateKey: `${zine?.slug || zine?.id || 'omni'}-plate-${plateIdx}`,
+                                      plateKind: 'plate',
                                       plateIndex: plateIdx,
                                       plateCode: plate.plateCode,
                                       headline: plate.headline,
@@ -5233,6 +5243,7 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
         target={dollPassportTarget}
         uid={uid}
         creatorHandle={profile?.handle}
+        isOwnedIssue={zine.userId === uid}
         currentOverrideUrl={
           dollPassportTarget?.plateIndex !== undefined
             ? dollPassportPlateOverrides[dollPassportTarget.plateIndex]
@@ -5268,6 +5279,28 @@ export const PublishedZineReader: React.FC<PublishedZineReaderProps> = ({
                 return next;
               });
             }
+          }
+        }}
+        onSavePlateToIssue={async (imageUrl, doll) => {
+          if (!dollPassportTarget) {
+            throw new Error('No plate selected to save.');
+          }
+          return await saveDollPassportPlateToPersonalIssue({
+            uid,
+            userHandle: profile?.handle,
+            sourceZine: zine,
+            target: dollPassportTarget,
+            imageUrl,
+            doll,
+            allOverrides: dollPassportKeyOverrides,
+          });
+        }}
+        onOpenSavedIssue={(issue) => {
+          stageOpenIssueInStudio(issue);
+          if (onNavigateToChamber) {
+            onNavigateToChamber('open_edit_plates');
+          } else {
+            onExitReader?.();
           }
         }}
         onOpenDollPassport={() =>

@@ -6,14 +6,23 @@ import {
   Loader2,
   RotateCcw,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   UserCheck,
   X,
 } from 'lucide-react';
-import type { AspectRatio, DollRecord } from '../types';
+import type { AspectRatio, DollRecord, ZineMetadata } from '../types';
+import { DollPassportEditorModal } from './DollPassportEditorModal';
 import { fetchCompleteDolls, saveCompleteDoll } from '../services/workspaceRecords';
 import { DOLL_CABINET_UPDATED_EVENT } from '../services/localArchive';
+import { useUser } from '../contexts/UserContext';
+import { useByokStatus } from '../utils/byokVault';
+import {
+  buildPassportSaveMembershipContext,
+  canSaveAndRepublishPassportPlate,
+  openContextualMembershipReview,
+} from '../utils/membershipGating';
 import {
   attachUploadedImageToDollPassport,
   registerDollManifestationAndStamp,
@@ -85,6 +94,8 @@ export function removePrivatePassportCastOverride(
 export interface DollPassportPlateTarget {
   /** Unique identifier for this plate (e.g. plateCode, plate id, or ref id). */
   plateKey: string;
+  /** Target slot inside the issue metadata when saving the plate permanently. */
+  plateKind?: 'cover' | 'screenwrite' | 'carousel' | 'plate';
   /** Optional zero-based plate index inside PublishedZineReader. */
   plateIndex?: number;
   plateCode?: string;
@@ -233,15 +244,52 @@ function buildConceptRedepictionPrompt(params: {
   const promptDetail = (target.imagePrompt || '').trim();
   const extra = (customDirection || '').trim();
 
+  const likenessDesc = doll?.characterMeta?.likenessDescription?.trim() || '';
+  const traits = Array.isArray(doll?.appearanceTraits)
+    ? doll!.appearanceTraits.map((t) => String(t).trim()).filter(Boolean)
+    : [];
+  const finish = doll?.characterMeta?.style?.finish;
+  const clothingTone = doll?.characterMeta?.style?.clothingTone;
+  const intensity = doll?.characterMeta?.style?.simulationIntensity;
+  const strength =
+    typeof doll?.identityConsistencyStrength === 'number'
+      ? Math.max(40, Math.min(100, Math.round(doll.identityConsistencyStrength)))
+      : 92;
+  const fidelityLine =
+    strength >= 85
+      ? `Identity fidelity target: ${strength}% (high anchor — preserve exact facial geometry, eyes, nose, lips, skin tone, and hair silhouette from the character reference).`
+      : strength >= 65
+        ? `Identity fidelity target: ${strength}% (balanced — faithfully echo facial features and hair while allowing cohesive editorial interpretation).`
+        : `Identity fidelity target: ${strength}% (interpretive — preserve core recognizable cues while adapting freely to the scene mood).`;
+  const styleLine = [
+    finish ? `${finish} sculpt finish` : '',
+    clothingTone ? `${clothingTone.replace(/_/g, ' ')} wardrobe tone` : '',
+    intensity ? `${intensity} stylization intensity` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const presenceNotes = doll?.personalityAndVoiceNotes?.trim() || '';
+  const avoidList = Array.isArray(doll?.negativeConstraints)
+    ? doll!.negativeConstraints.map((n) => String(n).trim()).filter(Boolean)
+    : [];
+
   return [
     `ORIGINAL EDITORIAL REDEPICTION — STARRING ${subjectName.toUpperCase()} AS THE PRIMARY CHARACTER.`,
     `Do NOT paste, cut, overlay, swap, or composite a face onto an existing figure or body. Instead, re-illustrate and re-photograph the entire scene from the ground up as a cohesive, newly composed fine-art fashion photograph.`,
     `Concept & Aesthetic Reference (scene mood, world, lighting, color palette, environment, wardrobe language, and sculptural ball-jointed doll / porcelain editorial sensibility): "${sceneContext || target.plateCode || 'Omni Loop Plate'}".`,
     `Primary Character Reference: depict the person in the character reference naturally and holistically — their authentic facial structure, eye shape, brows, nose, lips, skin tone, hair silhouette and texture, neck, shoulders, posture, head angle, gaze, and body proportions seamlessly rendered inside this scene.`,
+    fidelityLine,
+    likenessDesc ? `Defined likeness characteristics: ${likenessDesc}` : '',
+    traits.length > 0 ? `Key visual traits to honor: ${traits.join(', ')}.` : '',
+    styleLine ? `Material & styling language: ${styleLine}.` : '',
+    presenceNotes ? `Presence & expression nuance: ${presenceNotes}` : '',
     `Integrate sculptural couture / delicate porcelain-bisque editorial art direction organically into the character's styling, wardrobe, lighting highlights, and environment so the figure feels fully alive, anatomically cohesive, and native to the frame.`,
     promptDetail ? `Concept & art direction notes: ${promptDetail}` : '',
     extra ? `Additional direction: ${extra}` : '',
-    `Shoot on medium-format editorial optics with unified directional lighting, realistic shadows, harmonious skin-to-environment color bounce, and museum-grade composition. No pasted heads, mismatched lighting, double faces, text overlays, watermarks, split frames, or collage borders.`,
+    `Shoot on medium-format editorial optics with unified directional lighting, realistic shadows, harmonious skin-to-environment color bounce, and museum-grade composition.`,
+    `No pasted heads, mismatched lighting, double faces, text overlays, watermarks, split frames, or collage borders${
+      avoidList.length > 0 ? `. Also avoid: ${avoidList.join(', ')}` : ''
+    }.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -287,10 +335,16 @@ interface UseDollPassportModalProps {
   uid: string;
   creatorHandle?: string;
   currentOverrideUrl?: string;
+  isOwnedIssue?: boolean;
   onClose: () => void;
   onApplyToPlate?: (imageUrl: string) => void;
   onResetPlate?: () => void;
   onOpenDollPassport?: () => void;
+  onSavePlateToIssue?: (
+    imageUrl: string,
+    doll?: DollRecord | null
+  ) => Promise<{ issue: ZineMetadata; createdFork: boolean; message: string }>;
+  onOpenSavedIssue?: (issue: ZineMetadata) => void;
 }
 
 export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
@@ -299,11 +353,22 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
   uid,
   creatorHandle,
   currentOverrideUrl,
+  isOwnedIssue = false,
   onClose,
   onApplyToPlate,
   onResetPlate,
   onOpenDollPassport,
+  onSavePlateToIssue,
+  onOpenSavedIssue,
 }) => {
+  const { activeTier, isAdminCurator, isPrivilegedCurator } = useUser();
+  const byok = useByokStatus();
+  const canSaveIssue = canSaveAndRepublishPassportPlate({
+    activeTier,
+    isAdminCurator,
+    isPrivilegedCurator,
+    byokActive: Boolean(byok.active),
+  });
   const [dolls, setDolls] = useState<DollRecord[]>([]);
   const [isLoadingDolls, setIsLoadingDolls] = useState(false);
   const [selectedDollId, setSelectedDollId] = useState<string>('');
@@ -318,9 +383,16 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
   const [isSavingManifestation, setIsSavingManifestation] = useState(false);
   const [savedToPassport, setSavedToPassport] = useState(false);
   const [appliedToPlate, setAppliedToPlate] = useState(false);
+  const [isSavingToIssue, setIsSavingToIssue] = useState(false);
+  const [savedIssueResult, setSavedIssueResult] = useState<{
+    issue: ZineMetadata;
+    createdFork: boolean;
+    message: string;
+  } | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   const [shareCardUrl, setShareCardUrl] = useState<string | null>(null);
   const [isBuildingShareCard, setIsBuildingShareCard] = useState(false);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -331,6 +403,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     setUploadNotice(null);
     setSavedToPassport(false);
     setAppliedToPlate(Boolean(currentOverrideUrl));
+    setSavedIssueResult(null);
     setShowOriginal(false);
     setCustomDirection('');
     setLocalUploadUrl(null);
@@ -541,6 +614,7 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     setGenerationError(null);
     setSavedToPassport(false);
     setAppliedToPlate(false);
+    setSavedIssueResult(null);
     setShowOriginal(false);
 
     try {
@@ -626,6 +700,35 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
     if (!generatedUrl || isSavingManifestation || !uid) return;
     setGenerationError(null);
     await collectGeneratedPlateInPassport(generatedUrl);
+  };
+
+  const handleSavePlateToIssue = async () => {
+    if (!generatedUrl || !onSavePlateToIssue || isSavingToIssue) return;
+    if (!canSaveIssue) {
+      openContextualMembershipReview(
+        buildPassportSaveMembershipContext({
+          action: 'save_plate_to_issue',
+          plateTitle: target.headline,
+          handle: creatorHandle,
+          previewImageUrl: generatedUrl,
+        })
+      );
+      return;
+    }
+    setIsSavingToIssue(true);
+    setGenerationError(null);
+    try {
+      const result = await onSavePlateToIssue(generatedUrl, selectedDoll);
+      setSavedIssueResult(result);
+    } catch (err) {
+      setGenerationError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not save this plate to your issue right now. Please retry.'
+      );
+    } finally {
+      setIsSavingToIssue(false);
+    }
   };
 
   const handleDownload = () => {
@@ -796,6 +899,78 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
                   </button>
                 </div>
 
+                {onSavePlateToIssue && (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      data-testid="save-passport-plate-to-issue-btn"
+                      disabled={isSavingToIssue}
+                      onClick={() => void handleSavePlateToIssue()}
+                      className="w-full min-h-[40px] px-4 rounded-full bg-[#141413] hover:bg-[#0D7A53] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.15em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                    >
+                      {isSavingToIssue ? (
+                        <Loader2 size={12} className="animate-spin" />
+                      ) : savedIssueResult ? (
+                        <Check size={12} />
+                      ) : (
+                        <Sparkles size={12} />
+                      )}
+                      <span>
+                        {isSavingToIssue
+                          ? 'Saving Plate to Issue…'
+                          : savedIssueResult
+                            ? isOwnedIssue
+                              ? 'Saved to Issue'
+                              : 'Saved to Your Issue'
+                            : isOwnedIssue
+                              ? 'Save Plate to Issue'
+                              : 'Save Plate to My Issue'}
+                      </span>
+                    </button>
+
+                    {!savedIssueResult && !isOwnedIssue && (
+                      <p className="font-sans text-[11px] text-[#6E6A63] leading-snug text-center px-1">
+                        {canSaveIssue
+                          ? 'Creates or updates your personal editable copy with attribution so you can edit and republish under your own likeness.'
+                          : 'Private collectible is free. Saving to an editable issue & republishing under your handle unlocks with The Corps ($5/mo).'}
+                      </p>
+                    )}
+
+                    {savedIssueResult && (
+                      <div className="rounded-[12px] border border-[#0D7A53]/30 bg-[#0D7A53]/8 p-2.5 space-y-2">
+                        <p className="font-sans text-[11.5px] text-[#0D7A53] leading-snug">
+                          {savedIssueResult.message}
+                        </p>
+                        {onOpenSavedIssue && (
+                          <button
+                            type="button"
+                            data-testid="edit-republish-passport-issue-btn"
+                            onClick={() => {
+                              if (!canSaveIssue) {
+                                openContextualMembershipReview(
+                                  buildPassportSaveMembershipContext({
+                                    action: 'edit_republish_plate',
+                                    plateTitle: target.headline,
+                                    handle: creatorHandle,
+                                    previewImageUrl: generatedUrl || target.baseImageUrl,
+                                  })
+                                );
+                                return;
+                              }
+                              onClose();
+                              onOpenSavedIssue(savedIssueResult.issue);
+                            }}
+                            className="w-full min-h-[34px] px-3 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <span>Edit &amp; Republish</span>
+                            <ExternalLink size={11} />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
                   data-testid="create-passport-share-card-btn"
@@ -874,23 +1049,36 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
 
             {/* Doll Passport Selector / Upload Prompt */}
             <div className="rounded-[14px] border border-[#E5E0D8] bg-[#FAF8F5] p-4 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-[#524E48] font-semibold">
                   1. Your Doll Passport Base Photo
                 </span>
-                {onOpenDollPassport && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenDollPassport();
-                    }}
-                    className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] hover:underline inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <span>Open Passport</span>
-                    <ExternalLink size={10} />
-                  </button>
-                )}
+                <div className="flex items-center gap-3">
+                  {selectedDoll && (
+                    <button
+                      type="button"
+                      data-testid="open-doll-passport-editor-btn"
+                      onClick={() => setIsEditorOpen(true)}
+                      className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#141413] hover:text-[#0D7A53] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <SlidersHorizontal size={10} />
+                      <span>Edit Likeness</span>
+                    </button>
+                  )}
+                  {onOpenDollPassport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenDollPassport();
+                      }}
+                      className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Open Passport</span>
+                      <ExternalLink size={10} />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {isLoadingDolls ? (
@@ -990,6 +1178,35 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
               {uploadNotice && (
                 <p className="font-sans text-[11.5px] text-[#0D7A53]">{uploadNotice}</p>
               )}
+
+              {selectedDoll && (
+                <div className="pt-2 border-t border-[#E5E0D8] flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-sans text-[11px] text-[#524E48] leading-snug">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[#0D7A53] font-semibold">
+                      {selectedDoll.identityConsistencyStrength ?? 92}% Fidelity
+                    </span>
+                    {selectedDoll.characterMeta?.style?.finish && (
+                      <span> · {selectedDoll.characterMeta.style.finish}</span>
+                    )}
+                    {selectedDoll.appearanceTraits?.length > 0 && (
+                      <span>
+                        {' '}
+                        · {selectedDoll.appearanceTraits.slice(0, 3).join(', ')}
+                        {selectedDoll.appearanceTraits.length > 3
+                          ? ` +${selectedDoll.appearanceTraits.length - 3}`
+                          : ''}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditorOpen(true)}
+                    className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#0D7A53] hover:underline cursor-pointer shrink-0"
+                  >
+                    Customize →
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Optional Direction */}
@@ -1041,6 +1258,22 @@ export const UseDollPassportModal: React.FC<UseDollPassportModalProps> = ({
           </div>
         </div>
       </div>
+
+      <DollPassportEditorModal
+        isOpen={isEditorOpen}
+        uid={uid}
+        doll={selectedDoll}
+        onClose={() => setIsEditorOpen(false)}
+        onSaved={(updatedDoll, updatedList) => {
+          setDolls(updatedList);
+          setSelectedDollId(updatedDoll.id);
+          setLocalUploadUrl(null);
+          setUploadNotice(
+            `Updated likeness characteristics for "${updatedDoll.name}". Ready to redepict.`
+          );
+          setIsEditorOpen(false);
+        }}
+      />
     </div>
   );
 };

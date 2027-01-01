@@ -120,6 +120,11 @@ import {
   removePrivatePassportCastOverride,
   savePrivatePassportCastOverride,
 } from './UseDollPassportModal';
+import {
+  applyAllPassportOverridesToZine,
+  saveDollPassportPlateToPersonalIssue,
+  stageOpenIssueInStudio,
+} from '../utils/dollPassportIssueSave';
 import type { InlineReferenceVisibility, ZineReferenceSnapshot } from '../types';
 import {
   AlertCircle,
@@ -589,6 +594,7 @@ const ActSpread: React.FC<{
                     onClick={() =>
                       onUseDollPassport?.({
                         plateKey: platePassportKey,
+                        plateKind: 'plate',
                         plateIndex: index,
                         plateCode: `PLATE ${String(page.pageNumber || index + 1).padStart(2, '0')}`,
                         headline: cleanHeadline || `Plate ${index + 1}`,
@@ -3025,12 +3031,21 @@ export const AnalysisDisplay: React.FC<{
 
   const handleForkCompanionIssue = async () => {
     try {
-      const forkDraft = createForkedZineDraft(metadata, {
+      let forkDraft = createForkedZineDraft(metadata, {
         uid,
         userHandle: profile?.handle || metadata.userHandle,
       });
+      if (isOmniLoop) {
+        forkDraft = applyAllPassportOverridesToZine(
+          forkDraft,
+          dollPassportOverrides,
+          metadata.slug || metadata.id || 'omni'
+        );
+      }
       const forked = await saveCompleteIssue(forkDraft);
-      setMetadata(forked); setRevisionNotice(`Forked work created: ${forked.title} — ready to edit or republish with attribution.`);
+      setMetadata(forked);
+      stageOpenIssueInStudio(forked);
+      setRevisionNotice(`Forked work created: ${forked.title} — ready to edit or republish with attribution.`);
     } catch (error) { setRevisionNotice(error instanceof Error ? error.message : 'Could not save forked work.'); }
   };
 
@@ -5945,6 +5960,8 @@ export const AnalysisDisplay: React.FC<{
                                   onClick={() =>
                                     setDollPassportTarget({
                                       plateKey: carouselPassportKey,
+                                      plateKind: 'carousel',
+                                      plateIndex: activeCarouselIdx,
                                       plateCode: `CAROUSEL ${String(plateOrder).padStart(2, '0')}`,
                                       headline: activePlate.headline || plateRoleLabel,
                                       subhead: activePlate.subhead || plateRoleLabel,
@@ -6803,6 +6820,7 @@ export const AnalysisDisplay: React.FC<{
                             onClick={() =>
                               setDollPassportTarget({
                                 plateKey: coverPassportKey,
+                                plateKind: 'cover',
                                 plateCode: 'COVER',
                                 headline: `${sanitizeEditorialCopy(metadata.title)} · Cover Plate`,
                                 subhead: metadata.content.oracular_mirror || undefined,
@@ -7268,6 +7286,7 @@ export const AnalysisDisplay: React.FC<{
                         onClick={() =>
                           setDollPassportTarget({
                             plateKey: screenwritePassportKey,
+                            plateKind: 'screenwrite',
                             plateCode: 'SCREENWRITE',
                             headline: `Screenwrite · ${screenwritePlate.sceneHeading}`,
                             subhead: screenwritePlate.setting || undefined,
@@ -8862,6 +8881,7 @@ export const AnalysisDisplay: React.FC<{
         target={dollPassportTarget}
         uid={uid}
         creatorHandle={profile?.handle}
+        isOwnedIssue={metadata.userId === uid}
         currentOverrideUrl={
           dollPassportTarget ? dollPassportOverrides[dollPassportTarget.plateKey] : undefined
         }
@@ -8881,6 +8901,36 @@ export const AnalysisDisplay: React.FC<{
             const next = removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
             setDollPassportOverrides(next);
           }
+        }}
+        onSavePlateToIssue={async (imageUrl, doll) => {
+          if (!dollPassportTarget) {
+            throw new Error('No plate selected to save.');
+          }
+          const result = await saveDollPassportPlateToPersonalIssue({
+            uid,
+            userHandle: profile?.handle || metadata.userHandle,
+            sourceZine: latestMetadata.current,
+            target: dollPassportTarget,
+            imageUrl,
+            doll,
+            allOverrides: dollPassportOverrides,
+          });
+          // Clear temporary local override once saved directly into the user's owned issue
+          // so future edits/republishing operate on the real saved plate image.
+          if (!result.createdFork && result.issue.id === metadata.id) {
+            setMetadata(result.issue);
+            latestMetadata.current = result.issue;
+            const next = removePrivatePassportCastOverride(uid, dollPassportTarget.plateKey);
+            setDollPassportOverrides(next);
+          }
+          setRevisionNotice(result.message);
+          return result;
+        }}
+        onOpenSavedIssue={(issue) => {
+          setMetadata(issue);
+          latestMetadata.current = issue;
+          stageOpenIssueInStudio(issue);
+          setRevisionNotice(`Opened "${issue.title}" for editing and republishing under your likeness.`);
         }}
         onOpenDollPassport={openVaultDollPassport}
       />

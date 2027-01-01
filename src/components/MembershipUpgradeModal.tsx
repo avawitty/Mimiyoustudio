@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -40,6 +40,7 @@ import {
 import { EditorialCheckpointModal } from './EditorialCheckpointModal';
 import { ByokVaultPanel } from './ByokVaultPanel';
 import { hydrateAccountByokVault } from '../utils/byokVault';
+import type { MembershipReviewContext } from '../utils/membershipGating';
 
 export interface MembershipUpgradeModalProps {
   isOpen: boolean;
@@ -47,6 +48,7 @@ export interface MembershipUpgradeModalProps {
   onUpgradeSuccess?: () => void;
   onOpenKeyVault?: () => void;
   initialTab?: 'plans' | 'mimi-key' | 'byok';
+  context?: MembershipReviewContext | null;
 }
 
 export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
@@ -54,6 +56,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   onClose,
   onOpenKeyVault,
   initialTab = 'plans',
+  context = null,
 }) => {
   const {
     user,
@@ -85,6 +88,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   } | null>(null);
 
   const [isHydratingByok, setIsHydratingByok] = useState(false);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -215,6 +219,17 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     const chosen = PATRONAGE_PLANS.find((p) => p.id === planId);
     if (!chosen) return;
 
+    if (!isSignedInAccount) {
+      setStatusNotice({
+        tone: 'auth',
+        title: `Sign in to join ${chosen.name}`,
+        detail:
+          'Connect a verified Google account so Stripe can bind your membership, receipts, and entitlements to your Mimi handle before checkout opens.',
+      });
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     const pricing = resolvePlanDisplayPricing(chosen, billingInterval);
     const isOneTime = chosen.mode === 'payment';
     const intervalLabel = isOneTime
@@ -306,7 +321,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
       aria-modal="true"
       aria-labelledby="membership-modal-title"
       data-testid="membership-upgrade-modal"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
+      className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center p-0 sm:p-6 bg-black/60 backdrop-blur-sm overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -346,7 +361,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 style={{ textWrap: 'balance' }}
                 className="font-serif italic text-xl sm:text-3xl text-nous-text leading-snug"
               >
-                Sustaining Independent Inquiry &amp; Cultural Publishing
+                {context?.headline || 'Sustaining Independent Inquiry & Cultural Publishing'}
               </h2>
             </div>
 
@@ -445,7 +460,10 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
         </div>
 
         {/* Scrollable Editorial Body */}
-        <div className="px-4 sm:px-8 py-4 sm:py-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain space-y-5 sm:space-y-6">
+        <div
+          ref={scrollBodyRef}
+          className="px-4 sm:px-8 py-4 sm:py-6 pb-[max(1.75rem,env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain space-y-5 sm:space-y-6"
+        >
           {/* Explicit 6-State Account Fulfillment Banner when active or requiring action */}
           {((commerceSnapshot && effectiveUiState !== 'available_for_purchase') ||
             isPrivilegedCurator ||
@@ -550,6 +568,62 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
 
           {activeTab === 'plans' ? (
             <>
+              {/* Contextual Upgrade Framing (shown when triggered from Save Plate / Edit & Republish) */}
+              {context && (
+                <section
+                  data-testid="membership-contextual-review-banner"
+                  className="rounded-2xl border border-[#0D7A53]/35 bg-[#0D7A53]/[0.06] dark:bg-emerald-950/25 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-4"
+                >
+                  {context.previewImageUrl && (
+                    <div className="w-20 sm:w-24 aspect-[3/4] rounded-xl overflow-hidden border border-nous-border bg-[#121214] shrink-0">
+                      <img
+                        src={context.previewImageUrl}
+                        alt={context.previewCaption || 'Your redepicted Omni Loop plate'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
+                  )}
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="font-mono text-[10.5px] tracking-wider text-[#0D7A53] dark:text-emerald-300 font-medium">
+                      {context.kicker}
+                      {context.previewCaption ? ` · ${context.previewCaption}` : ''}
+                    </div>
+                    <p className="font-sans text-xs sm:text-sm text-nous-text leading-relaxed max-w-2xl">
+                      {context.description}
+                    </p>
+                  </div>
+                </section>
+              )}
+
+              {/* Inline account prompt so signed-out visitors can start membership checkout directly */}
+              {!isSignedInAccount && !statusNotice && (
+                <section
+                  data-testid="membership-guest-signin-bar"
+                  className="rounded-2xl border border-nous-border bg-nous-base/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-sans text-xs font-semibold text-nous-text">
+                      Sign in to activate your membership checkout
+                    </div>
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                      Your Stripe subscription, receipts, and plan entitlements bind directly to your
+                      verified account.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="membership-guest-google-btn"
+                    disabled={isSigningInForCheckout}
+                    onClick={handleAnchorGoogleAccount}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-nous-text text-nous-base hover:opacity-90 font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    {isSigningInForCheckout && <Loader2 size={13} className="animate-spin" />}
+                    <span>Continue with Google</span>
+                  </button>
+                </section>
+              )}
+
               {/* Open Baseline Bar */}
               <div
                 data-testid="patronage-entry-tier-bar"
@@ -588,13 +662,16 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                   const isBusy = checkoutPlanId === plan.id;
                   const isCurrentActivePlan = effectiveActiveTier === plan.id;
 
+                  const isContextRecommended = context?.recommendedPlanId === plan.id;
+                  const isHighlightedPlan = context ? isContextRecommended : Boolean(plan.recommended);
+
                   return (
                     <section
                       key={plan.id}
                       data-testid={`patronage-plan-${plan.id}`}
                       className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-colors ${
-                        plan.recommended
-                          ? 'border-nous-text bg-nous-base/50'
+                        isHighlightedPlan
+                          ? 'border-[#0D7A53] ring-1 ring-[#0D7A53]/25 bg-nous-base/55'
                           : 'border-nous-border/80 bg-nous-base/25'
                       }`}
                     >
@@ -607,6 +684,10 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                             {isCurrentActivePlan ? (
                               <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold whitespace-nowrap shrink-0">
                                 {plan.tierEmoji ? `${plan.tierEmoji} ` : ''}Active Plan
+                              </span>
+                            ) : isContextRecommended ? (
+                              <span className="text-[#0D7A53] dark:text-emerald-400 font-semibold whitespace-nowrap shrink-0">
+                                Recommended to Keep Plate
                               </span>
                             ) : plan.recommended ? (
                               <span className="text-[#0D7A53] dark:text-emerald-400 font-medium whitespace-nowrap shrink-0">
@@ -693,8 +774,8 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                             }
                           }}
                           className={`w-full py-3 px-4 rounded-xl font-sans text-xs font-medium flex items-center justify-center gap-2 transition-opacity cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
-                            plan.recommended
-                              ? 'bg-nous-text text-nous-base hover:opacity-90'
+                            isHighlightedPlan
+                              ? 'bg-[#0D7A53] text-white hover:bg-[#0A6242]'
                               : 'border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base'
                           }`}
                         >
@@ -859,6 +940,23 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                     <strong className="text-nous-text font-medium">Patron 🦢 ($38/mo)</strong>{' '}
                     covers public Proscenium exhibitions, <em>The Edit</em> embeds, and small
                     studios, and multi-seat teams or bulk automation require organization licensing.
+                  </div>
+                  <div className="pt-1 border-t border-nous-border/50">
+                    <span className="font-mono text-[11px] text-nous-text font-medium">
+                      Commercial Usage &amp; Organization Inquiries:
+                    </span>{' '}
+                    Using eligible outputs commercially remains subject to applicable law,
+                    third-party rights, and upstream AI provider terms (including Google Gemini API
+                    terms where Gemini-powered features are used). For multi-seat teams, agencies,
+                    custom commercial licensing, or partnership questions, contact{' '}
+                    <a
+                      href="mailto:corps@mimi.you?subject=Mimi%20Commercial%20%26%20Organization%20Licensing"
+                      data-testid="membership-commercial-contact-link"
+                      className="text-nous-text font-medium underline underline-offset-4 hover:text-[#0D7A53] transition-colors"
+                    >
+                      corps@mimi.you
+                    </a>
+                    .
                   </div>
                 </div>
               </section>
@@ -1084,7 +1182,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 rounded-xl bg-nous-surface border border-nous-border/80 hover:border-nous-text font-sans text-xs font-medium text-nous-text transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Close
+              {context?.dismissLabel || 'Close'}
             </button>
           </div>
         </div>

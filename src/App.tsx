@@ -56,6 +56,11 @@ import {
   normalizeEditorialPresentation,
 } from './utils/editorialPresentation';
 import { isCloudUser, saveZineToProfile } from './services/firebase';
+import { fetchCompleteIssues } from './services/workspaceRecords';
+import {
+  OPEN_ZINE_EDITOR_EVENT,
+  PENDING_OPEN_ZINE_ID_KEY,
+} from './utils/dollPassportIssueSave';
 import { ElevatorLoader } from './components/ElevatorLoader';
 import { UserProvider, useUser } from './contexts/UserContext';
 import { ThemeProvider, useTheme, PALETTES } from './contexts/ThemeContext';
@@ -500,13 +505,19 @@ const MainApp: React.FC<MainAppProps> = ({
   const [patronageModalState, setPatronageModalState] = useState<{
     open: boolean;
     tab: 'plans' | 'mimi-key' | 'byok';
-  }>({ open: false, tab: 'plans' });
+    context?: import('./utils/membershipGating').MembershipReviewContext | null;
+  }>({ open: false, tab: 'plans', context: null });
 
   useEffect(() => {
     const handleOpenPatronage = (event: Event) => {
-      const detail = (event as CustomEvent<{ tab?: 'plans' | 'mimi-key' | 'byok' }>).detail;
+      const detail = (
+        event as CustomEvent<{
+          tab?: 'plans' | 'mimi-key' | 'byok';
+          context?: import('./utils/membershipGating').MembershipReviewContext | null;
+        }>
+      ).detail;
       const tab = detail?.tab === 'byok' || detail?.tab === 'mimi-key' ? detail.tab : 'plans';
-      setPatronageModalState({ open: true, tab });
+      setPatronageModalState({ open: true, tab, context: detail?.context || null });
     };
     window.addEventListener('mimi:open-patronage', handleOpenPatronage);
     return () => window.removeEventListener('mimi:open-patronage', handleOpenPatronage);
@@ -524,6 +535,62 @@ const MainApp: React.FC<MainAppProps> = ({
     window.addEventListener('mimi:open-propose-mint', handleOpenProposeMint);
     return () => window.removeEventListener('mimi:open-propose-mint', handleOpenProposeMint);
   }, []);
+
+  useEffect(() => {
+    const handleOpenZineEditor = (event: Event) => {
+      const detail = (event as CustomEvent<{ zine?: ZineMetadata } | undefined>).detail;
+      if (detail?.zine?.id) {
+        try {
+          window.sessionStorage.removeItem(PENDING_OPEN_ZINE_ID_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        setZineMetadata(detail.zine);
+        setViewMode('studio');
+        setAppState(AppState.REVEALED);
+      }
+    };
+    window.addEventListener(OPEN_ZINE_EDITOR_EVENT, handleOpenZineEditor);
+
+    let cancelled = false;
+    if (!userLoading) {
+      try {
+        const pendingId = window.sessionStorage.getItem(PENDING_OPEN_ZINE_ID_KEY);
+        if (pendingId) {
+          const activeUid = user?.uid || 'ghost_user';
+          void fetchCompleteIssues(activeUid)
+            .then((issues) => {
+              if (cancelled) return;
+              const match = issues.find((z) => z.id === pendingId);
+              if (match) {
+                try {
+                  window.sessionStorage.removeItem(PENDING_OPEN_ZINE_ID_KEY);
+                } catch {
+                  // ignore storage errors
+                }
+                setZineMetadata(match);
+                setViewMode('studio');
+                setAppState(AppState.REVEALED);
+              } else {
+                try {
+                  window.sessionStorage.removeItem(PENDING_OPEN_ZINE_ID_KEY);
+                } catch {
+                  // ignore storage errors
+                }
+              }
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener(OPEN_ZINE_EDITOR_EVENT, handleOpenZineEditor);
+    };
+  }, [user?.uid, userLoading]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2790,7 +2857,8 @@ const MainApp: React.FC<MainAppProps> = ({
           <MembershipUpgradeModal
             isOpen={patronageModalState.open}
             initialTab={patronageModalState.tab}
-            onClose={() => setPatronageModalState((prev) => ({ ...prev, open: false }))}
+            context={patronageModalState.context || null}
+            onClose={() => setPatronageModalState((prev) => ({ ...prev, open: false, context: null }))}
             onOpenKeyVault={() => {
               setViewMode('profile');
               setAppState(AppState.IDLE);
