@@ -1774,15 +1774,36 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         }
 
         // 9. Managed tier gating for expensive workflows (Video, Music, Deep Argon)
+        // Non-expiring purchased Studio Credits can fund cost-gated inference endpoints directly
+        // even on free_reader/corps tiers (never bypassing platform-privileged routes where BYOK is disallowed).
+        let creditOnlyForManagedTier = false;
         if (
           input.fundingMode === 'managed' &&
           TIER_RANK[effectiveTier] < TIER_RANK[policyDef.minManagedTier]
         ) {
-          return reject(
-            402,
-            'TIER_UPGRADE_OR_BYOK_REQUIRED',
-            `Platform-funded access to ${endpointKey} requires an ${policyDef.minManagedTier.toUpperCase()} membership or your own Gemini BYOK key.`
-          );
+          const preEstimatedCostMicros = estimateEndpointExecutionCostMicros({
+            endpoint: endpointKey,
+            model: resolvedModel,
+            estimatedInputTokens: input.estimatedInputTokens,
+            estimatedOutputTokens: input.estimatedOutputTokens,
+            searchGroundingEnabled: Boolean(input.requestedSearchGrounding),
+            batchSize: input.batchSize,
+          });
+          const availableCredits = Math.max(0, userDoc.creditBalanceMicros || 0);
+          const canFundWithPurchasedCredits =
+            policyDef.allowByokForPersonalStudio &&
+            preEstimatedCostMicros > 0 &&
+            availableCredits >= preEstimatedCostMicros;
+
+          if (canFundWithPurchasedCredits) {
+            creditOnlyForManagedTier = true;
+          } else {
+            return reject(
+              402,
+              'TIER_UPGRADE_OR_BYOK_REQUIRED',
+              `Platform-funded access to ${endpointKey} requires an ${policyDef.minManagedTier.toUpperCase()} membership, purchased Studio Credits, or your own Gemini BYOK key.`
+            );
+          }
         }
         if (
           input.fundingMode === 'managed' &&
@@ -1933,7 +1954,17 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
 
           const availableCredits = Math.max(0, userDoc.creditBalanceMicros || 0);
 
-          if (effectiveTier === 'free_reader') {
+          if (creditOnlyForManagedTier) {
+            if (availableCredits < estimatedCostMicros) {
+              return reject(
+                402,
+                'TIER_UPGRADE_OR_BYOK_REQUIRED',
+                `Platform-funded access to ${endpointKey} requires an ${policyDef.minManagedTier.toUpperCase()} membership, purchased Studio Credits, or your own Gemini BYOK key.`
+              );
+            }
+            creditReservedMicros = estimatedCostMicros;
+            allowanceReservedMicros = 0;
+          } else if (effectiveTier === 'free_reader') {
             const introOverflow = Math.max(
               0,
               currentIntroUsed + estimatedCostMicros - tierPolicy.introLifetimeMicros

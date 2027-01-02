@@ -1023,6 +1023,9 @@ export async function createMimiServer({
       threshold: 1024,
       filter: (req, res) => {
         if (req.path === "/api/media/cdn") return false;
+        if (req.path.startsWith("/api/gemini/zine-trailer/") && req.path.endsWith("/media")) {
+          return false;
+        }
         if (req.headers["x-no-compression"]) return false;
         const accept = String(req.headers.accept || "");
         if (accept.includes("text/event-stream")) return false;
@@ -9062,6 +9065,36 @@ ${channelDescriptions}`;
 
       const interactionId = String((interaction as any)?.id || "");
       const status = String((interaction as any)?.status || "in_progress");
+      const TRAILER_TERMINAL_FAILURE_STATUSES = new Set([
+        "failed",
+        "cancelled",
+        "incomplete",
+        "budget_exceeded",
+      ]);
+      const extractTrailerError = (obj: any, fallback: string): string =>
+        redactSecrets(
+          String(
+            obj?.error?.message ||
+              (typeof obj?.error === "string" ? obj.error : "") ||
+              obj?.incomplete_details?.reason ||
+              fallback
+          )
+        );
+
+      if (TRAILER_TERMINAL_FAILURE_STATUSES.has(status)) {
+        const failReason = extractTrailerError(interaction, "Video trailer rendering failed upstream.");
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: `ZINE_TRAILER_${status.toUpperCase()}`,
+        });
+        return res.status(502).json({
+          interactionId,
+          status,
+          error: failReason,
+          code: `ZINE_TRAILER_${status.toUpperCase()}`,
+          model: modelName,
+        });
+      }
 
       if (interactionId) {
         registerZineTrailerOwner(interactionId, callerUid, {
@@ -9092,6 +9125,32 @@ ${channelDescriptions}`;
         });
       }
 
+      if (status === "completed") {
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: "ZINE_TRAILER_EMPTY_PAYLOAD",
+        });
+        return res.status(502).json({
+          interactionId,
+          status: "failed",
+          error: "Trailer render completed without returning a video stream. Please retry.",
+          code: "ZINE_TRAILER_EMPTY_PAYLOAD",
+          model: modelName,
+        });
+      }
+
+      if (!interactionId) {
+        aiCtx?.finalize("failed_provider", {
+          model: modelName,
+          reasonCode: "ZINE_TRAILER_NO_JOB_ID",
+        });
+        return res.status(502).json({
+          error: "Video rendering service did not return a job identifier. Please retry.",
+          code: "ZINE_TRAILER_NO_JOB_ID",
+          model: modelName,
+        });
+      }
+
       aiCtx?.finalize("completed", { model: modelName });
       return res.json({
         interactionId,
@@ -9113,6 +9172,11 @@ ${channelDescriptions}`;
       const friendlyMsg = isFreeTierLimit
         ? "Video trailer synthesis requires a billing-enabled Gemini API key. Select a paid API key in Settings > Secrets and try again."
         : redactSecrets(rawMsg);
+      console.warn(
+        `[Mimi Telemetry] /api/gemini/zine-trailer failed status=${httpStatus} code=${
+          isFreeTierLimit ? "TRAILER_PAID_KEY_REQUIRED" : "ZINE_TRAILER_START_FAILED"
+        }: ${redactSecrets(rawMsg).slice(0, 240)}`
+      );
 
       aiCtx?.finalize("failed_provider", {
         model: modelName,
@@ -9152,18 +9216,30 @@ ${channelDescriptions}`;
       const interaction = await ai.interactions.get(interactionId);
       const status = String((interaction as any)?.status || "in_progress");
 
-      if (status === "failed" || status === "cancelled") {
+      if (
+        status === "failed" ||
+        status === "cancelled" ||
+        status === "incomplete" ||
+        status === "budget_exceeded"
+      ) {
         const failReason = redactSecrets(
           String(
             (interaction as any)?.error?.message ||
-              (interaction as any)?.error ||
-              "Video rendering failed upstream."
+              (typeof (interaction as any)?.error === "string"
+                ? (interaction as any).error
+                : "") ||
+              (interaction as any)?.incomplete_details?.reason ||
+              (status === "incomplete"
+                ? "Video rendering stopped before completing."
+                : status === "budget_exceeded"
+                ? "Video rendering exceeded its processing budget."
+                : "Video rendering failed upstream.")
           )
         );
         aiCtx?.finalize("completed", { model: modelName });
         return res.json({
           interactionId,
-          status,
+          status: "failed",
           error: failReason,
           model: modelName,
         });
@@ -9244,8 +9320,19 @@ ${channelDescriptions}`;
         ? aiCtx.getInteractionsBetaAi()
         : resolveInteractionsBetaAiClient(undefined, "managed");
       const interaction = await ai.interactions.get(interactionId);
+      const interactionStatus = String((interaction as any)?.status || "");
       const video = extractTrailerVideoFromInteraction(interaction);
       if (!video) {
+        if (
+          interactionStatus === "failed" ||
+          interactionStatus === "cancelled" ||
+          interactionStatus === "incomplete" ||
+          interactionStatus === "budget_exceeded"
+        ) {
+          return res.status(410).json({
+            error: "This trailer render failed or is no longer available upstream.",
+          });
+        }
         return res.status(404).json({ error: "Rendered trailer video is not available yet." });
       }
 
@@ -9255,6 +9342,7 @@ ${channelDescriptions}`;
         res.setHeader("Accept-Ranges", "bytes");
         res.setHeader("Content-Disposition", "inline");
         res.setHeader("Cache-Control", "private, max-age=3600");
+        res.setHeader("x-no-compression", "1");
 
         const rangeHeader = req.headers.range;
         if (typeof rangeHeader === "string" && rangeHeader.startsWith("bytes=")) {
@@ -9319,12 +9407,18 @@ ${channelDescriptions}`;
           aiCtx?.fundingMode === "byok" && aiCtx.customKey
             ? aiCtx.customKey
             : process.env.GEMINI_API_KEY || "";
+        const needsGeminiKeyHeader =
+          parsedUri.hostname === "generativelanguage.googleapis.com" &&
+          !parsedUri.searchParams.has("key") &&
+          Boolean(apiKey);
         const upstream = await fetch(parsedUri.toString(), {
-          headers: apiKey ? { "x-goog-api-key": apiKey } : undefined,
+          headers: needsGeminiKeyHeader ? { "x-goog-api-key": apiKey } : undefined,
           redirect: "follow",
         });
         if (!upstream.ok) {
-          return res.status(502).json({ error: "Failed to fetch rendered trailer stream from Gemini." });
+          return res.status(502).json({
+            error: `Failed to fetch rendered trailer stream from Gemini (HTTP ${upstream.status}).`,
+          });
         }
         const buf = Buffer.from(await upstream.arrayBuffer());
         aiCtx?.finalize("completed", { model: modelName });

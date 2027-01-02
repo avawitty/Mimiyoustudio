@@ -2131,7 +2131,13 @@ export const startZineTrailerGeneration = async (params: {
         'Sign in with Google to direct and render cinematic edition trailers (your session token is missing or expired).'
       );
     }
-    throw new Error(errMsg || 'Unable to start zine trailer rendering.');
+    const typedErr = new Error(errMsg || 'Unable to start zine trailer rendering.') as Error & {
+      code?: string;
+      status?: number;
+    };
+    if (errCode) typedErr.code = errCode;
+    typedErr.status = response.status;
+    throw typedErr;
   }
   return response.json();
 };
@@ -2158,7 +2164,13 @@ export const pollZineTrailerStatus = async (
     if (isUnauthenticatedAiResponse(response.status, errCode, errMsg)) {
       throw createAuthRequiredError('Sign in to check your trailer render status.');
     }
-    throw new Error(errMsg || 'Failed to poll trailer render progress.');
+    const typedErr = new Error(errMsg || 'Failed to poll trailer render progress.') as Error & {
+      code?: string;
+      status?: number;
+    };
+    if (errCode) typedErr.code = errCode;
+    typedErr.status = response.status;
+    throw typedErr;
   }
   return response.json();
 };
@@ -2208,7 +2220,14 @@ export const resolvePlayableTrailerUrl = async (videoUrl: string): Promise<strin
     });
   }
   if (!response.ok) {
-    throw new Error('Could not load rendered trailer video stream.');
+    const errBody = await response.json().catch(() => ({}));
+    const errMsg = redactGeminiSecrets(errBody?.error || '');
+    const typedErr = new Error(
+      errMsg || 'Could not load rendered trailer video stream.'
+    ) as Error & { code?: string; status?: number };
+    if (errBody?.code) typedErr.code = String(errBody.code);
+    typedErr.status = response.status;
+    throw typedErr;
   }
   const headerMime = (response.headers.get('content-type') || '').split(';')[0].trim();
   const rawBlob = await response.blob();

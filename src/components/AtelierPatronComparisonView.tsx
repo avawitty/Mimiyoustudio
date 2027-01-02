@@ -12,6 +12,8 @@ import {
   WORKLOAD_PRESETS,
   calculateWorkloadCredits,
 } from '../data/tierComparisonData';
+import { QuickActionToolbar } from './QuickActionToolbar';
+import { useUser } from '../contexts/UserContext';
 
 export interface AtelierPatronComparisonViewProps {
   billingInterval: BillingInterval;
@@ -36,7 +38,12 @@ export const AtelierPatronComparisonView: React.FC<AtelierPatronComparisonViewPr
   onBackToPlans,
   onOpenByok,
 }) => {
-  const [selectedPresetId, setSelectedPresetId] = useState<string>('balanced');
+  const { user } = useUser();
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'balanced';
+    const param = new URLSearchParams(window.location.search).get('preset');
+    return param && WORKLOAD_PRESETS.some((p) => p.id === param) ? param : 'balanced';
+  });
 
   const atelierPlan = useMemo(() => PATRONAGE_PLANS.find((p) => p.id === 'atelier')!, []);
   const patronPlan = useMemo(() => PATRONAGE_PLANS.find((p) => p.id === 'patron')!, []);
@@ -61,6 +68,14 @@ export const AtelierPatronComparisonView: React.FC<AtelierPatronComparisonViewPr
     if (estimatedCredits <= patronLimits.monthlyCredits) return 'patron';
     return 'patron_plus_topup';
   }, [estimatedCredits, atelierLimits.monthlyCredits, patronLimits.monthlyCredits]);
+
+  const comparisonShareUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' && window.location.origin
+        ? window.location.origin
+        : 'https://mimi.you';
+    return `${origin}/?open=membership&tab=compare&preset=${encodeURIComponent(selectedPreset.id)}`;
+  }, [selectedPreset.id]);
 
   const maxMonthly = patronLimits.monthlyCredits;
   const maxDaily = patronLimits.dailyCredits;
@@ -338,6 +353,22 @@ export const AtelierPatronComparisonView: React.FC<AtelierPatronComparisonViewPr
                 ? `Exceeds Atelier by ${estimatedCredits - atelierLimits.monthlyCredits} credits — Patron (${patronLimits.monthlyCredits} credits/mo) covers the full month.`
                 : `Exceeds Patron by ${estimatedCredits - patronLimits.monthlyCredits} credits — pair Patron with a one-time Studio Credit top-up pack.`}
             </p>
+          </div>
+
+          <div className="lg:col-span-12 pt-3 border-t border-nous-border/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <span className="font-mono text-[10.5px] text-nous-subtle">
+              Selected profile: {selectedPreset.label} (~{estimatedCredits.toLocaleString()} credits/mo)
+            </span>
+            <QuickActionToolbar
+              itemId={`tier-compare-${selectedPreset.id}`}
+              title={`Atelier vs. Patron — ${selectedPreset.label}`}
+              shareUrl={comparisonShareUrl}
+              shareText={`Mimi Atelier (400 credits/mo) vs. Patron (900 credits/mo) — "${selectedPreset.label}" needs ~${estimatedCredits.toLocaleString()} credits/mo.`}
+              userId={user?.uid}
+              tags={['membership', 'tier-comparison', selectedPreset.id]}
+              compact
+              data-testid="compare-quick-action-toolbar"
+            />
           </div>
         </div>
       </section>

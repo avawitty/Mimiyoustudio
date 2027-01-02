@@ -146,11 +146,11 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
   const hasStoryboard = storyboardShots.length > 0;
 
   const preferredSource: PreviewPlaybackSource = useMemo(() => {
-    if (defaultSource === 'video' && hasVideo) return 'video';
+    if (defaultSource === 'video' && (hasVideo || isLoadingVideo)) return 'video';
     if (defaultSource === 'storyboard' && hasStoryboard) return 'storyboard';
-    if (hasVideo) return 'video';
+    if (hasVideo || isLoadingVideo) return 'video';
     return 'storyboard';
-  }, [defaultSource, hasVideo, hasStoryboard]);
+  }, [defaultSource, hasVideo, isLoadingVideo, hasStoryboard]);
 
   const [sourceMode, setSourceMode] = useState<PreviewPlaybackSource>(preferredSource);
   const [previewAspectRatio, setPreviewAspectRatio] = useState<PreviewAspectRatio>(aspectRatio);
@@ -235,20 +235,20 @@ export const SalonCinematicPreviewPlayer: React.FC<SalonCinematicPreviewPlayerPr
 
   // Re-sync source mode when underlying media identity or availability changes (without fighting manual toggles)
   useEffect(() => {
-    if (defaultSource === 'video' && hasVideo) {
+    if (defaultSource === 'video' && (hasVideo || isLoadingVideo)) {
       setSourceMode('video');
       setIsPlaying(false);
     } else if (defaultSource === 'storyboard' && hasStoryboard) {
       setSourceMode('storyboard');
       setIsPlaying(false);
-    } else if (hasVideo) {
+    } else if (hasVideo || isLoadingVideo) {
       setSourceMode('video');
       setIsPlaying(false);
     } else if (hasStoryboard) {
       setSourceMode('storyboard');
       setIsPlaying(false);
     }
-  }, [defaultSource, hasVideo, hasStoryboard, videoUrl]);
+  }, [defaultSource, hasVideo, isLoadingVideo, hasStoryboard, videoUrl]);
 
   // Reset playhead when switching media identity or total duration shrinks
   const storyboardIdentity = useMemo(

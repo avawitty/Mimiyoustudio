@@ -523,6 +523,19 @@ const MainApp: React.FC<MainAppProps> = ({
       setPatronageModalState({ open: true, tab, context: detail?.context || null });
     };
     window.addEventListener('mimi:open-patronage', handleOpenPatronage);
+
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('open') === 'membership') {
+        const rawTab = params.get('tab');
+        const tab =
+          rawTab === 'compare' || rawTab === 'mimi-key' || rawTab === 'byok' ? rawTab : 'plans';
+        setPatronageModalState({ open: true, tab, context: null });
+      }
+    } catch {
+      // Ignore URL parsing issues in non-browser contexts
+    }
+
     return () => window.removeEventListener('mimi:open-patronage', handleOpenPatronage);
   }, []);
   const [proposeMintState, setProposeMintState] = useState<{

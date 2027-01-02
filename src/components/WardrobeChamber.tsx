@@ -4,6 +4,7 @@ import { useUser } from '../contexts/UserContext';
 import { useRecordCollection } from '../hooks/useRecordCollection';
 import { useRecordDraft } from '../hooks/useRecordDraft';
 import { DestinationControls } from './DestinationControls';
+import { QuickActionToolbar } from './QuickActionToolbar';
 import {
   WardrobeBatchImportModal,
   type WardrobeBatchSeedPayload,
@@ -1655,6 +1656,67 @@ export const WardrobeChamber: React.FC<WardrobeChamberProps> = ({
               <span className="font-mono text-[10px] uppercase tracking-wider text-nous-text font-semibold mr-1 tabular-nums">
                 {selectedItems.length} selected
               </span>
+              <QuickActionToolbar
+                itemId={`wardrobe-selection-${selectedItems.map((i) => i.id).sort().join('_').slice(0, 48)}`}
+                title={
+                  selectedItems.length === 1
+                    ? selectedItems[0].title || 'Selected Wardrobe Piece'
+                    : `${selectedItems.length} Wardrobe Pieces`
+                }
+                shareUrl={
+                  typeof window !== 'undefined' ? window.location.href : 'https://mimi.you/wardrobe'
+                }
+                bookmarked={selectedItems.every((i) => Boolean(i.bookmarked))}
+                onToggleBookmark={() => {
+                  const selectedSet = new Set(selectedItems.map((i) => i.id));
+                  const nextState = !selectedItems.every((i) => Boolean(i.bookmarked));
+                  setItems((prev) =>
+                    prev.map((item) =>
+                      selectedSet.has(item.id) ? { ...item, bookmarked: nextState } : item
+                    )
+                  );
+                }}
+                onCustomShare={async () => {
+                  const summary = selectedItems
+                    .slice(0, 8)
+                    .map((item) => {
+                      const label = item.title || 'Untitled piece';
+                      return item.brandOrMaker ? `${label} — ${item.brandOrMaker}` : label;
+                    })
+                    .join('\n');
+                  const extra =
+                    selectedItems.length > 8 ? `\n+${selectedItems.length - 8} more` : '';
+                  const shareText = `Mimi Wardrobe Selection (${selectedItems.length}):\n${summary}${extra}`;
+                  const url =
+                    typeof window !== 'undefined'
+                      ? window.location.href
+                      : 'https://mimi.you/wardrobe';
+
+                  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                    try {
+                      await navigator.share({
+                        title: `Mimi Wardrobe Selection (${selectedItems.length})`,
+                        text: shareText,
+                        url,
+                      });
+                      return 'native';
+                    } catch (err: any) {
+                      if (err?.name === 'AbortError') return 'none';
+                    }
+                  }
+                  try {
+                    await navigator.clipboard.writeText(`${shareText}\n${url}`);
+                  } catch {
+                    // Clipboard restricted
+                  }
+                  return 'clipboard';
+                }}
+                bookmarkLabel="Bookmark"
+                bookmarkedLabel="Bookmarked"
+                showCopyLink={false}
+                compact
+                data-testid="wardrobe-selection-quick-actions"
+              />
               <button
                 type="button"
                 onClick={() => handleSendPiecesToTheEdit(selectedItems)}

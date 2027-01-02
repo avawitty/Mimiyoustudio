@@ -131,6 +131,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   const [renderStageNote, setRenderStageNote] = useState<string>('');
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   const [cuts, setCuts] = useState<RenderedTrailerCut[]>([]);
   const [activeCutId, setActiveCutId] = useState<string | null>(null);
@@ -187,6 +188,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
       setPromptDirty(false);
     }
     setErrorMessage(null);
+    setErrorCode(null);
   }, [zine.id, allFrames, initialStoryboard]);
 
   const selectedFrames: ZineStoryboardFrame[] = useMemo(() => {
@@ -381,6 +383,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
       cancelledRef.current = false;
       clearTimers();
       setErrorMessage(null);
+      setErrorCode(null);
       setElapsedSec(0);
       setRenderPhase('preparing');
       setRenderStageNote(
@@ -448,7 +451,10 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
             ? `Director's Cut ${String(cutCount).padStart(2, '0')}`
             : `Take ${String(cutCount).padStart(2, '0')}`;
 
-        if (job.status === 'completed' && job.videoUrl) {
+        if (job.status === 'completed') {
+          if (!job.videoUrl) {
+            throw new Error('Trailer render completed without a video stream. Please retry.');
+          }
           await finalizeRenderedCut({
             interactionId: job.interactionId,
             rawVideoUrl: job.videoUrl,
@@ -464,7 +470,12 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
           return;
         }
 
-        if (job.status === 'failed' || job.status === 'cancelled') {
+        if (
+          job.status === 'failed' ||
+          job.status === 'cancelled' ||
+          job.status === 'incomplete' ||
+          job.status === 'budget_exceeded'
+        ) {
           throw new Error(job.error || 'Video trailer rendering failed upstream.');
         }
 
@@ -475,6 +486,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
         // Poll GET /api/gemini/zine-trailer/:id until completed or failed (up to 6 minutes)
         const maxPollMs = 360_000;
         const pollStartedAt = Date.now();
+        let consecutiveTransientErrors = 0;
 
         const pollLoop = async () => {
           if (cancelledRef.current) return;
@@ -490,8 +502,15 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
           try {
             const statusResp = await pollZineTrailerStatus(job.interactionId);
             if (cancelledRef.current) return;
+            consecutiveTransientErrors = 0;
 
-            if (statusResp.status === 'completed' && statusResp.videoUrl) {
+            if (statusResp.status === 'completed') {
+              if (!statusResp.videoUrl) {
+                clearTimers();
+                setRenderPhase('idle');
+                setErrorMessage('Trailer render completed without a video stream. Please retry.');
+                return;
+              }
               await finalizeRenderedCut({
                 interactionId: statusResp.interactionId || job.interactionId,
                 rawVideoUrl: statusResp.videoUrl,
@@ -507,7 +526,12 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
               return;
             }
 
-            if (statusResp.status === 'failed' || statusResp.status === 'cancelled') {
+            if (
+              statusResp.status === 'failed' ||
+              statusResp.status === 'cancelled' ||
+              statusResp.status === 'incomplete' ||
+              statusResp.status === 'budget_exceeded'
+            ) {
               clearTimers();
               setRenderPhase('idle');
               setErrorMessage(statusResp.error || 'Trailer synthesis did not complete.');
@@ -526,8 +550,22 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
             }, 4000);
           } catch (pollErr: any) {
             if (cancelledRef.current) return;
+            const errStatus = Number(pollErr?.status || 0);
+            const isFatal = errStatus === 401 || errStatus === 403 || errStatus === 404;
+            if (!isFatal && consecutiveTransientErrors < 3) {
+              consecutiveTransientErrors += 1;
+              setRenderStageNote(
+                `Reconnecting to render status (${consecutiveTransientErrors}/3)…`
+              );
+              const backoffMs = 4000 + consecutiveTransientErrors * 2000;
+              pollTimerRef.current = window.setTimeout(() => {
+                void pollLoop();
+              }, backoffMs);
+              return;
+            }
             clearTimers();
             setRenderPhase('idle');
+            setErrorCode(pollErr?.code ? String(pollErr.code) : null);
             setErrorMessage(pollErr?.message || 'Lost connection while checking trailer render.');
           }
         };
@@ -540,6 +578,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
         clearTimers();
         setRenderPhase('idle');
         setRenderStageNote('');
+        setErrorCode(err?.code ? String(err.code) : null);
         setErrorMessage(err?.message || 'Unable to generate edition trailer.');
       }
     },
@@ -1258,12 +1297,39 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                   role="alert"
                 >
                   <AlertCircle size={15} className="text-red-300 shrink-0 mt-0.5" />
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 space-y-2.5">
                     <p>{errorMessage}</p>
+                    {errorCode &&
+                      [
+                        'TIER_UPGRADE_OR_BYOK_REQUIRED',
+                        'INTRO_ALLOWANCE_EXHAUSTED',
+                        'MONTHLY_BUDGET_EXHAUSTED',
+                        'DAILY_BUDGET_EXHAUSTED',
+                      ].includes(errorCode) && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openUnlockModal('plans')}
+                            className="min-h-[34px] px-3 py-1 bg-[#FAF8F5] hover:bg-white text-[#141413] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] cursor-pointer whitespace-nowrap"
+                          >
+                            Plans & Credits
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openUnlockModal('byok')}
+                            className="min-h-[34px] px-3 py-1 border border-white/30 hover:border-white text-white font-mono text-[9.5px] uppercase tracking-[0.14em] cursor-pointer whitespace-nowrap"
+                          >
+                            Use BYOK Key
+                          </button>
+                        </div>
+                      )}
                   </div>
                   <button
                     type="button"
-                    onClick={() => setErrorMessage(null)}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setErrorCode(null);
+                    }}
                     aria-label="Dismiss error"
                     className="text-red-200/70 hover:text-white shrink-0 cursor-pointer"
                   >
