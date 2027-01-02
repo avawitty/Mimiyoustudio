@@ -112,6 +112,7 @@ import { addToPocket, getCloudUserState } from '../services/firebase';
 import { readSavedState, type TailorDraft } from '../services/userStatePersistence';
 import { CalibratedDecisionCard } from './CalibratedDecisionCard';
 import { ProAtelierBadge, useProAtelierAccess } from './ProAtelierCue';
+import { StudioCreditsChip } from './StudioCreditsChip';
 import type { PulledLoomSpecPayload } from './StudioLoomSpecPicker';
 import { FortuneSlipRitual } from './FortuneSlipRitual';
 import { FortuneFishSeal } from './OracleReveal';
@@ -6239,7 +6240,11 @@ export const InputStudio: React.FC<InputStudioProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <StudioCreditsChip
+                surface="light"
+                data-testid="studio-header-credits-chip"
+              />
               {/* Collapsed Edition & Plates control (drawer trigger in Quiet/Focus, and mobile in Full Atelier) */}
               {(() => {
                 const coverBindingNow = activePlateBindingsList.find((b) => b.slot === 'cover');

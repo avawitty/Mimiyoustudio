@@ -69,6 +69,7 @@ import { MimiSocialLinks } from './components/MimiSocialLinks';
 import { FooterProvenanceIndicator } from './components/FooterProvenanceIndicator';
 import { FooterVoiceTranslatorToggle } from './components/FooterVoiceTranslatorToggle';
 import { PocketEditionInstallStrip } from './components/PocketEditionInstallStrip';
+import { PorcelainCardQuickActions } from './components/PorcelainCardQuickActions';
 import { shouldShowSentinelOnMount } from './utils/browserDetection';
 import {
   clearBrowserCachesAndServiceWorkers,
@@ -2942,6 +2943,9 @@ const MainApp: React.FC<MainAppProps> = ({
         canDockRail={canDockRail}
         onTogglePinRail={handleToggleRailPin}
       />
+
+      {/* Hover & Focus Instant Bookmark / Quick Share Actions for .porcelain-card */}
+      <PorcelainCardQuickActions />
     </div>
   );
 };

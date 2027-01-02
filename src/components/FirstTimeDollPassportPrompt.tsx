@@ -128,15 +128,15 @@ export const FirstTimeDollPassportPrompt: React.FC<FirstTimeDollPassportPromptPr
     >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1.5 min-w-0">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0D7A53]/10 text-[#0D7A53] px-2.5 py-1 font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em]">
-            <UserCheck size={11} />
-            <span>Start Your Doll Passport</span>
+          <div className="inline-flex items-center gap-1.5 text-[#0D7A53] font-mono text-[10px] font-semibold uppercase tracking-[0.16em]">
+            <UserCheck size={12} />
+            <span>Doll Passport · 60-Second Setup</span>
           </div>
           <h3 className="font-serif italic text-xl sm:text-2xl text-[#141413] leading-snug">
             Put your face into the Omni Loop scenes
           </h3>
-          <p className="font-sans text-xs sm:text-sm text-[#524E48] leading-relaxed max-w-2xl">
-            Upload a private base portrait once. Every plate stays private to your account unless you export an optional share card.
+          <p className="font-sans text-xs sm:text-sm text-[#524E48] leading-relaxed max-w-xl">
+            Upload a private base portrait once, then tap <strong className="font-medium text-[#141413]">Use Doll Passport</strong> on any green-tagged plate. Everything stays private until you choose to export or publish.
           </p>
         </div>
 
@@ -144,57 +144,26 @@ export const FirstTimeDollPassportPrompt: React.FC<FirstTimeDollPassportPromptPr
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss Doll Passport setup prompt"
-          className="w-8 h-8 rounded-full border border-[#E5E0D8] bg-[#FAF8F5] hover:border-[#141413] flex items-center justify-center text-[#6E6A63] hover:text-[#141413] transition-colors cursor-pointer shrink-0"
+          className="w-8 h-8 rounded-full text-[#6E6A63] hover:text-[#141413] hover:bg-[#FAF8F5] flex items-center justify-center transition-colors cursor-pointer shrink-0"
         >
-          <X size={14} />
+          <X size={15} />
         </button>
       </div>
 
-      {/* 3 clean micro-steps */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        <div className="rounded-[14px] bg-[#FAF8F5] border border-[#ECE7DF] px-3.5 py-3 flex items-start gap-2.5">
-          <span className="w-5 h-5 rounded-full bg-[#0D7A53] text-white font-mono text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
-            1
-          </span>
-          <div className="space-y-0.5 min-w-0">
-            <div className="font-sans text-xs font-semibold text-[#141413]">Upload base portrait</div>
-            <div className="font-sans text-[11px] text-[#6E6A63]">Stored privately on your passport.</div>
-          </div>
-        </div>
-        <div className="rounded-[14px] bg-[#FAF8F5] border border-[#ECE7DF] px-3.5 py-3 flex items-start gap-2.5">
-          <span className="w-5 h-5 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
-            2
-          </span>
-          <div className="space-y-0.5 min-w-0">
-            <div className="font-sans text-xs font-semibold text-[#141413]">Tap Use Doll Passport</div>
-            <div className="font-sans text-[11px] text-[#6E6A63]">On any green-tagged Omni Loop plate.</div>
-          </div>
-        </div>
-        <div className="rounded-[14px] bg-[#FAF8F5] border border-[#ECE7DF] px-3.5 py-3 flex items-start gap-2.5">
-          <span className="w-5 h-5 rounded-full bg-[#141413] text-white font-mono text-[10px] font-semibold flex items-center justify-center shrink-0 mt-0.5">
-            3
-          </span>
-          <div className="space-y-0.5 min-w-0">
-            <div className="font-sans text-xs font-semibold text-[#141413]">Export optional share card</div>
-            <div className="font-sans text-[11px] text-[#6E6A63]">Save private or share a 4:5 card.</div>
-          </div>
-        </div>
-      </div>
-
       {uploadSuccess && (
-        <div className="rounded-[12px] bg-[#0D7A53]/10 border border-[#0D7A53]/25 px-3.5 py-2.5 font-sans text-xs text-[#0D7A53] flex items-center gap-2">
+        <div className="rounded-xl bg-[#0D7A53]/10 border border-[#0D7A53]/25 px-3.5 py-2.5 font-sans text-xs text-[#0D7A53] flex items-center gap-2">
           <Sparkles size={13} className="shrink-0" />
           <span>{uploadSuccess}</span>
         </div>
       )}
 
       {uploadError && (
-        <div className="rounded-[12px] bg-[#8B1E24]/5 border border-[#8B1E24]/25 px-3.5 py-2.5 font-sans text-xs text-[#8B1E24]">
+        <div className="rounded-xl bg-[#8B1E24]/5 border border-[#8B1E24]/25 px-3.5 py-2.5 font-sans text-xs text-[#8B1E24]">
           {uploadError}
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-4 pt-1">
         <input
           ref={fileInputRef}
           type="file"
@@ -208,9 +177,9 @@ export const FirstTimeDollPassportPrompt: React.FC<FirstTimeDollPassportPromptPr
           disabled={isUploading}
           data-testid="first-time-passport-upload-btn"
           onClick={() => fileInputRef.current?.click()}
-          className="min-h-[40px] px-4 rounded-full bg-[#0D7A53] hover:bg-[#0A6242] text-white font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+          className="min-h-[42px] px-5 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white font-sans text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
         >
-          {isUploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+          {isUploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
           <span>{isUploading ? 'Saving Portrait…' : 'Upload Base Portrait'}</span>
         </button>
 
@@ -218,9 +187,9 @@ export const FirstTimeDollPassportPrompt: React.FC<FirstTimeDollPassportPromptPr
           <button
             type="button"
             onClick={onOpenDollPassport}
-            className="min-h-[40px] px-4 rounded-full border border-[#D8D3CA] bg-white hover:border-[#141413] text-[#141413] font-mono text-[10px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="font-sans text-xs font-medium text-[#524E48] hover:text-[#141413] underline underline-offset-4 inline-flex items-center gap-1 transition-colors cursor-pointer"
           >
-            <span>Open Doll Passport</span>
+            <span>Open full passport</span>
             <ArrowRight size={12} />
           </button>
         )}

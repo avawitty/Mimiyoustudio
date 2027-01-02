@@ -38,6 +38,7 @@ import {
 } from '../services/sharedPublicationStore';
 import { getDirectFallbackMediaUrl, resolveCdnMediaUrl, resolveZineCoverUrl } from '../services/mediaCdn';
 import { LivingMotionCover, isMotionVideoUrl } from './LivingMotionCover';
+import { QuickActionToolbar } from './QuickActionToolbar';
 import {
   getFieldGuideCollection,
   getFoundationalOverrides,
@@ -1998,25 +1999,19 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     ))}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEditionUrl(featuredFoundational)}
-                      className="px-3 py-2 rounded-xl border border-nous-border/80 bg-nous-base text-nous-subtle hover:text-nous-text font-mono text-[9.5px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
-                      title="Copy Canonical Public URL"
-                    >
-                      {copiedSlugNotice === featuredFoundational.id ? (
-                        <>
-                          <Check size={12} className="text-[#109E6C]" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Share2 size={12} />
-                          <span>Share URL</span>
-                        </>
-                      )}
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <QuickActionToolbar
+                      itemId={`proscenium-issue-${featuredFoundational.id}`}
+                      title={featuredFoundational.title}
+                      shareUrl={buildCanonicalZineUrl(featuredFoundational)}
+                      shareText={featuredFoundational.subtitle || featuredFoundational.abstract || undefined}
+                      userId={user?.uid}
+                      imageUrl={resolveZineCoverUrl(featuredFoundational) || undefined}
+                      tags={['proscenium', 'foundational']}
+                      compact
+                      showCopyLink={false}
+                      data-testid="proscenium-foundational-quick-actions"
+                    />
 
                     <button
                       type="button"
@@ -2194,25 +2189,19 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCopyEditionUrl(edition)}
-                        className="px-2.5 py-1.5 rounded-xl border border-nous-border/80 bg-nous-surface text-nous-subtle hover:text-nous-text font-mono text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer"
-                        title="Copy Canonical Public URL"
-                      >
-                        {copiedSlugNotice === edition.id ? (
-                          <>
-                            <Check size={11} className="text-[#109E6C]" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Share2 size={11} />
-                            <span>Share</span>
-                          </>
-                        )}
-                      </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <QuickActionToolbar
+                        itemId={`proscenium-issue-${edition.id}`}
+                        title={edition.title}
+                        shareUrl={buildCanonicalZineUrl(edition)}
+                        shareText={edition.subtitle || edition.abstract || undefined}
+                        userId={user?.uid}
+                        imageUrl={resolveZineCoverUrl(edition) || undefined}
+                        tags={['proscenium', 'edition']}
+                        compact
+                        showCopyLink={false}
+                        data-testid={`proscenium-edition-quick-actions-${edition.id}`}
+                      />
 
                       <button
                         type="button"
@@ -2375,6 +2364,18 @@ export const ProsceniumView: React.FC<ProsceniumViewProps> = ({
                     <Code2 size={12} />
                     <span>Embed Edition</span>
                   </button>
+                  <QuickActionToolbar
+                    itemId={`proscenium-staple-${fieldGuide.stapleReference.id}`}
+                    title={fieldGuide.stapleReference.title}
+                    shareUrl={buildCanonicalZineUrl(fieldGuide.stapleReference)}
+                    shareText={fieldGuide.stapleReference.subtitle || fieldGuide.stapleReference.abstract || undefined}
+                    userId={user?.uid}
+                    imageUrl={resolveZineCoverUrl(fieldGuide.stapleReference) || undefined}
+                    tags={['proscenium', 'staple']}
+                    compact
+                    showCopyLink={false}
+                    data-testid="proscenium-staple-quick-actions"
+                  />
                 </div>
               </div>
             </section>

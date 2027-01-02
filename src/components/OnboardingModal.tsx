@@ -791,9 +791,7 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
                 Set up your Doll Passport in 60 seconds
               </h2>
               <p className="font-sans text-sm text-nous-subtle leading-relaxed max-w-xl">
-                Add just two things—a private base portrait and one likeness preset—to see yourself
-                inside an Omni Loop essay plate right away. Everything stays private unless you
-                choose to publish.
+                Upload a private base portrait and pick one preset to preview yourself inside Plate 001.
               </p>
             </div>
 
@@ -895,10 +893,8 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
                     );
                   })}
                 </div>
-                <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
-                  Custom traits, avoid guardrails, sculpt finish, and permissions stay tucked
-                  behind <strong className="font-medium text-nous-text">Refine Likeness</strong>{' '}
-                  for whenever you want deeper control.
+                <p className="font-sans text-[11.5px] text-nous-subtle">
+                  Deeper traits and guardrails are available under Refine Likeness.
                 </p>
               </div>
             </div>
@@ -1059,13 +1055,13 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
 
                 {/* Primary Value Moment: Save Plate to Issue / Edit & Republish */}
                 <div className="space-y-3 pt-4 border-t border-nous-border/60">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     <button
                       type="button"
                       data-testid="onboarding-save-plate-btn"
                       disabled={isRenderingHook || isSavingToIssue || (!hookGeneratedUrl && canSaveIssue)}
                       onClick={() => void handleSaveOrRepublish('save_plate_to_issue')}
-                      className="min-h-[46px] px-4 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="min-h-[46px] px-5 rounded-xl bg-[#0D7A53] hover:bg-[#0A6242] text-white font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap sm:flex-1"
                     >
                       {isSavingToIssue ? (
                         <Loader2 size={14} className="animate-spin" />
@@ -1084,10 +1080,10 @@ export const OnboardingModal: React.FC<{ onClose?: () => void }> = ({ onClose })
                       data-testid="onboarding-edit-republish-btn"
                       disabled={isRenderingHook || isSavingToIssue || (!hookGeneratedUrl && canSaveIssue)}
                       onClick={() => void handleSaveOrRepublish('edit_republish_plate')}
-                      className="min-h-[46px] px-4 rounded-xl border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base font-sans text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      className="min-h-[42px] px-4 rounded-xl text-nous-text/80 hover:text-nous-text hover:bg-nous-surface font-sans text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       <span>Edit &amp; Republish</span>
-                      <ExternalLink size={14} />
+                      <ExternalLink size={13} />
                     </button>
                   </div>
 

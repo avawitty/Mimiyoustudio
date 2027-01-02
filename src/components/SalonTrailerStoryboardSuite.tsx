@@ -41,6 +41,7 @@ import {
 } from '../services/salonStoryboardStore';
 import type { InitialTrailerStoryboardSeed } from './ZineTrailerModal';
 import { SalonCinematicPreviewPlayer } from './SalonCinematicPreviewPlayer';
+import { QuickActionToolbar } from './QuickActionToolbar';
 
 export interface SalonTrailerStoryboardSuiteProps {
   uid: string;
@@ -911,6 +912,22 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
                           <Clapperboard size={14} />
                         </button>
                       </div>
+                      <QuickActionToolbar
+                        itemId={`salon-edition-${zine.id}`}
+                        title={title}
+                        shareUrl={
+                          typeof window !== 'undefined'
+                            ? `${window.location.origin}${zine.slug ? `/z/${zine.slug}` : `/?zine=${encodeURIComponent(zine.id)}`}`
+                            : `https://mimi.you${zine.slug ? `/z/${zine.slug}` : `/?zine=${encodeURIComponent(zine.id)}`}`
+                        }
+                        shareText={zine.subtitle || zine.abstract || undefined}
+                        userId={uid}
+                        imageUrl={cover || undefined}
+                        tags={['salon', 'trailer']}
+                        compact
+                        showCopyLink={false}
+                        data-testid={`salon-edition-quick-actions-${zine.id}`}
+                      />
                     </article>
                   );
                 })}
@@ -977,6 +994,25 @@ export const SalonTrailerStoryboardSuite: React.FC<SalonTrailerStoryboardSuitePr
               ))}
             </select>
           )}
+          <QuickActionToolbar
+            itemId={`salon-storyboard-${draftBoard.id}`}
+            title={draftBoard.title || 'Untitled Storyboard'}
+            shareUrl={
+              typeof window !== 'undefined'
+                ? `${window.location.origin}/?storyboard=${encodeURIComponent(draftBoard.id)}`
+                : `https://mimi.you/?storyboard=${encodeURIComponent(draftBoard.id)}`
+            }
+            shareText={
+              draftBoard.logline ||
+              `${draftBoard.shots.length} shots · ${totalStoryboardSeconds}s sequence`
+            }
+            userId={uid}
+            imageUrl={draftBoard.shots[0]?.url || undefined}
+            tags={['salon', 'storyboard']}
+            compact
+            showCopyLink={false}
+            data-testid="salon-storyboard-quick-actions"
+          />
         </div>
       </div>
 

@@ -102,6 +102,10 @@
     cursor: pointer;
   }
 
+  .porcelain-card:hover {
+    border-color: color-mix(in srgb, var(--nous-text, #141413) 20%, var(--nous-border, #E6E4E2));
+  }
+
   .porcelain-card[data-provenance-card="true"]:hover {
     border-color: color-mix(in srgb, #0D7A53 42%, var(--nous-border, #E6E4E2));
     box-shadow: 0 4px 14px -4px rgba(20, 20, 19, 0.08), 0 1px 3px -1px rgba(20, 20, 19, 0.05);
@@ -110,6 +114,28 @@
   .dark .porcelain-card[data-provenance-card="true"]:hover {
     border-color: color-mix(in srgb, #109E6C 50%, var(--nous-border, #2A2927));
     box-shadow: 0 6px 18px -4px rgba(0, 0, 0, 0.55), 0 1px 3px -1px rgba(0, 0, 0, 0.4);
+  }
+
+  .porcelain-card-hover-actions {
+    background-color: color-mix(in srgb, var(--paper-bg, #FFFFFF) 94%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nous-border, #E6E4E2) 90%, transparent);
+    box-shadow: 0 8px 24px -10px rgba(20, 20, 19, 0.22);
+    backdrop-filter: blur(10px);
+    opacity: 0;
+    transform: translateY(-4px);
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dark .porcelain-card-hover-actions {
+    background-color: color-mix(in srgb, var(--nous-surface, #171615) 94%, transparent);
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.6);
+  }
+
+  .porcelain-card-hover-actions--visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
   }
 
   /* 3D perspective stage for multi-layered parallax tilt inside .tailor-chamber-grid */

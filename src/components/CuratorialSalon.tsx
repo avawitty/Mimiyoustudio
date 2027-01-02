@@ -311,9 +311,10 @@ export const CuratorialSalon: React.FC = () => {
     const targetZine = activeTrailerDirector.zine;
     const livingCoverEnabled = opts?.enableLivingCover ?? true;
     const persistedUrl =
-      cut.rawVideoUrl.startsWith('data:') && cut.interactionId
+      cut.publicVideoUrl ||
+      (cut.rawVideoUrl.startsWith('data:') && cut.interactionId
         ? `/api/gemini/zine-trailer/${encodeURIComponent(cut.interactionId)}/media`
-        : cut.rawVideoUrl;
+        : cut.rawVideoUrl);
 
     const isRealEdition = salonZines.some((z) => z.id === targetZine.id);
     if (isRealEdition) {

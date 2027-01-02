@@ -2184,6 +2184,12 @@ export const resolvePlayableTrailerUrl = async (videoUrl: string): Promise<strin
   if (videoUrl.startsWith('blob:')) {
     return videoUrl;
   }
+  if (
+    /^https?:\/\//i.test(videoUrl) &&
+    !/\/api\/gemini\/zine-trailer\/[^/]+\/media/i.test(videoUrl)
+  ) {
+    return videoUrl;
+  }
   if (videoUrl.startsWith('data:')) {
     try {
       const match = /^data:([^;,]+)?(?:;base64)?,(.*)$/s.exec(videoUrl);

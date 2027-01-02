@@ -38,6 +38,9 @@ import {
   ProAtelierUnlockPrompt,
   useProAtelierAccess,
 } from './ProAtelierCue';
+import { useUser } from '../contexts/UserContext';
+import { isCloudUser, uploadPublicTrailerToStorage } from '../services/firebase';
+import { dispatchStudioCreditsUpdated, StudioCreditsChip } from './StudioCreditsChip';
 
 export interface RenderedTrailerCut {
   id: string;
@@ -54,6 +57,8 @@ export interface RenderedTrailerCut {
   prompt: string;
   createdAt: number;
   isBlobUrl: boolean;
+  /** Durable Firebase Storage public HTTPS URL once uploaded */
+  publicVideoUrl?: string;
 }
 
 export interface InitialTrailerStoryboardSeed {
@@ -100,6 +105,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   initialStoryboard = null,
   onSaveTrailer,
 }) => {
+  const { user } = useUser();
   const { hasAtelierAccess, openUnlockModal } = useProAtelierAccess();
   const allFrames = useMemo(() => {
     const extracted = extractZineTrailerFrames(zine);
@@ -142,6 +148,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
     zine.mediaBindings?.livingCoverEnabled ?? true
   );
   const [savedCutId, setSavedCutId] = useState<string | null>(null);
+  const [isSavingToCloud, setIsSavingToCloud] = useState<boolean>(false);
   const [isDownloadingMp4, setIsDownloadingMp4] = useState<boolean>(false);
   const [mp4SaveNotice, setMp4SaveNotice] = useState<string | null>(null);
   const [shareReadyCutId, setShareReadyCutId] = useState<string | null>(null);
@@ -362,6 +369,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
       setRenderPhase('idle');
       setRenderStageNote('');
       clearTimers();
+      dispatchStudioCreditsUpdated();
     },
     [clearTimers, editionTitle, presetId]
   );
@@ -441,6 +449,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
           mode: opts.mode,
         });
 
+        dispatchStudioCreditsUpdated();
         if (cancelledRef.current) return;
 
         const cutCount = cuts.length + 1;
@@ -580,6 +589,7 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
         setRenderStageNote('');
         setErrorCode(err?.code ? String(err.code) : null);
         setErrorMessage(err?.message || 'Unable to generate edition trailer.');
+        dispatchStudioCreditsUpdated();
       }
     },
     [
@@ -718,10 +728,64 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
   };
 
   const handleSaveActiveCut = () => {
-    if (!activeCut || !onSaveTrailer) return;
-    onSaveTrailer(activeCut, { enableLivingCover });
-    setSavedCutId(activeCut.id);
-    window.setTimeout(() => setSavedCutId(null), 3000);
+    if (!activeCut || !onSaveTrailer || isSavingToCloud) return;
+    void (async () => {
+      let cutToSave: RenderedTrailerCut = activeCut;
+      const shouldUploadPublic =
+        !activeCut.publicVideoUrl &&
+        Boolean(user?.uid && isCloudUser(user.uid));
+
+      if (shouldUploadPublic && user?.uid) {
+        setIsSavingToCloud(true);
+        setMp4SaveNotice('Uploading MP4 to public archive…');
+        try {
+          let videoBlob: Blob | File | null = cutFilesRef.current.get(activeCut.id) || null;
+          if (!videoBlob) {
+            const sourceUrl = activeCut.playableUrl || activeCut.rawVideoUrl;
+            const resp = await fetch(sourceUrl);
+            if (resp.ok) {
+              const rawBlob = await resp.blob();
+              videoBlob =
+                rawBlob.type && /^video\//i.test(rawBlob.type)
+                  ? rawBlob
+                  : new Blob([rawBlob], { type: activeCut.mimeType || 'video/mp4' });
+            }
+          }
+          if (videoBlob) {
+            const publicUrl = await uploadPublicTrailerToStorage(
+              user.uid,
+              zine.id,
+              videoBlob,
+              `${slugifyFilename(editionTitle)}-${slugifyFilename(activeCut.label)}.mp4`
+            );
+            if (publicUrl) {
+              cutToSave = {
+                ...activeCut,
+                rawVideoUrl: publicUrl,
+                publicVideoUrl: publicUrl,
+              };
+              setCuts((prev) =>
+                prev.map((c) => (c.id === activeCut.id ? cutToSave : c))
+              );
+              flashMp4Notice('Saved to public storage for permanent playback.');
+            } else {
+              flashMp4Notice('Attached using session stream (cloud upload skipped).');
+            }
+          } else {
+            flashMp4Notice('Attached using session stream.');
+          }
+        } catch (err) {
+          console.warn('[Trailer Storage] Public upload failed; falling back to session stream:', err);
+          flashMp4Notice('Saved to edition (session stream fallback).');
+        } finally {
+          setIsSavingToCloud(false);
+        }
+      }
+
+      onSaveTrailer(cutToSave, { enableLivingCover });
+      setSavedCutId(activeCut.id);
+      window.setTimeout(() => setSavedCutId(null), 3000);
+    })();
   };
 
   const handleRunContinuity = () => {
@@ -819,6 +883,11 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <StudioCreditsChip
+              surface="dark"
+              onClick={() => openUnlockModal('plans')}
+              data-testid="trailer-studio-credits-chip"
+            />
             {activeCut && (
               <button
                 type="button"
@@ -1122,27 +1191,27 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                         return next;
                       })}
                       data-testid="trailer-mute-toggle"
-                      className={`min-h-[40px] px-3.5 py-2 border font-mono text-[9.5px] uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[38px] px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                         !isMuted
-                          ? 'border-[#D5A3C5]/60 bg-[#5C3A52]/30 text-[#F4E6F0]'
-                          : 'border-white/15 text-white/70 hover:text-white'
+                          ? 'border-[#D5A3C5]/50 text-[#F4E6F0]'
+                          : 'border-white/10 text-white/60 hover:text-white/90 hover:border-white/25'
                       }`}
                     >
-                      {isMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                      <span>{isMuted ? 'Sound Off' : 'Sound On'}</span>
+                      {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                      <span>{isMuted ? 'Muted' : 'Sound'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setShowTitleOverlay((v) => !v)}
-                      className={`min-h-[40px] px-3.5 py-2 border font-mono text-[9.5px] uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[38px] px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                         showTitleOverlay
-                          ? 'border-[#D5A3C5]/60 bg-[#5C3A52]/30 text-[#F4E6F0]'
-                          : 'border-white/15 text-white/70 hover:text-white'
+                          ? 'border-[#D5A3C5]/50 text-[#F4E6F0]'
+                          : 'border-white/10 text-white/60 hover:text-white/90 hover:border-white/25'
                       }`}
                     >
-                      <Subtitles size={13} />
-                      <span>Title Card {showTitleOverlay ? 'On' : 'Off'}</span>
+                      <Subtitles size={12} />
+                      <span>Title</span>
                     </button>
 
                     {onSaveTrailer && (
@@ -1151,32 +1220,38 @@ export const ZineTrailerModal: React.FC<ZineTrailerModalProps> = ({
                           type="button"
                           onClick={() => setEnableLivingCover((v) => !v)}
                           data-testid="trailer-living-cover-toggle"
-                          className={`min-h-[40px] px-3.5 py-2 border font-mono text-[9.5px] uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                          className={`min-h-[38px] px-3 py-1.5 border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                             enableLivingCover
-                              ? 'border-emerald-400/55 bg-emerald-950/40 text-emerald-200'
-                              : 'border-white/15 text-white/70 hover:text-white'
+                              ? 'border-emerald-400/45 text-emerald-200'
+                              : 'border-white/10 text-white/60 hover:text-white/90 hover:border-white/25'
                           }`}
                         >
-                          <Sparkles size={13} />
-                          <span>Living Cover {enableLivingCover ? 'On' : 'Off'}</span>
+                          <Sparkles size={12} />
+                          <span>Living Cover</span>
                         </button>
 
                         <button
                           type="button"
+                          disabled={isSavingToCloud}
                           onClick={handleSaveActiveCut}
                           data-testid="trailer-attach-edition-btn"
-                          className="min-h-[40px] px-3.5 py-2 border border-white/25 bg-white/10 hover:bg-white/20 text-white font-mono text-[9.5px] uppercase tracking-[0.15em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                          className="min-h-[38px] px-3.5 py-1.5 border border-[#FAF8F5] bg-[#FAF8F5] hover:bg-white disabled:opacity-65 text-[#141413] font-mono text-[9.5px] font-semibold uppercase tracking-[0.14em] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap sm:ml-auto"
                         >
-                          {savedCutId === activeCut.id ? (
+                          {isSavingToCloud ? (
                             <>
-                              <Check size={13} className="text-emerald-400" />
+                              <Loader2 size={12} className="animate-spin" />
+                              <span>Uploading MP4…</span>
+                            </>
+                          ) : savedCutId === activeCut.id ? (
+                            <>
+                              <Check size={12} className="text-[#0D7A53]" />
                               <span>
-                                {enableLivingCover ? 'Set as Living Cover' : 'Attached to Edition'}
+                                {enableLivingCover ? 'Saved Living Cover' : 'Attached'}
                               </span>
                             </>
                           ) : (
                             <>
-                              <Film size={13} />
+                              <Film size={12} />
                               <span>
                                 {enableLivingCover ? 'Set as Living Cover' : 'Attach to Edition'}
                               </span>

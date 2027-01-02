@@ -38,6 +38,7 @@ import {
   startAuthenticatedStripeCheckout,
   type AiAccessCreditsSummary,
 } from '../services/commerceClient';
+import { dispatchStudioCreditsUpdated } from './StudioCreditsChip';
 import type { CommerceOperationalUiState } from '../types/commerce';
 import {
   buildEditorialCheckpoint,
@@ -110,7 +111,10 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     refreshCommerceSnapshot().catch(() => {});
     if (isSignedInAccount) {
       fetchAuthenticatedAiAccessStatus()
-        .then((summary) => setCreditsSummary(summary))
+        .then((summary) => {
+          setCreditsSummary(summary);
+          dispatchStudioCreditsUpdated();
+        })
         .catch(() => {});
     } else {
       setCreditsSummary(null);

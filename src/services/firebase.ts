@@ -2338,7 +2338,7 @@ async function tryUploadToServerR2Cdn(params: {
 
 export const uploadMediaToStorage = async (
   uid: string,
-  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports' | 'publications',
+  folder: 'specimens' | 'covers' | 'portraits' | 'echoes' | 'exports' | 'publications' | 'trailers',
   dataOrBlob: Blob | File | string,
   filename?: string,
   options?: { scope?: 'private' | 'public' }
@@ -2465,16 +2465,19 @@ export const uploadMediaToStorage = async (
 
   const uploadTask = (async () => {
     // Primary zero-egress path: Cloudflare R2 CDN when configured on the deployment
-    const r2CdnUrl = await tryUploadToServerR2Cdn({
-      blob: uploadBlob,
-      folder,
-      scope: scopeLabel,
-      contentType,
-      filename: resolvedName,
-    });
-    if (r2CdnUrl) {
-      storageUploadDedupeCache.set(dedupeKey, r2CdnUrl);
-      return r2CdnUrl;
+    // (Trailers stream directly to Firebase Storage public/{uid}/trailers/ for durable public MP4 playback.)
+    if (folder !== 'trailers') {
+      const r2CdnUrl = await tryUploadToServerR2Cdn({
+        blob: uploadBlob,
+        folder,
+        scope: scopeLabel,
+        contentType,
+        filename: resolvedName,
+      });
+      if (r2CdnUrl) {
+        storageUploadDedupeCache.set(dedupeKey, r2CdnUrl);
+        return r2CdnUrl;
+      }
     }
 
     // Standard path: Firebase Storage with content-addressed immutable CDN caching
@@ -2493,10 +2496,11 @@ export const uploadMediaToStorage = async (
         });
         return await getDownloadURL(fileRef);
       })();
+      const timeoutMs = contentType.startsWith('video/') ? 60_000 : 18_000;
       const url = await Promise.race([
         uploadAndResolve,
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Storage upload timed out for ${path}`)), 18_000)
+          setTimeout(() => reject(new Error(`Storage upload timed out for ${path}`)), timeoutMs)
         ),
       ]);
       storageUploadDedupeCache.set(dedupeKey, url);
@@ -2527,6 +2531,37 @@ export const uploadAudioEcho = async (
   audioBlob: Blob
 ): Promise<string> => {
   return uploadMediaToStorage(uid, 'echoes', audioBlob, `echo_${zineId}_${Date.now()}.webm`);
+};
+
+/**
+ * Uploads a rendered edition trailer MP4 to Firebase Storage under `public/{uid}/trailers/`
+ * so saved trailers remain durably playable across sessions, restarts, and signed-out public views.
+ * Returns null if the user is not signed in to a cloud account.
+ */
+export const uploadPublicTrailerToStorage = async (
+  uid: string,
+  zineId: string,
+  videoBlob: Blob | File,
+  filenameHint?: string
+): Promise<string | null> => {
+  if (!isCloudUser(uid)) return null;
+  const safeZineId = sanitizeId(zineId || 'edition');
+  const rawName = (filenameHint || `trailer_${safeZineId}_${Date.now()}.mp4`)
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .slice(0, 96);
+  const finalName = /\.(mp4|webm|mov)$/i.test(rawName) ? rawName : `${rawName}.mp4`;
+  const normalizedBlob =
+    videoBlob.type && /^video\//i.test(videoBlob.type)
+      ? videoBlob
+      : new Blob([videoBlob], { type: 'video/mp4' });
+  const uploadedUrl = await uploadMediaToStorage(
+    uid,
+    'trailers',
+    normalizedBlob,
+    finalName,
+    { scope: 'public' }
+  );
+  return /^https?:\/\//i.test(uploadedUrl) ? uploadedUrl : null;
 };
 
 /**

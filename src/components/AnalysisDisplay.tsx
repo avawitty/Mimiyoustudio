@@ -201,6 +201,7 @@ import { ZineBundleExportModal } from './ZineBundleExportModal';
 import { PrintableQrCodeModal } from './PrintableQrCodeModal';
 import { ArchivistOracleModal } from './ArchivistOracleModal';
 import { ZineTrailerModal } from './ZineTrailerModal';
+import { QuickActionToolbar } from './QuickActionToolbar';
 import { synthesisToContinuumDispatch } from '../utils/archivistOracleContext';
 import {
   AnimatedSpreadStage,
@@ -660,22 +661,29 @@ const ActSpread: React.FC<{
                   </span>
                 )}
               </div>
-              {onSaveTextPlate && (
-                <button
-                  type="button"
-                  data-testid={`save-act-text-plate-${index + 1}`}
-                  onClick={() => onSaveTextPlate(page, index)}
-                  disabled={isTextPlateSaved}
-                  className={`no-print px-2.5 py-1 border font-mono text-[9.5px] uppercase tracking-[0.14em] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                    isTextPlateSaved
-                      ? 'border-[#0D7A53] bg-[#0D7A53] text-white'
-                      : 'border-nous-border bg-white/80 dark:bg-zinc-900 text-nous-subtle hover:border-[#109E6C] hover:text-[#0D7A53]'
-                  }`}
-                >
-                  {isTextPlateSaved ? <Check size={10} /> : <Bookmark size={10} />}
-                  <span>{isTextPlateSaved ? 'Plate Saved' : 'Save Plate'}</span>
-                </button>
-              )}
+              <div className="no-print flex items-center gap-1.5 flex-wrap justify-end">
+                <QuickActionToolbar
+                  itemId={`plate-${zineId || editionSlug || 'edition'}-${index + 1}`}
+                  title={cleanHeadline || `Plate ${index + 1}`}
+                  shareUrl={
+                    typeof window !== 'undefined'
+                      ? `${window.location.origin}${editionSlug ? `/z/${editionSlug}` : `/?zine=${encodeURIComponent(zineId || '')}`}#plate-${index + 1}`
+                      : `https://mimi.you${editionSlug ? `/z/${editionSlug}` : ''}#plate-${index + 1}`
+                  }
+                  shareText={cleanSubhead || cleanBodyCopy.slice(0, 140)}
+                  imageUrl={page.originalMediaUrl || undefined}
+                  tags={['plate', String(zineTone || 'editorial').toLowerCase()]}
+                  bookmarked={onSaveTextPlate ? isTextPlateSaved : undefined}
+                  onToggleBookmark={
+                    onSaveTextPlate ? () => onSaveTextPlate(page, index) : undefined
+                  }
+                  bookmarkLabel="Save"
+                  bookmarkedLabel="Saved"
+                  compact
+                  showCopyLink={false}
+                  data-testid={`plate-quick-actions-${index + 1}`}
+                />
+              </div>
             </div>
             {cleanHeadline && (
               <h3
@@ -6066,6 +6074,24 @@ export const AnalysisDisplay: React.FC<{
                                 1}
                             </p>
                           )}
+                          <div className="pt-2 flex flex-wrap items-center gap-2 no-print">
+                            <QuickActionToolbar
+                              itemId={`plate-detail-${metadata.id}-${plateOrder}`}
+                              title={toEditorialTitleCase(activePlate.headline) || `Plate 0${plateOrder}`}
+                              shareUrl={
+                                typeof window !== 'undefined'
+                                  ? `${window.location.origin}${metadata.slug ? `/z/${metadata.slug}` : `/?zine=${encodeURIComponent(metadata.id)}`}#plate-${plateOrder}`
+                                  : `https://mimi.you${metadata.slug ? `/z/${metadata.slug}` : ''}#plate-${plateOrder}`
+                              }
+                              shareText={plateBody.slice(0, 140)}
+                              userId={user?.uid}
+                              imageUrl={activePlate.originalMediaUrl || undefined}
+                              tags={['plate', String(metadata.tone || 'editorial').toLowerCase()]}
+                              compact
+                              showCopyLink={false}
+                              data-testid={`plate-detail-quick-actions-${plateOrder}`}
+                            />
+                          </div>
                         </div>
                       </div>
                     );
@@ -6946,21 +6972,28 @@ export const AnalysisDisplay: React.FC<{
                         <h2 className="font-mono text-[10px] font-semibold uppercase tracking-[0.24em] text-nous-subtle">
                           Metadata Tombstone
                         </h2>
-                        <button
-                          type="button"
-                          data-testid="tombstone-share-button"
-                          onClick={handleShareZineMetadata}
-                          className="px-3 py-1.5 rounded-full border border-nous-border bg-white/70 dark:bg-white/5 hover:border-[#109E6C] font-mono text-[9.5px] uppercase tracking-[0.16em] text-[#0D7A53] dark:text-emerald-400 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          {shareFeedback === 'idle' ? <Share2 size={11} /> : <Check size={11} />}
-                          <span>
-                            {shareFeedback === 'shared'
-                              ? 'Shared'
-                              : shareFeedback === 'copied'
-                              ? 'URL Copied'
-                              : 'Share Public URL'}
-                          </span>
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0" data-testid="tombstone-share-button">
+                          <QuickActionToolbar
+                            itemId={`reader-edition-${metadata.id}`}
+                            title={sanitizeEditorialCopy(metadata.title)}
+                            shareUrl={zineSharePayload.url}
+                            shareText={zineSharePayload.text}
+                            userId={user?.uid}
+                            imageUrl={metadata.coverImageUrl || undefined}
+                            tags={['zine', String(metadata.tone || 'editorial').toLowerCase()]}
+                            bookmarked={isSavedToPocket}
+                            onToggleBookmark={handleBookmarkIssue}
+                            onCustomShare={async () => {
+                              await handleShareZineMetadata();
+                              return 'none' as const;
+                            }}
+                            bookmarkLabel="Save"
+                            bookmarkedLabel="Saved"
+                            compact
+                            showCopyLink
+                            data-testid="reader-tombstone-quick-actions"
+                          />
+                        </div>
                       </div>
 
                       <dl className="divide-y divide-nous-border/60 min-w-0">
@@ -8656,9 +8689,10 @@ export const AnalysisDisplay: React.FC<{
             mediaBindings: {
               ...prev.mediaBindings,
               trailerOrAudioUrl:
-                cut.rawVideoUrl.startsWith('data:') && cut.interactionId
+                cut.publicVideoUrl ||
+                (cut.rawVideoUrl.startsWith('data:') && cut.interactionId
                   ? `/api/gemini/zine-trailer/${encodeURIComponent(cut.interactionId)}/media`
-                  : cut.rawVideoUrl,
+                  : cut.rawVideoUrl),
               posterAspectRatio: cut.aspectRatio,
               livingCoverEnabled,
             },
