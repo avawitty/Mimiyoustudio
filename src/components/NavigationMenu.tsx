@@ -26,6 +26,7 @@ import {
   PinOff,
   Feather,
   Layers,
+  LayoutGrid,
   Stamp,
   Search,
 } from 'lucide-react';
@@ -60,7 +61,8 @@ export type ViewMode =
   | 'shadow_memory'
   | 'colophon'
   | 'the_loom'
-  | 'foundry';
+  | 'foundry'
+  | 'moodboard';
 
 interface NavigationMenuProps {
   isOpen: boolean;
@@ -290,6 +292,13 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
       icon: <Layers size={16} />,
     },
     {
+      id: 'moodboard',
+      code: '15',
+      title: 'Moodboard',
+      subtitle: 'Infinite canvas, artifact refs, refraction & share links',
+      icon: <LayoutGrid size={16} />,
+    },
+    {
       id: 'shadow_memory',
       code: 'SM',
       title: 'Shadow Memory',
@@ -306,7 +315,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     {
       code: '01',
       label: 'Create & Publish',
-      ids: ['studio', 'archive', 'darkroom', 'foundry', 'wardrobe', 'the_loom', 'the_edit'],
+      ids: ['studio', 'moodboard', 'archive', 'darkroom', 'foundry', 'wardrobe', 'the_loom', 'the_edit'],
     },
     {
       code: '02',

@@ -283,6 +283,9 @@ const LegalDocumentView = lazyWithRetry(() =>
 const TheLoomChamber = lazyWithRetry(() =>
   import('./components/TheLoomChamber').then((m) => ({ default: m.TheLoomChamber }))
 );
+const MoodboardComposer = lazyWithRetry(() =>
+  import('./components/MoodboardComposer').then((m) => ({ default: m.MoodboardComposer }))
+);
 const FoundryChamber = lazyWithRetry(() =>
   import('./components/FoundryChamber').then((m) => ({ default: m.FoundryChamber }))
 );
@@ -469,7 +472,8 @@ const MainApp: React.FC<MainAppProps> = ({
       (viewMode as string) === 'proscenium' ||
       viewMode === 'archive' ||
       viewMode === 'colophon' ||
-      viewMode === 'the_loom'
+      viewMode === 'the_loom' ||
+      viewMode === 'moodboard'
     ) {
       ensureEditorialFontsLoaded();
     }
@@ -493,6 +497,30 @@ const MainApp: React.FC<MainAppProps> = ({
     }
   }, [initialSharedZine]);
   const [pendingLoomZineHandoff, setPendingLoomZineHandoff] = useState<ZineMetadata | null>(null);
+  const [moodboardShareToken, setMoodboardShareToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('share');
+      return token && token.startsWith('shr_') ? token : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncShareToken = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const token = params.get('share');
+        setMoodboardShareToken(token && token.startsWith('shr_') ? token : null);
+      } catch {
+        setMoodboardShareToken(null);
+      }
+    };
+    window.addEventListener('popstate', syncShareToken);
+    return () => window.removeEventListener('popstate', syncShareToken);
+  }, []);
   const [lastStudioInvocation, setLastStudioInvocation] =
     useState<StudioInvocationRecord<MediaFile> | null>(null);
   const [generationError, setGenerationError] = useState<GenerationFailureState | null>(null);
@@ -1619,6 +1647,7 @@ const MainApp: React.FC<MainAppProps> = ({
     { id: 'darkroom', label: 'DARKROOM', description: 'Image Reading, Treatment Recipes & Sonic Decoupling' },
     { id: 'clique', label: 'PROSCENIUM', description: 'Public Exhibitions, Curated Works & Private Circles', icon: <Radio size={10} className="opacity-70" /> },
     { id: 'the_loom', label: 'THE LOOM', description: 'Share Kit Studio, Editorial Share Cards & Styled QR Routing', icon: <Layers size={10} className="opacity-70" /> },
+    { id: 'moodboard', label: 'MOODBOARD', description: 'Infinite Canvas, Pocket & Artifact Refs, Refraction Reports & Share Links', icon: <Layers size={10} className="opacity-70" /> },
     { id: 'foundry', label: 'THE FOUNDRY', description: 'Grounded Stand-In Plate Architecture, Imprint Signatures & Surface Craft', icon: <Stamp size={10} className="opacity-70" /> },
     { id: 'colophon', label: 'COLOPHON', description: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide', icon: <Feather size={10} className="opacity-70" /> },
   ];
@@ -2504,6 +2533,29 @@ const MainApp: React.FC<MainAppProps> = ({
                 onOpenMembership={(tab = 'plans') =>
                   setPatronageModalState({ open: true, tab })
                 }
+              />
+            )}
+            {viewMode === 'moodboard' && (
+              <MoodboardComposer
+                key={moodboardShareToken ? `share_${moodboardShareToken}` : uid}
+                uid={uid}
+                authorHandle={
+                  (profile as any)?.handle ||
+                  (profile as any)?.username ||
+                  (profile as any)?.displayName ||
+                  'curator'
+                }
+                sharedToken={moodboardShareToken}
+                onClearSharedToken={() => {
+                  setMoodboardShareToken(null);
+                  if (typeof window !== 'undefined') {
+                    window.history.replaceState({}, '', '/moodboard');
+                  }
+                }}
+                onNavigateView={(nextView) => {
+                  setViewMode(nextView);
+                  setAppState(AppState.IDLE);
+                }}
               />
             )}
             </div>

@@ -224,6 +224,18 @@ export const CHAMBER_WORKBENCH_DATA: Partial<
     nextAction: 'Dispatch Assets to Studio',
     nextView: 'studio',
   },
+  moodboard: {
+    title: 'Moodboard Canvas',
+    stageLabel: 'Infinite Spatial Composition',
+    tasks: [
+      { id: 'mb_1', label: 'Drop images or pull references from Pocket & Artifacts', required: false },
+      { id: 'mb_2', label: 'Connect visual threads across cards and swatches', required: false },
+      { id: 'mb_3', label: 'Run a Refraction Report to audit coherence', required: false },
+      { id: 'mb_4', label: 'Export PNG/JSON or publish an unlisted share link', required: false },
+    ],
+    nextAction: 'Open Studio Worktable',
+    nextView: 'studio',
+  },
   foundry: {
     title: 'The Foundry Plate Atelier',
     stageLabel: 'Stand-In Plate Identity & Imprint',

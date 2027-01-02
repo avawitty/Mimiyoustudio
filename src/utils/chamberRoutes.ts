@@ -35,6 +35,12 @@ export const CHAMBER_ROUTES: ChamberRouteDescriptor[] = [
     title: 'Mimi::you · Loom',
   },
   {
+    viewMode: 'moodboard',
+    path: '/moodboard',
+    aliases: ['/whiteboard', '/boards'],
+    title: 'Mimi::you · Moodboard',
+  },
+  {
     viewMode: 'foundry',
     path: '/foundry',
     aliases: ['/the-foundry'],
