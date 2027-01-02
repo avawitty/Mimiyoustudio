@@ -40,6 +40,10 @@ import {
 } from '../data/commercialCatalog';
 import { isLiveOrTestStripeSecretConfigured, buildMimiAttributionParam } from '../data/patronageData';
 import {
+  resolveCreditPack,
+  type CreditPackId,
+} from '../data/creditPacks';
+import {
   isCallerEffectiveAdmin,
   TokenVerificationResult,
   VerifiedFirebaseCaller,
@@ -66,6 +70,19 @@ export class CommerceHttpError extends Error {
   }
 }
 
+export interface CreditWalletHooks {
+  grantPurchasedCredits: (params: {
+    uid: string;
+    amountMicros: number;
+    idempotencyKey: string;
+  }) => Promise<{ applied: boolean; duplicate: boolean; creditBalanceMicros: number }>;
+  revokePurchasedCredits: (params: {
+    uid: string;
+    amountMicros: number;
+    idempotencyKey: string;
+  }) => Promise<{ applied: boolean; duplicate: boolean; creditBalanceMicros: number }>;
+}
+
 export interface StripeCommerceServiceOptions {
   distributedBackend?: DistributedAiUsageBackend;
   storePath?: string;
@@ -74,6 +91,7 @@ export interface StripeCommerceServiceOptions {
   tokenVerifier?: (authorizationHeader?: string | null) => Promise<TokenVerificationResult>;
   nowFn?: () => number;
   logger?: (entry: Record<string, unknown>) => void;
+  creditWalletHooks?: CreditWalletHooks;
 }
 
 interface UserCommerceLedgerIndex {
@@ -1367,6 +1385,154 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     };
   }
 
+  /**
+   * Creates an authenticated one-time Stripe Checkout session for a non-expiring
+   * Studio Credit Top-Up Pack. Uses optional Price ID env overrides when provided,
+   * otherwise falls back directly to inline Stripe `price_data` so no manual Stripe
+   * Dashboard product setup is required.
+   */
+  async function createAuthenticatedCreditPackCheckoutSession(params: {
+    authorizationHeader?: string | null;
+    body: Record<string, unknown>;
+    requestOriginHeader?: string | null;
+    requestHostHeader?: string | null;
+    requestProtocol?: string | null;
+  }): Promise<{
+    url: string | null;
+    sessionId: string;
+    packId: CreditPackId;
+    credits: number;
+    mode: 'payment';
+    configured: true;
+  }> {
+    const caller = await authenticateCaller(params.authorizationHeader);
+
+    if (
+      typeof params.body.userId === 'string' &&
+      params.body.userId.trim() !== '' &&
+      params.body.userId.trim() !== caller.uid
+    ) {
+      throw new CommerceHttpError(
+        403,
+        'USER_ID_SPOOF_REJECTED',
+        'Supplied userId does not match authenticated Firebase caller UID.'
+      );
+    }
+
+    const pack = resolveCreditPack(params.body.packId);
+    if (!pack) {
+      throw new CommerceHttpError(
+        400,
+        'INVALID_CREDIT_PACK',
+        'Requested Studio Credit pack is not in the approved Mimi.you catalog.'
+      );
+    }
+
+    const trustedOrigin = resolveTrustedCommerceOrigin({
+      env,
+      requestOriginHeader: params.requestOriginHeader,
+      requestHostHeader: params.requestHostHeader,
+      requestProtocol: params.requestProtocol,
+    });
+
+    const stripeClient = getStripeClient();
+    const mode = getStripeMode();
+    if (!stripeClient || mode === 'unconfigured') {
+      throw new CommerceHttpError(
+        503,
+        'STRIPE_NOT_CONFIGURED',
+        'Online checkout is currently offline in this environment. Your local Studio and Atelier archives remain fully available.'
+      );
+    }
+
+    const publishableMismatch = detectStripePublishableKeyModeMismatch(mode, env);
+    if (publishableMismatch.mismatch) {
+      throw new CommerceHttpError(
+        503,
+        'STRIPE_PUBLISHABLE_KEY_MISMATCH',
+        'Online checkout is temporarily paused while Stripe live credentials finish syncing.'
+      );
+    }
+
+    if (
+      mode === 'live' &&
+      !isWebhookSigningSecretConfigured(resolveConfiguredStripeWebhookSecret(env, mode))
+    ) {
+      throw new CommerceHttpError(
+        503,
+        'STRIPE_WEBHOOK_NOT_CONFIGURED',
+        'Live checkout is awaiting webhook verification setup before accepting real payments.'
+      );
+    }
+
+    const envPriceOverride =
+      mode === 'live'
+        ? env[pack.livePriceEnvVar]?.trim()
+        : env[pack.testPriceEnvVar]?.trim();
+    const configuredPriceId =
+      envPriceOverride && isValidStripePriceId(envPriceOverride) ? envPriceOverride : null;
+
+    const livemode = mode === 'live';
+    const customerProfile = await resolveOrCreateStripeCustomer(stripeClient, caller, livemode);
+
+    const sharedMetadata: Record<string, string> = {
+      kind: 'credit_pack',
+      uid: caller.uid,
+      userId: caller.uid,
+      packId: pack.packId,
+      offerId: pack.packId,
+      creditMicros: String(pack.creditMicros),
+      credits: String(pack.credits),
+      policyVersion: FEATURE_POLICY_VERSION,
+    };
+
+    const lineItem: Stripe.Checkout.SessionCreateParams.LineItem = configuredPriceId
+      ? { price: configuredPriceId, quantity: 1 }
+      : {
+          price_data: {
+            currency: pack.currency,
+            product_data: {
+              name: `Mimi.you — ${pack.name} (${pack.credits.toLocaleString()} Studio Credits)`,
+              description: `${pack.tagline} Non-expiring balance spent only after your monthly allowance is used.`,
+            },
+            unit_amount: pack.priceCents,
+          },
+          quantity: 1,
+        };
+
+    const session = await stripeClient.checkout.sessions.create({
+      mode: 'payment',
+      customer: customerProfile.stripeCustomerId,
+      client_reference_id: caller.uid,
+      line_items: [lineItem],
+      success_url: `${trustedOrigin}/?stripe_success=true&credit_pack=${pack.packId}&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${trustedOrigin}/?stripe_cancel=true&credit_pack=${pack.packId}`,
+      metadata: sharedMetadata,
+      payment_intent_data: {
+        metadata: sharedMetadata,
+      },
+    });
+
+    logEvent({
+      level: 'info',
+      action: 'credit_pack_checkout_created',
+      sessionId: session.id,
+      packId: pack.packId,
+      credits: pack.credits,
+      livemode: Boolean(session.livemode),
+      priceSource: configuredPriceId ? 'env_override' : 'inline_price_data',
+    });
+
+    return {
+      url: session.url,
+      sessionId: session.id,
+      packId: pack.packId,
+      credits: pack.credits,
+      mode: 'payment',
+      configured: true,
+    };
+  }
+
   async function createAuthenticatedBillingPortalSession(params: {
     authorizationHeader?: string | null;
     body?: Record<string, unknown>;
@@ -1928,6 +2094,147 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     return { purchase, placement };
   }
 
+  async function fulfillCreditPackPurchaseInTx(
+    tx: DistributedTxContext,
+    params: {
+      session: Stripe.Checkout.Session;
+      paymentSucceeded: boolean;
+      eventMeta?: StripeEventOrderingMeta;
+    }
+  ): Promise<{
+    purchase: PurchaseRecordV2 | null;
+    creditGrant: { uid: string; amountMicros: number; idempotencyKey: string } | null;
+  }> {
+    const { session, paymentSucceeded, eventMeta } = params;
+    const customerId =
+      typeof session.customer === 'string' ? session.customer : session.customer?.id || null;
+
+    const uid =
+      session.metadata?.uid ||
+      session.metadata?.userId ||
+      session.client_reference_id ||
+      (await findUidByStripeCustomerIdInTx(tx, customerId));
+
+    if (!uid || !VALID_ID_REGEX.test(uid)) {
+      logEvent({
+        level: 'warn',
+        action: 'credit_pack_checkout_missing_uid',
+        sessionId: session.id,
+      });
+      return { purchase: null, creditGrant: null };
+    }
+
+    // Always resolve credit amounts from the server-side catalog — never trust raw metadata numbers.
+    const pack = resolveCreditPack(session.metadata?.packId || session.metadata?.offerId);
+    if (!pack) {
+      logEvent({
+        level: 'warn',
+        action: 'credit_pack_checkout_unknown_pack',
+        sessionId: session.id,
+        packId: session.metadata?.packId || session.metadata?.offerId || null,
+      });
+      return { purchase: null, creditGrant: null };
+    }
+
+    const nowIso = new Date(nowFn()).toISOString();
+    if (customerId) {
+      await bindStripeCustomerInTx(tx, {
+        uid,
+        stripeCustomerId: customerId,
+        email: session.customer_details?.email || null,
+        livemode: Boolean(session.livemode),
+        nowIso,
+      });
+    }
+
+    const purchaseId = `pur_${session.id.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+    const existingPurchase = await tx.get<PurchaseRecordV2>(
+      COMMERCE_V2_COLLECTIONS.purchases,
+      purchaseId
+    );
+
+    if (
+      existingPurchase &&
+      (existingPurchase.status === 'refunded' ||
+        existingPurchase.status === 'disputed' ||
+        (eventMeta &&
+          typeof existingPurchase.lastProcessedStripeEventUnix === 'number' &&
+          eventMeta.stripeCreatedUnix < existingPurchase.lastProcessedStripeEventUnix))
+    ) {
+      return { purchase: existingPurchase, creditGrant: null };
+    }
+
+    const paymentIntentId =
+      typeof session.payment_intent === 'string'
+        ? session.payment_intent
+        : session.payment_intent?.id || existingPurchase?.paymentIntentId || null;
+
+    const nextEventUnix = eventMeta
+      ? Math.max(existingPurchase?.lastProcessedStripeEventUnix || 0, eventMeta.stripeCreatedUnix)
+      : existingPurchase?.lastProcessedStripeEventUnix;
+
+    const resolvedPurchaseStatus =
+      paymentSucceeded || existingPurchase?.status === 'succeeded'
+        ? 'succeeded'
+        : 'pending_async_payment';
+
+    const purchase: PurchaseRecordV2 = {
+      purchaseId,
+      uid,
+      stripeCustomerId: customerId,
+      checkoutSessionId: session.id,
+      paymentIntentId,
+      chargeId: existingPurchase?.chargeId || null,
+      offerId: pack.packId,
+      stripePriceId: existingPurchase?.stripePriceId || null,
+      amountTotalCents: session.amount_total ?? pack.priceCents,
+      currency: session.currency || pack.currency,
+      status: resolvedPurchaseStatus,
+      creditMicros: pack.creditMicros,
+      targetZineId: null,
+      targetZineTitle: `${pack.name} (${pack.credits.toLocaleString()} Studio Credits)`,
+      mimiKeyPrefix: null,
+      livemode: Boolean(session.livemode),
+      ...(nextEventUnix !== undefined
+        ? {
+            lastProcessedStripeEventUnix: nextEventUnix,
+            lastProcessedEventId: eventMeta?.eventId || existingPurchase?.lastProcessedEventId || null,
+          }
+        : {}),
+      createdAt: existingPurchase?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const rawUserIdx = await tx.get<UserCommerceLedgerIndex>(COMMERCE_V2_COLLECTIONS.userLedgers, uid);
+    const userIdx = normalizeUserLedgerIndex(rawUserIdx, uid, nowIso);
+    userIdx.purchaseIds = appendUniqueId(userIdx.purchaseIds, purchaseId);
+    userIdx.updatedAt = nowIso;
+
+    await tx.set(COMMERCE_V2_COLLECTIONS.purchases, purchaseId, purchase);
+    await tx.set(COMMERCE_V2_COLLECTIONS.userLedgers, uid, userIdx);
+
+    if (paymentIntentId) {
+      const piIdx: PaymentReferenceIndex = {
+        refId: paymentIntentId,
+        purchaseId,
+        placementId: null,
+        uid,
+        updatedAt: nowIso,
+      };
+      await tx.set(COMMERCE_V2_COLLECTIONS.paymentIntentIndex, paymentIntentId, piIdx);
+    }
+
+    await ensureEntitlementInTx(tx, uid, nowIso);
+
+    return {
+      purchase,
+      creditGrant:
+        resolvedPurchaseStatus === 'succeeded'
+          ? { uid, amountMicros: pack.creditMicros, idempotencyKey: session.id }
+          : null,
+    };
+  }
+
   async function applyRefundOrDisputeInTx(
     tx: DistributedTxContext,
     params: {
@@ -1937,9 +2244,14 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       reasonNote: string;
       eventMeta?: StripeEventOrderingMeta;
     }
-  ): Promise<void> {
+  ): Promise<Array<{ uid: string; amountMicros: number; idempotencyKey: string }>> {
     const nowIso = new Date(nowFn()).toISOString();
     const matchedPurchases = new Map<string, PurchaseRecordV2>();
+    const pendingCreditRevocations: Array<{
+      uid: string;
+      amountMicros: number;
+      idempotencyKey: string;
+    }> = [];
 
     if (params.paymentIntentId) {
       const piIdx = await tx.get<PaymentReferenceIndex>(
@@ -2037,7 +2349,17 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
           );
         }
       }
+
+      const creditPack = resolveCreditPack(updatedPurchase.offerId);
+      if (creditPack && updatedPurchase.creditMicros && updatedPurchase.creditMicros > 0) {
+        pendingCreditRevocations.push({
+          uid: updatedPurchase.uid,
+          amountMicros: Math.min(creditPack.creditMicros, updatedPurchase.creditMicros),
+          idempotencyKey: updatedPurchase.checkoutSessionId || updatedPurchase.purchaseId,
+        });
+      }
     }
+    return pendingCreditRevocations;
   }
 
   /**
@@ -2214,7 +2536,8 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     }
 
     try {
-      // Pre-fetch live Stripe subscription outside DB lock when applicable
+      // Pre-fetch live Stripe subscription outside DB lock when applicable,
+      // and idempotently grant settled Studio Credit packs before marking the webhook processed.
       let prefetchedSubscription: Stripe.Subscription | null = null;
       if (
         event.type === 'checkout.session.completed' ||
@@ -2265,11 +2588,19 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
           currentWebhook &&
           (currentWebhook.status === 'processed' || currentWebhook.status === 'ignored')
         ) {
-          return { duplicate: true, status: currentWebhook.status, outOfOrderIgnored: false };
+          return {
+            duplicate: true,
+            status: currentWebhook.status,
+            outOfOrderIgnored: false,
+            pendingCreditGrants: [] as Array<{ uid: string; amountMicros: number; idempotencyKey: string }>,
+            pendingCreditRevocations: [] as Array<{ uid: string; amountMicros: number; idempotencyKey: string }>,
+          };
         }
 
         let finalStatus: 'processed' | 'ignored' = 'processed';
         let outOfOrderIgnored = false;
+        const pendingCreditGrants: Array<{ uid: string; amountMicros: number; idempotencyKey: string }> = [];
+        const pendingCreditRevocations: Array<{ uid: string; amountMicros: number; idempotencyKey: string }> = [];
         const finishIso = new Date(nowFn()).toISOString();
 
         switch (event.type) {
@@ -2309,11 +2640,22 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
               });
               outOfOrderIgnored = res.staleIgnored;
             } else if (session.mode === 'payment') {
-              await fulfillOneTimePurchaseAndPlacementInTx(tx, {
-                session,
-                paymentSucceeded: sessionPaymentSettled,
-                eventMeta,
-              });
+              if (session.metadata?.kind === 'credit_pack') {
+                const res = await fulfillCreditPackPurchaseInTx(tx, {
+                  session,
+                  paymentSucceeded: sessionPaymentSettled,
+                  eventMeta,
+                });
+                if (res.creditGrant) {
+                  pendingCreditGrants.push(res.creditGrant);
+                }
+              } else {
+                await fulfillOneTimePurchaseAndPlacementInTx(tx, {
+                  session,
+                  paymentSucceeded: sessionPaymentSettled,
+                  eventMeta,
+                });
+              }
             }
             break;
           }
@@ -2336,11 +2678,22 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
             }
 
             if (session.mode === 'payment') {
-              await fulfillOneTimePurchaseAndPlacementInTx(tx, {
-                session,
-                paymentSucceeded: true,
-                eventMeta,
-              });
+              if (session.metadata?.kind === 'credit_pack') {
+                const res = await fulfillCreditPackPurchaseInTx(tx, {
+                  session,
+                  paymentSucceeded: true,
+                  eventMeta,
+                });
+                if (res.creditGrant) {
+                  pendingCreditGrants.push(res.creditGrant);
+                }
+              } else {
+                await fulfillOneTimePurchaseAndPlacementInTx(tx, {
+                  session,
+                  paymentSucceeded: true,
+                  eventMeta,
+                });
+              }
             } else if (session.mode === 'subscription' && prefetchedSubscription) {
               const res = await applySubscriptionReconciliationInTx(tx, {
                 liveSub: prefetchedSubscription,
@@ -2536,13 +2889,14 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
               typeof charge.payment_intent === 'string'
                 ? charge.payment_intent
                 : charge.payment_intent?.id || null;
-            await applyRefundOrDisputeInTx(tx, {
+            const revocations = await applyRefundOrDisputeInTx(tx, {
               paymentIntentId,
               chargeId: charge.id,
               nextStatus: 'refunded',
               reasonNote: 'Order refunded in Stripe; featured Proscenium Stage placement closed.',
               eventMeta,
             });
+            pendingCreditRevocations.push(...revocations);
             break;
           }
 
@@ -2554,7 +2908,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
                 : dispute.payment_intent?.id || null;
             const chargeId =
               typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id || null;
-            await applyRefundOrDisputeInTx(tx, {
+            const revocations = await applyRefundOrDisputeInTx(tx, {
               paymentIntentId,
               chargeId,
               nextStatus: 'disputed',
@@ -2562,6 +2916,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
                 'Payment dispute opened in Stripe; public Proscenium placement suspended.',
               eventMeta,
             });
+            pendingCreditRevocations.push(...revocations);
             break;
           }
 
@@ -2587,7 +2942,13 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
         };
         await tx.set(COMMERCE_V2_COLLECTIONS.webhookEvents, event.id, finalizedWebhook);
 
-        return { duplicate: false, status: finalStatus, outOfOrderIgnored };
+        return {
+          duplicate: false,
+          status: finalStatus,
+          outOfOrderIgnored,
+          pendingCreditGrants,
+          pendingCreditRevocations,
+        };
       });
 
       if (commitOutcome.duplicate) {
@@ -2599,6 +2960,16 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
             eventId: event.id,
           },
         };
+      }
+
+      // Apply idempotent Studio Credit wallet updates AFTER releasing the commerce transaction lock.
+      if (options.creditWalletHooks) {
+        for (const grant of commitOutcome.pendingCreditGrants) {
+          await options.creditWalletHooks.grantPurchasedCredits(grant);
+        }
+        for (const rev of commitOutcome.pendingCreditRevocations) {
+          await options.creditWalletHooks.revokePurchasedCredits(rev);
+        }
       }
 
       logEvent({
@@ -2795,6 +3166,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     const sessionPaymentSettled =
       session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
 
+    let pendingCreditGrant: { uid: string; amountMicros: number; idempotencyKey: string } | null = null;
     const snapshot = await runCommerceTx(async (tx) => {
       if (session.mode === 'subscription' && prefetchedSub) {
         const effectiveSub: Stripe.Subscription =
@@ -2807,10 +3179,20 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
           latestInvoiceStatusOverride: sessionPaymentSettled ? 'paid' : 'open',
         });
       } else if (session.mode === 'payment') {
-        await fulfillOneTimePurchaseAndPlacementInTx(tx, {
-          session,
-          paymentSucceeded: sessionPaymentSettled,
-        });
+        if (session.metadata?.kind === 'credit_pack') {
+          const res = await fulfillCreditPackPurchaseInTx(tx, {
+            session,
+            paymentSucceeded: sessionPaymentSettled,
+          });
+          if (res.creditGrant) {
+            pendingCreditGrant = res.creditGrant;
+          }
+        } else {
+          await fulfillOneTimePurchaseAndPlacementInTx(tx, {
+            session,
+            paymentSucceeded: sessionPaymentSettled,
+          });
+        }
       }
       return buildUserCommerceSnapshotInTx(tx, caller.uid, {
         email: caller.email,
@@ -2819,10 +3201,14 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
       });
     });
 
+    if (pendingCreditGrant && options.creditWalletHooks) {
+      await options.creditWalletHooks.grantPurchasedCredits(pendingCreditGrant);
+    }
+
     return {
       sessionId: session.id,
       paymentStatus: session.payment_status,
-      offerId: session.metadata?.offerId || null,
+      offerId: session.metadata?.packId || session.metadata?.offerId || null,
       snapshot,
     };
   }
@@ -3296,6 +3682,7 @@ export function createStripeCommerceService(options: StripeCommerceServiceOption
     inspectOperationalReadiness,
     inspectAdminStripeDiagnostics,
     createAuthenticatedCheckoutSession,
+    createAuthenticatedCreditPackCheckoutSession,
     createAuthenticatedBillingPortalSession,
     processSignedStripeWebhook,
     verifyCheckoutSessionForAuthenticatedCaller,

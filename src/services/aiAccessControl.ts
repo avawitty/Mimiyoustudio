@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { EntitlementTierId, MimiCapability, MimiKeyScope } from '../types/commerce';
+import { microsToCredits } from '../data/creditPacks';
 import type { VerifiedFirebaseCaller } from './firestoreV2AuthPoC';
 import {
   DISTRIBUTED_AI_COLLECTIONS,
@@ -80,6 +81,8 @@ export interface AiReservationHandle {
   capability: string;
   model: string;
   estimatedCostMicros: number;
+  allowanceReservedMicros?: number;
+  creditReservedMicros?: number;
   concurrencySlot: number;
   dailyUsedMicros: number;
   monthlyUsedMicros: number;
@@ -139,6 +142,7 @@ export interface AiAccessAuthorizationResult {
   remainingIntroMicros: number;
   remainingDailyMicros: number;
   remainingMonthlyMicros: number;
+  remainingCreditMicros?: number;
 }
 
 export interface CommercialEntitlementFlags {
@@ -169,12 +173,18 @@ export interface AiAccessStatusSnapshot {
   introBudgetMicros: number;
   introUsedMicros: number;
   introRemainingMicros: number;
+  introRemainingCredits: number;
   dailyBudgetMicros: number;
   dailyUsedMicros: number;
   dailyRemainingMicros: number;
+  dailyRemainingCredits: number;
   monthlyBudgetMicros: number;
   monthlyUsedMicros: number;
   monthlyRemainingMicros: number;
+  monthlyRemainingCredits: number;
+  creditBalanceMicros: number;
+  creditBalanceCredits: number;
+  lifetimeCreditsPurchasedMicros: number;
   rateLimitPerMinute: number;
   maxConcurrent: number;
   activeConcurrency: number;
@@ -517,7 +527,7 @@ export const AI_ENDPOINT_POLICIES: Record<string, AiAccessEndpointPolicy> = {
     endpointKey: '/api/gemini/zine-trailer',
     requiredScope: 'studio:compose',
     defaultModel: 'gemini-omni-1.2-flash',
-    minManagedTier: 'free_reader',
+    minManagedTier: 'atelier',
     minPlatformTier: 'free_reader',
     allowByokForPersonalStudio: true,
   },
@@ -810,8 +820,8 @@ export function resolveTierBudgetPolicy(
         maxConcurrent: 5,
         dailyRequestCap: 1000,
         introLifetimeMicros: 0,
-        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_DAILY_BUDGET_MICROS, 2_000_000), // $2/day
-        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_MONTHLY_BUDGET_MICROS, 6_000_000), // $6/mo
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_DAILY_BUDGET_MICROS, 3_000_000), // $3/day
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_PATRON_MONTHLY_BUDGET_MICROS, 9_000_000), // $9/mo
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
       };
@@ -822,7 +832,7 @@ export function resolveTierBudgetPolicy(
         maxConcurrent: 3,
         dailyRequestCap: 400,
         introLifetimeMicros: 0,
-        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_DAILY_BUDGET_MICROS, 1_000_000), // $1/day
+        dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_DAILY_BUDGET_MICROS, 2_000_000), // $2/day
         monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_ATELIER_MONTHLY_BUDGET_MICROS, 4_000_000), // $4/mo
         allowSearchGrounding: true,
         allowArgonDeepThink: true,
@@ -835,9 +845,9 @@ export function resolveTierBudgetPolicy(
         dailyRequestCap: 150,
         introLifetimeMicros: 0,
         dailyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_DAILY_BUDGET_MICROS, 500_000), // $0.50/day
-        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 2_000_000), // $2/mo
+        monthlyBudgetMicros: parsePositiveIntEnv(env.MIMI_CORPS_MONTHLY_BUDGET_MICROS, 1_500_000), // $1.50/mo
         allowSearchGrounding: true,
-        allowArgonDeepThink: true,
+        allowArgonDeepThink: false,
       };
     case 'free_reader':
     default:
@@ -1058,6 +1068,10 @@ interface ActiveConcurrencyLease {
 interface UserUsageDoc {
   uid: string;
   introSpentMicros: number;
+  creditBalanceMicros: number;
+  lifetimeCreditsPurchasedMicros: number;
+  creditedSessionIds: string[];
+  revokedCreditSessionIds: string[];
   dailySpendByDay: Record<string, number>;
   monthlySpendByMonth: Record<string, number>;
   dailyRequestsByDay: Record<string, number>;
@@ -1096,10 +1110,26 @@ interface ReservationDoc extends AiReservationHandle {
   reconcileStatus?: string;
 }
 
+const MAX_TRACKED_CREDIT_SESSION_IDS = 120;
+
+function appendBoundedUniqueId(existing: string[], id: string): string[] {
+  const clean = id.trim();
+  if (!clean) return existing;
+  if (existing.includes(clean)) return existing;
+  const next = [...existing, clean];
+  return next.length > MAX_TRACKED_CREDIT_SESSION_IDS
+    ? next.slice(next.length - MAX_TRACKED_CREDIT_SESSION_IDS)
+    : next;
+}
+
 function emptyUserDoc(uid: string): UserUsageDoc {
   return {
     uid,
     introSpentMicros: 0,
+    creditBalanceMicros: 0,
+    lifetimeCreditsPurchasedMicros: 0,
+    creditedSessionIds: [],
+    revokedCreditSessionIds: [],
     dailySpendByDay: {},
     monthlySpendByMonth: {},
     dailyRequestsByDay: {},
@@ -1113,6 +1143,23 @@ function normalizeUserDoc(raw: Record<string, unknown> | null | undefined, uid: 
   return {
     uid: typeof raw.uid === 'string' ? raw.uid : uid,
     introSpentMicros: Math.max(0, Number(raw.introSpentMicros) || 0),
+    creditBalanceMicros: Math.max(0, Math.floor(Number(raw.creditBalanceMicros) || 0)),
+    lifetimeCreditsPurchasedMicros: Math.max(
+      0,
+      Math.floor(Number(raw.lifetimeCreditsPurchasedMicros) || 0)
+    ),
+    creditedSessionIds: Array.isArray(raw.creditedSessionIds)
+      ? raw.creditedSessionIds
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(-MAX_TRACKED_CREDIT_SESSION_IDS)
+      : [],
+    revokedCreditSessionIds: Array.isArray(raw.revokedCreditSessionIds)
+      ? raw.revokedCreditSessionIds
+          .map((s) => String(s).trim())
+          .filter(Boolean)
+          .slice(-MAX_TRACKED_CREDIT_SESSION_IDS)
+      : [],
     dailySpendByDay:
       raw.dailySpendByDay && typeof raw.dailySpendByDay === 'object'
         ? { ...(raw.dailySpendByDay as Record<string, number>) }
@@ -1394,6 +1441,11 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         0
       );
 
+        const introRemainingMicros = Math.max(0, policy.introLifetimeMicros - effectiveIntroUsed);
+        const dailyRemainingMicros = Math.max(0, policy.dailyBudgetMicros - dailyUsed);
+        const monthlyRemainingMicros = Math.max(0, policy.monthlyBudgetMicros - monthlyUsed);
+        const creditBalanceMicros = Math.max(0, userDoc.creditBalanceMicros || 0);
+
       return {
         uid: params.uid,
         tier: params.tier,
@@ -1402,13 +1454,19 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         globalSpendCapReached,
         introBudgetMicros: policy.introLifetimeMicros,
         introUsedMicros: effectiveIntroUsed,
-        introRemainingMicros: Math.max(0, policy.introLifetimeMicros - effectiveIntroUsed),
+        introRemainingMicros,
+        introRemainingCredits: microsToCredits(introRemainingMicros),
         dailyBudgetMicros: policy.dailyBudgetMicros,
         dailyUsedMicros: dailyUsed,
-        dailyRemainingMicros: Math.max(0, policy.dailyBudgetMicros - dailyUsed),
+        dailyRemainingMicros,
+        dailyRemainingCredits: microsToCredits(dailyRemainingMicros),
         monthlyBudgetMicros: policy.monthlyBudgetMicros,
         monthlyUsedMicros: monthlyUsed,
-        monthlyRemainingMicros: Math.max(0, policy.monthlyBudgetMicros - monthlyUsed),
+        monthlyRemainingMicros,
+        monthlyRemainingCredits: microsToCredits(monthlyRemainingMicros),
+        creditBalanceMicros,
+        creditBalanceCredits: microsToCredits(creditBalanceMicros),
+        lifetimeCreditsPurchasedMicros: Math.max(0, userDoc.lifetimeCreditsPurchasedMicros || 0),
         rateLimitPerMinute: policy.rateLimitPerMinute,
         maxConcurrent: policy.maxConcurrent,
         activeConcurrency: Object.keys(activeLeases).length,
@@ -1849,6 +1907,11 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
                 batchSize: input.batchSize,
               });
 
+        // Allowance-first spend split: monthly/intro/daily tier allowance burns first;
+        // non-expiring purchased Studio Credits cover only the overflow past any reached cap.
+        let creditReservedMicros = 0;
+        let allowanceReservedMicros = estimatedCostMicros;
+
         if (input.fundingMode === 'managed' && !isStatusPollEndpoint) {
           const globalCaps = resolveEffectiveGlobalCaps(controls);
           let globalDaily = globalLegacyDoc.dailyMicros[dKey] || 0;
@@ -1868,30 +1931,70 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             );
           }
 
+          const availableCredits = Math.max(0, userDoc.creditBalanceMicros || 0);
+
           if (effectiveTier === 'free_reader') {
-            if (currentIntroUsed + estimatedCostMicros > tierPolicy.introLifetimeMicros) {
-              return reject(
-                402,
-                'INTRO_ALLOWANCE_EXHAUSTED',
-                'Your introductory AI exploration allowance is exhausted. Manual journaling, PDF/9:16 exports, local zine composition, and BYOK (your own Gemini API key) remain completely open without automatic charges.'
-              );
+            const introOverflow = Math.max(
+              0,
+              currentIntroUsed + estimatedCostMicros - tierPolicy.introLifetimeMicros
+            );
+            const dailyOverflow = Math.max(
+              0,
+              currentDailyUsed + estimatedCostMicros - tierPolicy.dailyBudgetMicros
+            );
+            const neededCredits = Math.min(
+              estimatedCostMicros,
+              Math.max(introOverflow, dailyOverflow)
+            );
+            if (neededCredits > 0) {
+              if (availableCredits >= neededCredits) {
+                creditReservedMicros = neededCredits;
+                allowanceReservedMicros = Math.max(0, estimatedCostMicros - neededCredits);
+              } else if (introOverflow > 0) {
+                return reject(
+                  402,
+                  'INTRO_ALLOWANCE_EXHAUSTED',
+                  'Your introductory Studio Credits are used up. Top up with a one-time Studio Credit pack, upgrade your membership, or connect your own Gemini API key (BYOK). Manual studio tools remain free.'
+                );
+              } else {
+                return reject(
+                  429,
+                  'DAILY_BUDGET_EXHAUSTED',
+                  'Daily free Studio Credit allowance reached. Top up with a one-time Studio Credit pack, switch to BYOK, or wait for the next UTC day reset.'
+                );
+              }
             }
-          }
-
-          if (!exemptPersonalDollars && currentDailyUsed + estimatedCostMicros > tierPolicy.dailyBudgetMicros) {
-            return reject(
-              429,
-              'DAILY_BUDGET_EXHAUSTED',
-              'Daily platform-funded AI allowance reached. Switch to BYOK, continue with free manual tools, or wait for the next UTC day reset.'
+          } else if (!exemptPersonalDollars) {
+            const dailyOverflow = Math.max(
+              0,
+              currentDailyUsed + estimatedCostMicros - tierPolicy.dailyBudgetMicros
             );
-          }
-
-          if (!exemptPersonalDollars && currentMonthlyUsed + estimatedCostMicros > tierPolicy.monthlyBudgetMicros) {
-            return reject(
-              402,
-              'MONTHLY_BUDGET_EXHAUSTED',
-              'Monthly platform-funded AI allowance reached. Connect a BYOK Gemini key or use free manual Studio tools with zero overage fees.'
+            const monthlyOverflow = Math.max(
+              0,
+              currentMonthlyUsed + estimatedCostMicros - tierPolicy.monthlyBudgetMicros
             );
+            const neededCredits = Math.min(
+              estimatedCostMicros,
+              Math.max(dailyOverflow, monthlyOverflow)
+            );
+            if (neededCredits > 0) {
+              if (availableCredits >= neededCredits) {
+                creditReservedMicros = neededCredits;
+                allowanceReservedMicros = Math.max(0, estimatedCostMicros - neededCredits);
+              } else if (monthlyOverflow > 0) {
+                return reject(
+                  402,
+                  'MONTHLY_BUDGET_EXHAUSTED',
+                  'Your monthly membership Studio Credits are used up. Top up with a non-expiring Studio Credit pack or connect a BYOK Gemini key — manual Studio tools stay free.'
+                );
+              } else {
+                return reject(
+                  429,
+                  'DAILY_BUDGET_EXHAUSTED',
+                  'Daily Studio Credit pace reached. Top up with a non-expiring Studio Credit pack, switch to BYOK, or wait for the next UTC day reset.'
+                );
+              }
+            }
           }
         }
 
@@ -1915,18 +2018,27 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         };
 
         if (estimatedCostMicros > 0) {
-          userDoc.dailySpendByDay[dKey] = currentDailyUsed + estimatedCostMicros;
-          userDoc.monthlySpendByMonth[mKey] = currentMonthlyUsed + estimatedCostMicros;
-          if (effectiveTier === 'free_reader') {
-            userDoc.introSpentMicros = currentIntroUsed + estimatedCostMicros;
-            if (canonicalEmailHash) {
-              const emailIntroDoc: EmailIntroDoc = {
-                introSpentMicros: currentIntroUsed + estimatedCostMicros,
-                updatedAtMs: nowMs,
-              };
-              await tx.set(DISTRIBUTED_AI_COLLECTIONS.emailIntro, canonicalEmailHash, emailIntroDoc);
+          if (allowanceReservedMicros > 0) {
+            userDoc.dailySpendByDay[dKey] = currentDailyUsed + allowanceReservedMicros;
+            userDoc.monthlySpendByMonth[mKey] = currentMonthlyUsed + allowanceReservedMicros;
+            if (effectiveTier === 'free_reader') {
+              userDoc.introSpentMicros = currentIntroUsed + allowanceReservedMicros;
+              if (canonicalEmailHash) {
+                const emailIntroDoc: EmailIntroDoc = {
+                  introSpentMicros: currentIntroUsed + allowanceReservedMicros,
+                  updatedAtMs: nowMs,
+                };
+                await tx.set(DISTRIBUTED_AI_COLLECTIONS.emailIntro, canonicalEmailHash, emailIntroDoc);
+              }
             }
           }
+          if (creditReservedMicros > 0) {
+            userDoc.creditBalanceMicros = Math.max(
+              0,
+              (userDoc.creditBalanceMicros || 0) - creditReservedMicros
+            );
+          }
+          // Global safety counters always track full provider inference expenditure.
           const targetShard = shardDocsById.get(targetGlobalShardId) || normalizeGlobalDoc(null);
           targetShard.dailyMicros[dKey] = (targetShard.dailyMicros[dKey] || 0) + estimatedCostMicros;
           targetShard.monthlyMicros[mKey] =
@@ -1950,6 +2062,8 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
           capability: policyDef.requiredScope,
           model: resolvedModel,
           estimatedCostMicros,
+          allowanceReservedMicros,
+          creditReservedMicros,
           concurrencySlot: nextSlot,
           dailyUsedMicros: userDoc.dailySpendByDay[dKey] || 0,
           monthlyUsedMicros: userDoc.monthlySpendByMonth[mKey] || 0,
@@ -1980,7 +2094,11 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
         return {
           allowed: true,
           httpStatus: 200,
-          code: searchGroundingDisabled ? 'ALLOWED_DOWNGRADED_GROUNDING' : 'ALLOWED',
+          code: searchGroundingDisabled
+            ? 'ALLOWED_DOWNGRADED_GROUNDING'
+            : creditReservedMicros > 0
+            ? 'ALLOWED_WITH_CREDITS'
+            : 'ALLOWED',
           message: 'Authorized',
           reservation,
           downgrades: searchGroundingDisabled ? { searchGroundingDisabled: true } : undefined,
@@ -1996,6 +2114,7 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
             0,
             tierPolicy.monthlyBudgetMicros - (userDoc.monthlySpendByMonth[mKey] || 0)
           ),
+          remainingCreditMicros: Math.max(0, userDoc.creditBalanceMicros || 0),
         };
       });
     } catch (err: any) {
@@ -2117,30 +2236,57 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
 
           const deltaMicros = actualCostMicros - resDoc.estimatedCostMicros;
           if (deltaMicros !== 0) {
-            userDoc.dailySpendByDay[dKey] = Math.max(
-              0,
-              (userDoc.dailySpendByDay[dKey] || 0) + deltaMicros
-            );
-            userDoc.monthlySpendByMonth[mKey] = Math.max(
-              0,
-              (userDoc.monthlySpendByMonth[mKey] || 0) + deltaMicros
-            );
-            if (resDoc.tier === 'free_reader') {
-              userDoc.introSpentMicros = Math.max(0, (userDoc.introSpentMicros || 0) + deltaMicros);
-              if (resDoc.canonicalEmailHash) {
-                const prevEmailIntro =
-                  rawEmailIntro && typeof rawEmailIntro.introSpentMicros === 'number'
-                    ? rawEmailIntro.introSpentMicros
-                    : 0;
-                const emailDoc: EmailIntroDoc = {
-                  introSpentMicros: Math.max(0, prevEmailIntro + deltaMicros),
-                  updatedAtMs: nowMs,
-                };
-                await tx.set(
-                  DISTRIBUTED_AI_COLLECTIONS.emailIntro,
-                  resDoc.canonicalEmailHash,
-                  emailDoc
+            const creditReserved = Math.max(0, Number(resDoc.creditReservedMicros) || 0);
+            let allowanceDelta = deltaMicros;
+            let creditDelta = 0;
+
+            if (deltaMicros < 0) {
+              // Refund purchased credits first so paid top-ups stay protected when estimates run high.
+              const refundAmount = -deltaMicros;
+              const refundToCredits = Math.min(creditReserved, refundAmount);
+              creditDelta = refundToCredits; // add back to balance
+              allowanceDelta = -(refundAmount - refundToCredits);
+            } else if (creditReserved > 0) {
+              // Reservation already overflowed allowance -> draw extra actual cost from credits first.
+              creditDelta = -deltaMicros;
+              allowanceDelta = 0;
+            }
+
+            if (creditDelta !== 0) {
+              userDoc.creditBalanceMicros = Math.max(
+                0,
+                Math.floor((userDoc.creditBalanceMicros || 0) + creditDelta)
+              );
+            }
+            if (allowanceDelta !== 0) {
+              userDoc.dailySpendByDay[dKey] = Math.max(
+                0,
+                (userDoc.dailySpendByDay[dKey] || 0) + allowanceDelta
+              );
+              userDoc.monthlySpendByMonth[mKey] = Math.max(
+                0,
+                (userDoc.monthlySpendByMonth[mKey] || 0) + allowanceDelta
+              );
+              if (resDoc.tier === 'free_reader') {
+                userDoc.introSpentMicros = Math.max(
+                  0,
+                  (userDoc.introSpentMicros || 0) + allowanceDelta
                 );
+                if (resDoc.canonicalEmailHash) {
+                  const prevEmailIntro =
+                    rawEmailIntro && typeof rawEmailIntro.introSpentMicros === 'number'
+                      ? rawEmailIntro.introSpentMicros
+                      : 0;
+                  const emailDoc: EmailIntroDoc = {
+                    introSpentMicros: Math.max(0, prevEmailIntro + allowanceDelta),
+                    updatedAtMs: nowMs,
+                  };
+                  await tx.set(
+                    DISTRIBUTED_AI_COLLECTIONS.emailIntro,
+                    resDoc.canonicalEmailHash,
+                    emailDoc
+                  );
+                }
               }
             }
             globalShardDoc.dailyMicros[dKey] = Math.max(
@@ -2244,6 +2390,79 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
     return entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(-capped);
   }
 
+  async function grantPurchasedCredits(params: {
+    uid: string;
+    amountMicros: number;
+    idempotencyKey: string;
+  }): Promise<{ applied: boolean; duplicate: boolean; creditBalanceMicros: number }> {
+    const cleanUid = String(params.uid || '').trim();
+    const cleanKey = String(params.idempotencyKey || '').trim().slice(0, 128);
+    const amount = Math.max(0, Math.floor(Number(params.amountMicros) || 0));
+    if (!cleanUid || !cleanKey || amount <= 0) {
+      throw new Error('grantPurchasedCredits requires valid uid, idempotencyKey, and positive amountMicros.');
+    }
+
+    return backend.runTransaction(async (tx) => {
+      const rawUser = await tx.get(DISTRIBUTED_AI_COLLECTIONS.users, cleanUid);
+      const userDoc = normalizeUserDoc(rawUser, cleanUid);
+      if (userDoc.creditedSessionIds.includes(cleanKey)) {
+        return {
+          applied: false,
+          duplicate: true,
+          creditBalanceMicros: userDoc.creditBalanceMicros,
+        };
+      }
+      userDoc.creditBalanceMicros = Math.max(0, userDoc.creditBalanceMicros + amount);
+      userDoc.lifetimeCreditsPurchasedMicros = Math.max(
+        0,
+        userDoc.lifetimeCreditsPurchasedMicros + amount
+      );
+      userDoc.creditedSessionIds = appendBoundedUniqueId(userDoc.creditedSessionIds, cleanKey);
+      await tx.set(DISTRIBUTED_AI_COLLECTIONS.users, cleanUid, userDoc);
+      return {
+        applied: true,
+        duplicate: false,
+        creditBalanceMicros: userDoc.creditBalanceMicros,
+      };
+    });
+  }
+
+  async function revokePurchasedCredits(params: {
+    uid: string;
+    amountMicros: number;
+    idempotencyKey: string;
+  }): Promise<{ applied: boolean; duplicate: boolean; creditBalanceMicros: number }> {
+    const cleanUid = String(params.uid || '').trim();
+    const cleanKey = String(params.idempotencyKey || '').trim().slice(0, 128);
+    const amount = Math.max(0, Math.floor(Number(params.amountMicros) || 0));
+    if (!cleanUid || !cleanKey || amount <= 0) {
+      return { applied: false, duplicate: false, creditBalanceMicros: 0 };
+    }
+
+    return backend.runTransaction(async (tx) => {
+      const rawUser = await tx.get(DISTRIBUTED_AI_COLLECTIONS.users, cleanUid);
+      const userDoc = normalizeUserDoc(rawUser, cleanUid);
+      if (userDoc.revokedCreditSessionIds.includes(cleanKey)) {
+        return {
+          applied: false,
+          duplicate: true,
+          creditBalanceMicros: userDoc.creditBalanceMicros,
+        };
+      }
+      userDoc.creditBalanceMicros = Math.max(0, userDoc.creditBalanceMicros - amount);
+      userDoc.revokedCreditSessionIds = appendBoundedUniqueId(
+        userDoc.revokedCreditSessionIds,
+        cleanKey
+      );
+      await tx.set(DISTRIBUTED_AI_COLLECTIONS.users, cleanUid, userDoc);
+      return {
+        applied: true,
+        duplicate: false,
+        creditBalanceMicros: userDoc.creditBalanceMicros,
+      };
+    });
+  }
+
   function formatMicrosAsUsd(micros: number): string {
     return `$${(micros / MICROS_PER_USD).toFixed(4)}`;
   }
@@ -2252,6 +2471,8 @@ export function createAiAccessControlService(options: AiAccessControlOptions = {
     backend,
     authorizeAndReserveExecution,
     reconcileExecution,
+    grantPurchasedCredits,
+    revokePurchasedCredits,
     getAccessStatus,
     getTelemetryLedger,
     getRuntimeControls,

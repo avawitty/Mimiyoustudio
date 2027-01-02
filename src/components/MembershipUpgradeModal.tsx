@@ -24,11 +24,19 @@ import {
   buildMimiAttributionParam,
   resolvePlanDisplayPricing,
 } from '../data/patronageData';
+import {
+  CREDIT_PACKS,
+  formatPackPriceUsd,
+  type CreditPackId,
+} from '../data/creditPacks';
 import { getTierDisplayMeta } from '../utils/founderAndTierDiscernment';
 import {
+  fetchAuthenticatedAiAccessStatus,
   formatOperationalStateMeta,
   openAuthenticatedBillingPortal,
+  startAuthenticatedCreditPackCheckout,
   startAuthenticatedStripeCheckout,
+  type AiAccessCreditsSummary,
 } from '../services/commerceClient';
 import type { CommerceOperationalUiState } from '../types/commerce';
 import {
@@ -41,13 +49,16 @@ import { EditorialCheckpointModal } from './EditorialCheckpointModal';
 import { ByokVaultPanel } from './ByokVaultPanel';
 import { hydrateAccountByokVault } from '../utils/byokVault';
 import type { MembershipReviewContext } from '../utils/membershipGating';
+import { AtelierPatronComparisonView } from './AtelierPatronComparisonView';
+
+export type MembershipModalTab = 'plans' | 'compare' | 'mimi-key' | 'byok';
 
 export interface MembershipUpgradeModalProps {
   isOpen: boolean;
   onClose: () => void;
   onUpgradeSuccess?: () => void;
   onOpenKeyVault?: () => void;
-  initialTab?: 'plans' | 'mimi-key' | 'byok';
+  initialTab?: MembershipModalTab;
   context?: MembershipReviewContext | null;
 }
 
@@ -71,9 +82,11 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
   const uid = user?.uid || 'ghost_user';
   const isSignedInAccount = Boolean(user && !user.isAnonymous && !uid.startsWith('ghost_'));
 
-  const [activeTab, setActiveTab] = useState<'plans' | 'mimi-key' | 'byok'>(initialTab);
+  const [activeTab, setActiveTab] = useState<MembershipModalTab>(initialTab);
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
   const [checkoutPlanId, setCheckoutPlanId] = useState<PatronagePlanId | null>(null);
+  const [checkoutCreditPackId, setCheckoutCreditPackId] = useState<CreditPackId | null>(null);
+  const [creditsSummary, setCreditsSummary] = useState<AiAccessCreditsSummary | null>(null);
   const [isOpeningPortal, setIsOpeningPortal] = useState(false);
   const [isSigningInForCheckout, setIsSigningInForCheckout] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{
@@ -95,6 +108,13 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     setActiveTab(initialTab);
     setStatusNotice(null);
     refreshCommerceSnapshot().catch(() => {});
+    if (isSignedInAccount) {
+      fetchAuthenticatedAiAccessStatus()
+        .then((summary) => setCreditsSummary(summary))
+        .catch(() => {});
+    } else {
+      setCreditsSummary(null);
+    }
   }, [isOpen, initialTab, isSignedInAccount, refreshCommerceSnapshot]);
 
   // Load persisted encrypted BYOK settings from Firestore via services/firebase.ts
@@ -256,6 +276,43 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
     setPendingSubscribeCheckpoint({ planId, spec });
   };
 
+  const handleBuyCreditPack = async (packId: CreditPackId) => {
+    setStatusNotice(null);
+    const pack = CREDIT_PACKS.find((p) => p.packId === packId);
+    if (!pack) return;
+
+    if (!isSignedInAccount) {
+      setStatusNotice({
+        tone: 'auth',
+        title: `Sign in to add ${pack.credits.toLocaleString()} Studio Credits`,
+        detail:
+          'Connect a verified Google account so your non-expiring Studio Credits and receipt stay tied to your Mimi handle before checkout opens.',
+      });
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    setCheckoutCreditPackId(packId);
+    try {
+      const result = await startAuthenticatedCreditPackCheckout(packId);
+      if (result.ok) {
+        window.location.assign(result.url);
+        return;
+      }
+      setStatusNotice({
+        tone: result.status === 503 ? 'info' : 'error',
+        title:
+          result.status === 503
+            ? `${pack.name} · Online checkout currently offline`
+            : 'Unable to open credit pack checkout',
+        detail: result.error,
+      });
+      scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setCheckoutCreditPackId(null);
+    }
+  };
+
   const handleOpenBillingPortal = async () => {
     setIsOpeningPortal(true);
     setStatusNotice(null);
@@ -398,6 +455,23 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
               <button
                 role="tab"
                 type="button"
+                data-testid="membership-modal-compare-tab"
+                aria-selected={activeTab === 'compare'}
+                onClick={() => {
+                  setActiveTab('compare');
+                  scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeTab === 'compare'
+                    ? 'bg-nous-text text-nous-base shadow-2xs'
+                    : 'text-nous-subtle hover:text-nous-text'
+                }`}
+              >
+                02. Atelier vs. Patron
+              </button>
+              <button
+                role="tab"
+                type="button"
                 aria-selected={activeTab === 'mimi-key'}
                 onClick={() => setActiveTab('mimi-key')}
                 className={`min-h-[40px] sm:min-h-0 px-3 sm:px-3.5 py-2 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -406,7 +480,7 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                02. Mimi Key &amp; Identity
+                03. Mimi Key &amp; Identity
               </button>
               <button
                 role="tab"
@@ -420,11 +494,11 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                     : 'text-nous-subtle hover:text-nous-text'
                 }`}
               >
-                03. BYOK (Self-Funded)
+                04. BYOK (Self-Funded)
               </button>
             </div>
 
-            {activeTab === 'plans' && (
+            {(activeTab === 'plans' || activeTab === 'compare') && (
               <div
                 role="group"
                 aria-label="Billing Interval"
@@ -806,6 +880,129 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 })}
               </div>
 
+              {/* Direct entry point into the Atelier vs. Patron comparison view */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5 px-4 rounded-2xl border border-nous-border/70 bg-nous-base/40">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="font-sans text-xs font-medium text-nous-text">
+                    Deciding between Atelier 👻 and Proscenium Patron 🦢?
+                  </p>
+                  <p className="font-mono text-[11px] tabular-nums text-nous-subtle">
+                    Atelier: 400 credits/mo · 200/day · 45 req/min vs. Patron: 900 credits/mo · 300/day · 90 req/min
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  data-testid="open-atelier-patron-comparison-btn"
+                  onClick={() => {
+                    setActiveTab('compare');
+                    scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-xl border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base font-sans text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <span>Compare Limits</span>
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+
+              {/* One-Time Studio Credit Top-Up Packs (Never Expire) */}
+              <section
+                data-testid="studio-credit-packs-section"
+                className="pt-6 border-t border-nous-border/70 space-y-4"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="space-y-1 max-w-2xl">
+                    <p className="font-mono text-[11px] tracking-wider text-nous-subtle">
+                      04 · Non-Expiring Studio Credit Packs (Optional Top-Up)
+                    </p>
+                    <h3
+                      style={{ textWrap: 'balance' }}
+                      className="font-serif italic text-2xl text-nous-text leading-snug"
+                    >
+                      Need Extra Renders Without Connecting an API Key?
+                    </h3>
+                    <p className="font-sans text-xs text-nous-subtle leading-relaxed">
+                      Top up once whenever you want more image generations, Doll Passport renders,
+                      or studio tools. Purchased credits never expire and are only spent after your
+                      monthly allowance is used.
+                    </p>
+                  </div>
+
+                  {isSignedInAccount && creditsSummary && (
+                    <div
+                      data-testid="studio-credit-balance-summary"
+                      className="rounded-xl border border-nous-border/80 bg-nous-base/50 px-3.5 py-2 font-mono text-[11px] tabular-nums shrink-0 space-y-0.5"
+                    >
+                      <div className="text-nous-text font-medium">
+                        {creditsSummary.creditBalanceCredits.toLocaleString()} top-up credits left
+                      </div>
+                      <div className="text-nous-subtle">
+                        {effectiveActiveTier === 'free_reader'
+                          ? `${creditsSummary.introRemainingCredits.toLocaleString()} intro credits remaining`
+                          : `${creditsSummary.monthlyRemainingCredits.toLocaleString()} monthly credits remaining`}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {CREDIT_PACKS.map((pack) => (
+                    <div
+                      key={pack.packId}
+                      data-testid={`credit-pack-${pack.packId}`}
+                      className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                        pack.recommended
+                          ? 'border-[#0D7A53]/60 bg-[#0D7A53]/[0.03]'
+                          : 'border-nous-border/80 bg-nous-base/30'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 font-mono text-[10.5px] text-nous-subtle">
+                          <span>One-Time Pack</span>
+                          {pack.badge && (
+                            <span className="text-[#0D7A53] dark:text-emerald-400 font-medium">
+                              {pack.badge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <h4 className="font-serif italic text-xl text-nous-text">{pack.name}</h4>
+                          <span className="font-serif text-2xl text-nous-text tabular-nums">
+                            {formatPackPriceUsd(pack.priceCents)}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[11px] font-medium text-[#0D7A53] dark:text-emerald-400 tabular-nums">
+                          {pack.credits.toLocaleString()} Studio Credits · Never expires
+                        </div>
+                        <p className="font-sans text-[11.5px] text-nous-subtle leading-relaxed">
+                          {pack.tagline}
+                        </p>
+                        <p className="font-mono text-[10.5px] text-nous-subtle">
+                          {pack.exampleSummary}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={checkoutCreditPackId !== null || checkoutPlanId !== null}
+                        onClick={() => handleBuyCreditPack(pack.packId)}
+                        className={`w-full py-2.5 px-4 rounded-xl font-sans text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                          pack.recommended
+                            ? 'bg-nous-text text-nous-base hover:opacity-90'
+                            : 'border border-nous-text text-nous-text hover:bg-nous-text hover:text-nous-base'
+                        }`}
+                      >
+                        {checkoutCreditPackId === pack.packId ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <CreditCard size={14} />
+                        )}
+                        <span>Buy {pack.credits.toLocaleString()} Credits</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
               {/* A-la-Carte Single-Issue Spotlight (No Subscription Required) */}
               <section
                 data-testid="patronage-plan-spotlight"
@@ -961,6 +1158,24 @@ export const MembershipUpgradeModal: React.FC<MembershipUpgradeModalProps> = ({
                 </div>
               </section>
             </>
+          ) : activeTab === 'compare' ? (
+            <AtelierPatronComparisonView
+              billingInterval={billingInterval}
+              effectiveActiveTier={effectiveActiveTier}
+              isPrivilegedCurator={isSignedInAccount && isPrivilegedCurator}
+              hasBillingProfile={Boolean(commerceSnapshot?.billingProfile)}
+              checkoutPlanId={checkoutPlanId}
+              onSelectPlan={(planId) => handleSelectCheckout(planId)}
+              onOpenBillingPortal={handleOpenBillingPortal}
+              onBackToPlans={() => {
+                setActiveTab('plans');
+                scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenByok={() => {
+                setActiveTab('byok');
+                scrollBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           ) : activeTab === 'byok' ? (
             /* TAB 03: BYOK (SELF-FUNDED GEMINI API KEY) */
             <div data-testid="membership-byok-panel">

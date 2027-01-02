@@ -4,6 +4,7 @@ import {
   getActiveByokRequestHeaders,
 } from '../utils/byokVault';
 import type { BillingInterval, PatronagePlanId } from '../data/patronageData';
+import type { CreditPackId } from '../data/creditPacks';
 import type {
   CommerceOperationalUiState,
   MimiKeyScope,
@@ -221,6 +222,96 @@ export async function startAuthenticatedStripeCheckout(params: {
       status: 0,
       code: 'NETWORK_ERROR',
       error: err?.message || 'Network error while contacting /api/stripe/create-checkout-session.',
+    };
+  }
+}
+
+export interface AiAccessCreditsSummary {
+  tier: string;
+  introRemainingCredits: number;
+  dailyRemainingCredits: number;
+  monthlyRemainingCredits: number;
+  creditBalanceCredits: number;
+  creditBalanceMicros: number;
+}
+
+export async function fetchAuthenticatedAiAccessStatus(): Promise<AiAccessCreditsSummary | null> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) return null;
+  try {
+    const res = await fetch('/api/ai/access-status', {
+      headers: {
+        ...authHeaders,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data.tier !== 'string') return null;
+    return {
+      tier: data.tier,
+      introRemainingCredits: Math.max(0, Number(data.introRemainingCredits) || 0),
+      dailyRemainingCredits: Math.max(0, Number(data.dailyRemainingCredits) || 0),
+      monthlyRemainingCredits: Math.max(0, Number(data.monthlyRemainingCredits) || 0),
+      creditBalanceCredits: Math.max(0, Number(data.creditBalanceCredits) || 0),
+      creditBalanceMicros: Math.max(0, Number(data.creditBalanceMicros) || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function startAuthenticatedCreditPackCheckout(
+  packId: CreditPackId
+): Promise<
+  | { ok: true; url: string; sessionId: string }
+  | { ok: false; status: number; code?: string; error: string }
+> {
+  const authHeaders = await getAuthenticatedBearerHeaders();
+  if (!authHeaders) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      error:
+        'Sign in with Google first so Mimi can add purchased Studio Credits directly to your verified account.',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/stripe/create-credit-checkout-session', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ packId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && typeof data?.url === 'string' && data.url) {
+      return {
+        ok: true,
+        url: data.url,
+        sessionId: String(data.sessionId || ''),
+      };
+    }
+    return {
+      ok: false,
+      status: res.status,
+      code: typeof data?.code === 'string' ? data.code : undefined,
+      error:
+        typeof data?.error === 'string'
+          ? data.error
+          : 'Unable to prepare Studio Credit pack checkout session.',
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      status: 0,
+      code: 'NETWORK_ERROR',
+      error:
+        err?.message ||
+        'Network error while contacting /api/stripe/create-credit-checkout-session.',
     };
   }
 }

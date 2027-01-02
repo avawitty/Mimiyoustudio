@@ -78,7 +78,7 @@ export function buildPassportSaveMembershipContext(params: {
  */
 export function openContextualMembershipReview(
   context: MembershipReviewContext,
-  tab: 'plans' | 'mimi-key' | 'byok' = 'plans'
+  tab: 'plans' | 'compare' | 'mimi-key' | 'byok' = 'plans'
 ): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(

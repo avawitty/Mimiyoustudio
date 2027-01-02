@@ -1032,6 +1032,13 @@ export async function createMimiServer({
   );
   const httpServer = createHttpServer(app);
 
+  const aiAccessController = createAiAccessControlService({
+    distributedBackend: aiDistributedBackend,
+    storePath: aiUsageStorePath,
+    env: aiControlEnvOverride || commerceEnvOverride,
+    nowFn: commerceNowFn,
+  });
+
   const commerceService = createStripeCommerceService({
     distributedBackend:
       commerceDistributedBackend ?? (commerceStorePath ? undefined : aiDistributedBackend),
@@ -1040,13 +1047,10 @@ export async function createMimiServer({
     stripeClientOverride: commerceStripeOverride,
     tokenVerifier: commerceTokenVerifier,
     nowFn: commerceNowFn,
-  });
-
-  const aiAccessController = createAiAccessControlService({
-    distributedBackend: aiDistributedBackend,
-    storePath: aiUsageStorePath,
-    env: aiControlEnvOverride || commerceEnvOverride,
-    nowFn: commerceNowFn,
+    creditWalletHooks: {
+      grantPurchasedCredits: aiAccessController.grantPurchasedCredits,
+      revokePurchasedCredits: aiAccessController.revokePurchasedCredits,
+    },
   });
 
   // CRITICAL: Mount raw-body Stripe webhook receiver BEFORE express.json() so signature
@@ -14691,6 +14695,23 @@ Produce a rigorous, publishable curatorial reading and commerce-ready review.
       res.json(result);
     } catch (error) {
       sendCommerceError(res, error, "Failed to create authenticated Stripe Checkout session.");
+    }
+  });
+
+  app.post("/api/stripe/create-credit-checkout-session", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const result = await commerceService.createAuthenticatedCreditPackCheckoutSession({
+        authorizationHeader: req.headers.authorization,
+        body: req.body && typeof req.body === "object" ? req.body : {},
+        requestOriginHeader:
+          typeof req.headers.origin === "string" ? req.headers.origin : undefined,
+        requestHostHeader: req.get("host"),
+        requestProtocol: req.protocol,
+      });
+      res.json(result);
+    } catch (error) {
+      sendCommerceError(res, error, "Failed to create Studio Credit Pack checkout session.");
     }
   });
 

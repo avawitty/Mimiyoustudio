@@ -1,3 +1,5 @@
+import type { CreditPackId } from '../data/creditPacks';
+
 export type CommercialOfferId =
   | 'corps_monthly'
   | 'corps_annual'
@@ -223,11 +225,12 @@ export interface PurchaseRecordV2 {
   checkoutSessionId: string;
   paymentIntentId: string | null;
   chargeId: string | null;
-  offerId: CommercialOfferId;
+  offerId: CommercialOfferId | CreditPackId;
   stripePriceId: string | null;
   amountTotalCents: number;
   currency: string;
   status: PurchasePaymentStatus;
+  creditMicros?: number | null;
   targetZineId: string | null;
   targetZineTitle: string | null;
   mimiKeyPrefix: string | null;

@@ -504,7 +504,7 @@ const MainApp: React.FC<MainAppProps> = ({
   const [hasCheckedFirstVisit, setHasCheckedFirstVisit] = useState(false);
   const [patronageModalState, setPatronageModalState] = useState<{
     open: boolean;
-    tab: 'plans' | 'mimi-key' | 'byok';
+    tab: 'plans' | 'compare' | 'mimi-key' | 'byok';
     context?: import('./utils/membershipGating').MembershipReviewContext | null;
   }>({ open: false, tab: 'plans', context: null });
 
@@ -512,11 +512,14 @@ const MainApp: React.FC<MainAppProps> = ({
     const handleOpenPatronage = (event: Event) => {
       const detail = (
         event as CustomEvent<{
-          tab?: 'plans' | 'mimi-key' | 'byok';
+          tab?: 'plans' | 'compare' | 'mimi-key' | 'byok';
           context?: import('./utils/membershipGating').MembershipReviewContext | null;
         }>
       ).detail;
-      const tab = detail?.tab === 'byok' || detail?.tab === 'mimi-key' ? detail.tab : 'plans';
+      const tab =
+        detail?.tab === 'byok' || detail?.tab === 'mimi-key' || detail?.tab === 'compare'
+          ? detail.tab
+          : 'plans';
       setPatronageModalState({ open: true, tab, context: detail?.context || null });
     };
     window.addEventListener('mimi:open-patronage', handleOpenPatronage);
