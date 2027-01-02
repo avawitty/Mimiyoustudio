@@ -62,7 +62,8 @@ export type ViewMode =
   | 'colophon'
   | 'the_loom'
   | 'foundry'
-  | 'moodboard';
+  | 'moodboard'
+  | 'omni_loop';
 
 interface NavigationMenuProps {
   isOpen: boolean;
@@ -299,6 +300,13 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
       icon: <LayoutGrid size={16} />,
     },
     {
+      id: 'omni_loop',
+      code: '16',
+      title: 'Omni Loop',
+      subtitle: 'Playable world, Onboarding Trilogy & collectible invites',
+      icon: <Sparkles size={16} />,
+    },
+    {
       id: 'shadow_memory',
       code: 'SM',
       title: 'Shadow Memory',
@@ -320,7 +328,7 @@ export const NavigationMenu: React.FC<NavigationMenuProps> = ({
     {
       code: '02',
       label: 'Discover & Map',
-      ids: ['scry', 'mirror', 'clique'],
+      ids: ['scry', 'mirror', 'omni_loop', 'clique'],
     },
     {
       code: '03',

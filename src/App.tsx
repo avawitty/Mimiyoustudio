@@ -286,6 +286,9 @@ const TheLoomChamber = lazyWithRetry(() =>
 const MoodboardComposer = lazyWithRetry(() =>
   import('./components/MoodboardComposer').then((m) => ({ default: m.MoodboardComposer }))
 );
+const OmniLoopWorld = lazyWithRetry(() =>
+  import('./components/OmniLoopWorld').then((m) => ({ default: m.OmniLoopWorld }))
+);
 const FoundryChamber = lazyWithRetry(() =>
   import('./components/FoundryChamber').then((m) => ({ default: m.FoundryChamber }))
 );
@@ -473,7 +476,8 @@ const MainApp: React.FC<MainAppProps> = ({
       viewMode === 'archive' ||
       viewMode === 'colophon' ||
       viewMode === 'the_loom' ||
-      viewMode === 'moodboard'
+      viewMode === 'moodboard' ||
+      viewMode === 'omni_loop'
     ) {
       ensureEditorialFontsLoaded();
     }
@@ -520,6 +524,30 @@ const MainApp: React.FC<MainAppProps> = ({
     };
     window.addEventListener('popstate', syncShareToken);
     return () => window.removeEventListener('popstate', syncShareToken);
+  }, []);
+  const [omniLoopInviteToken, setOmniLoopInviteToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get('invite');
+      return token && token.startsWith('shr_') ? token : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncInviteToken = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const token = params.get('invite');
+        setOmniLoopInviteToken(token && token.startsWith('shr_') ? token : null);
+      } catch {
+        setOmniLoopInviteToken(null);
+      }
+    };
+    window.addEventListener('popstate', syncInviteToken);
+    return () => window.removeEventListener('popstate', syncInviteToken);
   }, []);
   const [lastStudioInvocation, setLastStudioInvocation] =
     useState<StudioInvocationRecord<MediaFile> | null>(null);
@@ -1648,6 +1676,7 @@ const MainApp: React.FC<MainAppProps> = ({
     { id: 'clique', label: 'PROSCENIUM', description: 'Public Exhibitions, Curated Works & Private Circles', icon: <Radio size={10} className="opacity-70" /> },
     { id: 'the_loom', label: 'THE LOOM', description: 'Share Kit Studio, Editorial Share Cards & Styled QR Routing', icon: <Layers size={10} className="opacity-70" /> },
     { id: 'moodboard', label: 'MOODBOARD', description: 'Infinite Canvas, Pocket & Artifact Refs, Refraction Reports & Share Links', icon: <Layers size={10} className="opacity-70" /> },
+    { id: 'omni_loop', label: 'OMNI LOOP', description: 'Playable World, Onboarding Trilogy, Solitairian Conditions & Invitations', icon: <Compass size={10} className="opacity-70" /> },
     { id: 'foundry', label: 'THE FOUNDRY', description: 'Grounded Stand-In Plate Architecture, Imprint Signatures & Surface Craft', icon: <Stamp size={10} className="opacity-70" /> },
     { id: 'colophon', label: 'COLOPHON', description: 'Mimi, in Several Senses · Origin, Methodology & Chamber Guide', icon: <Feather size={10} className="opacity-70" /> },
   ];
@@ -2551,6 +2580,33 @@ const MainApp: React.FC<MainAppProps> = ({
                   if (typeof window !== 'undefined') {
                     window.history.replaceState({}, '', '/moodboard');
                   }
+                }}
+                onNavigateView={(nextView) => {
+                  setViewMode(nextView);
+                  setAppState(AppState.IDLE);
+                }}
+              />
+            )}
+            {viewMode === 'omni_loop' && (
+              <OmniLoopWorld
+                key={omniLoopInviteToken ? `invite_${omniLoopInviteToken}` : uid}
+                uid={uid}
+                authorHandle={
+                  (profile as any)?.handle ||
+                  (profile as any)?.username ||
+                  (profile as any)?.displayName ||
+                  'author'
+                }
+                inviteToken={omniLoopInviteToken}
+                onClearInviteToken={() => {
+                  setOmniLoopInviteToken(null);
+                  if (typeof window !== 'undefined') {
+                    window.history.replaceState({}, '', '/omni-loop');
+                  }
+                }}
+                onExit={() => {
+                  setViewMode('studio');
+                  setAppState(AppState.IDLE);
                 }}
                 onNavigateView={(nextView) => {
                   setViewMode(nextView);

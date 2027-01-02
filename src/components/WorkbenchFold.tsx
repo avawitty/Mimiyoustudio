@@ -236,6 +236,18 @@ export const CHAMBER_WORKBENCH_DATA: Partial<
     nextAction: 'Open Studio Worktable',
     nextView: 'studio',
   },
+  omni_loop: {
+    title: 'Omni Loop World',
+    stageLabel: 'Playable Aesthetic Publishing',
+    tasks: [
+      { id: 'ol_1', label: 'Stamp Act I · The Origin Fragment', required: false },
+      { id: 'ol_2', label: 'Connect Act II · Doll Passport & Playable Zine', required: false },
+      { id: 'ol_3', label: 'Complete Act III · Biofragment Merge & Solitairian Conditions', required: false },
+      { id: 'ol_4', label: 'Issue a Spectator or Guest invitation link', required: false },
+    ],
+    nextAction: 'Enter Proscenium',
+    nextView: 'clique',
+  },
   foundry: {
     title: 'The Foundry Plate Atelier',
     stageLabel: 'Stand-In Plate Identity & Imprint',

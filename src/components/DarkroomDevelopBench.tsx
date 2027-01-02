@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Download,
   Eye,
+  FileJson,
   Grid,
   ImagePlus,
   Loader2,
@@ -31,6 +32,11 @@ import {
   analyzeImageSourceLocally,
   synthesizeLocalTreatmentFromAnalysis,
 } from '../utils/darkroomOpticalEngine';
+import {
+  downloadTreatmentJson,
+  parseTreatmentsFromJson,
+  serializeTreatmentToJson,
+} from '../utils/treatmentJson';
 import {
   buildTreatmentRecipeFromExtraction,
   calibrationFromExtractedAesthetic,
@@ -186,6 +192,7 @@ export const DarkroomDevelopBench: React.FC<DarkroomDevelopBenchProps> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isRefDragOver, setIsRefDragOver] = useState(false);
   const [isStageDragOver, setIsStageDragOver] = useState(false);
+  const benchJsonInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sync draft fields whenever activeRecipe changes
   useEffect(() => {
@@ -1440,6 +1447,71 @@ export const DarkroomDevelopBench: React.FC<DarkroomDevelopBenchProps> = ({
                   className="text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   {isSavingLookToPocket ? 'Saving look…' : 'Save look to Pocket'}
+                </button>
+                <input
+                  ref={benchJsonInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    try {
+                      const text = await file.text();
+                      const { recipes: parsed } = parseTreatmentsFromJson(text, uid);
+                      const loaded = parsed[0];
+                      const nextCal = normalizeTreatmentCalibration(
+                        loaded.calibration || loaded.parameters
+                      );
+                      const nextChromatic = deriveChromaticCalibrationFromRecipe(loaded);
+                      nextChromatic.kelvinEstimate = temperatureScoreToKelvin(nextCal.temperature);
+                      setTitle(loaded.name || 'Imported Look');
+                      setNote(loaded.editorialCommentary || loaded.description || '');
+                      setCalibration(nextCal);
+                      setChromatic(nextChromatic);
+                      setAiInstructions(loaded.machineEditSpec?.positiveInstructions || '');
+                      setIsDirty(true);
+                      showNotice(`Loaded JSON look "${loaded.name}". Click Save to keep it.`);
+                    } catch (err: any) {
+                      setErrorMessage(err?.message || 'Could not load treatment JSON.');
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTreatmentJson(buildCurrentRecipeSnapshot());
+                    showNotice('Exported treatment JSON.');
+                  }}
+                  className="inline-flex items-center gap-1 text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  <FileJson size={11} />
+                  <span>Export JSON</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        serializeTreatmentToJson(buildCurrentRecipeSnapshot())
+                      );
+                      showNotice('Copied treatment JSON.');
+                    } catch {
+                      downloadTreatmentJson(buildCurrentRecipeSnapshot());
+                      showNotice('Downloaded treatment JSON.');
+                    }
+                  }}
+                  className="text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Copy JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => benchJsonInputRef.current?.click()}
+                  className="text-nous-subtle hover:text-[#0D7A53] dark:hover:text-emerald-400 hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  Load JSON
                 </button>
               </div>
             </div>

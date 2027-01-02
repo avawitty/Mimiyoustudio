@@ -1,4 +1,27 @@
 @import "tailwindcss";
+
+@keyframes omniLoopAmbientDrift {
+  0% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-0.6%, -0.4%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+}
+
+.omni-loop-backdrop-drift {
+  animation: omniLoopAmbientDrift 24s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omni-loop-backdrop-drift {
+    animation: none;
+  }
+}
 @custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root {

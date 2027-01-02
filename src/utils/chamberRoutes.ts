@@ -41,6 +41,12 @@ export const CHAMBER_ROUTES: ChamberRouteDescriptor[] = [
     title: 'Mimi::you · Moodboard',
   },
   {
+    viewMode: 'omni_loop',
+    path: '/omni-loop',
+    aliases: ['/world', '/solitairia'],
+    title: 'Mimi::you · Omni Loop',
+  },
+  {
     viewMode: 'foundry',
     path: '/foundry',
     aliases: ['/the-foundry'],

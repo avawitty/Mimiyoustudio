@@ -4,7 +4,9 @@ import {
   BookmarkPlus,
   Check,
   Copy,
+  Download,
   Edit3,
+  FileJson,
   Grid,
   Loader2,
   Plus,
@@ -13,6 +15,8 @@ import {
   Sliders,
   Star,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import { TreatmentRecipe } from '../types';
 import {
@@ -25,6 +29,12 @@ import {
   OMNI_LOOP_SAMPLE,
   saveLookToPocket,
 } from '../utils/darkroomOmniLoopSample';
+import {
+  downloadTreatmentJson,
+  downloadTreatmentPackJson,
+  parseTreatmentsFromJson,
+  serializeTreatmentToJson,
+} from '../utils/treatmentJson';
 
 interface TreatmentCabinetPanelProps {
   uid: string;
@@ -63,6 +73,12 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
   const [renameDraft, setRenameDraft] = useState('');
   const [savingPocketId, setSavingPocketId] = useState<string | null>(null);
   const [savedPocketId, setSavedPocketId] = useState<string | null>(null);
+  const [copiedJsonId, setCopiedJsonId] = useState<string | null>(null);
+  const [jsonModalOpen, setJsonModalOpen] = useState(false);
+  const [jsonDraft, setJsonDraft] = useState('');
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [jsonNotice, setJsonNotice] = useState<string | null>(null);
+  const jsonFileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const archivedCount = useMemo(
     () => recipes.filter((r) => r.status === 'archived').length,
@@ -113,6 +129,35 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
     onUpdateRecipes(recipes.filter((r) => r.id !== recipe.id));
     if (accountDefaultId === recipe.id) {
       onSetAccountDefault(null);
+    }
+  };
+
+  const handleCopyJson = async (recipe: TreatmentRecipe) => {
+    try {
+      await navigator.clipboard.writeText(serializeTreatmentToJson(recipe));
+      setCopiedJsonId(recipe.id);
+      window.setTimeout(() => {
+        setCopiedJsonId((curr) => (curr === recipe.id ? null : curr));
+      }, 2000);
+    } catch {
+      downloadTreatmentJson(recipe);
+    }
+  };
+
+  const handleImportJsonText = (text: string) => {
+    setJsonError(null);
+    try {
+      const { recipes: imported, warnings } = parseTreatmentsFromJson(text, uid);
+      onUpdateRecipes([...imported, ...recipes]);
+      setJsonDraft('');
+      setJsonModalOpen(false);
+      const summary = `Imported ${imported.length} look${imported.length === 1 ? '' : 's'} from JSON${
+        warnings.length ? ` (${warnings[0]})` : ''
+      }.`;
+      setJsonNotice(summary);
+      window.setTimeout(() => setJsonNotice((curr) => (curr === summary ? null : curr)), 3500);
+    } catch (err: any) {
+      setJsonError(err?.message || 'Could not parse treatment JSON.');
     }
   };
 
@@ -174,6 +219,30 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
             </button>
           )}
 
+          <button
+            type="button"
+            onClick={() => {
+              setJsonError(null);
+              setJsonModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-text hover:border-[#0D7A53] cursor-pointer whitespace-nowrap"
+          >
+            <FileJson size={13} />
+            <span>Import JSON</span>
+          </button>
+
+          {filteredRecipes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => downloadTreatmentPackJson(filteredRecipes)}
+              title="Export visible looks as a single JSON pack"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-xl border border-nous-border bg-nous-surface text-xs font-sans font-medium text-nous-subtle hover:border-[#0D7A53] hover:text-nous-text cursor-pointer whitespace-nowrap"
+            >
+              <Download size={13} />
+              <span>Export pack</span>
+            </button>
+          )}
+
           {onStartNewLook && (
             <button
               type="button"
@@ -186,6 +255,12 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
           )}
         </div>
       </div>
+
+      {jsonNotice && (
+        <div className="px-4 py-2.5 rounded-xl border border-[#0D7A53]/30 bg-[#0D7A53]/8 text-xs font-sans text-[#0D7A53] dark:text-emerald-300">
+          {jsonNotice}
+        </div>
+      )}
 
       {/* Saved Looks Grid */}
       {filteredRecipes.length === 0 ? (
@@ -349,11 +424,31 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
                         </button>
                         <button
                           type="button"
+                          onClick={() => downloadTreatmentJson(recipe)}
+                          title="Download look JSON"
+                          className="p-1.5 rounded-lg text-nous-subtle hover:text-nous-text cursor-pointer"
+                        >
+                          <FileJson size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyJson(recipe)}
+                          title={copiedJsonId === recipe.id ? 'JSON copied' : 'Copy look JSON'}
+                          className="p-1.5 rounded-lg text-nous-subtle hover:text-nous-text cursor-pointer"
+                        >
+                          {copiedJsonId === recipe.id ? (
+                            <Check size={13} className="text-[#0D7A53]" />
+                          ) : (
+                            <Copy size={13} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleDuplicate(recipe)}
                           title="Duplicate look"
                           className="p-1.5 rounded-lg text-nous-subtle hover:text-nous-text cursor-pointer"
                         >
-                          <Copy size={13} />
+                          <Plus size={13} />
                         </button>
                         <button
                           type="button"
@@ -520,6 +615,96 @@ export const TreatmentCabinetPanel: React.FC<TreatmentCabinetPanelProps> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Import Treatment JSON Modal */}
+      {jsonModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setJsonModalOpen(false)}
+        >
+          <input
+            ref={jsonFileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const text = await file.text();
+              setJsonDraft(text);
+              handleImportJsonText(text);
+            }}
+          />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-2xl border border-nous-border bg-nous-surface shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-nous-subtle">
+                  Darkroom · Portable Recipes
+                </p>
+                <h3 className="font-serif italic text-2xl text-nous-text">
+                  Import Treatment JSON
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setJsonModalOpen(false)}
+                className="p-1.5 rounded-lg text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="text-xs font-sans text-nous-subtle leading-relaxed">
+              Upload a <code className="font-mono">.json</code> file or paste a single treatment recipe, a pack, or a raw calibration JSON object. Existing looks are preserved—imports always create new entries.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => jsonFileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-dashed border-nous-border bg-nous-base/60 hover:border-[#0D7A53] text-xs font-sans font-medium text-nous-text cursor-pointer"
+            >
+              <Upload size={13} />
+              <span>Choose JSON file</span>
+            </button>
+
+            <textarea
+              value={jsonDraft}
+              onChange={(e) => {
+                setJsonDraft(e.target.value);
+                setJsonError(null);
+              }}
+              rows={7}
+              placeholder={'{\n  "name": "Silver Gelatin Dusk",\n  "calibration": { "grain": 32, "contrast": 62, "temperature": 44 }\n}'}
+              className="w-full p-3 rounded-xl border border-nous-border bg-nous-base font-mono text-[11px] text-nous-text outline-none focus:border-[#0D7A53] resize-none"
+            />
+
+            {jsonError && (
+              <p className="text-xs font-sans text-rose-600">{jsonError}</p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setJsonModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-nous-border text-xs font-sans text-nous-subtle hover:text-nous-text cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleImportJsonText(jsonDraft)}
+                className="px-4 py-2 rounded-xl bg-nous-text text-nous-base text-xs font-sans font-medium hover:opacity-90 cursor-pointer"
+              >
+                Import into Cabinet
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

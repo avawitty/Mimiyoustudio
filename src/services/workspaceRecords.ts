@@ -203,7 +203,8 @@ export async function fetchCompleteDrafts(uid: string): Promise<WorktableDraft[]
         item?.id !== 'mimi_migration_wardrobe_curatorial_seed_v2' &&
         !item?.id?.startsWith('mimi_archive_sync_v1_') &&
         !item?.id?.startsWith('mimi_salon_storyboard_v1_') &&
-        !item?.id?.startsWith('mimi_moodboard_v1_')
+        !item?.id?.startsWith('mimi_moodboard_v1_') &&
+        !item?.id?.startsWith('mimi_omniloop_world_v1_')
     );
   });
 }
